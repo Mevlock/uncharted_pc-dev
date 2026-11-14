@@ -233,12 +233,14 @@ typedef struct {
     uint64_t store;                          /* mov [reg + 0x271], al after the input */
     unsigned char store_code[8];
     unsigned store_len;
+    uint64_t curve;                          /* the follow camera's vertical curve (vtable + 0x1c8) */
 } U2Code;
 typedef struct {
     const char *version;
     uint64_t input, pitch, aim, cover;
     CodeRef clock, options, aim_invert, aim_limits; /* clock.at 0: the clock struct is the input's 7th argument */
     uint64_t store;                                 /* mov [rbx + 0x2c1], al after the input */
+    uint64_t target;                                /* the follow camera's target position (vtable + 0x2a8) */
 } U3Code;
 /* Uncharted 1: the same code in both versions, moved (only the rip-relative operands differ). */
 static const U1Code u1_codes[]={
@@ -256,18 +258,18 @@ static const U1Code u1_codes[]={
 static const U2Code u2_codes[]={
     {"1.02",0x428f40,0x4288d0,0x450e40,0x417450,
      {0x4290b6,{0x4c,0x8d,0x2d}},{0x71a867,{0x48,0x8d,0x05}},{0x71b39e,{0x48,0x8d,0x05}},{0x71b3b5,{0x48,0x8d,0x05}},
-     0x430a96,{0x88,0x83,0x71,0x02,0x00,0x00},6},
+     0x430a96,{0x88,0x83,0x71,0x02,0x00,0x00},6,0x428750},
     {"1.00",0x16d920,0x16d280,0x18c9a0,0x161070,
      {0x16d9de,{0x48,0x8d,0x15}},{0x3355d4,{0x48,0x8d,0x05}},{0x334ce9,{0x48,0x8d,0x05}},{0x334d00,{0x48,0x8d,0x05}},
-     0x175915,{0x41,0x88,0x84,0x24,0x71,0x02,0x00,0x00},8},
+     0x175915,{0x41,0x88,0x84,0x24,0x71,0x02,0x00,0x00},8,0x16cfd0},
 };
 static const U3Code u3_codes[]={
     {"1.02",0x4e42f0,0x100ef90,0x511370,0x4cd030,
      {0x4e446a,{0x48,0x8d,0x1d}},{0x4e43f1,{0x48,0x8d,0x0d}},{0x929324,{0x48,0x8d,0x0d}},{0x929951,{0x48,0x8d,0x0d}},
-     0x4ec5c3},
+     0x4ec5c3,0x4e4020},
     {"1.00",0x11d4e0,0x6a5600,0x13c230,0x10e6d0,
      {0,{0,0,0}},{0x6a99a2,{0x48,0x8d,0x0d}},{0x3194fd,{0x48,0x8d,0x0d}},{0x317bf5,{0x48,0x8d,0x0d}},
-     0x125a73},
+     0x125a73,0x11d2f0},
 };
 /* The original bytes at each hook site (24: whole instructions, the first 6 moved to the thunk). */
 #define PROLOGUE 0x55,0x48,0x89,0xe5,0x41,0x57,0x41,0x56
@@ -576,6 +578,98 @@ static void pitch_dir(float *dir, float dy, float per_count, float lo, float hi)
     dir[1]=sinf(next)*length;
 }
 
+/* ---- the follow cameras' position spring, Uncharted 2 and 3 (opt-in) ------------------------------------------ */
+/* (measured 2026-11-14, as Uncharted 1's, u1_spring_yaw) CameraFollow2::DoCameraSmoothing moves the shown camera
+ * position m_smoothedCameraPos (U2 + 0x9d70, velocity + 0x9d60; U3 + 0x7680, + 0x7670) toward the target position
+ * (U2 + 0x9d50, U3 + 0x7650) with a critically damped spring, and the view looks from it at the player: a mouse turn
+ * showed 67-118 ms late (U1 ~100 ms). The target comes from the look direction (U2 + 0x9ec0, U3 + 0x78c0, what the
+ * mouse turns) and the vertical curve position (U2 + 0x9e60, U3 + 0x7874):
+ *   U2  pivot + (dir.x * o.x, o.y, dir.z * o.x) * scale(+ 0x9e58), o = the curve at the position (vtable + 0x1c8)
+ *   U3  vtable + 0x2a8 (out, camera, pivot, dir, position, scale(+ 0x7740)) = pivot + curve terms
+ * BB_MOUSELOOK_U2_SPRING_FIX=1 / BB_MOUSELOOK_U3_SPRING_FIX=1: a mouse turn moves the smoothed position by the
+ * target's change (the game's own functions, the pivot cancels), so the view takes it in the frame it is made, 1:1.
+ * A direction the game puts back at its next update (chase cameras pull it back each frame) takes that part of the
+ * move back too (spring_settle). Off: the games' own behaviour, unchanged. */
+KNOB(u2_spring_fix,"BB_MOUSELOOK_U2_SPRING_FIX",0)
+KNOB(u3_spring_fix,"BB_MOUSELOOK_U3_SPRING_FIX",0)
+typedef ABI void *(*U2CurveFn)(float *out, void *camera, float position);
+typedef ABI void *(*U3TargetFn)(float *out, void *camera, const float *pivot, const float *dir, float position, float scale);
+typedef struct {
+    const unsigned char *camera;
+    float move[3];       /* the last move given (world units) */
+    float before, after; /* the direction's heading (radians) before and after that turn */
+} SpringMove;
+static SpringMove u2_spring_last, u3_spring_last;
+/* The game's function in a vtable slot when it is the follow camera's own (expected: image offset), else 0. */
+static uintptr_t follow_fn(const unsigned char *camera, unsigned slot, uint64_t expected) {
+    const uintptr_t *vt=*(const uintptr_t *const *)camera;
+    const uintptr_t fn=vt ? vt[slot/8] : 0;
+    return expected && fn==(uintptr_t)(image+expected) ? fn : 0;
+}
+/* The target position less the pivot, for a direction and curve position; 0: not available. */
+static int u2_target_offset(unsigned char *camera, const float *dir, float position, float *out) {
+    const uintptr_t fn=follow_fn(camera,0x1c8,u2->curve);
+    const float scale=*(const float *)(camera+0x9e58);
+    if (!fn || !isfinite(scale) || scale<=0.0f || scale>20.0f) return 0;
+    _Alignas(16) float o[4];
+    ((U2CurveFn)fn)(o,camera,position);
+    out[0]=dir[0]*o[0]*scale;
+    out[1]=o[1]*scale;
+    out[2]=dir[2]*o[0]*scale;
+    return isfinite(out[0]) && isfinite(out[1]) && isfinite(out[2]);
+}
+static int u3_target_offset(unsigned char *camera, const float *dir, float position, float *out) {
+    const uintptr_t fn=follow_fn(camera,0x2a8,u3->target);
+    const float scale=*(const float *)(camera+0x7740);
+    if (!fn || !isfinite(scale) || scale<=0.0f || scale>20.0f) return 0;
+    _Alignas(16) float pivot[4]={0.0f,0.0f,0.0f,0.0f}, d[4]={dir[0],dir[1],dir[2],0.0f}, o[4];
+    ((U3TargetFn)fn)(o,camera,pivot,d,position,scale);
+    memcpy(out,o,3*sizeof(float));
+    return isfinite(out[0]) && isfinite(out[1]) && isfinite(out[2]);
+}
+/* BB_MOUSE_TRACE: once per game, the follow camera's vtable slot and where its look direction is (diagnosis). */
+static void follow_slot_trace(const char *game, const unsigned char *camera, const float *look, unsigned slot) {
+    static int logged[2];
+    const int g=game[1]=='3';
+    if (!trace_file || logged[g] || !camera) return;
+    logged[g]=1;
+    const uintptr_t *vt=*(const uintptr_t *const *)camera;
+    pthread_mutex_lock(&trace_lock);
+    fprintf(trace_file,"# %s follow vtable %#llx +%#x %#llx, look at camera + %#llx\n",game,
+            (unsigned long long)((uintptr_t)vt-(uintptr_t)image),slot,(unsigned long long)(vt ? vt[slot/8]-(uintptr_t)image : 0),
+            (unsigned long long)((const unsigned char *)look-camera));
+    pthread_mutex_unlock(&trace_lock);
+}
+/* Before the mouse turns this camera: the part of the last move whose turn the game took back goes back. */
+static void spring_settle(SpringMove *m, unsigned char *camera, unsigned pos, const float *dir) {
+    if (m->camera!=camera) { m->camera=NULL; return; }
+    m->camera=NULL;
+    const float turn=wrap_angle(m->after-m->before);
+    if (fabsf(turn)<1e-5f) return;
+    float kept=wrap_angle(atan2f(dir[0],dir[2])-m->before)/turn;
+    if (!isfinite(kept) || kept>=0.98f) return;    /* kept (the game's own swing on top is the spring's) */
+    if (kept<0.0f) kept=0.0f;
+    float *p=(float *)(camera+pos);
+    for (unsigned i=0;i<3;++i) p[i]-=m->move[i]*(1.0f-kept);
+}
+/* After the mouse turned dir from dir_before (and the curve position from position_before): the smoothed position
+ * moves by the target's change. */
+static void spring_follow(SpringMove *m, unsigned char *camera, unsigned pos, int (*offset)(unsigned char *, const float *, float, float *),
+                          const float *dir_before, const float *dir, float position_before, float position) {
+    float a[3], b[3];
+    if (!offset(camera,dir_before,position_before,a) || !offset(camera,dir,position,b)) return;
+    float *p=(float *)(camera+pos);
+    if (!isfinite(p[0]) || !isfinite(p[1]) || !isfinite(p[2])) return;
+    float move[3];
+    for (unsigned i=0;i<3;++i) move[i]=b[i]-a[i];
+    if (move[0]*move[0]+move[1]*move[1]+move[2]*move[2]>400.0f) return;
+    for (unsigned i=0;i<3;++i) p[i]+=move[i];
+    m->camera=camera;
+    memcpy(m->move,move,sizeof(move));
+    m->before=atan2f(dir_before[0],dir_before[2]);
+    m->after=atan2f(dir[0],dir[2]);
+}
+
 /* ---- Uncharted 3 -------------------------------------------------------------------------------- */
 /* (Bilal) Camera input (camera, look direction, stick input, ...): yaw rotates the look direction about +Y
  * by -stickX * ramp * scale * dt degrees; pitch is a 0..1 position on the camera's vertical curve, stepped
@@ -625,6 +719,7 @@ static void u3_camera_input(unsigned char *camera, float *look, uint64_t *regs) 
     void *stick=(void *)(uintptr_t)regs[5];
     if (look_debug()) stick_debug("U3",look,stick);
     camera_dump(camera,0x7a00);
+    if (look) follow_slot_trace("U3",camera,look,0x2a8);
     if (!camera) return;
     const unsigned char *clock=u3_clock_struct(regs);
     const float frame_time=clock ? *(const float *)(clock+0x19c) : 1.0f/60.0f;
@@ -644,7 +739,10 @@ static void u3_camera_input(unsigned char *camera, float *look, uint64_t *regs) 
     void *const steered=clock ? steer_camera(&u3_steer_fields,&u3_steer,camera,stick,*(const int *)(clock+0x194)) : NULL;
     mouse_steering=steering_now(&u3_steer);
     if (steered) regs[5]=(uint64_t)(uintptr_t)steered;
+    const int spring=u3_spring_fix() && look==(float *)(camera+0x78c0);
+    if (spring) spring_settle(&u3_spring_last,camera,0x7680,look);
     if (!took || (dx==0.0f && dy==0.0f) || !look) return;
+    const float dir_before[3]={look[0],look[1],look[2]}, position_before=*(const float *)(camera+0x7874);
     game_invert(u3_invert_flags(camera),&dx,&dy);
     const float per_count=look_scale();
     if (dx!=0.0f) checked_turn(&check,camera,look,dx,per_count);
@@ -658,6 +756,8 @@ static void u3_camera_input(unsigned char *camera, float *look, uint64_t *regs) 
             if (isfinite(next)) *pitch=next;
         }
     }
+    if (spring)
+        spring_follow(&u3_spring_last,camera,0x7680,u3_target_offset,dir_before,look,position_before,*(const float *)(camera+0x7874));
 }
 
 /* ---- Uncharted 2 -------------------------------------------------------------------------------- */
@@ -669,6 +769,7 @@ static void u2_camera_input(unsigned char *camera, float *look, uint64_t *regs) 
     void *stick=(void *)(uintptr_t)regs[5];
     if (look_debug()) stick_debug("U2",look,stick);
     camera_dump(camera,0xa100);
+    if (look) follow_slot_trace("U2",camera,look,0x1c8);
     if (!camera) return;
     float dx=0, dy=0;
     char mode='-';
@@ -689,7 +790,10 @@ static void u2_camera_input(unsigned char *camera, float *look, uint64_t *regs) 
     void *const steered=steer_camera(&u2_steer_fields,&u2_steer,camera,stick,*(const int *)(u2g.clock_base+0x184));
     mouse_steering=steering_now(&u2_steer);
     if (steered) regs[5]=(uint64_t)(uintptr_t)steered;
+    const int spring=u2_spring_fix() && look==(float *)(camera+0x9ec0);
+    if (spring) spring_settle(&u2_spring_last,camera,0x9d70,look);
     if (!took || (dx==0.0f && dy==0.0f) || !look) return;
+    const float dir_before[3]={look[0],look[1],look[2]}, position_before=*(const float *)(camera+0x9e60);
     game_invert(u2g.invert,&dx,&dy);
     const float per_count=look_scale();
     if (dx!=0.0f) checked_turn(&check,camera,look,dx,per_count);
@@ -703,6 +807,8 @@ static void u2_camera_input(unsigned char *camera, float *look, uint64_t *regs) 
             if (isfinite(next)) *(float *)(camera+0x9e60)=next;
         }
     }
+    if (spring)
+        spring_follow(&u2_spring_last,camera,0x9d70,u2_target_offset,dir_before,look,position_before,*(const float *)(camera+0x9e60));
 }
 
 /* ---- aim and cover cameras, Uncharted 2 and 3 (Bilal) -------------------------------------------- */
