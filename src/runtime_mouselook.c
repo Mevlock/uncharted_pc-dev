@@ -848,11 +848,79 @@ static void u1_steer_notes(unsigned char *camera) {
     *(int *)(camera+0x1348)=clock;
     if (fabsf(x)>0.3f) camera[0x1321]=0;
 }
+/* The follow camera's position spring (measured 2026-11-14, EU 1.02 jungle, 144 FPS). Its update builds the target
+ * position pivot + (dir.x * o.x, o.y, dir.z * o.x) * distance (o = the arc's curve at + 0x12bc, vtable + 0x130;
+ * distance + 0x12b4; pivot x/z = + 0x12f0/+ 0x12f8) and moves the camera's shown position (+ 0x1250, velocity
+ * + 0x1240) toward it with a critically damped spring of 35..tune[0x74] (20) rad/s; away from the player (the
+ * usual case) the view looks from that smoothed position at the pivot. A mouse turn of the direction so showed
+ * up through the spring: the shown camera reached half of a turn 90-100 ms after the hook made it (U2 and U3
+ * ~65-70 ms, aim cameras ~10 ms), a slow ramp in and tail out. The stick turns slowly enough for the spring not
+ * to show; the mouse turns in one frame. So a mouse turn also turns the spring's state about the pivot (and a
+ * mouse arc change moves it by the target's change): the view takes the turn in the frame it is made, 1:1, and
+ * the spring still smooths everything else (the player's own movement, walls, the game's swings).
+ * BB_MOUSELOOK_U1_SPRING=1: the old behaviour (the turn through the spring), for comparison. */
+KNOB(u1_spring_kept,"BB_MOUSELOOK_U1_SPRING",0)
+typedef ABI void *(*U1Curve)(float *out, void *camera, float arc);
+typedef ABI float (*U1Height)(void *camera, float arc);
+static void rotate_xz(float *v, float angle) {
+    const float c=cosf(angle), s=sinf(angle);
+    const float x=v[0], z=v[2];
+    v[0]=x*c+z*s;
+    v[2]=z*c-x*s;
+}
+static int u1_spring_usable(const unsigned char *camera) {
+    const float *f=(const float *)camera;
+    for (unsigned i=0;i<3;++i)
+        if (!isfinite(f[0x1250/4+i]) || !isfinite(f[0x1240/4+i]) || !isfinite(f[0x12f0/4+i])) return 0;
+    const float rx=f[0x1250/4]-f[0x12f0/4], rz=f[0x1250/4+2]-f[0x12f0/4+2];
+    return rx*rx+rz*rz<400.0f;   /* within 20 units: the camera's own state, not a stale one */
+}
+static void u1_spring_yaw(unsigned char *camera, float angle) {
+    if (u1_spring_kept() || !u1_spring_usable(camera)) return;
+    float *f=(float *)camera;
+    float *pos=f+0x1250/4, *vel=f+0x1240/4;
+    const float *pivot=f+0x12f0/4;
+    float r[3]={pos[0]-pivot[0],0.0f,pos[2]-pivot[2]};
+    rotate_xz(r,angle);
+    pos[0]=pivot[0]+r[0];
+    pos[2]=pivot[2]+r[2];
+    rotate_xz(vel,angle);
+}
+/* The arc's curve point (o.x horizontal, o.y height), the game's own function (the arc step calls it too). */
+static int u1_curve(unsigned char *camera, float arc, float *out) {
+    const uintptr_t *vt=*(const uintptr_t *const *)camera;
+    const uintptr_t fn=vt ? vt[0x130/8] : 0;
+    if (fn<(uintptr_t)image || fn>=(uintptr_t)image+image_size) return 0;
+    _Alignas(16) float o[4];
+    ((U1Curve)fn)(o,camera,arc);
+    out[0]=o[0];
+    out[1]=o[1];
+    return isfinite(o[0]) && isfinite(o[1]);
+}
+static void u1_spring_arc(unsigned char *camera, const float *dir, float arc_before, float arc_after) {
+    if (u1_spring_kept() || arc_before==arc_after || !u1_spring_usable(camera)) return;
+    float a[2], b[2];
+    if (!u1_curve(camera,arc_before,a) || !u1_curve(camera,arc_after,b)) return;
+    float *f=(float *)camera;
+    const float distance=f[0x12b4/4];
+    if (!isfinite(distance) || distance<=0.0f || distance>4.0f) return;
+    f[0x1250/4]+=dir[0]*(b[0]-a[0])*distance;
+    f[0x1250/4+1]+=(b[1]-a[1])*distance;
+    f[0x1250/4+2]+=dir[2]*(b[0]-a[0])*distance;
+    /* The look-at height over the pivot (+ 0x12e0, velocity + 0x12e4) follows the arc's height (vtable + 0x128,
+     * a plain lerp of + 0x1278 / + 0x1290 / + 0x12a4 by the arc) through a spring of tune[0x74] rad/s too. */
+    const uintptr_t *vt=*(const uintptr_t *const *)camera;
+    const uintptr_t fn=vt ? vt[0x128/8] : 0;
+    if (fn<(uintptr_t)image || fn>=(uintptr_t)image+image_size || !isfinite(f[0x12e0/4])) return;
+    const float h0=((U1Height)fn)(camera,arc_before), h1=((U1Height)fn)(camera,arc_after);
+    if (isfinite(h0) && isfinite(h1) && fabsf(h1-h0)<4.0f) f[0x12e0/4]+=h1-h0;
+}
 static void u1_follow_turn(unsigned char *camera, float *dir, const float *tune, float dx, float dy, float per_count,
                            int newest) {
     if (dx!=0.0f) {
         if (newest) checked_turn(&u1_follow,camera,dir,dx,per_count);
         else rotate_look(dir,dx,per_count);
+        u1_spring_yaw(camera,-dx*per_count);
     }
     if (dy!=0.0f) {
         const float *f=(const float *)camera;
@@ -861,7 +929,11 @@ static void u1_follow_turn(unsigned char *camera, float *dir, const float *tune,
         if (yaw_full>1e-4f && arc_full>0.0f && isfinite(yaw_full) && isfinite(arc_full)) {
             const float delta=dy*per_count*look_invert()*runtime_mouse_camera_vertical()*(arc_full/yaw_full);
             const float next=((U1ArcStep)(image+u1->arc))(camera,delta);
-            if (isfinite(next) && next>=0.0f && next<=1.0f) *(float *)(camera+0x12bc)=next;
+            if (isfinite(next) && next>=0.0f && next<=1.0f) {
+                const float before=*(float *)(camera+0x12bc);
+                *(float *)(camera+0x12bc)=next;
+                u1_spring_arc(camera,dir,before,next);
+            }
         }
     }
 }
@@ -927,8 +999,22 @@ static void u1_follow_debug(const unsigned char *camera, const unsigned char *pa
     last_heading=heading;
     calls=top=0;
 }
+/* BB_MOUSE_TRACE: "<s> u1s <dir heading> <shown heading> | pos .. pivot .. | far <s> height <+0x12e0>" for the newest
+ * follow camera at its update's entry (last frame's state): the shown heading is the pivot seen from the smoothed
+ * position (u1_spring_yaw), which the shown camera matched within 0.1 degrees (BB_CAMERA_LOG). */
+static void u1_spring_trace(const unsigned char *camera) {
+    if (!trace_file || !camera) return;
+    const float *f=(const float *)camera;
+    const float *pos=f+0x1250/4, *pivot=f+0x12f0/4;
+    pthread_mutex_lock(&trace_lock);
+    fprintf(trace_file,"%.4f u1s %.3f %.3f | pos %.3f %.3f %.3f pivot %.3f %.3f %.3f | far %.2f height %.3f\n",trace_seconds(),
+            dir_heading(f+0x1310/4),atan2f(pivot[0]-pos[0],pivot[2]-pos[2])*57.29578f,pos[0],pos[1],pos[2],pivot[0],pivot[1],
+            pivot[2],1.0f-f[0x144c/4],f[0x12e0/4]);
+    pthread_mutex_unlock(&trace_lock);
+}
 static void u1_follow_camera_input(unsigned char *camera, unsigned char *params) {
     if (look_debug()) u1_follow_debug(camera,params);
+    if (params && params[0x08]) u1_spring_trace(camera);
     if (!u1_enabled() || !camera || !params) return;
     u1_apply_pending(camera); /* a turn its last stick step did not take */
     float *dir=(float *)(camera+0x1310);
