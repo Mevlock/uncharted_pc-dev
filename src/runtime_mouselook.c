@@ -386,6 +386,12 @@ static void rotate_look(float *look, float dx, float per_count) {
     look[0]=x*c+z*s;
     look[2]=z*c-x*s;
 }
+static void rotate_xz(float *v, float angle) {
+    const float c=cosf(angle), s=sinf(angle);
+    const float x=v[0], z=v[2];
+    v[0]=x*c+z*s;
+    v[2]=z*c-x*s;
+}
 static float wrap_angle(float a) {
     while (a>3.14159265f) a-=6.28318531f;
     while (a<-3.14159265f) a+=6.28318531f;
@@ -406,6 +412,8 @@ typedef struct {
     int took;
     uint64_t at;     /* ms of the frame's take */
     int64_t frame;   /* the game's clock at the frame's take (-1: unknown) */
+    uint64_t at_us;  /* us of the frame's take */
+    float period;    /* us between takes, smoothed (the frame time) */
 } FrameTurn;
 static pthread_mutex_t frame_lock=PTHREAD_MUTEX_INITIALIZER;
 static volatile int dump_armed; /* BB_MOUSE_DUMP: a mouse turn was taken (camera_dump) */
@@ -414,7 +422,11 @@ static int frame_take(FrameTurn *t, const void *camera, int64_t frame, float *dx
     const uint64_t now=now_ms();
     int seen=0;
     for (unsigned i=0;i<t->count;++i) seen|=t->cameras[i]==camera;
-    const int same_frame=frame<0 || t->frame<0 || frame==t->frame;
+    /* (the cameras of one frame run back to back: a call half a frame after the take is the next frame, also where the
+     * clock is not known or does not advance per frame, U3 1.00) */
+    const uint64_t us=now_us();
+    const float since=(float)(us-t->at_us);
+    const int same_frame=(frame<0 || t->frame<0 || frame==t->frame) && since<0.5f*(t->period>0.0f ? t->period : 8000.0f);
     if (share_enabled() && !seen && same_frame && t->count>0 && t->count<4 && now-t->at<100) {
         t->cameras[t->count++]=camera;
         *dx=t->dx; *dy=t->dy; *mode='s';
@@ -429,6 +441,8 @@ static int frame_take(FrameTurn *t, const void *camera, int64_t frame, float *dx
     t->count=1;
     t->at=now;
     t->frame=frame;
+    if (t->at_us && since>0.0f && since<100000.0f) t->period=t->period>0.0f ? t->period+(since-t->period)*0.1f : since;
+    t->at_us=us;
     *mode=!t->took ? 'p' : (*dx!=0.0f || *dy!=0.0f) ? 'd' : '-';
     if (*mode=='d') dump_armed=1;
     const int took=t->took;
@@ -652,18 +666,67 @@ static void spring_settle(SpringMove *m, unsigned char *camera, unsigned pos, co
     float *p=(float *)(camera+pos);
     for (unsigned i=0;i<3;++i) p[i]-=m->move[i]*(1.0f-kept);
 }
-/* After the mouse turned dir from dir_before (and the curve position from position_before): the smoothed position
- * moves by the target's change. */
-static void spring_follow(SpringMove *m, unsigned char *camera, unsigned pos, int (*offset)(unsigned char *, const float *, float, float *),
-                          const float *dir_before, const float *dir, float position_before, float position) {
+/* Where a game keeps its follow camera's spring: the smoothed position and its velocity, the target and the pivot the
+ * target circles (the view looks from the smoothed position at it: U3 measured within 0.001 degrees). */
+typedef struct { unsigned pos, vel, target, pivot; int rotate, target_late; } SpringFields;
+/* rotate: the position turns about the pivot (U3: its view looks exactly at + 0xfd0, and in front of walls its target
+ * is pulled in, so a move by the target's change left a turn ~5% short); 0: it moves by the target's change (U2: exact,
+ * measured; its pivot field is not exactly the centre). target_late: the smoothing runs before the target is made
+ * again from the turned direction, so last frame's target turns with it (U3). */
+static const SpringFields u2_spring_fields={0x9d70,0x9d60,0x9d50,0x12a0,0,0}, u3_spring_fields={0x7680,0x7670,0x7650,0xfd0,1,1};
+/* The target's distance from the pivot over the target function's offset a (U3 pulls the target in toward the pivot in
+ * front of walls after its target function: k 0.31-0.95 in the ch2 alley; U2 1), from last frame's target and pivot,
+ * when they line up with a (else 0: no move this frame). */
+static float spring_pull(const unsigned char *camera, const SpringFields *g, const float *a) {
+    const float *t=(const float *)(camera+g->target), *p=(const float *)(camera+g->pivot);
+    const float dx=t[0]-p[0], dz=t[2]-p[2];
+    const float la=sqrtf(a[0]*a[0]+a[2]*a[2]), ld=sqrtf(dx*dx+dz*dz);
+    if (!(la>0.05f) || !isfinite(ld)) return 0.0f;
+    const float cross=fabsf(dx*a[2]-dz*a[0])/la, dot=dx*a[0]+dz*a[2];
+    if (dot<=0.0f || cross>0.05f*la+0.02f) return 0.0f;
+    const float k=ld/la;
+    return k<1.2f ? k : 0.0f;
+}
+/* After the mouse turned dir from dir_before (and the curve position from position_before): the smoothed position and
+ * its velocity turn about the pivot by the turn (as the target does; a radial lag, the spring following a wall pull,
+ * stays radial), and move by the rest of the target's change (the curve position: height and distance). */
+static void spring_follow(SpringMove *m, unsigned char *camera, const SpringFields *g,
+                          int (*offset)(unsigned char *, const float *, float, float *), const float *dir_before,
+                          const float *dir, float position_before, float position) {
     float a[3], b[3];
     if (!offset(camera,dir_before,position_before,a) || !offset(camera,dir,position,b)) return;
-    float *p=(float *)(camera+pos);
-    if (!isfinite(p[0]) || !isfinite(p[1]) || !isfinite(p[2])) return;
+    const float k=g->rotate ? spring_pull(camera,g,a) : 1.0f;
+    if (!(k>0.0f)) return;
+    float *p=(float *)(camera+g->pos), *v=(float *)(camera+g->vel);
+    const float *c=(const float *)(camera+g->pivot);
+    for (unsigned i=0;i<3;++i) if (!isfinite(p[i]) || !isfinite(v[i]) || !isfinite(c[i])) return;
+    const float angle=wrap_angle(atan2f(dir[0],dir[2])-atan2f(dir_before[0],dir_before[2]));
+    float r[3]={p[0]-c[0],0.0f,p[2]-c[2]}, ra[3]={a[0],0.0f,a[2]};
+    if (r[0]*r[0]+r[2]*r[2]>400.0f) return;
+    rotate_xz(r,angle);
+    rotate_xz(ra,angle);
+    float next[3]={c[0]+r[0]+(b[0]-ra[0])*k,p[1]+(b[1]-a[1])*k,c[2]+r[2]+(b[2]-ra[2])*k};
+    if (!g->rotate) for (unsigned i=0;i<3;++i) next[i]=p[i]+b[i]-a[i];
     float move[3];
-    for (unsigned i=0;i<3;++i) move[i]=b[i]-a[i];
-    if (move[0]*move[0]+move[1]*move[1]+move[2]*move[2]>400.0f) return;
-    for (unsigned i=0;i<3;++i) p[i]+=move[i];
+    for (unsigned i=0;i<3;++i) move[i]=next[i]-p[i];
+    if (!isfinite(move[0]) || !isfinite(move[1]) || !isfinite(move[2]) || move[0]*move[0]+move[1]*move[1]+move[2]*move[2]>400.0f)
+        return;
+    memcpy(p,next,sizeof(next));
+    if (g->rotate) rotate_xz(v,angle);
+    if (g->target_late) {
+        float *t=(float *)(camera+g->target);
+        float rt[3]={t[0]-c[0],0.0f,t[2]-c[2]};
+        rotate_xz(rt,angle);
+        t[0]=c[0]+rt[0]+(b[0]-ra[0])*k;
+        t[1]+=(b[1]-a[1])*k;
+        t[2]=c[2]+rt[2]+(b[2]-ra[2])*k;
+    }
+    if (trace_file) {
+        pthread_mutex_lock(&trace_lock);
+        fprintf(trace_file,"%.4f spr %p %.4f %.4f %.4f | turn %.3f k %.3f\n",trace_seconds(),(const void *)camera,move[0],move[1],
+                move[2],angle*57.29578f,k);
+        pthread_mutex_unlock(&trace_lock);
+    }
     m->camera=camera;
     memcpy(m->move,move,sizeof(move));
     m->before=atan2f(dir_before[0],dir_before[2]);
@@ -757,7 +820,8 @@ static void u3_camera_input(unsigned char *camera, float *look, uint64_t *regs) 
         }
     }
     if (spring)
-        spring_follow(&u3_spring_last,camera,0x7680,u3_target_offset,dir_before,look,position_before,*(const float *)(camera+0x7874));
+        /* (turns only: with the curve position too the shown pitch went 3-19% past and back, measured) */
+        spring_follow(&u3_spring_last,camera,&u3_spring_fields,u3_target_offset,dir_before,look,position_before,position_before);
 }
 
 /* ---- Uncharted 2 -------------------------------------------------------------------------------- */
@@ -808,7 +872,7 @@ static void u2_camera_input(unsigned char *camera, float *look, uint64_t *regs) 
         }
     }
     if (spring)
-        spring_follow(&u2_spring_last,camera,0x9d70,u2_target_offset,dir_before,look,position_before,*(const float *)(camera+0x9e60));
+        spring_follow(&u2_spring_last,camera,&u2_spring_fields,u2_target_offset,dir_before,look,position_before,*(const float *)(camera+0x9e60));
 }
 
 /* ---- aim and cover cameras, Uncharted 2 and 3 (Bilal) -------------------------------------------- */
@@ -999,12 +1063,6 @@ static void u1_steer_notes(unsigned char *camera) {
 KNOB(u1_spring_kept,"BB_MOUSELOOK_U1_SPRING",0)
 typedef ABI void *(*U1Curve)(float *out, void *camera, float arc);
 typedef ABI float (*U1Height)(void *camera, float arc);
-static void rotate_xz(float *v, float angle) {
-    const float c=cosf(angle), s=sinf(angle);
-    const float x=v[0], z=v[2];
-    v[0]=x*c+z*s;
-    v[2]=z*c-x*s;
-}
 static int u1_spring_usable(const unsigned char *camera) {
     const float *f=(const float *)camera;
     for (unsigned i=0;i<3;++i)
