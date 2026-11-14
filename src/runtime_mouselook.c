@@ -224,6 +224,7 @@ typedef struct {
     CodeRef invert, frame_time, clock;                    /* invert base (+0x4818 ..), float, int* */
     uint64_t read_x, read_x_calls[2], after_step;         /* steering patch sites */
     unsigned char read_x_code[19];
+    uint64_t curve, height;   /* the follow camera's arc curve (vtable + 0x130) and look-at height (+ 0x128) */
 } U1Code;
 typedef struct {
     const char *version;
@@ -244,11 +245,11 @@ static const U1Code u1_codes[]={
     {"1.02",0xaff80,0xaac90,0xaa7b0,0xa4670,0x276a10,0x2a9690,
      {0xb1b60,{0x48,0x8d,0x05}},{0xb0182,{0x4c,0x8d,0x35}},{0xb022e,{0x48,0x8d,0x05}},
      0xb1b60,{0xb0219,0xb08e5},0xb0204,
-     {0x48,0x8d,0x05,0xa1,0x66,0x8a,0x00,0x83,0xb8,0x18,0x48,0x00,0x00,0x00,0xc5,0xfa,0x10,0x47,0x08}},
+     {0x48,0x8d,0x05,0xa1,0x66,0x8a,0x00,0x83,0xb8,0x18,0x48,0x00,0x00,0x00,0xc5,0xfa,0x10,0x47,0x08},0xaa500,0xaa0e0},
     {"1.00",0xafe90,0xaaba0,0xaa6c0,0xa4590,0x2764c0,0x2a90a0,
      {0xb1a70,{0x48,0x8d,0x05}},{0xb0092,{0x4c,0x8d,0x35}},{0xb013e,{0x48,0x8d,0x05}},
      0xb1a70,{0xb0129,0xb07f5},0xb0114,
-     {0x48,0x8d,0x05,0x11,0x27,0x8e,0x00,0x83,0xb8,0x18,0x48,0x00,0x00,0x00,0xc5,0xfa,0x10,0x47,0x08}},
+     {0x48,0x8d,0x05,0x11,0x27,0x8e,0x00,0x83,0xb8,0x18,0x48,0x00,0x00,0x00,0xc5,0xfa,0x10,0x47,0x08},0xaa410,0xa9ff0},
 };
 /* Uncharted 2 and 3 1.00 are compiled differently from 1.02: located by the camera fields each function
  * uses, its calls and its callers (the struct offsets are the same in both versions). */
@@ -391,21 +392,28 @@ static float wrap_angle(float a) {
 /* (Bilal) One mouse turn per frame for every camera whose input runs in that frame: while the games blend
  * from one follow camera to another (near walls, narrow spots, a new camera setting with another field of
  * view) the input function runs for each camera of the blend, and the stick turns all of them. A camera
- * seen again starts a new frame; the others of the frame get the same turn. */
+ * seen again starts a new frame; the others of the frame get the same turn. The game's clock tells the frames
+ * apart too (frame: its value at this call, -1 unknown): a camera that replaces another (no blend) runs first in
+ * the next frame, and it was taken for a second camera of the last frame - it got that frame's turn again (a turn
+ * shown twice) and took no mouse, so the pad read saw a read without a hook call and gave the mouse to the stick for
+ * 4 reads (measured in U3 ch2: 22 of 900 counts of a sweep turned at the stick's slow curve). */
 typedef struct {
     const void *cameras[4];
     unsigned count;
     float dx, dy;
     int took;
-    uint64_t at; /* ms of the frame's take */
+    uint64_t at;     /* ms of the frame's take */
+    int64_t frame;   /* the game's clock at the frame's take (-1: unknown) */
 } FrameTurn;
 static pthread_mutex_t frame_lock=PTHREAD_MUTEX_INITIALIZER;
-static int frame_take(FrameTurn *t, const void *camera, float *dx, float *dy, char *mode) {
+static volatile int dump_armed; /* BB_MOUSE_DUMP: a mouse turn was taken (camera_dump) */
+static int frame_take(FrameTurn *t, const void *camera, int64_t frame, float *dx, float *dy, char *mode) {
     pthread_mutex_lock(&frame_lock);
     const uint64_t now=now_ms();
     int seen=0;
     for (unsigned i=0;i<t->count;++i) seen|=t->cameras[i]==camera;
-    if (share_enabled() && !seen && t->count>0 && t->count<4 && now-t->at<100) {
+    const int same_frame=frame<0 || t->frame<0 || frame==t->frame;
+    if (share_enabled() && !seen && same_frame && t->count>0 && t->count<4 && now-t->at<100) {
         t->cameras[t->count++]=camera;
         *dx=t->dx; *dy=t->dy; *mode='s';
         const int took=t->took;
@@ -418,7 +426,9 @@ static int frame_take(FrameTurn *t, const void *camera, float *dx, float *dy, ch
     t->cameras[0]=camera;
     t->count=1;
     t->at=now;
+    t->frame=frame;
     *mode=!t->took ? 'p' : (*dx!=0.0f || *dy!=0.0f) ? 'd' : '-';
+    if (*mode=='d') dump_armed=1;
     const int took=t->took;
     pthread_mutex_unlock(&frame_lock);
     return took;
@@ -576,13 +586,19 @@ static void pitch_dir(float *dir, float dy, float per_count, float lo, float hi)
  * as the 7th argument instead of from a global. */
 typedef ABI float (*U3PitchStep)(void *limits, float pitch, float delta);
 static FrameTurn u3_frame, u2_frame;
+static const unsigned char *u3_clock_last;
 static const unsigned char *u3_clock_struct(const uint64_t *regs) {
     if (u3g.clock_base) return u3g.clock_base;
-    static const unsigned char *last;
     const unsigned char *p=(const unsigned char *)(uintptr_t)regs[26]; /* [rsp + 8] at the entry: regs[25] is the return address */
-    if (p && (uintptr_t)p>0x10000) last=p;
-    return last;
+    if (p && (uintptr_t)p>0x10000) u3_clock_last=p;
+    return u3_clock_last;
 }
+/* The games' clocks (300 per second, read once per frame: it advances every frame up to 300 FPS) for FrameTurn. */
+static int64_t u3_clock_ticks(void) {
+    const unsigned char *c=u3g.clock_base ? u3g.clock_base : u3_clock_last;
+    return c ? *(const int *)(c+0x194) : -1;
+}
+static int64_t u2_clock_ticks(void) { return u2g.clock_base ? *(const int *)(u2g.clock_base+0x184) : -1; }
 static const int *u3_invert_flags(const unsigned char *camera) {
     const unsigned char *options=*u3g.options;
     const int player=*(const int *)(camera+0xe4);
@@ -592,9 +608,23 @@ static const int *u3_invert_flags(const unsigned char *camera) {
     flags[1]=*(const int *)(options+player*4+0x4c58);
     return flags;
 }
+/* BB_MOUSE_DUMP=<file> (diagnosis): the follow camera object at each input call (first 4000 calls after the first
+ * mouse movement): records of double time, uint64 camera, uint32 size, then the bytes. */
+static void camera_dump(const unsigned char *camera, unsigned size) {
+    static FILE *f;
+    static int state; /* 0 unchecked, 1 on, 2 off */
+    static unsigned calls;
+    if (state==0) { const char *e=getenv("BB_MOUSE_DUMP"); f=e && *e ? fopen(e,"wb") : NULL; state=f ? 1 : 2; }
+    if (state!=1 || !camera || !dump_armed) return;
+    if (++calls>4000) { fclose(f); state=2; return; }
+    const double t=trace_seconds();
+    const uint64_t c=(uint64_t)(uintptr_t)camera;
+    fwrite(&t,8,1,f); fwrite(&c,8,1,f); fwrite(&size,4,1,f); fwrite(camera,1,size,f);
+}
 static void u3_camera_input(unsigned char *camera, float *look, uint64_t *regs) {
     void *stick=(void *)(uintptr_t)regs[5];
     if (look_debug()) stick_debug("U3",look,stick);
+    camera_dump(camera,0x7a00);
     if (!camera) return;
     const unsigned char *clock=u3_clock_struct(regs);
     const float frame_time=clock ? *(const float *)(clock+0x19c) : 1.0f/60.0f;
@@ -604,7 +634,7 @@ static void u3_camera_input(unsigned char *camera, float *look, uint64_t *regs) 
     static LookCheck check={.name="U3 follow",.loose=1};
     const int ready=!look || look_ready_check(&check,camera,atan2f(look[0],look[2]),now_ms());
     int took=0;
-    if (ready) took=frame_take(&u3_frame,camera,&dx,&dy,&mode);
+    if (ready) took=frame_take(&u3_frame,camera,u3_clock_ticks(),&dx,&dy,&mode);
     else { look_camera_ms=now_ms(); mode='f'; }
     const float *f=(const float *)camera;
     if (mode!='s') steer_update(&u3_steer,took ? dx : 0.0f,look_scale(),frame_time,f[0x7578/4]*f[0x7604/4]*0.017453292f);
@@ -638,6 +668,7 @@ typedef ABI float (*U2PitchStep)(void *camera, float delta);
 static void u2_camera_input(unsigned char *camera, float *look, uint64_t *regs) {
     void *stick=(void *)(uintptr_t)regs[5];
     if (look_debug()) stick_debug("U2",look,stick);
+    camera_dump(camera,0xa100);
     if (!camera) return;
     float dx=0, dy=0;
     char mode='-';
@@ -645,7 +676,7 @@ static void u2_camera_input(unsigned char *camera, float *look, uint64_t *regs) 
     static LookCheck check={.name="U2 follow",.loose=1};
     const int ready=!look || look_ready_check(&check,camera,atan2f(look[0],look[2]),now_ms());
     int took=0;
-    if (ready) took=frame_take(&u2_frame,camera,&dx,&dy,&mode);
+    if (ready) took=frame_take(&u2_frame,camera,u2_clock_ticks(),&dx,&dy,&mode);
     else { look_camera_ms=now_ms(); mode='f'; }
     const float *tune=*(const float *const *)(camera+0x8d00);
     if (mode!='s' && tune) {
@@ -753,7 +784,7 @@ static void u2_aim_camera_input(unsigned char *camera) {
 }
 /* A cover camera: flat direction dir (x, 0, z, 0) and pitch in degrees inside lo..hi; follow-camera input
  * (not while aiming), the follow camera's invert options. */
-static void cover_input(const char *hook, FrameTurn *frame, LookCheck *s, int enabled, unsigned char *camera, float *dir,
+static void cover_input(const char *hook, FrameTurn *frame, int64_t ticks, LookCheck *s, int enabled, unsigned char *camera, float *dir,
                         float *pitch, const int *flags, float lo, float hi) {
     look_camera_ms=now_ms();   /* (a cover camera runs: not a mounted gun, see aim_active; also on its early returns) */
     const float heading=dir_heading(dir), pitch_in=*pitch;
@@ -771,7 +802,7 @@ static void cover_input(const char *hook, FrameTurn *frame, LookCheck *s, int en
     float dx=0, dy=0;
     char mode='f';
     const int ready=look_ready(s,camera,atan2f(dir[0],dir[2]),now_ms());
-    const int took=ready && frame_take(frame,camera,&dx,&dy,&mode);
+    const int took=ready && frame_take(frame,camera,ticks,&dx,&dy,&mode);
     mouse_trace(hook,camera,1,heading,pitch_in,dx,dy,mode);
     if (!took || (dx==0.0f && dy==0.0f)) return;
     s->taken[0]+=dx;
@@ -789,7 +820,7 @@ static void cover_input(const char *hook, FrameTurn *frame, LookCheck *s, int en
 static void u3_cover_camera_input(unsigned char *camera) {
     if (!camera) return;
     const float lo=-*(const float *)(camera+0x21c), hi=*(const float *)(camera+0x218);
-    cover_input("u3c",&u3_frame,&u3_cover_look,u3_cover_on(),camera,(float *)(camera+0x2f0),(float *)(camera+0x2e0),
+    cover_input("u3c",&u3_frame,u3_clock_ticks(),&u3_cover_look,u3_cover_on(),camera,(float *)(camera+0x2f0),(float *)(camera+0x2e0),
                 u3_invert_flags(camera),isfinite(lo) && lo<0.0f && lo>-90.0f ? lo : -60.0f,
                 isfinite(hi) && hi>0.0f && hi<90.0f ? hi : 60.0f);
 }
@@ -798,7 +829,7 @@ static void u2_cover_camera_input(unsigned char *camera) {
     const float *tune=*(const float *const *)(camera+0x1290);
     if (!tune) return;
     const float lo=-tune[0xc/4], hi=tune[0x8/4];
-    cover_input("u2c",&u2_frame,&u2_cover_look,u2_cover_on(),camera,(float *)(camera+0x1c0),(float *)(camera+0x1b0),
+    cover_input("u2c",&u2_frame,u2_clock_ticks(),&u2_cover_look,u2_cover_on(),camera,(float *)(camera+0x1c0),(float *)(camera+0x1b0),
                 u2g.invert,isfinite(lo) && lo<0.0f && lo>-90.0f ? lo : -60.0f,
                 isfinite(hi) && hi>0.0f && hi<90.0f ? hi : 60.0f);
 }
@@ -887,10 +918,15 @@ static void u1_spring_yaw(unsigned char *camera, float angle) {
     rotate_xz(vel,angle);
 }
 /* The arc's curve point (o.x horizontal, o.y height), the game's own function (the arc step calls it too). */
-static int u1_curve(unsigned char *camera, float arc, float *out) {
+/* The follow camera's own function in a vtable slot, or 0 (another camera class: nothing is called). */
+static uintptr_t u1_follow_fn(const unsigned char *camera, unsigned slot, uint64_t expected) {
     const uintptr_t *vt=*(const uintptr_t *const *)camera;
-    const uintptr_t fn=vt ? vt[0x130/8] : 0;
-    if (fn<(uintptr_t)image || fn>=(uintptr_t)image+image_size) return 0;
+    const uintptr_t fn=vt ? vt[slot/8] : 0;
+    return expected && fn==(uintptr_t)(image+expected) ? fn : 0;
+}
+static int u1_curve(unsigned char *camera, float arc, float *out) {
+    const uintptr_t fn=u1_follow_fn(camera,0x130,u1->curve);
+    if (!fn) return 0;
     _Alignas(16) float o[4];
     ((U1Curve)fn)(o,camera,arc);
     out[0]=o[0];
@@ -902,16 +938,15 @@ static void u1_spring_arc(unsigned char *camera, const float *dir, float arc_bef
     float a[2], b[2];
     if (!u1_curve(camera,arc_before,a) || !u1_curve(camera,arc_after,b)) return;
     float *f=(float *)camera;
-    const float distance=f[0x12b4/4];
-    if (!isfinite(distance) || distance<=0.0f || distance>4.0f) return;
+    const float distance=f[0x12b4/4];   /* a scale of the curve (1 = the setting's distance; walls pull it in) */
+    if (!isfinite(distance) || distance<=0.0f || distance>20.0f) return;
     f[0x1250/4]+=dir[0]*(b[0]-a[0])*distance;
     f[0x1250/4+1]+=(b[1]-a[1])*distance;
     f[0x1250/4+2]+=dir[2]*(b[0]-a[0])*distance;
     /* The look-at height over the pivot (+ 0x12e0, velocity + 0x12e4) follows the arc's height (vtable + 0x128,
      * a plain lerp of + 0x1278 / + 0x1290 / + 0x12a4 by the arc) through a spring of tune[0x74] rad/s too. */
-    const uintptr_t *vt=*(const uintptr_t *const *)camera;
-    const uintptr_t fn=vt ? vt[0x128/8] : 0;
-    if (fn<(uintptr_t)image || fn>=(uintptr_t)image+image_size || !isfinite(f[0x12e0/4])) return;
+    const uintptr_t fn=u1_follow_fn(camera,0x128,u1->height);
+    if (!fn || !isfinite(f[0x12e0/4])) return;
     const float h0=((U1Height)fn)(camera,arc_before), h1=((U1Height)fn)(camera,arc_after);
     if (isfinite(h0) && isfinite(h1) && fabsf(h1-h0)<4.0f) f[0x12e0/4]+=h1-h0;
 }
@@ -1043,7 +1078,14 @@ static void u1_follow_camera_input(unsigned char *camera, unsigned char *params)
     const float per_count=look_scale();
     const float yaw_full=tune[0x5c/4]**(const float *)(camera+0x13d0)*0.017453292f;
     const float frame_time=*u1g.frame_time;
-    if (!look_ready_check(&u1_follow,camera,atan2f(dir[0],dir[2]),now_ms())) {
+    /* A turn the game put back (LookCheck): its spring turn goes back too, or the view would show the turn and then
+     * drift back with the spring while the direction already is where it was. */
+    const unsigned dropped=u1_follow.dropped;
+    const int checked=u1_follow.camera==camera;
+    const float put_back=wrap_angle(u1_follow.before-u1_follow.after);
+    const int ready=look_ready_check(&u1_follow,camera,atan2f(dir[0],dir[2]),now_ms());
+    if (checked && u1_follow.dropped!=dropped) u1_spring_yaw(camera,put_back);
+    if (!ready) {
         steer_update(&u1_steer,0.0f,per_count,frame_time,yaw_full);
         mouse_trace("u1f",camera,1,heading,arc,0.0f,0.0f,'f');
         return;
@@ -1150,7 +1192,7 @@ static void u1_rail_look_input(unsigned char *camera, unsigned char *look) {
     }
     float dx=0, dy=0;
     char mode='-';
-    const int took=frame_take(&u1_rail_frame,camera,&dx,&dy,&mode);
+    const int took=frame_take(&u1_rail_frame,camera,u1_frame(),&dx,&dy,&mode);
     mouse_trace("u1r",camera,1,heading,pitch_in,dx,dy,mode);
     if (!took || (dx==0.0f && dy==0.0f)) return;
     game_invert(u1g.rail_invert,&dx,&dy);
