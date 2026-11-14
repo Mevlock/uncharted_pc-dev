@@ -416,17 +416,21 @@ typedef struct {
     float period;    /* us between takes, smoothed (the frame time) */
 } FrameTurn;
 static pthread_mutex_t frame_lock=PTHREAD_MUTEX_INITIALIZER;
+#ifdef BB_MOUSE_DUMP_BUILD
 static volatile int dump_armed; /* BB_MOUSE_DUMP: a mouse turn was taken (camera_dump) */
+#endif
 static int frame_take(FrameTurn *t, const void *camera, int64_t frame, float *dx, float *dy, char *mode) {
     pthread_mutex_lock(&frame_lock);
     const uint64_t now=now_ms();
     int seen=0;
     for (unsigned i=0;i<t->count;++i) seen|=t->cameras[i]==camera;
-    /* (the cameras of one frame run back to back: a call half a frame after the take is the next frame, also where the
-     * clock is not known or does not advance per frame, U3 1.00) */
+    /* Without the game's clock (U3 1.00, U1 without its counter): the cameras of one frame run back to back, so a call
+     * half a frame after the take is the next frame. The frame time is learned only from takes that are surely a new
+     * frame (a camera seen again, or the clock moved on), never from a split. */
     const uint64_t us=now_us();
     const float since=(float)(us-t->at_us);
-    const int same_frame=(frame<0 || t->frame<0 || frame==t->frame) && since<0.5f*(t->period>0.0f ? t->period : 8000.0f);
+    const int clocked=frame>=0 && t->frame>=0;
+    const int same_frame=clocked ? frame==t->frame : since<0.5f*(t->period>0.0f ? t->period : 8000.0f);
     if (share_enabled() && !seen && same_frame && t->count>0 && t->count<4 && now-t->at<100) {
         t->cameras[t->count++]=camera;
         *dx=t->dx; *dy=t->dy; *mode='s';
@@ -441,10 +445,13 @@ static int frame_take(FrameTurn *t, const void *camera, int64_t frame, float *dx
     t->count=1;
     t->at=now;
     t->frame=frame;
-    if (t->at_us && since>0.0f && since<100000.0f) t->period=t->period>0.0f ? t->period+(since-t->period)*0.1f : since;
+    const int new_frame=seen || (clocked && frame!=t->frame);
+    if (new_frame && t->at_us && since>0.0f && since<100000.0f) t->period=t->period>0.0f ? t->period+(since-t->period)*0.1f : since;
     t->at_us=us;
     *mode=!t->took ? 'p' : (*dx!=0.0f || *dy!=0.0f) ? 'd' : '-';
+#ifdef BB_MOUSE_DUMP_BUILD
     if (*mode=='d') dump_armed=1;
+#endif
     const int took=t->took;
     pthread_mutex_unlock(&frame_lock);
     return took;
@@ -610,10 +617,20 @@ typedef ABI void *(*U2CurveFn)(float *out, void *camera, float position);
 typedef ABI void *(*U3TargetFn)(float *out, void *camera, const float *pivot, const float *dir, float position, float scale);
 typedef struct {
     const unsigned char *camera;
-    float move[3];       /* the last move given (world units) */
+    float move[3];       /* the turn's part of the last move given (world units) */
     float before, after; /* the direction's heading (radians) before and after that turn */
+    uint64_t at_us;      /* when */
+    int64_t frame;       /* the game's clock then (-1: unknown) */
 } SpringMove;
-static SpringMove u2_spring_last, u3_spring_last;
+static SpringMove u2_spring_last[4], u3_spring_last[4];   /* one per camera (the cameras of a blend) */
+static SpringMove *spring_slot(SpringMove *table, const unsigned char *camera, int create) {
+    SpringMove *oldest=&table[0];
+    for (unsigned i=0;i<4;++i) {
+        if (table[i].camera==camera) return &table[i];
+        if (table[i].at_us<oldest->at_us) oldest=&table[i];
+    }
+    return create ? oldest : NULL;
+}
 /* The game's function in a vtable slot when it is the follow camera's own (expected: image offset), else 0. */
 static uintptr_t follow_fn(const unsigned char *camera, unsigned slot, uint64_t expected) {
     const uintptr_t *vt=*(const uintptr_t *const *)camera;
@@ -655,9 +672,13 @@ static void follow_slot_trace(const char *game, const unsigned char *camera, con
     pthread_mutex_unlock(&trace_lock);
 }
 /* Before the mouse turns this camera: the part of the last move whose turn the game took back goes back. */
-static void spring_settle(SpringMove *m, unsigned char *camera, unsigned pos, const float *dir) {
-    if (m->camera!=camera) { m->camera=NULL; return; }
+static void spring_settle(SpringMove *table, unsigned char *camera, unsigned pos, const float *dir, int64_t frame) {
+    SpringMove *m=spring_slot(table,camera,0);
+    if (!m) return;
     m->camera=NULL;
+    /* only at this camera's next frame (an aim turn, a load or a camera made anew in between: nothing to compare) */
+    const uint64_t age=now_us()-m->at_us;
+    if (age>60000 || (frame>=0 && m->frame>=0 && frame==m->frame)) return;
     const float turn=wrap_angle(m->after-m->before);
     if (fabsf(turn)<1e-5f) return;
     float kept=wrap_angle(atan2f(dir[0],dir[2])-m->before)/turn;
@@ -690,9 +711,9 @@ static float spring_pull(const unsigned char *camera, const SpringFields *g, con
 /* After the mouse turned dir from dir_before (and the curve position from position_before): the smoothed position and
  * its velocity turn about the pivot by the turn (as the target does; a radial lag, the spring following a wall pull,
  * stays radial), and move by the rest of the target's change (the curve position: height and distance). */
-static void spring_follow(SpringMove *m, unsigned char *camera, const SpringFields *g,
+static void spring_follow(SpringMove *table, unsigned char *camera, const SpringFields *g,
                           int (*offset)(unsigned char *, const float *, float, float *), const float *dir_before,
-                          const float *dir, float position_before, float position) {
+                          const float *dir, float position_before, float position, int64_t frame) {
     float a[3], b[3];
     if (!offset(camera,dir_before,position_before,a) || !offset(camera,dir,position,b)) return;
     const float k=g->rotate ? spring_pull(camera,g,a) : 1.0f;
@@ -709,6 +730,7 @@ static void spring_follow(SpringMove *m, unsigned char *camera, const SpringFiel
     if (!g->rotate) for (unsigned i=0;i<3;++i) next[i]=p[i]+b[i]-a[i];
     float move[3];
     for (unsigned i=0;i<3;++i) move[i]=next[i]-p[i];
+    const float p0[3]={p[0],p[1],p[2]};
     if (!isfinite(move[0]) || !isfinite(move[1]) || !isfinite(move[2]) || move[0]*move[0]+move[1]*move[1]+move[2]*move[2]>400.0f)
         return;
     memcpy(p,next,sizeof(next));
@@ -727,10 +749,15 @@ static void spring_follow(SpringMove *m, unsigned char *camera, const SpringFiel
                 move[2],angle*57.29578f,k);
         pthread_mutex_unlock(&trace_lock);
     }
+    SpringMove *m=spring_slot(table,camera,1);
     m->camera=camera;
-    memcpy(m->move,move,sizeof(move));
+    /* the turn's part (the curve position's part is not checked: the settle looks at the heading only) */
+    if (g->rotate) { m->move[0]=c[0]+r[0]-p0[0]; m->move[1]=0.0f; m->move[2]=c[2]+r[2]-p0[2]; }
+    else { m->move[0]=ra[0]-a[0]; m->move[1]=0.0f; m->move[2]=ra[2]-a[2]; }
     m->before=atan2f(dir_before[0],dir_before[2]);
     m->after=atan2f(dir[0],dir[2]);
+    m->at_us=now_us();
+    m->frame=frame;
 }
 
 /* ---- Uncharted 3 -------------------------------------------------------------------------------- */
@@ -752,8 +779,9 @@ static const unsigned char *u3_clock_struct(const uint64_t *regs) {
 }
 /* The games' clocks (300 per second, read once per frame: it advances every frame up to 300 FPS) for FrameTurn. */
 static int64_t u3_clock_ticks(void) {
-    const unsigned char *c=u3g.clock_base ? u3g.clock_base : u3_clock_last;
-    return c ? *(const int *)(c+0x194) : -1;
+    /* (1.00: the clock struct is an argument of the follow input, and the value there did not advance per frame; the
+     * cover hook has no such argument: no clock, FrameTurn's time rule) */
+    return u3g.clock_base ? *(const int *)(u3g.clock_base+0x194) : -1;
 }
 static int64_t u2_clock_ticks(void) { return u2g.clock_base ? *(const int *)(u2g.clock_base+0x184) : -1; }
 static const int *u3_invert_flags(const unsigned char *camera) {
@@ -765,6 +793,8 @@ static const int *u3_invert_flags(const unsigned char *camera) {
     flags[1]=*(const int *)(options+player*4+0x4c58);
     return flags;
 }
+/* Diagnosis builds only (-DBB_MOUSE_DUMP_BUILD): */
+#ifdef BB_MOUSE_DUMP_BUILD
 /* BB_MOUSE_DUMP=<file> (diagnosis): the follow camera object at each input call (first 4000 calls after the first
  * mouse movement): records of double time, uint64 camera, uint32 size, then the bytes. */
 static void camera_dump(const unsigned char *camera, unsigned size) {
@@ -778,6 +808,9 @@ static void camera_dump(const unsigned char *camera, unsigned size) {
     const uint64_t c=(uint64_t)(uintptr_t)camera;
     fwrite(&t,8,1,f); fwrite(&c,8,1,f); fwrite(&size,4,1,f); fwrite(camera,1,size,f);
 }
+#else
+#define camera_dump(camera,size) ((void)0)
+#endif
 static void u3_camera_input(unsigned char *camera, float *look, uint64_t *regs) {
     void *stick=(void *)(uintptr_t)regs[5];
     if (look_debug()) stick_debug("U3",look,stick);
@@ -803,7 +836,7 @@ static void u3_camera_input(unsigned char *camera, float *look, uint64_t *regs) 
     mouse_steering=steering_now(&u3_steer);
     if (steered) regs[5]=(uint64_t)(uintptr_t)steered;
     const int spring=u3_spring_fix() && look==(float *)(camera+0x78c0);
-    if (spring) spring_settle(&u3_spring_last,camera,0x7680,look);
+    if (spring) spring_settle(u3_spring_last,camera,0x7680,look,u3_clock_ticks());
     if (!took || (dx==0.0f && dy==0.0f) || !look) return;
     const float dir_before[3]={look[0],look[1],look[2]}, position_before=*(const float *)(camera+0x7874);
     game_invert(u3_invert_flags(camera),&dx,&dy);
@@ -821,7 +854,8 @@ static void u3_camera_input(unsigned char *camera, float *look, uint64_t *regs) 
     }
     if (spring)
         /* (turns only: with the curve position too the shown pitch went 3-19% past and back, measured) */
-        spring_follow(&u3_spring_last,camera,&u3_spring_fields,u3_target_offset,dir_before,look,position_before,position_before);
+        spring_follow(u3_spring_last,camera,&u3_spring_fields,u3_target_offset,dir_before,look,position_before,position_before,
+                      u3_clock_ticks());
 }
 
 /* ---- Uncharted 2 -------------------------------------------------------------------------------- */
@@ -855,7 +889,7 @@ static void u2_camera_input(unsigned char *camera, float *look, uint64_t *regs) 
     mouse_steering=steering_now(&u2_steer);
     if (steered) regs[5]=(uint64_t)(uintptr_t)steered;
     const int spring=u2_spring_fix() && look==(float *)(camera+0x9ec0);
-    if (spring) spring_settle(&u2_spring_last,camera,0x9d70,look);
+    if (spring) spring_settle(u2_spring_last,camera,0x9d70,look,u2_clock_ticks());
     if (!took || (dx==0.0f && dy==0.0f) || !look) return;
     const float dir_before[3]={look[0],look[1],look[2]}, position_before=*(const float *)(camera+0x9e60);
     game_invert(u2g.invert,&dx,&dy);
@@ -872,7 +906,8 @@ static void u2_camera_input(unsigned char *camera, float *look, uint64_t *regs) 
         }
     }
     if (spring)
-        spring_follow(&u2_spring_last,camera,&u2_spring_fields,u2_target_offset,dir_before,look,position_before,*(const float *)(camera+0x9e60));
+        spring_follow(u2_spring_last,camera,&u2_spring_fields,u2_target_offset,dir_before,look,position_before,
+                      *(const float *)(camera+0x9e60),u2_clock_ticks());
 }
 
 /* ---- aim and cover cameras, Uncharted 2 and 3 (Bilal) -------------------------------------------- */
