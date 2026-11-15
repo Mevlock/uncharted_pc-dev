@@ -347,6 +347,58 @@ static uint8_t *emit_u1_camera_guard(uint8_t *c, uint8_t *back, uint8_t base,
     return c; /* mirrored, non-cube unknown, or non-square camera: apply the usual multiplier */
 }
 
+/* U2 and U3 build their cameras like U1 (rendercamera.cpp, F = 0x250 in all their releases):
+ * the ordinary constructor, its inlined copies (the spot lights' shadow cameras: inverse aspect 1,
+ * zoom 1 / tan of half the cone) and the cube faces make right-handed bases, the reflection
+ * constructor mirrors all three vectors. So the same classification keeps their flashlights and
+ * other spot lights at the game's projection and still widens the reflections. Their 1.02 builds
+ * have only 6-9 KB of code padding (U2: 36 reads), too little for the U1 guard in every stub, so
+ * the classification is emitted once (emit_shared_camera_guard: the U1 guard on rax, which holds
+ * the camera, returning eax = 0 keep, 1 widen) and each stub calls it (emit_camera_guard_call). */
+static uint8_t *emit_shared_camera_guard(uint8_t *c, uint32_t field, uint32_t lo_bits, uint32_t hi_bits) {
+    /* The guard jumps to its keep label (after the widen return) on a kept camera: its address
+     * comes from the guard's length, which does not depend on the target. */
+    uint8_t trial[0x200];
+    const uint64_t length = (uint64_t)(emit_u1_camera_guard(trial, trial, 0, field, lo_bits, hi_bits) - trial);
+    uint8_t *keep = c + length + 6;
+    c = emit_u1_camera_guard(c, keep, 0, field, lo_bits, hi_bits);
+    const uint8_t tail[] = {0xb8, 1, 0, 0, 0, 0xc3, /* widen: mov eax,1; ret */
+                            0x31, 0xc0, 0xc3};     /* keep: xor eax,eax; ret */
+    memcpy(c, tail, sizeof(tail));
+    return c + sizeof(tail);
+}
+
+/* One stub's call of the shared check, after the original read: guest flags, rax and the 128-byte
+ * red zone are kept; a kept camera jumps back, a widened one falls through to the multiplier. */
+static uint8_t *emit_camera_guard_call(uint8_t *c, uint8_t *back, uint8_t base, const uint8_t *check) {
+    const uint8_t enter[] = {0x48, 0x8d, 0x64, 0x24, 0x80, /* lea rsp,[rsp-128] */
+                             0x9c, 0x50};                  /* pushfq; push rax */
+    memcpy(c, enter, sizeof(enter));
+    c += sizeof(enter);
+    if (base) { /* mov rax, base */
+        *c++ = base >= 8 ? 0x4c : 0x48;
+        *c++ = 0x89;
+        *c++ = (uint8_t)(0xc0 | ((base & 7) << 3));
+    }
+    *c++ = 0xe8; /* call check */
+    int32_t rel = (int32_t)(check - (c + 4));
+    memcpy(c, &rel, 4);
+    c += 4;
+    const uint8_t decide[] = {0x85, 0xc0, 0x58, /* test eax,eax; pop rax */
+                              0x75, 14};        /* jnz widen (over the 14-byte keep path) */
+    memcpy(c, decide, sizeof(decide));
+    c += sizeof(decide);
+    const uint8_t leave[] = {0x9d, 0x48, 0x8d, 0xa4, 0x24, 0x80, 0, 0, 0}; /* popfq; lea rsp,[rsp+128] */
+    memcpy(c, leave, sizeof(leave));
+    c += sizeof(leave);
+    *c++ = 0xe9; /* keep: jmp back */
+    rel = (int32_t)(back - (c + 4));
+    memcpy(c, &rel, 4);
+    c += 4;
+    memcpy(c, leave, sizeof(leave)); /* widen */
+    return c + sizeof(leave);
+}
+
 void runtime_patch_ultrawide(uint8_t *code, uint64_t size, uint64_t image_end) {
     const char *mode = getenv("BB_ULTRAWIDE");
     const int off = mode && mode[0] == '0' && mode[1] == 0;
@@ -461,11 +513,19 @@ void runtime_patch_ultrawide(uint8_t *code, uint64_t size, uint64_t image_end) {
     /* run.py sets the current executable again after each collection game switch. U1's
      * flashlight uses a square camera whose zoom is not 1: widening it clips the beam's
      * falloff into a hard circle. Preserve square positive-handed U1 cameras, while its
-     * reflected cameras still widen. U2/U3 retain their original cube-face check. */
+     * reflected cameras still widen. U2/U3 make the same check in one shared routine after
+     * their stubs (their 1.02 padding is too small for it in every stub). */
     const char *exe = getenv("BB_EXE");
     const int u1_guard = exe && strcmp(exe, "eboot.bin") == 0;
-    const uint64_t stride = screen_only ? (u1_guard ? 0x1c0 : 0x58) : 0x40;
-    if (cave + 0x20 + (uint64_t)ns * stride + 0x80 > size) {
+    const int shared_guard = screen_only && !u1_guard;
+    const uint64_t stride = screen_only ? (u1_guard ? 0x1c0 : 0x50) : 0x40;
+    uint64_t shared_size = 0;
+    if (shared_guard) {
+        uint8_t trial[0x200];
+        shared_size = (uint64_t)(emit_shared_camera_guard(trial, field, 0, 0) - trial);
+    }
+    const uint64_t shared_at = cave + 0x20 + (uint64_t)ns * stride;
+    if (shared_at + shared_size + 0x80 > size) {
         printf("Ultrawide: no room at the end of the game code, not applied\n");
         return;
     }
@@ -476,6 +536,16 @@ void runtime_patch_ultrawide(uint8_t *code, uint64_t size, uint64_t image_end) {
         const uint64_t used = (uint64_t)(emit_u1_camera_guard(trial, trial, 12, field, 0, 0) - trial);
         if (used + 10 + 13 > stride) {
             printf("Ultrawide: the U1 camera check (%llu bytes) does not fit its stub, not applied\n",
+                   (unsigned long long)used);
+            return;
+        }
+    }
+    if (shared_guard) {
+        /* Likewise the call of the shared check (r12 base: REX byte) with the original read, vmulss and jump. */
+        uint8_t trial[0x80];
+        const uint64_t used = (uint64_t)(emit_camera_guard_call(trial, trial, 12, trial) - trial);
+        if (used + 10 + 13 > stride) {
+            printf("Ultrawide: the camera check call (%llu bytes) does not fit its stub, not applied\n",
                    (unsigned long long)used);
             return;
         }
@@ -519,14 +589,16 @@ void runtime_patch_ultrawide(uint8_t *code, uint64_t size, uint64_t image_end) {
      * are both 1 within 0.5% (a 90 degree cube face) is left alone; every other camera is widened,
      * the screen's views and the reflections too: square reflection cameras (U3's pub mirror,
      * water) kept a 16:9 view while the widened screen sampled them, so the screen's ultrawide
-     * sides showed the reflection's clamped edge (bands, 2026-10-24). U1's handedness guard
-     * additionally preserves its non-90-degree flashlight without excluding reflected views.
-     * The check keeps the flags
+     * sides showed the reflection's clamped edge (bands, 2026-10-24). The handedness check
+     * (emit_u1_camera_guard; in each stub for U1, shared for U2/U3) additionally keeps the
+     * non-90-degree spot lights (flashlights: square, right-handed) without excluding the
+     * reflected views (mirrored). The check keeps the flags
      * (pushfq/popfq): some reads sit between a compare and its jump. */
     const float square_lo = 0.995f, square_hi = 1.005f;
     uint32_t lo_bits, hi_bits;
     memcpy(&lo_bits, &square_lo, 4);
     memcpy(&hi_bits, &square_hi, 4);
+    if (shared_guard) emit_shared_camera_guard(code + shared_at, field, lo_bits, hi_bits);
     for (int s = 0; s < ns; ++s) {
         if (s >= skip_first && s <= skip_last) continue;
         const uint64_t at = sites[s].at, stub = cave + 0x20 + (uint64_t)s * stride;
@@ -534,34 +606,10 @@ void runtime_patch_ultrawide(uint8_t *code, uint64_t size, uint64_t image_end) {
         uint8_t *c = code + stub;
         memcpy(c, code + at, len);
         c += len;
-        uint8_t *apply_jump[4] = {NULL, NULL, NULL, NULL};
-        if (screen_only && u1_guard) {
+        if (screen_only && u1_guard)
             c = emit_u1_camera_guard(c, code + at + len, base, field, lo_bits, hi_bits);
-        } else if (screen_only) {
-            *c++ = 0x9c; /* pushfq */
-            for (int b = 0; b < 4; ++b) {
-                /* cmp dword [base + F (+4 for the zoom)], imm32: below 0.995 (jb) or above 1.005
-                 * (ja) -> apply (positive floats order like their bits) */
-                const uint32_t disp = field + (b >= 2 ? 4u : 0u);
-                if (base >= 8) *c++ = 0x41;
-                *c++ = 0x81;
-                *c++ = (uint8_t)(0xb8 | (base & 7));
-                if ((base & 7) == 4) *c++ = 0x24; /* rsp/r12 base: SIB byte (US U2 reads via r12) */
-                memcpy(c, &disp, 4);
-                memcpy(c + 4, (b & 1) ? &hi_bits : &lo_bits, 4);
-                c += 8;
-                c[0] = (b & 1) ? 0x77 : 0x72;
-                apply_jump[b] = c + 1;
-                c += 2;
-            }
-            *c++ = 0x9d; /* a cube face: popfq; jmp back */
-            c[0] = 0xe9;
-            int32_t back = (int32_t)((int64_t)(at + len) - (int64_t)(c - code + 5));
-            memcpy(c + 1, &back, 4);
-            c += 5;
-            for (int b = 0; b < 4; ++b) *apply_jump[b] = (uint8_t)(c - (apply_jump[b] + 1));
-            *c++ = 0x9d; /* apply: popfq */
-        }
+        else if (shared_guard)
+            c = emit_camera_guard_call(c, code + at + len, base, code + shared_at);
         const float *constant =
             constants + ((uint32_t)sites[s].op.disp == field ? 0 : 2) + (sites[s].op.op == 0x5e ? 1 : 0);
         /* vmulss xmm(reg), xmm(reg), [rip + constant] */
