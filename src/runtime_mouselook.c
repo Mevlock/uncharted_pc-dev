@@ -1730,12 +1730,26 @@ static ABI float u1_stick_x_read(const float *input) {
  * rate(+0x270, ramping tune[0x1c]..tune[0x20] deg/s) * frame time once the frame counter passes camera +
  * 0x1e4, and lowers the pitch + 0x230 (degrees) by tune[0x30] * frame time * stickY, kept inside
  * -tune[0xc]..tune[8]. */
+/* Cover entry and exit blend the cover camera with the follow camera (U1 #10: the stick turns both; only the newest
+ * camera turned with the mouse, so the other one of the blend lagged for the blend's time). BB_MOUSELOOK_U1_COVER_SHARE=1
+ * (default): the cover camera's turn of a frame also goes to the follow camera blending under it (u1_frame_turn, as the
+ * follow camera already shares its own with older follow cameras), and a cover camera that is not the newest gets the
+ * follow camera's turn of the frame. 0: as before. */
+KNOB(u1_cover_share_on,"BB_MOUSELOOK_U1_COVER_SHARE",1)
 static void u1_cover_camera_input(unsigned char *camera, unsigned char *params) {
     if (!camera || !params || !camera[0x1f4]) return;
     float *dir=(float *)(camera+0x240);
     const float *tune=*(const float *const *)(camera+0x1300);
     const uint64_t now=now_ms();
     const float heading=dir_heading(dir), pitch_in=*(const float *)(camera+0x230);
+    if (u1_cover_enabled() && u1_cover_share_on() && !params[0x08] && tune && u1_frame_turn.frame==u1_frame() &&
+        u1_frame_turn.camera!=camera && u1_frame_turn.dx!=0.0f) {
+        /* an older cover camera of the blend: the newest camera's yaw turn of this frame */
+        const float horizontal=dir[0]*dir[0]+dir[2]*dir[2];
+        if (isfinite(horizontal) && horizontal>0.81f && horizontal<1.21f) rotate_look(dir,u1_frame_turn.dx,u1_frame_turn.per_count);
+        mouse_trace("u1c",camera,0,heading,pitch_in,u1_frame_turn.dx,0.0f,'s');
+        return;
+    }
     if (!u1_cover_enabled() || !params[0x08] || !tune) {
         mouse_trace("u1c",camera,params[0x08],heading,pitch_in,0.0f,0.0f,'o');
         return;
@@ -1763,6 +1777,13 @@ static void u1_cover_camera_input(unsigned char *camera, unsigned char *params) 
     }
     mouse_trace("u1c",camera,1,heading,pitch_in,dx,dy,'d');
     const float per_count=look_scale();
+    if (u1_cover_share_on()) {   /* (the follow camera blending under it gets this turn: u1_follow_camera_input, not newest) */
+        u1_frame_turn.frame=u1_frame();
+        u1_frame_turn.camera=camera;
+        u1_frame_turn.dx=dx;
+        u1_frame_turn.dy=dy;
+        u1_frame_turn.per_count=per_count;
+    }
     if (dx!=0.0f) {
         checked_turn(&u1_cover,camera,dir,dx,per_count);
         if (u1_cover_lag_on()) u1_cover_spring_yaw(camera,-dx*per_count);
