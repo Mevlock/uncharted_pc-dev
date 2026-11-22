@@ -1023,6 +1023,7 @@ static struct {
     int was_aiming;
     struct { const unsigned char *camera; unsigned press; } seen[8];
     unsigned aligned;
+    unsigned done_press;         /* the press whose first new aim camera is aligned */
 } u3_align;
 static void u3_hold_align(const unsigned char *camera, float *dir) {
     if (!u3_hold_fix() || !camera || !dir) return;
@@ -1050,9 +1051,14 @@ static void u3_hold_align(const unsigned char *camera, float *dir) {
     if (slot<0) return;
     u3_align.seen[slot].camera=camera;
     u3_align.seen[slot].press=u3_align.press;
-    const float err=wrap_angle(u3_align.heading-atan2f(dir[0],dir[2]));
+    /* the first new aim camera of the press starts on the press's heading; later ones continue from the heading the last
+     * aim camera of this press left (it has the mouse turns made since the press; the scripted ride showed a quick move
+     * at the press lost when a second instance was put back on the press's heading) */
+    const float to=u3_align.done_press==u3_align.press ? wrap_angle(u3_hold.aim_heading-3.14159265f) : u3_align.heading;
+    const float err=wrap_angle(to-atan2f(dir[0],dir[2]));
     if (fabsf(err)>0.6981f) return;
     rotate_xz(dir,err);
+    u3_align.done_press=u3_align.press;
     ++u3_align.aligned;
     if (look_debug()) { printf("Mouse look debug: U3 re-aim: new aim camera turned %.1f deg onto the held heading\n",err*57.29578f); fflush(stdout); }
     if (trace_file) {
