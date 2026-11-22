@@ -51,7 +51,7 @@ KNOB(u2_cover_on,"BB_MOUSELOOK_U2_COVER",1)
 KNOB(u3_cover_on,"BB_MOUSELOOK_U3_COVER",1)
 KNOB(frame_clock_on,"BB_MOUSELOOK_FRAME_CLOCK",1) /* FrameTurn tells frames apart by the game's clock too (frame_take); 0: by cameras only */
 static int u3_hang_on(void), u3_hold_fix(void), u3_hang_check(int v);   /* (Uncharted 3, below) */
-static int u1_aim_rebuild_on(void), u1_aim_share_enabled(void);       /* (Uncharted 1, below) */
+static int u1_aim_rebuild_on(void), u1_aim_share_enabled(void), u1_zoom_mode(void);   /* (Uncharted 1, below) */
 static int u3_hang_ok[2];
 static int u1_cover_enabled(void) { return u1_enabled() && u1_cover_on(); }
 static int u1_rail_enabled(void) { return u1_enabled() && u1_rail_on(); }
@@ -83,6 +83,7 @@ unsigned runtime_mouselook_calls(void) { return __atomic_load_n(&look_calls,__AT
 void runtime_mouselook_pause(int paused) { __atomic_store_n(&look_paused,paused!=0,__ATOMIC_RELAXED); }
 /* The counts since the last take (scripted runs: the scripted rate over the time since the last take, an
  * even 1000 Hz mouse); 0 when no mouse reaches the game (not captured, the settings menu open, paused). */
+static volatile uint64_t mouse_moved_us;   /* the last take that had counts (the mouse is in use) */
 static int take_raw(float *dx, float *dy) {
     *dx=*dy=0.0f;
     if (!runtime_mouselook_enabled()) return 0;
@@ -106,6 +107,7 @@ static int take_raw(float *dx, float *dy) {
     pthread_mutex_unlock(&take_lock);
     if (!captured || look_paused || bbgpu_overlay_captures_input()) return 0;
     *dx=mx; *dy=my;
+    if (mx!=0.0f || my!=0.0f) mouse_moved_us=now_us();
     return 1;
 }
 static float settings_sensitivity, settings_aim, settings_vertical;
@@ -469,6 +471,8 @@ void runtime_mouselook_prepare(unsigned char *base, uint64_t size) {
         if (u1_lag_on()) printf("Mouse look: Uncharted 1 follow camera lag tuned: the mouse's own spring, half a turn in %.0f ms "
                                 "(BB_MOUSELOOK_U1_LAG_FIX=0: the game's spring, ~100 / 200 ms)\n",u1_lag_half_ms());
         else puts("Mouse look: Uncharted 1 follow camera: the game's own spring (BB_MOUSELOOK_U1_LAG_FIX=0)");
+        if (u1_zoom_mode()) printf("Mouse look: Uncharted 1 zoom camera blend-in: %s while the mouse is in use (BB_MOUSELOOK_U1_ZOOM=%d)\n",
+                                   u1_zoom_mode()==1 ? "the update sees weight 1" : "the aim vector is not rebuilt",u1_zoom_mode());
         printf("Mouse look: Uncharted 1 aim start: %s; put-back aim turns given again: %s; follow camera shares the aim's turn: %s\n",
                aim_start_fix() ? "the follow camera keeps the mouse until the aim camera runs" : "L2 alone (BB_MOUSELOOK_AIM_START=0)",
                u1_aim_rebuild_on() ? "on" : "off", u1_aim_share_enabled() ? "on" : "off");
@@ -1851,6 +1855,42 @@ static int u1_aim_share(unsigned char *camera, float *dir, const float *tune, in
     return 1;
 }
 
+/* ---- Uncharted 1: the zoom camera's blend-in (the aim start) ----------------------------------------------------
+ * The zoom (aim) camera's update (1.02 0xc43b0, 1.00 0xc42c0: rdi the output, rsi the camera, rdx its stack entry's input,
+ * + 0x1c the entry's blend weight, + 0x08 newest) rebuilds its aim vector (+ 0x1830) at every call while that weight is
+ * below 1 and the camera's own flag + 0x1798 is clear (1.02 0xc46df, 1.00 0xc45ef), from its blend constants and not from
+ * the vector it had: a mouse turn written into the vector (u1_aim_input) did not add up, and the zoom camera's picture
+ * left it out for the ~0.5 s of the blend-in; it all showed in one frame when the weight reached 1 (16-48 degrees,
+ * measured 2026-11-22). Pads turn slowly and it does not show; 0.3.6.66 dropped those mouse counts instead (the dead
+ * spot). BB_MOUSELOOK_U1_ZOOM, only while the mouse is in use (counts within the last 3 s; a pad keeps the game's path):
+ *   1: the update sees its weight as 1 (it takes its after-blend path; the camera manager still blends the picture with
+ *      the entry's own weight);
+ *   2: the camera's flag + 0x1798 is set (the game's own "no rebuild", set by its init paths): only the rebuild is left
+ *      out, every other use of the weight stays;
+ *   0 (default until measured): as the game. */
+static int u1_zoom_mode(void) {
+    static int v=-1;
+    if (v<0) { const char *e=getenv("BB_MOUSELOOK_U1_ZOOM"); v=e && *e ? atoi(e) : 0; if (v<0 || v>2) v=0; if (!runtime_mouselook_enabled()) v=0; }
+    return v;
+}
+static const unsigned char sig_u1_zoom[]={PUSHES5,0x48,0x81,0xec,0x68,0x02,0x00,0x00,0x49,0x89,0xd7,0x48};
+static void u1_zoom_input(unsigned char *camera, unsigned char *input) {
+    const int mode=u1_zoom_mode();
+    if (!mode || !camera || !input || !u1_enabled()) return;
+    const uint64_t m=mouse_moved_us;
+    if (!m || now_us()-m>3000000) return;
+    float *w=(float *)(input+0x1c);
+    if (!(*w<1.0f) || !isfinite(*w)) return;
+    const float was=*w;
+    if (mode==1) *w=1.0f;
+    else camera[0x1798]=1;
+    if (trace_file) {
+        pthread_mutex_lock(&trace_lock);
+        fprintf(trace_file,"%.4f u1z %p mode %d weight %.3f newest %d\n",trace_seconds(),(void *)camera,mode,was,input[0x08]);
+        pthread_mutex_unlock(&trace_lock);
+    }
+}
+
 /* ---- the callbacks ----------------------------------------------------------------------------- */
 /* probe.c's thunk: (rdi, rsi, image, r14, regs), regs = the saved rbx r11 r10 r9 r8 rdx rcx rax rflags (the
  * thunk restores them from there: writing regs[5] gives the function another third argument), then the
@@ -1867,6 +1907,8 @@ CB(u1_cover_100) { UNUSED; (void)rdi; if (u1==&u1_codes[1]) u1_cover_camera_inpu
 CB(u1_aim_102) { UNUSED; (void)rdi; if (u1==&u1_codes[0]) u1_aim_input((unsigned char *)rsi,(float *)regs[6]); }
 CB(u1_aim_100) { UNUSED; (void)rdi; if (u1==&u1_codes[1]) u1_aim_input((unsigned char *)rsi,(float *)regs[6]); }
 CB(u1_rail_102) { UNUSED; (void)regs; if (u1==&u1_codes[0]) u1_rail_look_input((unsigned char *)rdi,(unsigned char *)rsi); }
+CB(u1_zoom_102) { UNUSED; (void)rdi; if (u1==&u1_codes[0]) u1_zoom_input((unsigned char *)rsi,(unsigned char *)regs[5]); }
+CB(u1_zoom_100) { UNUSED; (void)rdi; if (u1==&u1_codes[1]) u1_zoom_input((unsigned char *)rsi,(unsigned char *)regs[5]); }
 CB(u1_rail_100) { UNUSED; (void)regs; if (u1==&u1_codes[1]) u1_rail_look_input((unsigned char *)rdi,(unsigned char *)rsi); }
 CB(u2_input_102) { UNUSED; if (u2==&u2_codes[0]) u2_camera_input((unsigned char *)rdi,(float *)rsi,(uint64_t *)regs); }
 CB(u2_input_100) { UNUSED; if (u2==&u2_codes[1]) u2_camera_input((unsigned char *)rdi,(float *)rsi,(uint64_t *)regs); }
@@ -1892,7 +1934,9 @@ static const RuntimeGuestCallback sites[]={
     SITE("U1 1.02 cover camera (mouse look)",0xa4670,sig_u1_cover,u1_cover_102),
     SITE("U1 1.02 aim (mouse look)",0x276a10,sig_u1_aim,u1_aim_102),
     SITE("U1 1.02 jeep gun (mouse look)",0x2a9690,sig_u1_rail,u1_rail_102),
+    SITE("U1 1.02 zoom camera blend-in (mouse look)",0xc43b0,sig_u1_zoom,u1_zoom_102),
     SITE("U1 1.00 follow camera (mouse look)",0xafe90,sig_u1_follow,u1_follow_100),
+    SITE("U1 1.00 zoom camera blend-in (mouse look)",0xc42c0,sig_u1_zoom,u1_zoom_100),
     SITE("U1 1.00 follow camera stick step (mouse look)",0xaaba0,sig_u1_step,u1_step_100),
     SITE("U1 1.00 cover camera (mouse look)",0xa4590,sig_u1_cover,u1_cover_100),
     SITE("U1 1.00 aim (mouse look)",0x2764c0,sig_u1_aim,u1_aim_100),
