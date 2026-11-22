@@ -987,6 +987,11 @@ static struct {
     float target;          /* the heading the follow cameras are kept on */
     uint64_t follow_us;    /* the last follow camera call while holding */
     uint64_t player_us;    /* the last mouse turn of a held follow camera */
+    uint64_t sample_us;    /* the rendered frame the correction was worked out from */
+    unsigned sample_id;
+    float frame_corr;      /* that frame's correction (radians) */
+    const unsigned char *corr_cam[4];
+    unsigned corr_id[4], corr_next;
     uint64_t until_us;     /* the window's end (0: off) */
     unsigned held, released;
 } u3_hold;
@@ -1109,15 +1114,39 @@ static int u3_hold_apply(unsigned char *camera, float *look, const float *stick,
     /* the right stick turns the camera itself (the game's step after this hook): the kept heading goes with it */
     float shown;
     u3_shown_heading(camera,look,&shown);
+    /* The picture itself: on the horse the rendered heading is neither the follow camera's look direction nor its
+     * spring-to-pivot view (h12 ride: 7-15 deg off), so the hold closes the loop on the rendered camera (bbgpu_camera_yaw,
+     * one frame old): at each new rendered frame half of its error goes to every follow camera of the frame (half: the
+     * frame in flight already has part of the last correction). Without a fresh rendered frame: the spring view. */
+    {
+        float ry=0.0f; double age=1.0;
+        if (bbgpu_camera_yaw(&ry,&age) && age<0.05) {
+            const uint64_t sample=now-(uint64_t)(age*1e6);
+            if (!u3_hold.sample_us || sample>u3_hold.sample_us+1000) {
+                u3_hold.sample_us=sample;
+                ++u3_hold.sample_id;
+                const float e=wrap_angle(u3_hold.target-ry*0.017453292f);
+                u3_hold.frame_corr=fabsf(e)<0.6981f ? 0.5f*e : 0.0f;
+            }
+        }
+    }
     /* the player turns (the right stick, or mouse counts within the last 150 ms: the spring is still bringing them in): the
      * kept heading follows the picture; the hold resumes when they stop */
     if ((stick && (fabsf(stick[2])>0.1f || fabsf(stick[3])>0.1f)) || (u3_hold.player_us && now-u3_hold.player_us<150000)) {
-        u3_hold.target=shown;
+        float ry=0.0f; double age=1.0;
+        u3_hold.target=bbgpu_camera_yaw(&ry,&age) && age<0.05 ? ry*0.017453292f : shown;   /* (the picture) */
         trace_extra[0]=0.0f;
         return 1;
     }
-    const float err=wrap_angle(u3_hold.target-shown);
+    float err=wrap_angle(u3_hold.target-shown);
     if (fabsf(err)>0.6981f) { u3_hold.until_us=0; return 0; }   /* (40 degrees: not the game's ease) */
+    if (u3_hold.sample_us && now-u3_hold.sample_us<50000) {
+        /* the rendered loop: each follow camera gets this frame's correction once */
+        int seen=0;
+        for (int i=0;i<4;++i) seen|=u3_hold.corr_cam[i]==camera && u3_hold.corr_id[i]==u3_hold.sample_id;
+        err=seen ? 0.0f : u3_hold.frame_corr;
+        if (!seen) { const int k=(int)(u3_hold.corr_next++%4u); u3_hold.corr_cam[k]=camera; u3_hold.corr_id[k]=u3_hold.sample_id; }
+    }
     if (fabsf(err)>1e-5f) {
         rotate_xz(look,err);
         if (look==(float *)(camera+0x78c0)) u3_hold_spring(camera,err);
