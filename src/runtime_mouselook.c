@@ -127,7 +127,7 @@ static void read_settings(void) {
  * L1 (grenade aim): BB_MOUSELOOK_L1_AIM=1 (default): L1 held while an aim camera hook runs counts as an aim too (the
  * aim cameras take the mouse with the aim sensitivity; before: L1 was no aim, the aim hooks gave up and the mouse was
  * the stick). 0: L2 only. */
-KNOB(aim_start_fix,"BB_MOUSELOOK_AIM_START",0)
+KNOB(aim_start_fix,"BB_MOUSELOOK_AIM_START",1)
 KNOB(l1_aim_fix,"BB_MOUSELOOK_L1_AIM",1)
 static volatile uint64_t aim_hook_us;    /* the last call of an aim camera hook (any game) */
 static volatile uint64_t aim_press_us;   /* when the aim button(s) went down (aim_buttons_track), 0: up */
@@ -1850,7 +1850,7 @@ static LookCheck u1_aim={.name="U1 aim"};
  * was before the turn (within a fifth of the turn) gets those counts again. Nothing else changes. 0: the old
  * bookkeeping. (h1's rule, "any change of 0.05 degrees = made anew, give the whole press again", fired on the game's
  * own small changes and made the aim flick: gone.) */
-KNOB(u1_aim_rebuild_fix,"BB_MOUSELOOK_U1_AIM_REBUILD",0)
+KNOB(u1_aim_rebuild_fix,"BB_MOUSELOOK_U1_AIM_REBUILD",1)
 static int u1_aim_rebuild_on(void) { return u1_aim_rebuild_fix(); }
 static float dir_angle(const float *a, const float *b);
 #define U1_AIM_SAME 0.9999985f   /* cos 0.1 degrees: the same direction */
@@ -2050,7 +2050,7 @@ static int u1_aim_share(unsigned char *camera, float *dir, const float *tune, in
  *   0 (default until measured): as the game. */
 static int u1_zoom_mode(void) {
     static int v=-1;
-    if (v<0) { const char *e=getenv("BB_MOUSELOOK_U1_ZOOM"); v=e && *e ? atoi(e) : 0; if (v<0 || v>2) v=0; if (!runtime_mouselook_enabled()) v=0; }
+    if (v<0) { const char *e=getenv("BB_MOUSELOOK_U1_ZOOM"); v=e && *e ? atoi(e) : 1; if (v<0 || v>2) v=1; if (!runtime_mouselook_enabled()) v=0; }
     return v;
 }
 static const unsigned char sig_u1_zoom[]={PUSHES5,0x48,0x81,0xec,0x68,0x02,0x00,0x00,0x49,0x89,0xd7,0x48};
