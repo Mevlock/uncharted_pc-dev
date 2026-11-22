@@ -766,14 +766,14 @@ static void cross3(const float *a, const float *b, float *out) {
     out[1]=a[2]*b[0]-a[0]*b[2];
     out[2]=a[0]*b[1]-a[1]*b[0];
 }
-/* The frame of an up axis (NULL, not about unit length or the switch off: the world's, +Y). x and z span the plane
+/* The frame of an up axis (NULL or not about unit length: the world's, +Y). x and z span the plane
  * across it, laid as the world's X and Z are about +Y (x = up cross z), so the heading atan2(d.x, d.z) and the turn's
  * sign are those of rotate_look; z is the world's Z laid into that plane (X when the up axis is near Z). */
 static void aim_frame(AimFrame *f, const float *up) {
     static const float wx[3]={1.0f,0.0f,0.0f}, wy[3]={0.0f,1.0f,0.0f}, wz[3]={0.0f,0.0f,1.0f};
     memcpy(f->u,wy,sizeof(wy)); memcpy(f->x,wx,sizeof(wx)); memcpy(f->z,wz,sizeof(wz));
     f->tilted=0;
-    if (!up || !aim_frame_on()) return;
+    if (!up) return;
     const float n=sqrtf(dot3(up,up));
     if (!isfinite(n) || fabsf(n-1.0f)>0.05f) return;
     const float u[3]={up[0]/n,up[1]/n,up[2]/n};
@@ -1265,6 +1265,9 @@ static int u3_hold_apply(unsigned char *camera, float *look, const float *stick,
     trace_extra[0]=err*57.29578f;
     return 1;
 }
+/* BB_MOUSELOOK_U3_FOLLOW_FRAME=1 (measuring, off by default): the follow camera's yaw about the axis its input function
+ * is given (r9) instead of +Y (hanging on the tilted hulk of chapter 12 the follow camera kept ~73% of each mouse turn). */
+KNOB(u3_follow_frame_on,"BB_MOUSELOOK_U3_FOLLOW_FRAME",0)
 static void u3_camera_input(unsigned char *camera, float *look, uint64_t *regs) {
     void *stick=(void *)(uintptr_t)regs[5];
     if (look_debug()) stick_debug("U3",look,stick);
@@ -1277,7 +1280,12 @@ static void u3_camera_input(unsigned char *camera, float *look, uint64_t *regs) 
     char mode='-';
     /* the camera that takes most of each turn back (chase cameras): the mouse is the stick for a moment (LookCheck) */
     static LookCheck check={.name="U3 follow",.loose=1};
-    const int ready=!look || look_ready_check(&check,camera,atan2f(look[0],look[2]),now_ms());
+    /* the axis the input function is given (r9, a copy on the caller's stack: diagnosis, BB_MOUSELOOK_U3_FOLLOW_FRAME) */
+    const float *axis=(const float *)(uintptr_t)regs[3];
+    AimFrame frame;
+    aim_frame(&frame,u3_follow_frame_on() ? axis : NULL);
+    if (look) trace_vectors("u3f",camera,look,axis);
+    const int ready=!look || look_ready_check(&check,camera,frame_heading(&frame,look),now_ms());
     int took=0;
     if (ready) took=frame_take(&u3_frame,camera,u3_clock_ticks(),&dx,&dy,&mode);
     else { look_camera_ms=now_ms(); mode='f'; }
@@ -1298,7 +1306,7 @@ static void u3_camera_input(unsigned char *camera, float *look, uint64_t *regs) 
     game_invert(u3_invert_flags(camera),&dx,&dy);
     const float per_count=look_scale();
     if (dx!=0.0f) {
-        checked_turn(&check,camera,look,dx,per_count);
+        frame_checked_turn(&check,camera,&frame,look,dx,per_count);
         if (hold && mode!='s') u3_hold.player_us=now_us();   /* (the player turns: u3_hold_apply follows the picture meanwhile) */
     }
     if (dy!=0.0f) {
@@ -1404,7 +1412,7 @@ static void aim_input(const char *hook, LookCheck *s, int enabled, unsigned char
     /* up: the axis the game turns this aim about (aim_frame; NULL: +Y); trace extras: the elevation from the frame's
      * plane and the frame's leaning, degrees (each path below traces once) */
     AimFrame frame;
-    aim_frame(&frame,up);
+    aim_frame(&frame,aim_frame_on() ? up : NULL);
     if (up) trace_vectors(hook,camera,dir,up);
     trace_extra[0]=frame_elevation(&frame,dir)*57.29578f;
     trace_extra[1]=frame_tilt(&frame);
@@ -1529,7 +1537,7 @@ static void u3_hang_aim_input(unsigned char *state, float *copy, const float *up
     float *dir=(float *)(camera+0x200);
     const float heading=dir_heading(dir), pitch=dir_pitch(dir);
     AimFrame frame;
-    aim_frame(&frame,up);
+    aim_frame(&frame,aim_frame_on() ? up : NULL);
     trace_vectors("u3h",camera,dir,up);
     if (look_debug()) {
         static uint64_t last;
