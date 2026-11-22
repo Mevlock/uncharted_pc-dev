@@ -117,13 +117,15 @@ static void read_settings(void) {
  * (Bilal) L2 held: the aim cameras take the mouse and the follow / cover cameras keep still. But at an L2 press the aim
  * camera only starts some frames later (U1: 76-160 ms, measured 2026-11-14), and in a roll with L2 held it is gone for a
  * moment: no camera took the mouse then, so the pad made it the right stick (the "dead spot" at the start of an aim) and
- * the first counts went through the stick's curve or were lost. BB_MOUSELOOK_AIM_START=1 (default): L2 held counts as an
+ * the first counts went through the stick's curve or were lost. BB_MOUSELOOK_AIM_START=1 (OFF by default: in U1 the turns made
+ * during the zoom blend-in only show at its end, all in one frame, 16-48 degrees measured 2026-11-22; .66 drops them and has
+ * no jump, which the user prefers): L2 held counts as an
  * aim for the cameras only once an aim camera hook has run since the press (or within the last 150 ms); until then the
  * follow / cover cameras keep the mouse (U1: see u1_aim_pending). 0: the old rule (L2 alone).
  * L1 (grenade aim): BB_MOUSELOOK_L1_AIM=1 (default): L1 held while an aim camera hook runs counts as an aim too (the
  * aim cameras take the mouse with the aim sensitivity; before: L1 was no aim, the aim hooks gave up and the mouse was
  * the stick). 0: L2 only. */
-KNOB(aim_start_fix,"BB_MOUSELOOK_AIM_START",1)
+KNOB(aim_start_fix,"BB_MOUSELOOK_AIM_START",0)
 KNOB(l1_aim_fix,"BB_MOUSELOOK_L1_AIM",1)
 static volatile uint64_t aim_hook_us;    /* the last call of an aim camera hook (any game) */
 static volatile uint64_t aim_press_us;   /* when the aim button(s) went down (aim_buttons_track), 0: up */
@@ -1703,14 +1705,15 @@ static LookCheck u1_aim={.name="U1 aim"};
  * 0.5 s after the press 52% of the turns were put back exactly, after 0.6 s none; the game's own small changes of the
  * direction, aim assist and the like, happen all the time and are not that). The bookkeeping above had marked those
  * turns as given, so they were lost: the crosshair lagged a quick move, and the next new controller (it starts elsewhere)
- * got the whole press's turn at once, a jump. BB_MOUSELOOK_U1_AIM_REBUILD=1 (default): each controller remembers the
+ * got the whole press's turn at once, a jump. BB_MOUSELOOK_U1_AIM_REBUILD=1 (off by default, with AIM_START): each controller remembers the
  * direction before and after its last turn and the counts of that turn; a call that finds the direction back where it
  * was before the turn (within a fifth of the turn) gets those counts again. Nothing else changes. 0: the old
  * bookkeeping. (h1's rule, "any change of 0.05 degrees = made anew, give the whole press again", fired on the game's
  * own small changes and made the aim flick: gone.) */
-KNOB(u1_aim_rebuild_fix,"BB_MOUSELOOK_U1_AIM_REBUILD",1)
+KNOB(u1_aim_rebuild_fix,"BB_MOUSELOOK_U1_AIM_REBUILD",0)
 static int u1_aim_rebuild_on(void) { return u1_aim_rebuild_fix(); }
 static float dir_angle(const float *a, const float *b);
+#define U1_AIM_SAME 0.9999985f   /* cos 0.1 degrees: the same direction */
 /* The direction is back where it was before the last turn (entry e, before b, after a). */
 static int u1_aim_put_back(const float *e, const float *b, const float *a) {
     const float turn=dir_angle(b,a);
@@ -1730,6 +1733,8 @@ static struct {
     } given[4];
     float last[3];
     int have_last;
+    float base[3];       /* the direction the game puts a controller back to during the blend-in (the press's start) */
+    int have_base;
     unsigned rebuilt;    /* calls that found the direction made anew (trace / debug) */
 } u1_press;
 static float dir_cos(const float *a, const float *b) {
@@ -1771,12 +1776,29 @@ static void u1_aim_input(unsigned char *controller, float *dir) {
         u1_press.given[slot].controller=controller;
         u1_press.given[slot].dx=continues ? u1_press.dx : 0.0f;
         u1_press.given[slot].dy=continues ? u1_press.dy : 0.0f;
-    } else if (u1_aim_rebuild_fix() && u1_aim_put_back(dir,u1_press.given[slot].before,u1_press.given[slot].left)) {
-        /* put back by the game: that turn again */
-        u1_press.given[slot].dx-=u1_press.given[slot].gx;
-        u1_press.given[slot].dy-=u1_press.given[slot].gy;
-        ++u1_press.rebuilt;
-        if (mode=='-') mode='b';
+    } else if (u1_aim_rebuild_fix() && dir_cos(dir,u1_press.given[slot].left)<U1_AIM_SAME) {
+        /* The game changed this controller's direction since we left it (2026-11-22 h3/h4 hand traces: up to three
+         * controllers per press, two zoom instances and the aim camera that stays after the blend-in):
+         *  - set to the direction another controller was just left with: it has every turn of the press;
+         *  - put back to where it was before our last turn (the blend-in, every frame): that turn again;
+         *  - set back to the press's starting direction (the blend-in's own one, which the lasting controller gets at
+         *    its end): none of the press's turns, all of them again;
+         *  - anything else (aim assist, small changes): kept as it is, as before. */
+        if (u1_press.have_last && dir_cos(dir,u1_press.last)>=U1_AIM_SAME) {
+            u1_press.given[slot].dx=u1_press.dx;
+            u1_press.given[slot].dy=u1_press.dy;
+            if (mode=='-') mode='c';
+        } else if (u1_aim_put_back(dir,u1_press.given[slot].before,u1_press.given[slot].left)) {
+            u1_press.given[slot].dx-=u1_press.given[slot].gx;
+            u1_press.given[slot].dy-=u1_press.given[slot].gy;
+            memcpy(u1_press.base,dir,sizeof(u1_press.base));
+            u1_press.have_base=1;
+            ++u1_press.rebuilt;
+            if (mode=='-') mode='b';
+        } else if (u1_press.have_base && dir_cos(dir,u1_press.base)>=U1_AIM_SAME) {
+            u1_press.given[slot].dx=u1_press.given[slot].dy=0.0f;
+            if (mode=='-') mode='0';
+        }
     }
     u1_press.given[slot].used=++u1_press.clock;
     const float turn_x=u1_press.dx-u1_press.given[slot].dx, turn_y=u1_press.dy-u1_press.given[slot].dy;
@@ -1798,12 +1820,13 @@ static void u1_aim_input(unsigned char *controller, float *dir) {
 /* The aim blends in over ~0.5 s and out over ~1 s: the picture is w x the aim (zoom) camera + (1 - w) x the cameras under
  * it, the follow camera among them, and that one did not turn while aiming (take_look: the aim cameras have the mouse).
  * A quick move right after the press so showed only w of itself, and the rest came as w reached 1: a jump (2026-11-22
- * h3 hand trace; the counts themselves were all taken). BB_MOUSELOOK_U1_AIM_SHARE=1 (default): while aiming, each
+ * h3 hand trace; the counts themselves were all taken). BB_MOUSELOOK_U1_AIM_SHARE=1 (off by default: measured, the picture
+ * during the blend-in is not the follow camera, no change): while aiming, each
  * follow camera gets the aim's turn too (the press's turn total, each camera what it does not have yet: exact, any
  * order of calls; the aim's angle per count, the follow camera's own arc for up and down), so every camera of the
  * blend shows the same turn and the follow camera is already there when the aim ends. 0: the follow camera keeps still
  * while aiming (as before). */
-KNOB(u1_aim_share_on,"BB_MOUSELOOK_U1_AIM_SHARE",1)
+KNOB(u1_aim_share_on,"BB_MOUSELOOK_U1_AIM_SHARE",0)
 static int u1_aim_share_enabled(void) { return u1_aim_share_on(); }
 static struct { const unsigned char *camera; unsigned press; float dx, dy; } u1_share[4];
 static int u1_aim_share(unsigned char *camera, float *dir, const float *tune, int usable) {
@@ -1812,7 +1835,14 @@ static int u1_aim_share(unsigned char *camera, float *dir, const float *tune, in
     for (int i=0;i<4 && slot<0;++i) if (u1_share[i].camera==camera && u1_share[i].press==u1_press_id) { slot=i; found=1; }
     for (int i=0;i<4 && slot<0;++i) if (u1_share[i].press!=u1_press_id) slot=i;
     if (slot<0) slot=(int)(u1_press_id%4u);
-    if (!found) { u1_share[slot].camera=camera; u1_share[slot].press=u1_press_id; u1_share[slot].dx=u1_share[slot].dy=0.0f; }
+    if (!found) {
+        /* (a follow camera that first shows up in the middle of the press was made from the view: it has the turns so far) */
+        int started=0;
+        for (int i=0;i<4;++i) started|=u1_share[i].press==u1_press_id && i!=slot;
+        u1_share[slot].camera=camera; u1_share[slot].press=u1_press_id;
+        u1_share[slot].dx=started ? u1_press.dx : 0.0f;
+        u1_share[slot].dy=started ? u1_press.dy : 0.0f;
+    }
     const float tx=u1_press.dx-u1_share[slot].dx, ty=u1_press.dy-u1_share[slot].dy;
     u1_share[slot].dx=u1_press.dx;
     u1_share[slot].dy=u1_press.dy;
