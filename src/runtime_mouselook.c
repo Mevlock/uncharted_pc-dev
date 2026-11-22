@@ -50,7 +50,7 @@ KNOB(u3_aim_on,"BB_MOUSELOOK_U3_AIM",1)
 KNOB(u2_cover_on,"BB_MOUSELOOK_U2_COVER",1)
 KNOB(u3_cover_on,"BB_MOUSELOOK_U3_COVER",1)
 KNOB(frame_clock_on,"BB_MOUSELOOK_FRAME_CLOCK",1) /* FrameTurn tells frames apart by the game's clock too (frame_take); 0: by cameras only */
-static int u3_hang_on(void), u3_hold_fix(void), u3_hang_check(int v);   /* (Uncharted 3, below) */
+static int u3_hang_on(void), u3_hold_fix(void), u3_hold_ms(void), u3_hang_check(int v);   /* (Uncharted 3, below) */
 static int u1_aim_rebuild_on(void), u1_aim_share_enabled(void), u1_zoom_mode(void);   /* (Uncharted 1, below) */
 static int u3_hang_ok[2];
 static int u1_cover_enabled(void) { return u1_enabled() && u1_cover_on(); }
@@ -510,7 +510,8 @@ void runtime_mouselook_prepare(unsigned char *base, uint64_t size) {
         printf("Mouse look: Uncharted 3 (game code %s): follow, cover and aim cameras\n",c->version);
         u3_hang_ok[i]=u3_hang_check((int)i);
         if (u3_hang_on()) printf("Mouse look: Uncharted 3 hanging aim camera: %s\n",u3_hang_ok[i] ? "the mouse turns it (BB_MOUSELOOK_U3_HANG=0: the stick)" : "other code, the stick there");
-        if (u3_hold_fix()) puts("Mouse look: Uncharted 3 follow cameras keep the aim's heading for 1 s after an aim (the game's recentre waits; BB_MOUSELOOK_U3_HOLD=0: off)");
+        if (u3_hold_fix()) printf("Mouse look: Uncharted 3 aim hold: after an aim the camera stays where it was aimed, %s (mouse and pad; a change from the original game, which eases it toward the mount's heading; BB_U3_AIM_HOLD=0: the game's recentre)\n",
+                                  u3_hold_ms()>0 ? "for BB_MOUSELOOK_U3_HOLD_MS" : "until the player turns it");
     }
     if (!u1 && !u2 && !u3) puts("Mouse look: no known camera code in this executable (the mouse is the right stick)");
     fflush(stdout);
@@ -961,12 +962,21 @@ static void camera_dump(const unsigned char *camera, unsigned size) {
  * camera runs, so the next aim starts where the player was looking; a quick re-aim keeps the same heading. Any follow
  * camera, any mount or vehicle: it only acts when the game moved the heading itself, gives up beyond 40 degrees, and the
  * right stick (a pad) ends it. 0: the game's own recentre (as before). */
-KNOB(u3_hold_fix,"BB_MOUSELOOK_U3_HOLD",1)
+KNOB(u3_hold_fix,"BB_U3_AIM_HOLD",1)
+/* BB_MOUSELOOK_U3_HOLD_MS: 0 (default) = the heading is kept until the player turns the camera (the mouse moves the kept
+ * heading; the right stick, a cut of 40 degrees or more, or 0.3 s without a follow camera end it), as a mouse camera stays
+ * where it was put; > 0: kept only that long (the game's recentre after it). Only when the mouse is the input. */
+static int u3_hold_ms(void) {
+    static int v=-1;
+    if (v<0) { const char *e=getenv("BB_MOUSELOOK_U3_HOLD_MS"); v=e && *e ? atoi(e) : 0; if (v<0) v=0; }
+    return v;
+}
 static struct {
     float aim_heading;     /* the heading the U3 aim hook left (radians, atan2(x, z)) */
     uint64_t aim_us;       /* when, 0: none */
     int was_aiming;        /* the aim cameras had the mouse at the last follow call */
     float target;          /* the heading the follow cameras are kept on */
+    uint64_t follow_us;    /* the last follow camera call while holding */
     uint64_t until_us;     /* the window's end (0: off) */
     unsigned held, released;
 } u3_hold;
@@ -982,7 +992,8 @@ static void u3_hold_aim_call(const float *dir, int aim_now) {
     }
     if (!aim_now && u3_hold.was_aiming && u3_hold.aim_us && now-u3_hold.aim_us<200000) {
         u3_hold.target=u3_hold.aim_heading;
-        u3_hold.until_us=now+1000000;
+        u3_hold.until_us=u3_hold_ms()>0 ? now+(uint64_t)u3_hold_ms()*1000u : UINT64_MAX;
+        u3_hold.follow_us=now;
         ++u3_hold.released;
         if (look_debug()) { printf("Mouse look debug: U3 aim released: follow cameras kept on %.1f for 1 s\n",u3_hold.target*57.29578f); fflush(stdout); }
     }
@@ -1047,8 +1058,18 @@ static int u3_hold_apply(unsigned char *camera, float *look, const float *stick,
     const uint64_t now=now_us();
     if (!u3_hold.until_us) return 0;
     if (aiming()) return 0;   /* the aim camera has the mouse (a re-aim: the window waits for its release) */
-    if (now>=u3_hold.until_us || (stick && fabsf(stick[2])>0.2f)) { u3_hold.until_us=0; return 0; }
+    /* ends: its time (BB_MOUSELOOK_U3_HOLD_MS), the right stick (the player steers with a pad), no follow camera for 0.3 s
+     * (a cutscene, a load: what comes back is a new setup) */
+    const int gap=u3_hold.follow_us && now-u3_hold.follow_us>300000;
+    u3_hold.follow_us=now;
+    if (now>=u3_hold.until_us || gap) { u3_hold.until_us=0; return 0; }
     if (!aim_usable(look)) return 0;
+    /* the right stick turns the camera itself (the game's step after this hook): the kept heading goes with it */
+    if (stick && (fabsf(stick[2])>0.1f || fabsf(stick[3])>0.1f)) {
+        u3_hold.target=atan2f(look[0],look[2]);
+        trace_extra[0]=0.0f;
+        return 1;
+    }
     const float err=wrap_angle(u3_hold.target-atan2f(look[0],look[2]));
     if (fabsf(err)>0.6981f) { u3_hold.until_us=0; return 0; }   /* (40 degrees: not the game's ease) */
     if (fabsf(err)>1e-5f) {
