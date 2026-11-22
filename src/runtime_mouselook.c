@@ -2050,6 +2050,34 @@ static void u1_zoom_input(unsigned char *camera, unsigned char *input) {
     }
 }
 
+/* ---- Uncharted 1: the look-around camera (V / d-pad up) ------------------------------------------------------------
+ * Its update (1.02 0xb3930, 1.00 0xb3840: rdi the output, rsi the camera, rdx its state: *(state) -> the previous angles,
+ * yaw + 0x20 and pitch + 0x24 in degrees, state + 0x10 the pad input) reads the right stick through the follow camera's
+ * reader (with the invert option) and turns the previous angles by stick x dt speed (yaw lowered for right, pitch raised
+ * for down), the limits after. No hook took the mouse there, so it was the stick (capped speed, the stick's curve). The
+ * mouse turns the previous angles at the entry, 1:1 (the follow camera's degrees per count, the game's limits after).
+ * BB_MOUSELOOK_U1_LOOK=0: the stick there (as before). */
+KNOB(u1_look_on,"BB_MOUSELOOK_U1_LOOK",1)
+static const unsigned char sig_u1_look[]={PUSHES5,0x48,0x81,0xec,0x18,0x01,0x00,0x00,0x48,0x89,0xd3,0x49};
+static void u1_look_input(unsigned char *camera, unsigned char *state) {
+    if (!camera || !state || !u1_enabled()) return;
+    float *angles=*(float **)state;
+    if (!angles || (uintptr_t)angles<0x10000) return;
+    float *yaw=(float *)((unsigned char *)angles+0x20), *pitch=yaw+1;
+    if (!u1_look_on()) { mouse_trace("u1v",camera,1,*yaw,*pitch,0.0f,0.0f,'o'); return; }
+    if (!isfinite(*yaw) || !isfinite(*pitch) || fabsf(*yaw)>720.0f || fabsf(*pitch)>180.0f) {
+        mouse_trace("u1v",camera,1,*yaw,*pitch,0.0f,0.0f,'u');
+        return;
+    }
+    float dx=0, dy=0;
+    if (!take_look(&dx,&dy) || (dx==0.0f && dy==0.0f)) { mouse_trace("u1v",camera,1,*yaw,*pitch,0.0f,0.0f,'-'); return; }
+    mouse_trace("u1v",camera,1,*yaw,*pitch,dx,dy,'d');
+    game_invert(u1g.invert,&dx,&dy);
+    const float deg=look_scale()*57.29578f;
+    *yaw-=dx*deg;
+    *pitch+=dy*deg*look_invert();
+}
+
 /* ---- the callbacks ----------------------------------------------------------------------------- */
 /* probe.c's thunk: (rdi, rsi, image, r14, regs), regs = the saved rbx r11 r10 r9 r8 rdx rcx rax rflags (the
  * thunk restores them from there: writing regs[5] gives the function another third argument), then the
@@ -2068,6 +2096,8 @@ CB(u1_aim_100) { UNUSED; (void)rdi; if (u1==&u1_codes[1]) u1_aim_input((unsigned
 CB(u1_rail_102) { UNUSED; (void)regs; if (u1==&u1_codes[0]) u1_rail_look_input((unsigned char *)rdi,(unsigned char *)rsi); }
 CB(u1_zoom_102) { UNUSED; (void)rdi; if (u1==&u1_codes[0]) u1_zoom_input((unsigned char *)rsi,(unsigned char *)regs[5]); }
 CB(u1_zoom_100) { UNUSED; (void)rdi; if (u1==&u1_codes[1]) u1_zoom_input((unsigned char *)rsi,(unsigned char *)regs[5]); }
+CB(u1_look_102) { UNUSED; (void)rdi; if (u1==&u1_codes[0]) u1_look_input((unsigned char *)rsi,(unsigned char *)regs[5]); }
+CB(u1_look_100) { UNUSED; (void)rdi; if (u1==&u1_codes[1]) u1_look_input((unsigned char *)rsi,(unsigned char *)regs[5]); }
 CB(u1_rail_100) { UNUSED; (void)regs; if (u1==&u1_codes[1]) u1_rail_look_input((unsigned char *)rdi,(unsigned char *)rsi); }
 CB(u2_input_102) { UNUSED; if (u2==&u2_codes[0]) u2_camera_input((unsigned char *)rdi,(float *)rsi,(uint64_t *)regs); }
 CB(u2_input_100) { UNUSED; if (u2==&u2_codes[1]) u2_camera_input((unsigned char *)rdi,(float *)rsi,(uint64_t *)regs); }
@@ -2094,8 +2124,10 @@ static const RuntimeGuestCallback sites[]={
     SITE("U1 1.02 aim (mouse look)",0x276a10,sig_u1_aim,u1_aim_102),
     SITE("U1 1.02 jeep gun (mouse look)",0x2a9690,sig_u1_rail,u1_rail_102),
     SITE("U1 1.02 zoom camera blend-in (mouse look)",0xc43b0,sig_u1_zoom,u1_zoom_102),
+    SITE("U1 1.02 look-around camera (mouse look)",0xb3930,sig_u1_look,u1_look_102),
     SITE("U1 1.00 follow camera (mouse look)",0xafe90,sig_u1_follow,u1_follow_100),
     SITE("U1 1.00 zoom camera blend-in (mouse look)",0xc42c0,sig_u1_zoom,u1_zoom_100),
+    SITE("U1 1.00 look-around camera (mouse look)",0xb3840,sig_u1_look,u1_look_100),
     SITE("U1 1.00 follow camera stick step (mouse look)",0xaaba0,sig_u1_step,u1_step_100),
     SITE("U1 1.00 cover camera (mouse look)",0xa4590,sig_u1_cover,u1_cover_100),
     SITE("U1 1.00 aim (mouse look)",0x2764c0,sig_u1_aim,u1_aim_100),
