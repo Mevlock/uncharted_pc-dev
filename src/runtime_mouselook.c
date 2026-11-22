@@ -1695,10 +1695,10 @@ static LookCheck u1_aim={.name="U1 aim"};
 /* While the zoom camera blends in (its weight below 1, ~0.5 s from the aim's start) its update works the aim direction
  * out again from its constants and the previous one, so the turn written into the remembered
  * direction is gone at the next call, and the bookkeeping above had already marked it as given: those turns were lost.
- * BB_MOUSELOOK_U1_AIM_REBUILD=1 (default): each controller also remembers the direction it was left with; a call that
+ * BB_MOUSELOOK_U1_AIM_REBUILD=1 (OFF by default: in h1 the game moved the kept direction a little every frame, the rule fired at each call and the press turn was given again and again, the picture flicked while aiming; to be measured): each controller also remembers the direction it was left with; a call that
  * finds another one (more than BB_MOUSELOOK_U1_AIM_REBUILD_DEG, default 0.05 degrees off: the game made it anew) gets the
- * press's whole turn again, on top of the game's new direction. 0: the old bookkeeping. */
-KNOB(u1_aim_rebuild_fix,"BB_MOUSELOOK_U1_AIM_REBUILD",1)
+ * press's whole turn again, on top of the game's new direction. 0 (default): the old bookkeeping. */
+KNOB(u1_aim_rebuild_fix,"BB_MOUSELOOK_U1_AIM_REBUILD",0)
 static float u1_aim_rebuild_cos(void) {
     static float c=-2.0f;
     if (c<-1.5f) {
