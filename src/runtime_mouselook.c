@@ -1779,10 +1779,10 @@ static ABI float u1_stick_x_read(const float *input) {
  * -tune[0xc]..tune[8]. */
 /* Cover entry and exit blend the cover camera with the follow camera (U1 #10: the stick turns both; only the newest
  * camera turned with the mouse, so the other one of the blend lagged for the blend's time). BB_MOUSELOOK_U1_COVER_SHARE=1
- * (default): the cover camera's turn of a frame also goes to the follow camera blending under it (u1_frame_turn, as the
+ * (opt-in): the cover camera's turn of a frame also goes to the follow camera blending under it (u1_frame_turn, as the
  * follow camera already shares its own with older follow cameras), and a cover camera that is not the newest gets the
- * follow camera's turn of the frame. 0: as before. */
-KNOB(u1_cover_share_on,"BB_MOUSELOOK_U1_COVER_SHARE",1)
+ * follow camera's turn of the frame (OFF by default: not measured, no scripted cover spot). 0: as before. */
+KNOB(u1_cover_share_on,"BB_MOUSELOOK_U1_COVER_SHARE",0)
 static void u1_cover_camera_input(unsigned char *camera, unsigned char *params) {
     if (!camera || !params || !camera[0x1f4]) return;
     float *dir=(float *)(camera+0x240);
