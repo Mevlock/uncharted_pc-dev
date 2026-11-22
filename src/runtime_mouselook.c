@@ -986,17 +986,18 @@ static struct {
     int was_aiming;        /* the aim cameras had the mouse at the last follow call */
     float target;          /* the heading the follow cameras are kept on */
     uint64_t follow_us;    /* the last follow camera call while holding */
+    uint64_t player_us;    /* the last mouse turn of a held follow camera */
     uint64_t until_us;     /* the window's end (0: off) */
     unsigned held, released;
 } u3_hold;
 /* The U3 aim hook, at every call (it runs while aiming and through the blend-out; the follow hook does not run while
- * aiming): the heading the aim leaves, and the release, which arms the window. The follow cameras' look direction runs
- * the other way from the aim direction (measured: follow heading = aim heading + 180 degrees, less the game's ease). */
+ * aiming): the heading the aim leaves, and the release, which arms the window. The target is the picture's heading
+ * (u3_shown_heading for the follow cameras). */
 static void u3_hold_aim_call(const float *dir, int aim_now) {
     if (!u3_hold_fix()) return;
     const uint64_t now=now_us();
     if (aim_now && dir && aim_usable(dir)) {
-        u3_hold.aim_heading=wrap_angle(atan2f(dir[0],dir[2])+3.14159265f);
+        u3_hold.aim_heading=atan2f(dir[0],dir[2]);   /* (the picture's heading while aiming: rendered = aim, measured) */
         u3_hold.aim_us=now;
     }
     if (!aim_now && u3_hold.was_aiming && u3_hold.aim_us && now-u3_hold.aim_us<200000 && u3_hold_mode()==1) {
@@ -1033,7 +1034,7 @@ static void u3_hold_align(const unsigned char *camera, float *dir) {
         if (u3_hold_mode()==1 && u3_hold.until_us && now<u3_hold.until_us) {
             u3_align.until_us=now+300000;
             ++u3_align.press;
-            u3_align.heading=wrap_angle(u3_hold.target-3.14159265f);
+            u3_align.heading=u3_hold.target;
         } else if (u3_hold_mode()==2) {
             float yaw=0.0f; double age=1.0;
             if (bbgpu_camera_yaw(&yaw,&age) && age<0.1) {
@@ -1054,7 +1055,7 @@ static void u3_hold_align(const unsigned char *camera, float *dir) {
     /* the first new aim camera of the press starts on the press's heading; later ones continue from the heading the last
      * aim camera of this press left (it has the mouse turns made since the press; the scripted ride showed a quick move
      * at the press lost when a second instance was put back on the press's heading) */
-    const float to=u3_align.done_press==u3_align.press ? wrap_angle(u3_hold.aim_heading-3.14159265f) : u3_align.heading;
+    const float to=u3_align.done_press==u3_align.press ? u3_hold.aim_heading : u3_align.heading;
     const float err=wrap_angle(to-atan2f(dir[0],dir[2]));
     if (fabsf(err)>0.6981f) return;
     rotate_xz(dir,err);
@@ -1080,7 +1081,20 @@ static void u3_hold_spring(unsigned char *camera, float angle) {
     pos[2]=pivot[2]+r[2];
     rotate_xz(vel,angle);
 }
-/* At the follow camera's input, before the mouse turns it: keeps look on the target (and returns 1 while on). */
+/* The heading a follow camera's picture has: from its smoothed position (+ 0x7680) toward the point it looks at (+ 0xfd0)
+ * (measured 2026-11-14 within 0.001 deg). On the horse it is ~8 deg off the look direction + 180 (the rider framing):
+ * holding the look direction left the picture 7-15 deg off the aim's, and the next aim snapped back (scripted ride h11). */
+static int u3_shown_heading(const unsigned char *camera, const float *look, float *out) {
+    const float *pos=(const float *)(camera+0x7680), *pivot=(const float *)(camera+0xfd0);
+    const float dx=pivot[0]-pos[0], dz=pivot[2]-pos[2];
+    if (look==(const float *)(camera+0x78c0) && isfinite(dx) && isfinite(dz) && dx*dx+dz*dz>0.01f && dx*dx+dz*dz<400.0f) {
+        *out=atan2f(dx,dz);
+        return 1;
+    }
+    *out=wrap_angle(atan2f(look[0],look[2])+3.14159265f);
+    return 0;
+}
+/* At the follow camera's input, before the mouse turns it: keeps its picture on the target (and returns 1 while on). */
 static int u3_hold_apply(unsigned char *camera, float *look, const float *stick, int ticks, int have_ticks) {
     if (!u3_hold_fix() || !look || !camera) return 0;
     const uint64_t now=now_us();
@@ -1093,12 +1107,16 @@ static int u3_hold_apply(unsigned char *camera, float *look, const float *stick,
     if (now>=u3_hold.until_us || gap) { u3_hold.until_us=0; return 0; }
     if (!aim_usable(look)) return 0;
     /* the right stick turns the camera itself (the game's step after this hook): the kept heading goes with it */
-    if (stick && (fabsf(stick[2])>0.1f || fabsf(stick[3])>0.1f)) {
-        u3_hold.target=atan2f(look[0],look[2]);
+    float shown;
+    u3_shown_heading(camera,look,&shown);
+    /* the player turns (the right stick, or mouse counts within the last 150 ms: the spring is still bringing them in): the
+     * kept heading follows the picture; the hold resumes when they stop */
+    if ((stick && (fabsf(stick[2])>0.1f || fabsf(stick[3])>0.1f)) || (u3_hold.player_us && now-u3_hold.player_us<150000)) {
+        u3_hold.target=shown;
         trace_extra[0]=0.0f;
         return 1;
     }
-    const float err=wrap_angle(u3_hold.target-atan2f(look[0],look[2]));
+    const float err=wrap_angle(u3_hold.target-shown);
     if (fabsf(err)>0.6981f) { u3_hold.until_us=0; return 0; }   /* (40 degrees: not the game's ease) */
     if (fabsf(err)>1e-5f) {
         rotate_xz(look,err);
@@ -1148,7 +1166,7 @@ static void u3_camera_input(unsigned char *camera, float *look, uint64_t *regs) 
     const float per_count=look_scale();
     if (dx!=0.0f) {
         checked_turn(&check,camera,look,dx,per_count);
-        if (hold && mode!='s') u3_hold.target=wrap_angle(u3_hold.target-dx*per_count);   /* (the mouse moves the kept heading) */
+        if (hold && mode!='s') u3_hold.player_us=now_us();   /* (the player turns: u3_hold_apply follows the picture meanwhile) */
     }
     if (dy!=0.0f) {
         const float yaw_full=f[0x7578/4]*f[0x7604/4]*0.017453292f; /* rad/s at full stick */
