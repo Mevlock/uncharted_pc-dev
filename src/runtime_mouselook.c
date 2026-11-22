@@ -1648,6 +1648,7 @@ static void u1_spring_trace(const unsigned char *camera) {
     pthread_mutex_unlock(&trace_lock);
 }
 static int u1_aim_share(unsigned char *camera, float *dir, const float *tune, int usable);   /* (below, with the aim) */
+static void u1_release_follow_turn(float dx, float per_count);
 static void u1_follow_camera_input(unsigned char *camera, unsigned char *params) {
     if (look_debug()) u1_follow_debug(camera,params);
     if (params && params[0x08]) u1_spring_trace(camera);
@@ -1706,6 +1707,7 @@ static void u1_follow_camera_input(unsigned char *camera, unsigned char *params)
     }
     mouse_trace("u1f",camera,1,heading,arc,dx,dy,'d');
     u1_queue_turn(camera,tune,dx,dy,per_count,1);
+    u1_release_follow_turn(dx,per_count);
     u1_frame_turn.frame=u1_frame();
     u1_frame_turn.camera=camera;
     u1_frame_turn.dx=dx;
@@ -1863,11 +1865,55 @@ static float dir_angle(const float *a, const float *b) {
     const float c=dir_cos(a,b);
     return acosf(c>1.0f ? 1.0f : c<-1.0f ? -1.0f : c);
 }
+/* The aim's blend-out (~1 s after the release): the picture is w x the follow camera + (1 - w) x the zoom camera, and
+ * the zoom camera no longer turned (u1_aim_input stops at the release) while the follow camera has the mouse: a turn
+ * right after a release showed damped. BB_MOUSELOOK_U1_AIM_RELEASE=1 (default): for 1.2 s after the release every aim
+ * controller still running also gets the follow camera's turns since the release (yaw, each controller what it does not
+ * have yet), so both cameras of the blend show the same turn. 0: as before. */
+KNOB(u1_aim_release_on,"BB_MOUSELOOK_U1_AIM_RELEASE",1)
+static struct {
+    uint64_t until_us;    /* the window's end, 0: none */
+    unsigned id;          /* counts the releases */
+    float dx;             /* the follow camera's yaw turn since the release (counts, inverted, at per_count) */
+    float per_count;
+    struct { const unsigned char *controller; unsigned id; float dx; } given[4];
+} u1_release;
+/* (u1_follow_camera_input, the newest follow camera's take) */
+static void u1_release_follow_turn(float dx, float per_count) {
+    if (!u1_release.until_us || now_us()>=u1_release.until_us) return;
+    u1_release.dx+=dx*per_count;   /* (radians: per_count may differ from the aim's) */
+    u1_release.per_count=per_count;
+}
+static void u1_release_aim(const unsigned char *controller, float *dir) {
+    if (!u1_aim_release_on() || !u1_release.until_us || now_us()>=u1_release.until_us || !aim_usable(dir)) return;
+    int slot=-1;
+    for (int i=0;i<4 && slot<0;++i) if (u1_release.given[i].controller==controller && u1_release.given[i].id==u1_release.id) slot=i;
+    if (slot<0) {
+        for (int i=0;i<4 && slot<0;++i) if (u1_release.given[i].id!=u1_release.id) slot=i;
+        if (slot<0) return;
+        u1_release.given[slot].controller=controller;
+        u1_release.given[slot].id=u1_release.id;
+        u1_release.given[slot].dx=0.0f;
+    }
+    const float turn=u1_release.dx-u1_release.given[slot].dx;
+    u1_release.given[slot].dx=u1_release.dx;
+    if (turn!=0.0f) rotate_xz(dir,-turn);
+}
 static unsigned u1_press_id;   /* counts the presses (u1_aim_input resets u1_press; u1_aim_share) */
 static void u1_aim_input(unsigned char *controller, float *dir) {
     if (!u1_aim_on() || !controller || !dir) return;
     aim_hook_seen();
-    if (!aim_buttons()) { u1_press.held=0; return; }
+    if (!aim_buttons()) {
+        if (u1_press.held && u1_aim_release_on()) {   /* the release: the blend-out window opens */
+            u1_release.until_us=now_us()+1200000;
+            ++u1_release.id;
+            u1_release.dx=0.0f;
+        }
+        u1_press.held=0;
+        u1_release_aim(controller,dir);
+        return;
+    }
+    u1_release.until_us=0;
     bbgpu_note_aiming();
     if (!u1_press.held) {
         memset(&u1_press,0,sizeof(u1_press));
@@ -1991,7 +2037,7 @@ static void u1_zoom_input(unsigned char *camera, unsigned char *input) {
     const int mode=u1_zoom_mode();
     if (!mode || !camera || !input || !u1_enabled()) return;
     const uint64_t m=mouse_moved_us;
-    if (!m || now_us()-m>3000000) return;
+    if (!m || now_us()-m>3000000 || !runtime_pad_aim_held()) return;   /* (the aim's start only: the blend-out keeps its path) */
     float *w=(float *)(input+0x1c);
     if (!(*w<1.0f) || !isfinite(*w)) return;
     const float was=*w;
