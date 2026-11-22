@@ -988,6 +988,46 @@ static void u3_hold_aim_call(const float *dir, int aim_now) {
     }
     u3_hold.was_aiming=aim_now;
 }
+/* A re-press inside the window: the game makes a new aim camera, and it starts from the game's own heading, not from the
+ * follow camera (measured h7 hand trace, horse: the follow kept on the target, the old aim instance on it too, the new
+ * one 12 degrees off). Each aim camera that first runs within 0.3 s of such a press is turned once onto the heading the
+ * last aim left (yaw only, before the mouse turns it; beyond 40 degrees it is left alone). */
+static struct {
+    uint64_t until_us;           /* aligning new aim cameras until then */
+    unsigned press;
+    float heading;               /* aim heading (radians) to start from */
+    int was_aiming;
+    struct { const unsigned char *camera; unsigned press; } seen[8];
+    unsigned aligned;
+} u3_align;
+static void u3_hold_align(const unsigned char *camera, float *dir) {
+    if (!u3_hold_fix() || !camera || !dir) return;
+    const uint64_t now=now_us();
+    const int aim_now=aiming();
+    if (aim_now && !u3_align.was_aiming && u3_hold.until_us && now<u3_hold.until_us) {
+        u3_align.until_us=now+300000;
+        ++u3_align.press;
+        u3_align.heading=wrap_angle(u3_hold.target-3.14159265f);
+    }
+    u3_align.was_aiming=aim_now;
+    if (!aim_now || !u3_align.until_us || now>=u3_align.until_us || !aim_usable(dir)) return;
+    int slot=-1;
+    for (int i=0;i<8;++i) if (u3_align.seen[i].camera==camera && u3_align.seen[i].press==u3_align.press) return;   /* (done) */
+    for (int i=0;i<8 && slot<0;++i) if (u3_align.seen[i].press!=u3_align.press) slot=i;
+    if (slot<0) return;
+    u3_align.seen[slot].camera=camera;
+    u3_align.seen[slot].press=u3_align.press;
+    const float err=wrap_angle(u3_align.heading-atan2f(dir[0],dir[2]));
+    if (fabsf(err)>0.6981f) return;
+    rotate_xz(dir,err);
+    ++u3_align.aligned;
+    if (look_debug()) { printf("Mouse look debug: U3 re-aim: new aim camera turned %.1f deg onto the held heading\n",err*57.29578f); fflush(stdout); }
+    if (trace_file) {
+        pthread_mutex_lock(&trace_lock);
+        fprintf(trace_file,"%.4f u3A %p turned %.3f\n",trace_seconds(),(const void *)camera,err*57.29578f);
+        pthread_mutex_unlock(&trace_lock);
+    }
+}
 /* The follow camera's spring state (shown position + 0x7680 and its velocity + 0x7670) turned about the point it looks at
  * (+ 0xfd0, measured 2026-11-14) with its look direction, so the picture takes the hold at once. */
 static void u3_hold_spring(unsigned char *camera, float angle) {
@@ -1199,6 +1239,7 @@ static void u3_aim_camera_input(unsigned char *camera) {
     const float *table=(const float *)(u3g.aim_limits+player*64);
     float lo, hi;
     aim_limits(-table[2],table[3],&lo,&hi);
+    u3_hold_align(camera,(float *)(camera+0x11e0));
     aim_input("u3a",&u3_aim,u3_aim_on(),camera,(float *)(camera+0x11e0),u3_aim_invert_flags(player),lo,hi);
     u3_hold_aim_call((const float *)(camera+0x11e0),aiming());
 }
