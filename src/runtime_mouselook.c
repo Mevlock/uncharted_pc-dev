@@ -1692,21 +1692,22 @@ static void u1_rail_look_input(unsigned char *camera, unsigned char *look) {
  * that starts where the last turned direction ended (within 3 degrees) already has the turns; one that
  * starts elsewhere (the game's own direction after a roll) gets them on top. */
 static LookCheck u1_aim={.name="U1 aim"};
-/* While the zoom camera blends in (its weight below 1, ~0.5 s from the aim's start) its update works the aim direction
- * out again from its constants and the previous one, so the turn written into the remembered
- * direction is gone at the next call, and the bookkeeping above had already marked it as given: those turns were lost.
- * BB_MOUSELOOK_U1_AIM_REBUILD=1 (OFF by default: in h1 the game moved the kept direction a little every frame, the rule fired at each call and the press turn was given again and again, the picture flicked while aiming; to be measured): each controller also remembers the direction it was left with; a call that
- * finds another one (more than BB_MOUSELOOK_U1_AIM_REBUILD_DEG, default 0.05 degrees off: the game made it anew) gets the
- * press's whole turn again, on top of the game's new direction. 0 (default): the old bookkeeping. */
-KNOB(u1_aim_rebuild_fix,"BB_MOUSELOOK_U1_AIM_REBUILD",0)
-static float u1_aim_rebuild_cos(void) {
-    static float c=-2.0f;
-    if (c<-1.5f) {
-        const char *e=getenv("BB_MOUSELOOK_U1_AIM_REBUILD_DEG");
-        const float d=e && *e ? (float)atof(e) : 0.05f;
-        c=cosf((d>0.0f ? d : 0.05f)*0.017453292f);
-    }
-    return c;
+/* While the zoom camera blends in (~0.5 s from the aim's start) the game puts the remembered direction back to the one
+ * it had before our last turn at about every other call (measured 2026-11-22, h2 hand trace, EU 1.02: in the first
+ * 0.5 s after the press 52% of the turns were put back exactly, after 0.6 s none; the game's own small changes of the
+ * direction, aim assist and the like, happen all the time and are not that). The bookkeeping above had marked those
+ * turns as given, so they were lost: the crosshair lagged a quick move, and the next new controller (it starts elsewhere)
+ * got the whole press's turn at once, a jump. BB_MOUSELOOK_U1_AIM_REBUILD=1 (default): each controller remembers the
+ * direction before and after its last turn and the counts of that turn; a call that finds the direction back where it
+ * was before the turn (within a fifth of the turn) gets those counts again. Nothing else changes. 0: the old
+ * bookkeeping. (h1's rule, "any change of 0.05 degrees = made anew, give the whole press again", fired on the game's
+ * own small changes and made the aim flick: gone.) */
+KNOB(u1_aim_rebuild_fix,"BB_MOUSELOOK_U1_AIM_REBUILD",1)
+static float dir_angle(const float *a, const float *b);
+/* The direction is back where it was before the last turn (entry e, before b, after a). */
+static int u1_aim_put_back(const float *e, const float *b, const float *a) {
+    const float turn=dir_angle(b,a);
+    return turn>0.0003f && dir_angle(e,b)<0.2f*turn && dir_angle(e,a)>0.8f*turn;
 }
 static struct {
     int held;
@@ -1717,6 +1718,8 @@ static struct {
         float dx, dy;
         unsigned used;
         float left[3];   /* the direction it was left with */
+        float before[3]; /* the direction before its last turn */
+        float gx, gy;    /* that turn's counts */
     } given[4];
     float last[3];
     int have_last;
@@ -1726,6 +1729,10 @@ static float dir_cos(const float *a, const float *b) {
     const float dot=a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
     const float l=sqrtf((a[0]*a[0]+a[1]*a[1]+a[2]*a[2])*(b[0]*b[0]+b[1]*b[1]+b[2]*b[2]));
     return l>0.0f ? dot/l : 1.0f;
+}
+static float dir_angle(const float *a, const float *b) {
+    const float c=dir_cos(a,b);
+    return acosf(c>1.0f ? 1.0f : c<-1.0f ? -1.0f : c);
 }
 static void u1_aim_input(unsigned char *controller, float *dir) {
     if (!u1_aim_on() || !controller || !dir) return;
@@ -1755,14 +1762,18 @@ static void u1_aim_input(unsigned char *controller, float *dir) {
         u1_press.given[slot].controller=controller;
         u1_press.given[slot].dx=continues ? u1_press.dx : 0.0f;
         u1_press.given[slot].dy=continues ? u1_press.dy : 0.0f;
-    } else if (u1_aim_rebuild_fix() && dir_cos(dir,u1_press.given[slot].left)<u1_aim_rebuild_cos()) {
-        /* made anew by the game: the press's turn again */
-        u1_press.given[slot].dx=u1_press.given[slot].dy=0.0f;
+    } else if (u1_aim_rebuild_fix() && u1_aim_put_back(dir,u1_press.given[slot].before,u1_press.given[slot].left)) {
+        /* put back by the game: that turn again */
+        u1_press.given[slot].dx-=u1_press.given[slot].gx;
+        u1_press.given[slot].dy-=u1_press.given[slot].gy;
         ++u1_press.rebuilt;
         if (mode=='-') mode='b';
     }
     u1_press.given[slot].used=++u1_press.clock;
     const float turn_x=u1_press.dx-u1_press.given[slot].dx, turn_y=u1_press.dy-u1_press.given[slot].dy;
+    memcpy(u1_press.given[slot].before,dir,sizeof(u1_press.given[slot].before));
+    u1_press.given[slot].gx=turn_x;
+    u1_press.given[slot].gy=turn_y;
     const float per_count=look_scale();
     if (turn_x!=0.0f) rotate_look(dir,turn_x,per_count);
     if (turn_y!=0.0f) pitch_dir(dir,turn_y,per_count,-70.0f,70.0f);
