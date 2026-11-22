@@ -660,6 +660,8 @@ static int mouse_debug(void) {
 }
 static volatile int aim_held;           /* L2 was held at the last pad read */
 int runtime_pad_aim_held(void) { return __atomic_load_n(&aim_held,__ATOMIC_RELAXED); }
+static volatile int l1_held;            /* L1 was held at the last pad read (grenade aim) */
+int runtime_pad_l1_held(void) { return __atomic_load_n(&l1_held,__ATOMIC_RELAXED); }
 static volatile float scripted_rate[2]; /* scripted mx= my= (counts/s) */
 static volatile int scripted_mouse;     /* BB_PAD_FILE runs: the scripted mouse in place of the window's */
 int runtime_pad_scripted_mouse(float *rate_x, float *rate_y) {
@@ -1892,6 +1894,7 @@ static void sample(PadData *d) {
         const int held=(d->buttons & BTN_L2)!=0;
         if (mouse_debug() && held!=aim_held) printf("Mouse: L2 %s (t=%.4f)\n",held ? "held" : "released",now_us()*1e-6);
         __atomic_store_n(&aim_held,held,__ATOMIC_RELAXED);
+        __atomic_store_n(&l1_held,(d->buttons & BTN_L1)!=0,__ATOMIC_RELAXED);
     }
     if (injected.touch_side>=0) touch_click(d,injected.touch_side);
     else if ((d->buttons & BTN_TOUCHPAD) && !d->touch_count) touch_click(d,0);

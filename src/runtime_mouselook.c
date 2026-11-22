@@ -119,14 +119,23 @@ static void read_settings(void) {
  * the first counts went through the stick's curve or were lost. BB_MOUSELOOK_AIM_START=1 (default): L2 held counts as an
  * aim for the cameras only once an aim camera hook has run since the press (or within the last 150 ms); until then the
  * follow / cover cameras keep the mouse (U1: see u1_aim_pending). 0: the old rule (L2 alone).
- */
+ * L1 (grenade aim): BB_MOUSELOOK_L1_AIM=1 (default): L1 held while an aim camera hook runs counts as an aim too (the
+ * aim cameras take the mouse with the aim sensitivity; before: L1 was no aim, the aim hooks gave up and the mouse was
+ * the stick). 0: L2 only. */
 KNOB(aim_start_fix,"BB_MOUSELOOK_AIM_START",1)
+KNOB(l1_aim_fix,"BB_MOUSELOOK_L1_AIM",1)
 static volatile uint64_t aim_hook_us;    /* the last call of an aim camera hook (any game) */
 static volatile uint64_t aim_press_us;   /* when the aim button(s) went down (aim_buttons_track), 0: up */
-/* An aim button is held (L2). */
-static int aim_buttons(void) { return runtime_pad_aim_held(); }
+/* An aim button is held: L2, or L1 (with BB_MOUSELOOK_L1_AIM) while an aim camera runs. */
+static int aim_buttons(void) {
+    if (runtime_pad_aim_held()) return 1;
+    if (!l1_aim_fix() || !runtime_pad_l1_held()) return 0;
+    const uint64_t a=aim_hook_us;
+    return a && (int64_t)(now_us()-a)<100000;
+}
 static void aim_buttons_track(void) {
-    if (!runtime_pad_aim_held()) aim_press_us=0;
+    const int held=runtime_pad_aim_held() || (l1_aim_fix() && runtime_pad_l1_held());
+    if (!held) aim_press_us=0;
     else if (!aim_press_us) aim_press_us=now_us();
 }
 /* An aim camera hook runs now (call at its entry). */
