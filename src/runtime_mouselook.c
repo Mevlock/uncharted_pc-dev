@@ -110,6 +110,34 @@ static int settings_invert_y;
 static void read_settings(void) {
     runtime_pad_mouse_settings(&settings_sensitivity,&settings_aim,&settings_vertical,&settings_invert_y);
 }
+/* ---- who has the mouse while an aim button is held ------------------------------------------------------------
+ * (Bilal) L2 held: the aim cameras take the mouse and the follow / cover cameras keep still. But at an L2 press the aim
+ * camera only starts some frames later (U1: 76-160 ms, measured 2026-11-14), and in a roll with L2 held it is gone for a
+ * moment: no camera took the mouse then, so the pad made it the right stick (the "dead spot" at the start of an aim) and
+ * the first counts went through the stick's curve or were lost. BB_MOUSELOOK_AIM_START=1 (default): L2 held counts as an
+ * aim for the cameras only once an aim camera hook has run since the press (or within the last 150 ms); until then the
+ * follow / cover cameras keep the mouse (U1: see u1_aim_pending). 0: the old rule (L2 alone).
+ */
+KNOB(aim_start_fix,"BB_MOUSELOOK_AIM_START",1)
+static volatile uint64_t aim_hook_us;    /* the last call of an aim camera hook (any game) */
+static volatile uint64_t aim_press_us;   /* when the aim button(s) went down (aim_buttons_track), 0: up */
+/* An aim button is held (L2). */
+static int aim_buttons(void) { return runtime_pad_aim_held(); }
+static void aim_buttons_track(void) {
+    if (!runtime_pad_aim_held()) aim_press_us=0;
+    else if (!aim_press_us) aim_press_us=now_us();
+}
+/* An aim camera hook runs now (call at its entry). */
+static void aim_hook_seen(void) { aim_buttons_track(); aim_hook_us=now_us(); }
+/* The aim cameras have the mouse: an aim button is held and (BB_MOUSELOOK_AIM_START) an aim camera has run since the
+ * press or within the last 150 ms. */
+static int aiming(void) {
+    aim_buttons_track();
+    if (!aim_buttons()) return 0;
+    if (!aim_start_fix()) return 1;
+    const uint64_t a=aim_hook_us, p=aim_press_us;
+    return a && (a>=p || (int64_t)(now_us()-a)<150000);
+}
 /* Radians per mouse count at sensitivity 1: (Bilal) 0.0011 rad, about 0.063 degrees, a 2,000-count swipe
  * turns about 126 degrees. The launcher's sensitivity scales it (1.00 = his default); while aiming the
  * aiming sensitivity goes on top. BB_MOUSELOOK_DEGREES=<degrees per count at 1.0> for tests. */
@@ -122,7 +150,7 @@ static float look_scale(void) {
     }
     read_settings();
     const float s=settings_sensitivity>0.0f ? settings_sensitivity : 1.0f;
-    const float aim=runtime_pad_aim_held() && settings_aim>0.0f ? settings_aim : 1.0f;
+    const float aim=aiming() && settings_aim>0.0f ? settings_aim : 1.0f;
     return base*s*aim;
 }
 static float look_invert(void) { return settings_invert_y ? -1.0f : 1.0f; }
@@ -216,7 +244,7 @@ static int take_mouse(float *dx, float *dy) {
 static volatile uint64_t look_camera_ms;   /* the last call of a follow / cover camera hook (take_look) */
 static int take_look(float *dx, float *dy) {
     look_camera_ms=now_ms();
-    if (runtime_pad_aim_held()) { *dx=*dy=0.0f; return 0; }
+    if (aiming()) { *dx=*dy=0.0f; return 0; }
     return take_mouse(dx,dy);
 }
 static int u1_lag_on(void);
@@ -224,7 +252,7 @@ static int u1_lag_on(void);
 static int take_look_u1_follow(float *dx, float *dy) {
     if (!u1_lag_on()) return take_look(dx,dy);
     look_camera_ms=now_ms();
-    if (runtime_pad_aim_held()) { *dx=*dy=0.0f; return 0; }
+    if (aiming()) { *dx=*dy=0.0f; return 0; }
     return u1_lag_take(dx,dy);
 }
 /* (Bilal) The games' own invert options flip the stick when the camera reads it; the mouse-as-stick path
@@ -1017,7 +1045,7 @@ static LookCheck u3_cover_look={.name="U3 cover"}, u2_cover_look={.name="U2 cove
 /* A follow or cover camera ran in the last 250 ms: gameplay (the menu mouse keeps its gameplay-like triggers out then) */
 int runtime_mouselook_camera_recent(void) { return look_camera_ms && (int64_t)(now_ms()-look_camera_ms)<250; }
 static int aim_active(void) {
-    return runtime_pad_aim_held() || (int64_t)(now_ms()-look_camera_ms)>250;   /* (signed: a newer stamp from another thread) */
+    return aim_buttons() || (int64_t)(now_ms()-look_camera_ms)>250;   /* (signed: a newer stamp from another thread) */
 }
 static int aim_take(LookCheck *s, const int *flags, float *dx, float *dy) {
     if (!aim_active() || !take_mouse(dx,dy) || (*dx==0.0f && *dy==0.0f)) return 0;
@@ -1028,6 +1056,7 @@ static int aim_take(LookCheck *s, const int *flags, float *dx, float *dy) {
 }
 static void aim_input(const char *hook, LookCheck *s, int enabled, unsigned char *camera, float *dir, const int *flags,
                       float lo, float hi) {
+    aim_hook_seen();
     const float heading=dir_heading(dir), pitch=dir_pitch(dir);
     if (!enabled || !aim_active()) {
         s->camera=NULL;
@@ -1501,6 +1530,22 @@ static void u1_rail_look_input(unsigned char *camera, unsigned char *look) {
  * that starts where the last turned direction ended (within 3 degrees) already has the turns; one that
  * starts elsewhere (the game's own direction after a roll) gets them on top. */
 static LookCheck u1_aim={.name="U1 aim"};
+/* While the zoom camera blends in (its weight below 1, ~0.5 s from the aim's start) its update works the aim direction
+ * out again from its constants and the previous one, so the turn written into the remembered
+ * direction is gone at the next call, and the bookkeeping above had already marked it as given: those turns were lost.
+ * BB_MOUSELOOK_U1_AIM_REBUILD=1 (default): each controller also remembers the direction it was left with; a call that
+ * finds another one (more than BB_MOUSELOOK_U1_AIM_REBUILD_DEG, default 0.05 degrees off: the game made it anew) gets the
+ * press's whole turn again, on top of the game's new direction. 0: the old bookkeeping. */
+KNOB(u1_aim_rebuild_fix,"BB_MOUSELOOK_U1_AIM_REBUILD",1)
+static float u1_aim_rebuild_cos(void) {
+    static float c=-2.0f;
+    if (c<-1.5f) {
+        const char *e=getenv("BB_MOUSELOOK_U1_AIM_REBUILD_DEG");
+        const float d=e && *e ? (float)atof(e) : 0.05f;
+        c=cosf((d>0.0f ? d : 0.05f)*0.017453292f);
+    }
+    return c;
+}
 static struct {
     int held;
     float dx, dy;
@@ -1509,13 +1554,21 @@ static struct {
         const unsigned char *controller;
         float dx, dy;
         unsigned used;
+        float left[3];   /* the direction it was left with */
     } given[4];
     float last[3];
     int have_last;
+    unsigned rebuilt;    /* calls that found the direction made anew (trace / debug) */
 } u1_press;
+static float dir_cos(const float *a, const float *b) {
+    const float dot=a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+    const float l=sqrtf((a[0]*a[0]+a[1]*a[1]+a[2]*a[2])*(b[0]*b[0]+b[1]*b[1]+b[2]*b[2]));
+    return l>0.0f ? dot/l : 1.0f;
+}
 static void u1_aim_input(unsigned char *controller, float *dir) {
     if (!u1_aim_on() || !controller || !dir) return;
-    if (!runtime_pad_aim_held()) { u1_press.held=0; return; }
+    aim_hook_seen();
+    if (!aim_buttons()) { u1_press.held=0; return; }
     bbgpu_note_aiming();
     if (!u1_press.held) {
         memset(&u1_press,0,sizeof(u1_press));
@@ -1533,14 +1586,18 @@ static void u1_aim_input(unsigned char *controller, float *dir) {
         if (u1_press.given[i].controller==controller) { slot=i; found=1; break; }
         if (u1_press.given[i].used<u1_press.given[slot].used) slot=i;
     }
+    char mode=dx!=0.0f || dy!=0.0f ? 'd' : '-';
     if (!found) {
         const float *l=u1_press.last;
-        const float dot=dir[0]*l[0]+dir[1]*l[1]+dir[2]*l[2];
-        const float lengths=sqrtf((dir[0]*dir[0]+dir[1]*dir[1]+dir[2]*dir[2])*(l[0]*l[0]+l[1]*l[1]+l[2]*l[2]));
-        const int continues=u1_press.have_last && lengths>0.0f && dot>0.9986f*lengths;
+        const int continues=u1_press.have_last && dir_cos(dir,l)>0.9986f;
         u1_press.given[slot].controller=controller;
         u1_press.given[slot].dx=continues ? u1_press.dx : 0.0f;
         u1_press.given[slot].dy=continues ? u1_press.dy : 0.0f;
+    } else if (u1_aim_rebuild_fix() && dir_cos(dir,u1_press.given[slot].left)<u1_aim_rebuild_cos()) {
+        /* made anew by the game: the press's turn again */
+        u1_press.given[slot].dx=u1_press.given[slot].dy=0.0f;
+        ++u1_press.rebuilt;
+        if (mode=='-') mode='b';
     }
     u1_press.given[slot].used=++u1_press.clock;
     const float turn_x=u1_press.dx-u1_press.given[slot].dx, turn_y=u1_press.dy-u1_press.given[slot].dy;
@@ -1549,11 +1606,12 @@ static void u1_aim_input(unsigned char *controller, float *dir) {
     if (turn_y!=0.0f) pitch_dir(dir,turn_y,per_count,-70.0f,70.0f);
     u1_press.given[slot].dx=u1_press.dx;
     u1_press.given[slot].dy=u1_press.dy;
+    memcpy(u1_press.given[slot].left,dir,sizeof(u1_press.given[slot].left));
     memcpy(u1_press.last,dir,sizeof(u1_press.last));
     u1_press.have_last=1;
     trace_extra[0]=dir_heading(dir);   /* (trace: the heading it leaves, and the press total's yaw part given now) */
     trace_extra[1]=turn_x;
-    mouse_trace("u1a",controller,1,heading,pitch,dx,dy,dx!=0.0f || dy!=0.0f ? 'd' : '-');
+    mouse_trace("u1a",controller,1,heading,pitch,dx,dy,mode);
 }
 
 /* ---- the callbacks ----------------------------------------------------------------------------- */
