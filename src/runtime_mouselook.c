@@ -970,29 +970,52 @@ static struct {
     uint64_t until_us;     /* the window's end (0: off) */
     unsigned held, released;
 } u3_hold;
-static void u3_hold_note_aim(const float *dir) {
-    if (!dir || !aim_usable(dir)) return;
-    u3_hold.aim_heading=atan2f(dir[0],dir[2]);
-    u3_hold.aim_us=now_us();
+/* The U3 aim hook, at every call (it runs while aiming and through the blend-out; the follow hook does not run while
+ * aiming): the heading the aim leaves, and the release, which arms the window. The follow cameras' look direction runs
+ * the other way from the aim direction (measured: follow heading = aim heading + 180 degrees, less the game's ease). */
+static void u3_hold_aim_call(const float *dir, int aim_now) {
+    if (!u3_hold_fix()) return;
+    const uint64_t now=now_us();
+    if (aim_now && dir && aim_usable(dir)) {
+        u3_hold.aim_heading=wrap_angle(atan2f(dir[0],dir[2])+3.14159265f);
+        u3_hold.aim_us=now;
+    }
+    if (!aim_now && u3_hold.was_aiming && u3_hold.aim_us && now-u3_hold.aim_us<200000) {
+        u3_hold.target=u3_hold.aim_heading;
+        u3_hold.until_us=now+1000000;
+        ++u3_hold.released;
+        if (look_debug()) { printf("Mouse look debug: U3 aim released: follow cameras kept on %.1f for 1 s\n",u3_hold.target*57.29578f); fflush(stdout); }
+    }
+    u3_hold.was_aiming=aim_now;
+}
+/* The follow camera's spring state (shown position + 0x7680 and its velocity + 0x7670) turned about the point it looks at
+ * (+ 0xfd0, measured 2026-11-14) with its look direction, so the picture takes the hold at once. */
+static void u3_hold_spring(unsigned char *camera, float angle) {
+    float *pos=(float *)(camera+0x7680), *vel=(float *)(camera+0x7670);
+    const float *pivot=(const float *)(camera+0xfd0);
+    for (unsigned i=0;i<3;++i) if (!isfinite(pos[i]) || !isfinite(vel[i]) || !isfinite(pivot[i])) return;
+    float r[3]={pos[0]-pivot[0],0.0f,pos[2]-pivot[2]};
+    if (r[0]*r[0]+r[2]*r[2]>400.0f) return;
+    rotate_xz(r,angle);
+    pos[0]=pivot[0]+r[0];
+    pos[2]=pivot[2]+r[2];
+    rotate_xz(vel,angle);
 }
 /* At the follow camera's input, before the mouse turns it: keeps look on the target (and returns 1 while on). */
 static int u3_hold_apply(unsigned char *camera, float *look, const float *stick, int ticks, int have_ticks) {
     if (!u3_hold_fix() || !look || !camera) return 0;
     const uint64_t now=now_us();
-    const int aim=aiming();
-    if (!aim && u3_hold.was_aiming && u3_hold.aim_us && now-u3_hold.aim_us<200000) {
-        u3_hold.target=u3_hold.aim_heading;
-        u3_hold.until_us=now+1000000;
-        ++u3_hold.released;
-    }
-    u3_hold.was_aiming=aim;
     if (!u3_hold.until_us) return 0;
-    if (aim) return 0;   /* the aim camera has the mouse (a re-aim: the window waits for its release) */
+    if (aiming()) return 0;   /* the aim camera has the mouse (a re-aim: the window waits for its release) */
     if (now>=u3_hold.until_us || (stick && fabsf(stick[2])>0.2f)) { u3_hold.until_us=0; return 0; }
     if (!aim_usable(look)) return 0;
     const float err=wrap_angle(u3_hold.target-atan2f(look[0],look[2]));
     if (fabsf(err)>0.6981f) { u3_hold.until_us=0; return 0; }   /* (40 degrees: not the game's ease) */
-    if (fabsf(err)>1e-5f) { rotate_xz(look,err); ++u3_hold.held; }
+    if (fabsf(err)>1e-5f) {
+        rotate_xz(look,err);
+        if (look==(float *)(camera+0x78c0)) u3_hold_spring(camera,err);
+        ++u3_hold.held;
+    }
     /* the steering notes: the game's swing behind the player / mount counts from the last steering */
     if (have_ticks) {
         camera[u3_steer_fields.steered]=1;
@@ -1177,7 +1200,7 @@ static void u3_aim_camera_input(unsigned char *camera) {
     float lo, hi;
     aim_limits(-table[2],table[3],&lo,&hi);
     aim_input("u3a",&u3_aim,u3_aim_on(),camera,(float *)(camera+0x11e0),u3_aim_invert_flags(player),lo,hi);
-    if (aiming()) u3_hold_note_aim((const float *)(camera+0x11e0));
+    u3_hold_aim_call((const float *)(camera+0x11e0),aiming());
 }
 static void u2_aim_camera_input(unsigned char *camera) {
     if (!camera) return;
