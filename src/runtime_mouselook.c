@@ -50,7 +50,7 @@ KNOB(u3_aim_on,"BB_MOUSELOOK_U3_AIM",1)
 KNOB(u2_cover_on,"BB_MOUSELOOK_U2_COVER",1)
 KNOB(u3_cover_on,"BB_MOUSELOOK_U3_COVER",1)
 KNOB(frame_clock_on,"BB_MOUSELOOK_FRAME_CLOCK",1) /* FrameTurn tells frames apart by the game's clock too (frame_take); 0: by cameras only */
-static int u3_hang_on(void), u3_hold_fix(void), u3_hold_ms(void), u3_hang_check(int v);   /* (Uncharted 3, below) */
+static int aim_frame_on(void), u3_hang_on(void), u3_hold_fix(void), u3_hold_ms(void), u3_hang_check(int v);   /* (Uncharted 3, below) */
 static int u1_aim_rebuild_on(void), u1_aim_share_enabled(void), u1_zoom_mode(void);   /* (Uncharted 1, below) */
 static int u3_hang_ok[2];
 static int u1_cover_enabled(void) { return u1_enabled() && u1_cover_on(); }
@@ -510,6 +510,7 @@ void runtime_mouselook_prepare(unsigned char *base, uint64_t size) {
         printf("Mouse look: Uncharted 3 (game code %s): follow, cover and aim cameras\n",c->version);
         u3_hang_ok[i]=u3_hang_check((int)i);
         if (u3_hang_on()) printf("Mouse look: Uncharted 3 hanging aim camera: %s\n",u3_hang_ok[i] ? "the mouse turns it (BB_MOUSELOOK_U3_HANG=0: the stick)" : "other code, the stick there");
+        if (aim_frame_on()) puts("Mouse look: Uncharted 3 aim cameras turn about the up axis the game gives its aim (it leans with Drake on the tilted hulk of chapter 12; BB_MOUSELOOK_AIM_FRAME=0: about the vertical)");
         if (u3_hold_fix()) printf("Mouse look: Uncharted 3 aim hold: after an aim the camera stays where it was aimed, %s (mouse and pad; a change from the original game, which eases it toward the mount's heading; BB_U3_AIM_HOLD=0: the game's recentre)\n",
                                   u3_hold_ms()>0 ? "for BB_MOUSELOOK_U3_HOLD_MS" : "until the player turns it");
     }
@@ -738,6 +739,100 @@ static void pitch_dir(float *dir, float dy, float per_count, float lo, float hi)
     dir[0]*=c;
     dir[2]*=c;
     dir[1]=sinf(next)*length;
+}
+/* ---- the aim frame: the up axis the game's aim function turns about ------------------------------------------------
+ * (read 2026-11-22 from the code, 1.02 and 1.00 alike) U3's shared aim function (1.02 0x9285c0, 1.00 0x317740) gets the
+ * up axis it turns the aim about and measures its elevation from (r9): the aim camera passes its + 0x11f0, the hanging
+ * aim camera the up axis of its input's orientation (input + 0x10, a quaternion: (2(xy-wz), 1-2(x^2+z^2), 2(yz+wx))).
+ * Standing on a level floor that is +Y. Hanging on the hulk lying on its side in chapter 12 (#315,
+ * grave-02-hollowhulk-vert-combat-start) it leans with Drake, so the stick turned the aim about the leaning axis while
+ * the mouse turned it about +Y with world elevation limits and a world steepness test (a steep aim went to the stick).
+ * BB_MOUSELOOK_AIM_FRAME=1 (default): the mouse turns these aims in the game's own frame: yaw about the up axis, pitch
+ * toward it, limits and the steepness test measured from it (on a level floor exactly the old turn). 0: about +Y. */
+KNOB(aim_frame_on,"BB_MOUSELOOK_AIM_FRAME",1)
+typedef struct { float u[3], x[3], z[3]; int tilted; } AimFrame;
+static float dot3(const float *a, const float *b) { return a[0]*b[0]+a[1]*b[1]+a[2]*b[2]; }
+static void cross3(const float *a, const float *b, float *out) {
+    out[0]=a[1]*b[2]-a[2]*b[1];
+    out[1]=a[2]*b[0]-a[0]*b[2];
+    out[2]=a[0]*b[1]-a[1]*b[0];
+}
+/* The frame of an up axis (NULL, not about unit length or the switch off: the world's, +Y). x and z span the plane
+ * across it, laid as the world's X and Z are about +Y (x = up cross z), so the heading atan2(d.x, d.z) and the turn's
+ * sign are those of rotate_look; z is the world's Z laid into that plane (X when the up axis is near Z). */
+static void aim_frame(AimFrame *f, const float *up) {
+    static const float wx[3]={1.0f,0.0f,0.0f}, wy[3]={0.0f,1.0f,0.0f}, wz[3]={0.0f,0.0f,1.0f};
+    memcpy(f->u,wy,sizeof(wy)); memcpy(f->x,wx,sizeof(wx)); memcpy(f->z,wz,sizeof(wz));
+    f->tilted=0;
+    if (!up || !aim_frame_on()) return;
+    const float n=sqrtf(dot3(up,up));
+    if (!isfinite(n) || fabsf(n-1.0f)>0.05f) return;
+    const float u[3]={up[0]/n,up[1]/n,up[2]/n};
+    if (u[1]>0.99999f) return;   /* (level: the world's frame, exactly the old turn) */
+    float r[3];
+    const float k=dot3(wz,u);
+    for (int i=0;i<3;++i) r[i]=wz[i]-k*u[i];
+    float len=sqrtf(dot3(r,r));
+    if (len>0.3f) {
+        for (int i=0;i<3;++i) f->z[i]=r[i]/len;
+        cross3(u,f->z,f->x);
+    } else {
+        const float kx=dot3(wx,u);
+        for (int i=0;i<3;++i) r[i]=wx[i]-kx*u[i];
+        len=sqrtf(dot3(r,r));
+        if (!(len>0.3f)) return;
+        for (int i=0;i<3;++i) f->x[i]=r[i]/len;
+        cross3(f->x,u,f->z);
+    }
+    memcpy(f->u,u,sizeof(u));
+    f->tilted=1;
+}
+static float frame_heading(const AimFrame *f, const float *d) { return atan2f(dot3(d,f->x),dot3(d,f->z)); }
+static float frame_elevation(const AimFrame *f, const float *d) {
+    const float a=dot3(d,f->x), b=dot3(d,f->z);
+    return atan2f(dot3(d,f->u),sqrtf(a*a+b*b));
+}
+/* The leaning of the frame's up axis from +Y, degrees (trace). */
+static float frame_tilt(const AimFrame *f) { return acosf(f->u[1]>1.0f ? 1.0f : f->u[1]<-1.0f ? -1.0f : f->u[1])*57.29578f; }
+/* aim_usable in the frame: about unit length and not steeper than ~78 degrees from the plane across the up axis. */
+static int frame_usable(const AimFrame *f, const float *d) {
+    const float a=dot3(d,f->x), b=dot3(d,f->z), h=dot3(d,f->u);
+    const float across=a*a+b*b, length=across+h*h;
+    return isfinite(length) && length>0.81f && length<1.21f && across>=0.04f;
+}
+/* rotate_look about the frame's up axis. */
+static void frame_yaw(const AimFrame *f, float *d, float dx, float per_count) {
+    const float angle=-dx*per_count, c=cosf(angle), s=sinf(angle);
+    const float a=dot3(d,f->x), b=dot3(d,f->z), h=dot3(d,f->u);
+    const float a2=a*c+b*s, b2=b*c-a*s;
+    for (int i=0;i<3;++i) d[i]=a2*f->x[i]+b2*f->z[i]+h*f->u[i];
+}
+/* pitch_dir in the frame: elevation from the plane across the up axis, kept inside lo..hi degrees. */
+static void frame_pitch(const AimFrame *f, float *d, float dy, float per_count, float lo, float hi) {
+    const float a=dot3(d,f->x), b=dot3(d,f->z), h=dot3(d,f->u);
+    const float length=sqrtf(a*a+b*b+h*h), across=sqrtf(a*a+b*b);
+    if (!(length>0.0f) || !(across>1e-4f)) return;
+    const float pitch=atan2f(h,across);
+    float next=pitch-dy*per_count*look_invert();
+    lo*=0.017453292f;
+    hi*=0.017453292f;
+    if (next>hi && next>pitch) next=pitch>hi ? pitch : hi;
+    if (next<lo && next<pitch) next=pitch<lo ? pitch : lo;
+    const float c=cosf(next)*length/across, h2=sinf(next)*length;
+    for (int i=0;i<3;++i) d[i]=a*c*f->x[i]+b*c*f->z[i]+h2*f->u[i];
+}
+/* checked_turn in the frame (headings about its up axis). */
+static void frame_checked_turn(LookCheck *s, const unsigned char *camera, const AimFrame *f, float *dir, float dx,
+                               float per_count) {
+    const float before=frame_heading(f,dir);
+    frame_yaw(f,dir,dx,per_count);
+    ++s->turns;
+    const float after=frame_heading(f,dir);
+    if (fabsf(wrap_angle(after-before))>=(s->loose ? 0.003f : 0.01745f)) {
+        s->camera=camera;
+        s->before=before;
+        s->after=after;
+    }
 }
 
 /* ---- the follow cameras' position spring, Uncharted 2 and 3 (opt-in) ------------------------------------------ */
@@ -1294,22 +1389,28 @@ static int aim_take(LookCheck *s, const int *flags, float *dx, float *dy) {
     return 1;
 }
 static void aim_input(const char *hook, LookCheck *s, int enabled, unsigned char *camera, float *dir, const int *flags,
-                      float lo, float hi) {
+                      float lo, float hi, const float *up) {
     aim_hook_seen();
     const float heading=dir_heading(dir), pitch=dir_pitch(dir);
+    /* up: the axis the game turns this aim about (aim_frame; NULL: +Y); trace extras: the elevation from the frame's
+     * plane and the frame's leaning, degrees (each path below traces once) */
+    AimFrame frame;
+    aim_frame(&frame,up);
+    trace_extra[0]=frame_elevation(&frame,dir)*57.29578f;
+    trace_extra[1]=frame_tilt(&frame);
     if (!enabled || !aim_active()) {
         s->camera=NULL;
         mouse_trace(hook,camera,1,heading,pitch,0.0f,0.0f,!enabled ? 'o' : 'r');
         return;
     }
     bbgpu_note_aiming(); /* BB_DOF=aim: no depth of field while aiming */
-    if (!aim_usable(dir)) {
+    if (!frame_usable(&frame,dir)) {
         s->camera=NULL;
         mouse_trace(hook,camera,1,heading,pitch,0.0f,0.0f,'u');
         return;
     }
     float dx=0, dy=0;
-    if (!look_ready(s,camera,atan2f(dir[0],dir[2]),now_ms())) {
+    if (!look_ready(s,camera,frame_heading(&frame,dir),now_ms())) {
         mouse_trace(hook,camera,1,heading,pitch,0.0f,0.0f,'f');
         return;
     }
@@ -1319,8 +1420,8 @@ static void aim_input(const char *hook, LookCheck *s, int enabled, unsigned char
     }
     mouse_trace(hook,camera,1,heading,pitch,dx,dy,'d');
     const float per_count=look_scale();
-    if (dx!=0.0f) checked_turn(s,camera,dir,dx,per_count);
-    if (dy!=0.0f) pitch_dir(dir,dy,per_count,lo,hi);
+    if (dx!=0.0f) frame_checked_turn(s,camera,&frame,dir,dx,per_count);
+    if (dy!=0.0f) frame_pitch(&frame,dir,dy,per_count,lo,hi);
 }
 static const int *u3_aim_invert_flags(int player) {
     static _Thread_local int flags[2];
@@ -1336,14 +1437,15 @@ static void u3_aim_camera_input(unsigned char *camera) {
     float lo, hi;
     aim_limits(-table[2],table[3],&lo,&hi);
     u3_hold_align(camera,(float *)(camera+0x11e0));
-    aim_input("u3a",&u3_aim,u3_aim_on(),camera,(float *)(camera+0x11e0),u3_aim_invert_flags(player),lo,hi);
+    aim_input("u3a",&u3_aim,u3_aim_on(),camera,(float *)(camera+0x11e0),u3_aim_invert_flags(player),lo,hi,
+              (const float *)(camera+0x11f0));   /* (the up axis it passes to the aim function, aim_frame) */
     u3_hold_aim_call((const float *)(camera+0x11e0),aiming());
 }
 static void u2_aim_camera_input(unsigned char *camera) {
     if (!camera) return;
     float lo, hi;
     aim_limits(-*u2g.aim_lo,*u2g.aim_hi,&lo,&hi);
-    aim_input("u2a",&u2_aim,u2_aim_on(),camera,(float *)(camera+0x1f30),u2g.aim_invert,lo,hi);
+    aim_input("u2a",&u2_aim,u2_aim_on(),camera,(float *)(camera+0x1f30),u2g.aim_invert,lo,hi,NULL);
 }
 /* A cover camera: flat direction dir (x, 0, z, 0) and pitch in degrees inside lo..hi; follow-camera input
  * (not while aiming), the follow camera's invert options. */
@@ -1388,7 +1490,9 @@ static void cover_input(const char *hook, FrameTurn *frame, int64_t ticks, LookC
  * 0x200, x y z 0) to the games' shared aim function (1.02 0x9285c0, 1.00 0x317740; the aim camera calls it with + 0x11e0
  * and keeps the result) together with its state (camera + 0x1b0). That function is hooked at its entry for this caller
  * only (the return address): the mouse turns the direction (+ 0x200 and the copy) as the aim cameras do, with the aim
- * sensitivity while aiming, inside +-80 degrees; the stick still adds its own turn. Whether the game keeps the turn
+ * sensitivity while aiming, inside +-80 degrees of the plane across the up axis the update passes along (r9: the up axis
+ * of its input's orientation, which leans with Drake on the tilted hulk of chapter 12; aim_frame), turned about that
+ * axis as the stick is; the stick still adds its own turn. Whether the game keeps the turn
  * shows at the next call (LookCheck: 3 put back and the mouse is the stick for 0.5 s). BB_MOUSELOOK_U3_HANG=0: the
  * stick there (as before). */
 KNOB(u3_hang_on,"BB_MOUSELOOK_U3_HANG",1)
@@ -1408,19 +1512,35 @@ static int u3_hang_check(int v) {
     return (int64_t)call+5+rel==(int64_t)u3_hang_codes[v].fn;
 }
 static LookCheck u3_hang_look={.name="U3 hanging aim"};
-static void u3_hang_aim_input(unsigned char *state, float *copy) {
+/* up: the up axis the update passes to the aim function (r9; aim_frame). */
+static void u3_hang_aim_input(unsigned char *state, float *copy, const float *up) {
     if (!state || !copy) return;
     unsigned char *camera=state-0x1b0;
     float *dir=(float *)(camera+0x200);
     const float heading=dir_heading(dir), pitch=dir_pitch(dir);
+    AimFrame frame;
+    aim_frame(&frame,up);
+    if (look_debug()) {
+        static uint64_t last;
+        const uint64_t now=now_ms();
+        if (now-last>=250) {
+            last=now;
+            printf("Mouse look debug: U3 hanging aim: direction %.3f %.3f %.3f (world elevation %.1f), up axis %.3f %.3f %.3f "
+                   "(leaning %.1f), elevation from it %.1f, aim %d\n",dir[0],dir[1],dir[2],pitch,up ? up[0] : 0.0f,
+                   up ? up[1] : 1.0f,up ? up[2] : 0.0f,frame_tilt(&frame),frame_elevation(&frame,dir)*57.29578f,aim_buttons());
+            fflush(stdout);
+        }
+    }
     if (!u3_hang_on()) { mouse_trace("u3h",camera,1,heading,pitch,0.0f,0.0f,'o'); return; }
     aim_hook_seen();
-    if (!aim_usable(dir) || !aim_usable(copy)) {
+    trace_extra[0]=frame_elevation(&frame,dir)*57.29578f;
+    trace_extra[1]=frame_tilt(&frame);
+    if (!frame_usable(&frame,dir) || !frame_usable(&frame,copy)) {
         u3_hang_look.camera=NULL;
         mouse_trace("u3h",camera,1,heading,pitch,0.0f,0.0f,'u');
         return;
     }
-    if (!look_ready(&u3_hang_look,camera,atan2f(dir[0],dir[2]),now_ms())) {
+    if (!look_ready(&u3_hang_look,camera,frame_heading(&frame,dir),now_ms())) {
         mouse_trace("u3h",camera,1,heading,pitch,0.0f,0.0f,'f');
         return;
     }
@@ -1436,15 +1556,16 @@ static void u3_hang_aim_input(unsigned char *state, float *copy) {
         /* (the fade after the release: the walking camera may run in the same frame, so they share one take) */
         took=frame_take(&u3_frame,camera,u3_clock_ticks(),&dx,&dy,&mode) && (dx!=0.0f || dy!=0.0f);
     }
-    trace_extra[0]=dir_heading(copy);
+    trace_extra[0]=frame_elevation(&frame,dir)*57.29578f;
+    trace_extra[1]=frame_tilt(&frame);
     mouse_trace("u3h",camera,1,heading,pitch,dx,dy,took ? mode : '-');
     if (!took) return;
     u3_hang_look.taken[0]+=dx;
     u3_hang_look.taken[1]+=dy;
     game_invert(flags,&dx,&dy);
     const float per_count=look_scale();
-    if (dx!=0.0f) checked_turn(&u3_hang_look,camera,dir,dx,per_count);
-    if (dy!=0.0f) pitch_dir(dir,dy,per_count,-80.0f,80.0f);
+    if (dx!=0.0f) frame_checked_turn(&u3_hang_look,camera,&frame,dir,dx,per_count);
+    if (dy!=0.0f) frame_pitch(&frame,dir,dy,per_count,-80.0f,80.0f);
     memcpy(copy,dir,3*sizeof(float));
 }
 static void u3_cover_camera_input(unsigned char *camera) {
@@ -2181,9 +2302,9 @@ CB(u3_cover_102) { UNUSED; (void)rsi; (void)regs; if (u3==&u3_codes[0]) u3_cover
 CB(u3_cover_100) { UNUSED; (void)rsi; (void)regs; if (u3==&u3_codes[1]) u3_cover_camera_input((unsigned char *)rdi); }
 /* the shared aim function: only for the hanging camera's call (its return address at regs[25]) */
 CB(u3_aimfn_102) { UNUSED; (void)rdi; if (u3==&u3_codes[0] && u3_hang_ok[0] && regs[25]==(uint64_t)(uintptr_t)(image+u3_hang_codes[0].caller_ret))
-                       u3_hang_aim_input((unsigned char *)rsi,(float *)regs[6]); }
+                       u3_hang_aim_input((unsigned char *)rsi,(float *)regs[6],(const float *)regs[3]); }
 CB(u3_aimfn_100) { UNUSED; (void)rdi; if (u3==&u3_codes[1] && u3_hang_ok[1] && regs[25]==(uint64_t)(uintptr_t)(image+u3_hang_codes[1].caller_ret))
-                       u3_hang_aim_input((unsigned char *)rsi,(float *)regs[6]); }
+                       u3_hang_aim_input((unsigned char *)rsi,(float *)regs[6],(const float *)regs[3]); }
 #define SITE(name,at,sig,cb) {name,at,sig,sizeof(sig),6,cb,NULL}
 static const RuntimeGuestCallback sites[]={
     SITE("U1 1.02 follow camera (mouse look)",0xaff80,sig_u1_follow,u1_follow_102),
