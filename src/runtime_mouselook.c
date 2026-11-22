@@ -50,6 +50,7 @@ KNOB(u3_aim_on,"BB_MOUSELOOK_U3_AIM",1)
 KNOB(u2_cover_on,"BB_MOUSELOOK_U2_COVER",1)
 KNOB(u3_cover_on,"BB_MOUSELOOK_U3_COVER",1)
 KNOB(frame_clock_on,"BB_MOUSELOOK_FRAME_CLOCK",1) /* FrameTurn tells frames apart by the game's clock too (frame_take); 0: by cameras only */
+static int u3_hold_fix(void);   /* (Uncharted 3, below) */
 static int u1_cover_enabled(void) { return u1_enabled() && u1_cover_on(); }
 static int u1_rail_enabled(void) { return u1_enabled() && u1_rail_on(); }
 static int u1_steer_enabled(void) { return u1_enabled() && steer_enabled(); }
@@ -487,6 +488,7 @@ void runtime_mouselook_prepare(unsigned char *base, uint64_t size) {
         u3g.aim_limits=lim;
         u3=c;
         printf("Mouse look: Uncharted 3 (game code %s): follow, cover and aim cameras\n",c->version);
+        if (u3_hold_fix()) puts("Mouse look: Uncharted 3 follow cameras keep the aim's heading for 1 s after an aim (the game's recentre waits; BB_MOUSELOOK_U3_HOLD=0: off)");
     }
     if (!u1 && !u2 && !u3) puts("Mouse look: no known camera code in this executable (the mouse is the right stick)");
     fflush(stdout);
@@ -927,6 +929,57 @@ static void camera_dump(const unsigned char *camera, unsigned size) {
 #else
 #define camera_dump(camera,size) ((void)0)
 #endif
+/* ---- Uncharted 3: the game's recentre after an aim (horse, mounts) -------------------------------------------------
+ * (measured 2026-11-14 with no mouse code) At an aim release the walking
+ * camera blends in from the game's own heading and the game then eases that heading toward the horse's at up to ~190
+ * degrees/s, 12-18 degrees off the picture the aim left; a quick re-aim starts from that eased heading, +7-9 degrees a
+ * cycle. BB_MOUSELOOK_U3_HOLD=1 (default): for 1 s after an aim release the follow cameras are kept on the heading the
+ * aim left (the U3 aim hook's last direction; mouse turns meanwhile move it), and their steering notes say the player
+ * steers (the game's swing behind the mount waits). A re-press within that second keeps them on it until the aim
+ * camera runs, so the next aim starts where the player was looking; a quick re-aim keeps the same heading. Any follow
+ * camera, any mount or vehicle: it only acts when the game moved the heading itself, gives up beyond 40 degrees, and the
+ * right stick (a pad) ends it. 0: the game's own recentre (as before). */
+KNOB(u3_hold_fix,"BB_MOUSELOOK_U3_HOLD",1)
+static struct {
+    float aim_heading;     /* the heading the U3 aim hook left (radians, atan2(x, z)) */
+    uint64_t aim_us;       /* when, 0: none */
+    int was_aiming;        /* the aim cameras had the mouse at the last follow call */
+    float target;          /* the heading the follow cameras are kept on */
+    uint64_t until_us;     /* the window's end (0: off) */
+    unsigned held, released;
+} u3_hold;
+static void u3_hold_note_aim(const float *dir) {
+    if (!dir || !aim_usable(dir)) return;
+    u3_hold.aim_heading=atan2f(dir[0],dir[2]);
+    u3_hold.aim_us=now_us();
+}
+/* At the follow camera's input, before the mouse turns it: keeps look on the target (and returns 1 while on). */
+static int u3_hold_apply(unsigned char *camera, float *look, const float *stick, int ticks, int have_ticks) {
+    if (!u3_hold_fix() || !look || !camera) return 0;
+    const uint64_t now=now_us();
+    const int aim=aiming();
+    if (!aim && u3_hold.was_aiming && u3_hold.aim_us && now-u3_hold.aim_us<200000) {
+        u3_hold.target=u3_hold.aim_heading;
+        u3_hold.until_us=now+1000000;
+        ++u3_hold.released;
+    }
+    u3_hold.was_aiming=aim;
+    if (!u3_hold.until_us) return 0;
+    if (aim) return 0;   /* the aim camera has the mouse (a re-aim: the window waits for its release) */
+    if (now>=u3_hold.until_us || (stick && fabsf(stick[2])>0.2f)) { u3_hold.until_us=0; return 0; }
+    if (!aim_usable(look)) return 0;
+    const float err=wrap_angle(u3_hold.target-atan2f(look[0],look[2]));
+    if (fabsf(err)>0.6981f) { u3_hold.until_us=0; return 0; }   /* (40 degrees: not the game's ease) */
+    if (fabsf(err)>1e-5f) { rotate_xz(look,err); ++u3_hold.held; }
+    /* the steering notes: the game's swing behind the player / mount counts from the last steering */
+    if (have_ticks) {
+        camera[u3_steer_fields.steered]=1;
+        *(int *)(camera+u3_steer_fields.steer_time)=ticks;
+        camera[u3_steer_fields.auto_turn]=0;
+    }
+    trace_extra[0]=err*57.29578f;
+    return 1;
+}
 static void u3_camera_input(unsigned char *camera, float *look, uint64_t *regs) {
     void *stick=(void *)(uintptr_t)regs[5];
     if (look_debug()) stick_debug("U3",look,stick);
@@ -953,11 +1006,16 @@ static void u3_camera_input(unsigned char *camera, float *look, uint64_t *regs) 
     if (steered) regs[5]=(uint64_t)(uintptr_t)steered;
     const int spring=u3_spring_fix() && look==(float *)(camera+0x78c0);
     if (spring) spring_settle(u3_spring_last,camera,0x7680,look,u3_clock_ticks());
+    const int hold=mode!='f' && u3_hold_apply(camera,look,(const float *)stick,clock ? *(const int *)(clock+0x194) : 0,clock!=NULL);
+    if (hold) mouse_trace("u3H",camera,1,dir_heading(look),u3_hold.target*57.29578f,0.0f,0.0f,'h');
     if (!took || (dx==0.0f && dy==0.0f) || !look) return;
     const float dir_before[3]={look[0],look[1],look[2]}, position_before=*(const float *)(camera+0x7874);
     game_invert(u3_invert_flags(camera),&dx,&dy);
     const float per_count=look_scale();
-    if (dx!=0.0f) checked_turn(&check,camera,look,dx,per_count);
+    if (dx!=0.0f) {
+        checked_turn(&check,camera,look,dx,per_count);
+        if (hold && mode!='s') u3_hold.target=wrap_angle(u3_hold.target-dx*per_count);   /* (the mouse moves the kept heading) */
+    }
     if (dy!=0.0f) {
         const float yaw_full=f[0x7578/4]*f[0x7604/4]*0.017453292f; /* rad/s at full stick */
         const float pitch_full=f[0x7588/4]*f[0x7608/4];             /* curve units/s */
@@ -1097,6 +1155,7 @@ static void u3_aim_camera_input(unsigned char *camera) {
     float lo, hi;
     aim_limits(-table[2],table[3],&lo,&hi);
     aim_input("u3a",&u3_aim,u3_aim_on(),camera,(float *)(camera+0x11e0),u3_aim_invert_flags(player),lo,hi);
+    if (aiming()) u3_hold_note_aim((const float *)(camera+0x11e0));
 }
 static void u2_aim_camera_input(unsigned char *camera) {
     if (!camera) return;
