@@ -962,7 +962,16 @@ static void camera_dump(const unsigned char *camera, unsigned size) {
  * camera runs, so the next aim starts where the player was looking; a quick re-aim keeps the same heading. Any follow
  * camera, any mount or vehicle: it only acts when the game moved the heading itself, gives up beyond 40 degrees, and the
  * right stick (a pad) ends it. 0: the game's own recentre (as before). */
-KNOB(u3_hold_fix,"BB_U3_AIM_HOLD",1)
+/* BB_U3_AIM_HOLD: 1 (default) the hold above; 2 = "what you see": the game's recentre stays (the camera swings back behind
+ * the mount after an aim, as in the original), but every new aim starts exactly from the heading the picture shows at
+ * the press (bbgpu_camera_yaw, the camera last rendered), so no aim starts off the picture and nothing adds up;
+ * 0: the game's own behaviour. */
+static int u3_hold_mode(void) {
+    static int v=-1;
+    if (v<0) { const char *e=getenv("BB_U3_AIM_HOLD"); v=e && *e ? atoi(e) : 1; if (v<0 || v>2) v=1; if (!runtime_mouselook_enabled()) v=0; }
+    return v;
+}
+static int u3_hold_fix(void) { return u3_hold_mode()!=0; }
 /* BB_MOUSELOOK_U3_HOLD_MS: 0 (default) = the heading is kept until the player turns the camera (the mouse moves the kept
  * heading; the right stick, a cut of 40 degrees or more, or 0.3 s without a follow camera end it), as a mouse camera stays
  * where it was put; > 0: kept only that long (the game's recentre after it). Only when the mouse is the input. */
@@ -990,7 +999,7 @@ static void u3_hold_aim_call(const float *dir, int aim_now) {
         u3_hold.aim_heading=wrap_angle(atan2f(dir[0],dir[2])+3.14159265f);
         u3_hold.aim_us=now;
     }
-    if (!aim_now && u3_hold.was_aiming && u3_hold.aim_us && now-u3_hold.aim_us<200000) {
+    if (!aim_now && u3_hold.was_aiming && u3_hold.aim_us && now-u3_hold.aim_us<200000 && u3_hold_mode()==1) {
         u3_hold.target=u3_hold.aim_heading;
         u3_hold.until_us=u3_hold_ms()>0 ? now+(uint64_t)u3_hold_ms()*1000u : UINT64_MAX;
         u3_hold.follow_us=now;
@@ -1003,6 +1012,10 @@ static void u3_hold_aim_call(const float *dir, int aim_now) {
  * follow camera (measured h7 hand trace, horse: the follow kept on the target, the old aim instance on it too, the new
  * one 12 degrees off). Each aim camera that first runs within 0.3 s of such a press is turned once onto the heading the
  * last aim left (yaw only, before the mouse turns it; beyond 40 degrees it is left alone). */
+/* The rendered camera's heading (degrees, bbgpu_camera_yaw) in the aim direction's terms (radians, atan2(x, z)):
+ * calibrated 2026-11-22 on the horse ride: rendered yaw minus the aim hook's heading, median 0.00 (p10 -0.07, p90 0.37 deg), 297 calls. */
+#define U3_SHOWN_SIGN 1.0f
+#define U3_SHOWN_OFFSET 0.0f
 static struct {
     uint64_t until_us;           /* aligning new aim cameras until then */
     unsigned press;
@@ -1015,10 +1028,19 @@ static void u3_hold_align(const unsigned char *camera, float *dir) {
     if (!u3_hold_fix() || !camera || !dir) return;
     const uint64_t now=now_us();
     const int aim_now=aiming();
-    if (aim_now && !u3_align.was_aiming && u3_hold.until_us && now<u3_hold.until_us) {
-        u3_align.until_us=now+300000;
-        ++u3_align.press;
-        u3_align.heading=wrap_angle(u3_hold.target-3.14159265f);
+    if (aim_now && !u3_align.was_aiming) {
+        if (u3_hold_mode()==1 && u3_hold.until_us && now<u3_hold.until_us) {
+            u3_align.until_us=now+300000;
+            ++u3_align.press;
+            u3_align.heading=wrap_angle(u3_hold.target-3.14159265f);
+        } else if (u3_hold_mode()==2) {
+            float yaw=0.0f; double age=1.0;
+            if (bbgpu_camera_yaw(&yaw,&age) && age<0.1) {
+                u3_align.until_us=now+300000;
+                ++u3_align.press;
+                u3_align.heading=wrap_angle(U3_SHOWN_SIGN*yaw*0.017453292f+U3_SHOWN_OFFSET);
+            }
+        }
     }
     u3_align.was_aiming=aim_now;
     if (!aim_now || !u3_align.until_us || now>=u3_align.until_us || !aim_usable(dir)) return;
