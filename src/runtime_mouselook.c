@@ -1308,8 +1308,29 @@ static int u1_frame(void) {
     const int *clock=*u1g.clock;
     return clock ? clock[2] : -1;
 }
+/* The cover camera (CameraControlCover) has the same kind of position spring as the follow camera (1.02 0xa4c75: SmoothCD,
+ * the shown position + 0x250 and its velocity + 0x260 toward a target round the cover spot + 0x2a0, 20 rad/s): a mouse
+ * turn showed ~100 ms late there too. BB_MOUSELOOK_U1_COVER_LAG=1 (default): the cover camera's mouse goes through the
+ * follow camera's mouse spring as well (one spring: whichever of the two the player steers) and its turns turn the spring
+ * state about the cover spot, so cover feels like walking. Yaw only (the cover pitch keeps the game's spring). 0: as
+ * before. */
+KNOB(u1_cover_lag_fix,"BB_MOUSELOOK_U1_COVER_LAG",1)
+static int u1_cover_lag_on(void) { return u1_cover_lag_fix() && u1_lag_on(); }
+static void u1_cover_spring_yaw(unsigned char *camera, float angle) {
+    float *f=(float *)camera;
+    float *pos=f+0x250/4, *vel=f+0x260/4;
+    const float *pivot=f+0x2a0/4;
+    for (unsigned i=0;i<3;++i) if (!isfinite(pos[i]) || !isfinite(vel[i]) || !isfinite(pivot[i])) return;
+    float r[3]={pos[0]-pivot[0],0.0f,pos[2]-pivot[2]};
+    if (r[0]*r[0]+r[2]*r[2]>400.0f) return;
+    rotate_xz(r,angle);
+    pos[0]=pivot[0]+r[0];
+    pos[2]=pivot[2]+r[2];
+    rotate_xz(vel,angle);
+}
 static int u1_take(LookCheck *s, float *dx, float *dy) {
-    if (!(s==&u1_follow ? take_look_u1_follow(dx,dy) : take_look(dx,dy)) || (*dx==0.0f && *dy==0.0f)) return 0;
+    const int spring=s==&u1_follow || (s==&u1_cover && u1_cover_lag_on());
+    if (!(spring ? take_look_u1_follow(dx,dy) : take_look(dx,dy)) || (*dx==0.0f && *dy==0.0f)) return 0;
     s->taken[0]+=*dx;
     s->taken[1]+=*dy;
     game_invert(u1g.invert,dx,dy);
@@ -1615,7 +1636,10 @@ static void u1_cover_camera_input(unsigned char *camera, unsigned char *params) 
     }
     mouse_trace("u1c",camera,1,heading,pitch_in,dx,dy,'d');
     const float per_count=look_scale();
-    if (dx!=0.0f) checked_turn(&u1_cover,camera,dir,dx,per_count);
+    if (dx!=0.0f) {
+        checked_turn(&u1_cover,camera,dir,dx,per_count);
+        if (u1_cover_lag_on()) u1_cover_spring_yaw(camera,-dx*per_count);
+    }
     const float yaw_full=tune[0x20/4]*0.017453292f, pitch_full=tune[0x30/4];
     if (dy!=0.0f && yaw_full>1e-4f && pitch_full>0.0f && isfinite(yaw_full) && isfinite(pitch_full)) {
         float *pitch=(float *)(camera+0x230);
