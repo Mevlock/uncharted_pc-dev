@@ -51,6 +51,7 @@ KNOB(u2_cover_on,"BB_MOUSELOOK_U2_COVER",1)
 KNOB(u3_cover_on,"BB_MOUSELOOK_U3_COVER",1)
 KNOB(frame_clock_on,"BB_MOUSELOOK_FRAME_CLOCK",1) /* FrameTurn tells frames apart by the game's clock too (frame_take); 0: by cameras only */
 static int u3_hang_on(void), u3_hold_fix(void), u3_hang_check(int v);   /* (Uncharted 3, below) */
+static int u1_aim_rebuild_on(void), u1_aim_share_enabled(void);       /* (Uncharted 1, below) */
 static int u3_hang_ok[2];
 static int u1_cover_enabled(void) { return u1_enabled() && u1_cover_on(); }
 static int u1_rail_enabled(void) { return u1_enabled() && u1_rail_on(); }
@@ -466,6 +467,9 @@ void runtime_mouselook_prepare(unsigned char *base, uint64_t size) {
         if (u1_lag_on()) printf("Mouse look: Uncharted 1 follow camera lag tuned: the mouse's own spring, half a turn in %.0f ms "
                                 "(BB_MOUSELOOK_U1_LAG_FIX=0: the game's spring, ~100 / 200 ms)\n",u1_lag_half_ms());
         else puts("Mouse look: Uncharted 1 follow camera: the game's own spring (BB_MOUSELOOK_U1_LAG_FIX=0)");
+        printf("Mouse look: Uncharted 1 aim start: %s; put-back aim turns given again: %s; follow camera shares the aim's turn: %s\n",
+               aim_start_fix() ? "the follow camera keeps the mouse until the aim camera runs" : "L2 alone (BB_MOUSELOOK_AIM_START=0)",
+               u1_aim_rebuild_on() ? "on" : "off", u1_aim_share_enabled() ? "on" : "off");
     }
     for (size_t i=0;i<sizeof(u2_codes)/sizeof(*u2_codes) && !u2;++i) {
         const U2Code *c=&u2_codes[i];
@@ -1524,6 +1528,7 @@ static void u1_spring_trace(const unsigned char *camera) {
             pivot[2],1.0f-f[0x144c/4],f[0x12e0/4]);
     pthread_mutex_unlock(&trace_lock);
 }
+static int u1_aim_share(unsigned char *camera, float *dir, const float *tune, int usable);   /* (below, with the aim) */
 static void u1_follow_camera_input(unsigned char *camera, unsigned char *params) {
     if (look_debug()) u1_follow_debug(camera,params);
     if (params && params[0x08]) u1_spring_trace(camera);
@@ -1533,6 +1538,7 @@ static void u1_follow_camera_input(unsigned char *camera, unsigned char *params)
     const float *tune=*(const float *const *)(camera+0x1e0);
     const int usable=tune && u1_follow_usable(dir);
     const float heading=dir_heading(dir), arc=*(const float *)(camera+0x12bc);
+    if (u1_aim_share(camera,dir,tune,usable)) return;   /* aiming: the follow camera under the aim takes the aim's turn */
     if (!params[0x08]) {
         /* An older camera still blending out: the newest camera's turn of this frame (the stick turns every
          * camera of the blend, so the view does not jump back when the game returns to this one). */
@@ -1703,6 +1709,7 @@ static LookCheck u1_aim={.name="U1 aim"};
  * bookkeeping. (h1's rule, "any change of 0.05 degrees = made anew, give the whole press again", fired on the game's
  * own small changes and made the aim flick: gone.) */
 KNOB(u1_aim_rebuild_fix,"BB_MOUSELOOK_U1_AIM_REBUILD",1)
+static int u1_aim_rebuild_on(void) { return u1_aim_rebuild_fix(); }
 static float dir_angle(const float *a, const float *b);
 /* The direction is back where it was before the last turn (entry e, before b, after a). */
 static int u1_aim_put_back(const float *e, const float *b, const float *a) {
@@ -1734,6 +1741,7 @@ static float dir_angle(const float *a, const float *b) {
     const float c=dir_cos(a,b);
     return acosf(c>1.0f ? 1.0f : c<-1.0f ? -1.0f : c);
 }
+static unsigned u1_press_id;   /* counts the presses (u1_aim_input resets u1_press; u1_aim_share) */
 static void u1_aim_input(unsigned char *controller, float *dir) {
     if (!u1_aim_on() || !controller || !dir) return;
     aim_hook_seen();
@@ -1742,6 +1750,7 @@ static void u1_aim_input(unsigned char *controller, float *dir) {
     if (!u1_press.held) {
         memset(&u1_press,0,sizeof(u1_press));
         u1_press.held=1;
+        ++u1_press_id;
     }
     if (!aim_usable(dir)) return;
     float dx=0, dy=0;
@@ -1785,6 +1794,31 @@ static void u1_aim_input(unsigned char *controller, float *dir) {
     trace_extra[0]=dir_heading(dir);   /* (trace: the heading it leaves, and the press total's yaw part given now) */
     trace_extra[1]=turn_x;
     mouse_trace("u1a",controller,1,heading,pitch,dx,dy,mode);
+}
+/* The aim blends in over ~0.5 s and out over ~1 s: the picture is w x the aim (zoom) camera + (1 - w) x the cameras under
+ * it, the follow camera among them, and that one did not turn while aiming (take_look: the aim cameras have the mouse).
+ * A quick move right after the press so showed only w of itself, and the rest came as w reached 1: a jump (2026-11-22
+ * h3 hand trace; the counts themselves were all taken). BB_MOUSELOOK_U1_AIM_SHARE=1 (default): while aiming, each
+ * follow camera gets the aim's turn too (the press's turn total, each camera what it does not have yet: exact, any
+ * order of calls; the aim's angle per count, the follow camera's own arc for up and down), so every camera of the
+ * blend shows the same turn and the follow camera is already there when the aim ends. 0: the follow camera keeps still
+ * while aiming (as before). */
+KNOB(u1_aim_share_on,"BB_MOUSELOOK_U1_AIM_SHARE",1)
+static int u1_aim_share_enabled(void) { return u1_aim_share_on(); }
+static struct { const unsigned char *camera; unsigned press; float dx, dy; } u1_share[4];
+static int u1_aim_share(unsigned char *camera, float *dir, const float *tune, int usable) {
+    if (!u1_aim_share_on() || !u1_aim_on() || !u1_press.held || !aiming()) return 0;
+    int slot=-1, found=0;
+    for (int i=0;i<4 && slot<0;++i) if (u1_share[i].camera==camera && u1_share[i].press==u1_press_id) { slot=i; found=1; }
+    for (int i=0;i<4 && slot<0;++i) if (u1_share[i].press!=u1_press_id) slot=i;
+    if (slot<0) slot=(int)(u1_press_id%4u);
+    if (!found) { u1_share[slot].camera=camera; u1_share[slot].press=u1_press_id; u1_share[slot].dx=u1_share[slot].dy=0.0f; }
+    const float tx=u1_press.dx-u1_share[slot].dx, ty=u1_press.dy-u1_share[slot].dy;
+    u1_share[slot].dx=u1_press.dx;
+    u1_share[slot].dy=u1_press.dy;
+    if (usable && (tx!=0.0f || ty!=0.0f)) u1_follow_turn(camera,dir,tune,tx,ty,look_scale(),0);
+    mouse_trace("u1f",camera,0,dir_heading(dir),*(const float *)(camera+0x12bc),tx,ty,'a');
+    return 1;
 }
 
 /* ---- the callbacks ----------------------------------------------------------------------------- */
