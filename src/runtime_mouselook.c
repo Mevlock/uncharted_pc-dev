@@ -49,6 +49,7 @@ KNOB(u2_aim_on,"BB_MOUSELOOK_U2_AIM",1)
 KNOB(u3_aim_on,"BB_MOUSELOOK_U3_AIM",1)
 KNOB(u2_cover_on,"BB_MOUSELOOK_U2_COVER",1)
 KNOB(u3_cover_on,"BB_MOUSELOOK_U3_COVER",1)
+KNOB(frame_clock_on,"BB_MOUSELOOK_FRAME_CLOCK",1) /* FrameTurn tells frames apart by the game's clock too (frame_take); 0: by cameras only */
 static int u1_cover_enabled(void) { return u1_enabled() && u1_cover_on(); }
 static int u1_rail_enabled(void) { return u1_enabled() && u1_rail_on(); }
 static int u1_steer_enabled(void) { return u1_enabled() && steer_enabled(); }
@@ -127,11 +128,87 @@ static float look_scale(void) {
 static float look_invert(void) { return settings_invert_y ? -1.0f : 1.0f; }
 float runtime_mouse_camera_vertical(void);   /* runtime_pad.c: "Camera up and down", the cameras that move along the game's arc */
 /* The movement with the up/down speed applied. */
-static int take_mouse(float *dx, float *dy) {
+static int take_mouse_now(float *dx, float *dy) {
     if (!take_raw(dx,dy)) return 0;
     read_settings();
     *dy*=settings_vertical>0.0f ? settings_vertical : 1.0f;
     return 1;
+}
+/* ---- Uncharted 1: the follow camera's mouse spring (tuned lag) ------------------------------------------------
+ * U1's follow camera shows a mouse turn through its position spring (u1_spring_yaw): ~100 ms to half a yaw step and
+ * ~200 ms for pitch, against 67-83 ms in U2 and 88-118 ms in U3 (their own springs, measured 2026-11-14). Turning the
+ * spring with the mouse (u1_spring_yaw / u1_spring_arc) shows a turn in the frame it is made (~20 ms, the pipeline),
+ * which felt too sharp. So the follow camera's mouse movement goes through a spring of its own first: critically
+ * damped (the games' SmoothCD kind), the same for yaw and pitch, half of a step shown after BB_MOUSELOOK_U1_LAG_MS
+ * (default 55: with the pipeline ~75 ms, U2's), and what it gives each frame turns the direction and the game's spring
+ * state together. Counts are kept exactly: what the spring still owes is paid out to the follow camera (or at once to
+ * any other camera hook that takes the mouse: aim, cover, the jeep gun); only after 0.5 s with no follow camera (a
+ * cutscene, a load) is it dropped, as the movement itself would be.
+ * BB_MOUSELOOK_U1_LAG_FIX=0: the shipped behaviour (the turn through the game's own spring, ~100 / ~200 ms);
+ * BB_MOUSELOOK_U1_LAG_MS=0: the turn shown at once (the 2026-11-14 fix). */
+KNOB(u1_lag_fix,"BB_MOUSELOOK_U1_LAG_FIX",1)
+static float u1_lag_half_ms(void) {
+    static float ms=-1.0f;
+    if (ms<0.0f) {
+        const char *e=getenv("BB_MOUSELOOK_U1_LAG_MS");
+        ms=e && *e ? (float)atof(e) : 55.0f;
+        if (!(ms>=0.0f)) ms=55.0f;
+        if (ms>300.0f) ms=300.0f;
+    }
+    return ms;
+}
+static struct {
+    pthread_mutex_t lock;
+    float owed[2], rate[2];   /* counts still to show, and the spring's rate (counts/s) */
+    uint64_t last_us;         /* the last follow camera take */
+} u1_lag={.lock=PTHREAD_MUTEX_INITIALIZER};
+/* What the follow camera's spring still owes, added to dx, dy (and cleared). */
+static void u1_lag_flush(float *dx, float *dy) {
+    pthread_mutex_lock(&u1_lag.lock);
+    *dx+=u1_lag.owed[0]; *dy+=u1_lag.owed[1];
+    u1_lag.owed[0]=u1_lag.owed[1]=u1_lag.rate[0]=u1_lag.rate[1]=0.0f;
+    pthread_mutex_unlock(&u1_lag.lock);
+}
+/* The movement for U1's follow camera (as take_mouse) through the spring: 1 when there is something to turn. */
+static int u1_lag_take(float *dx, float *dy) {
+    const int took=take_mouse_now(dx,dy);
+    if (!took) *dx=*dy=0.0f;
+    const uint64_t now=now_us();
+    pthread_mutex_lock(&u1_lag.lock);
+    if (u1_lag.last_us && now-u1_lag.last_us>500000) u1_lag.owed[0]=u1_lag.owed[1]=u1_lag.rate[0]=u1_lag.rate[1]=0.0f;
+    float dt=u1_lag.last_us ? (float)(now-u1_lag.last_us)*1e-6f : 0.0f;
+    if (dt>0.1f) dt=0.1f;
+    u1_lag.last_us=now;
+    const float half=u1_lag_half_ms();
+    const float in[2]={*dx,*dy};
+    float out[2];
+    for (int i=0;i<2;++i) {
+        float o=u1_lag.owed[i]+in[i];
+        if (half<=0.0f) { out[i]=o; u1_lag.owed[i]=u1_lag.rate[i]=0.0f; continue; }
+        /* critically damped toward the total: error e = shown - total, e(t) = (e0 + (v0 + w e0) t) exp(-w t) */
+        const float w=1.678f/(half*0.001f);   /* (1 - (1 + w t) exp(-w t) = 0.5 at w t = 1.678) */
+        const float e0=-o, v0=u1_lag.rate[i], ex=expf(-w*dt), k=v0+w*e0;
+        const float e1=(e0+k*dt)*ex, v1=(v0-w*k*dt)*ex;
+        out[i]=e1-e0;
+        o=-e1;
+        /* the last bit at once (exact totals, nothing left to creep) */
+        if (fabsf(o)<0.02f && fabsf(v1)*0.01f<0.02f) { out[i]+=o; o=0.0f; u1_lag.rate[i]=0.0f; }
+        else u1_lag.rate[i]=v1;
+        if (!isfinite(out[i]) || !isfinite(o)) { out[i]=u1_lag.owed[i]+in[i]; o=0.0f; u1_lag.rate[i]=0.0f; }
+        u1_lag.owed[i]=o;
+    }
+    pthread_mutex_unlock(&u1_lag.lock);
+    *dx=out[0]; *dy=out[1];
+    return took || out[0]!=0.0f || out[1]!=0.0f;
+}
+/* The movement with the up/down speed applied (anything U1's follow camera spring still owes added). */
+static int take_mouse(float *dx, float *dy) {
+    const int took=take_mouse_now(dx,dy);
+    if (!took) *dx=*dy=0.0f;
+    float ox=0.0f, oy=0.0f;
+    u1_lag_flush(&ox,&oy);
+    *dx+=ox; *dy+=oy;
+    return took || ox!=0.0f || oy!=0.0f;
 }
 /* (Bilal) While aiming the aim cameras take the mouse (their own hooks below); the follow camera keeps
  * still (a turn of it would only show after aiming). It neither takes the movement nor counts as a hook
@@ -141,6 +218,14 @@ static int take_look(float *dx, float *dy) {
     look_camera_ms=now_ms();
     if (runtime_pad_aim_held()) { *dx=*dy=0.0f; return 0; }
     return take_mouse(dx,dy);
+}
+static int u1_lag_on(void);
+/* U1's follow camera: as take_look, through its mouse spring (u1_lag_take). */
+static int take_look_u1_follow(float *dx, float *dy) {
+    if (!u1_lag_on()) return take_look(dx,dy);
+    look_camera_ms=now_ms();
+    if (runtime_pad_aim_held()) { *dx=*dy=0.0f; return 0; }
+    return u1_lag_take(dx,dy);
 }
 /* (Bilal) The games' own invert options flip the stick when the camera reads it; the mouse-as-stick path
  * (climbing, ...) goes through them, so the direct turns do as well. */
@@ -339,6 +424,9 @@ void runtime_mouselook_prepare(unsigned char *base, uint64_t size) {
         u1g.clock=(const int *const *)clk;
         u1=c;
         printf("Mouse look: Uncharted 1 (game code %s): follow, cover, aim and jeep gun cameras\n",c->version);
+        if (u1_lag_on()) printf("Mouse look: Uncharted 1 follow camera lag tuned: the mouse's own spring, half a turn in %.0f ms "
+                                "(BB_MOUSELOOK_U1_LAG_FIX=0: the game's spring, ~100 / 200 ms)\n",u1_lag_half_ms());
+        else puts("Mouse look: Uncharted 1 follow camera: the game's own spring (BB_MOUSELOOK_U1_LAG_FIX=0)");
     }
     for (size_t i=0;i<sizeof(u2_codes)/sizeof(*u2_codes) && !u2;++i) {
         const U2Code *c=&u2_codes[i];
@@ -430,7 +518,7 @@ static int frame_take(FrameTurn *t, const void *camera, int64_t frame, float *dx
     const uint64_t us=now_us();
     const float since=(float)(us-t->at_us);
     const int clocked=frame>=0 && t->frame>=0;
-    const int same_frame=clocked ? frame==t->frame : since<0.5f*(t->period>0.0f ? t->period : 8000.0f);
+    const int same_frame=!frame_clock_on() || (clocked ? frame==t->frame : since<0.5f*(t->period>0.0f ? t->period : 8000.0f));
     if (share_enabled() && !seen && same_frame && t->count>0 && t->count<4 && now-t->at<100) {
         t->cameras[t->count++]=camera;
         *dx=t->dx; *dy=t->dy; *mode='s';
@@ -1054,7 +1142,7 @@ static int u1_frame(void) {
     return clock ? clock[2] : -1;
 }
 static int u1_take(LookCheck *s, float *dx, float *dy) {
-    if (!take_look(dx,dy) || (*dx==0.0f && *dy==0.0f)) return 0;
+    if (!(s==&u1_follow ? take_look_u1_follow(dx,dy) : take_look(dx,dy)) || (*dx==0.0f && *dy==0.0f)) return 0;
     s->taken[0]+=*dx;
     s->taken[1]+=*dy;
     game_invert(u1g.invert,dx,dy);
@@ -1094,8 +1182,10 @@ static void u1_steer_notes(unsigned char *camera) {
  * to show; the mouse turns in one frame. So a mouse turn also turns the spring's state about the pivot (and a
  * mouse arc change moves it by the target's change): the view takes the turn in the frame it is made, 1:1, and
  * the spring still smooths everything else (the player's own movement, walls, the game's swings).
- * BB_MOUSELOOK_U1_SPRING=1: the old behaviour (the turn through the spring), for comparison. */
-KNOB(u1_spring_kept,"BB_MOUSELOOK_U1_SPRING",0)
+ * The turn reaches the spring state through the follow camera's own mouse spring (u1_lag_take): a tuned lag, not none.
+ * BB_MOUSELOOK_U1_LAG_FIX=0: the old behaviour (the turn through the game's spring). */
+static int u1_lag_on(void) { return u1_enabled() && u1_lag_fix(); }
+static int u1_spring_kept(void) { return !u1_lag_on(); }
 typedef ABI void *(*U1Curve)(float *out, void *camera, float arc);
 typedef ABI float (*U1Height)(void *camera, float arc);
 static int u1_spring_usable(const unsigned char *camera) {
@@ -1438,7 +1528,6 @@ static void u1_aim_input(unsigned char *controller, float *dir) {
         u1_press.dx+=dx;
         u1_press.dy+=dy;
     }
-    mouse_trace("u1a",controller,1,heading,pitch,dx,dy,dx!=0.0f || dy!=0.0f ? 'd' : '-');
     int slot=0, found=0;
     for (int i=0;i<4;++i) {
         if (u1_press.given[i].controller==controller) { slot=i; found=1; break; }
@@ -1462,6 +1551,9 @@ static void u1_aim_input(unsigned char *controller, float *dir) {
     u1_press.given[slot].dy=u1_press.dy;
     memcpy(u1_press.last,dir,sizeof(u1_press.last));
     u1_press.have_last=1;
+    trace_extra[0]=dir_heading(dir);   /* (trace: the heading it leaves, and the press total's yaw part given now) */
+    trace_extra[1]=turn_x;
+    mouse_trace("u1a",controller,1,heading,pitch,dx,dy,dx!=0.0f || dy!=0.0f ? 'd' : '-');
 }
 
 /* ---- the callbacks ----------------------------------------------------------------------------- */
