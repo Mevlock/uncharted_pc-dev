@@ -310,6 +310,15 @@ static void mouse_trace(const char *hook, const void *camera, int newest, float 
     pthread_mutex_unlock(&trace_lock);
     trace_extra[0]=trace_extra[1]=0.0f;
 }
+/* "<s> <hook>v <camera> dir <x y z> up <x y z>": an aim direction at the hook's entry and the up axis the game turns it
+ * about (aim_frame; the rotation axis of the stick's turns shows from two lines in a row). */
+static void trace_vectors(const char *hook, const void *camera, const float *dir, const float *up) {
+    if (!trace_file || !dir) return;
+    pthread_mutex_lock(&trace_lock);
+    fprintf(trace_file,"%.4f %sv %p dir %.5f %.5f %.5f up %.5f %.5f %.5f\n",trace_seconds(),hook,camera,dir[0],dir[1],dir[2],
+            up ? up[0] : 0.0f,up ? up[1] : 1.0f,up ? up[2] : 0.0f);
+    pthread_mutex_unlock(&trace_lock);
+}
 void runtime_mouselook_trace_pad(int direct, float stick_x, float stick_y) {
     if (!trace_file) return;
     pthread_mutex_lock(&trace_lock);
@@ -1396,6 +1405,7 @@ static void aim_input(const char *hook, LookCheck *s, int enabled, unsigned char
      * plane and the frame's leaning, degrees (each path below traces once) */
     AimFrame frame;
     aim_frame(&frame,up);
+    if (up) trace_vectors(hook,camera,dir,up);
     trace_extra[0]=frame_elevation(&frame,dir)*57.29578f;
     trace_extra[1]=frame_tilt(&frame);
     if (!enabled || !aim_active()) {
@@ -1520,6 +1530,7 @@ static void u3_hang_aim_input(unsigned char *state, float *copy, const float *up
     const float heading=dir_heading(dir), pitch=dir_pitch(dir);
     AimFrame frame;
     aim_frame(&frame,up);
+    trace_vectors("u3h",camera,dir,up);
     if (look_debug()) {
         static uint64_t last;
         const uint64_t now=now_ms();
