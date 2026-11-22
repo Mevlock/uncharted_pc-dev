@@ -50,7 +50,8 @@ KNOB(u3_aim_on,"BB_MOUSELOOK_U3_AIM",1)
 KNOB(u2_cover_on,"BB_MOUSELOOK_U2_COVER",1)
 KNOB(u3_cover_on,"BB_MOUSELOOK_U3_COVER",1)
 KNOB(frame_clock_on,"BB_MOUSELOOK_FRAME_CLOCK",1) /* FrameTurn tells frames apart by the game's clock too (frame_take); 0: by cameras only */
-static int u3_hold_fix(void);   /* (Uncharted 3, below) */
+static int u3_hang_on(void), u3_hold_fix(void), u3_hang_check(int v);   /* (Uncharted 3, below) */
+static int u3_hang_ok[2];
 static int u1_cover_enabled(void) { return u1_enabled() && u1_cover_on(); }
 static int u1_rail_enabled(void) { return u1_enabled() && u1_rail_on(); }
 static int u1_steer_enabled(void) { return u1_enabled() && steer_enabled(); }
@@ -488,6 +489,8 @@ void runtime_mouselook_prepare(unsigned char *base, uint64_t size) {
         u3g.aim_limits=lim;
         u3=c;
         printf("Mouse look: Uncharted 3 (game code %s): follow, cover and aim cameras\n",c->version);
+        u3_hang_ok[i]=u3_hang_check((int)i);
+        if (u3_hang_on()) printf("Mouse look: Uncharted 3 hanging aim camera: %s\n",u3_hang_ok[i] ? "the mouse turns it (BB_MOUSELOOK_U3_HANG=0: the stick)" : "other code, the stick there");
         if (u3_hold_fix()) puts("Mouse look: Uncharted 3 follow cameras keep the aim's heading for 1 s after an aim (the game's recentre waits; BB_MOUSELOOK_U3_HOLD=0: off)");
     }
     if (!u1 && !u2 && !u3) puts("Mouse look: no known camera code in this executable (the mouse is the right stick)");
@@ -1198,6 +1201,73 @@ static void cover_input(const char *hook, FrameTurn *frame, int64_t ticks, LookC
         if (isfinite(next)) *pitch=next;
     }
 }
+/* ---- Uncharted 3: the hanging aim camera (issue #36) -------------------------------------------------------------
+ * Aiming while hanging from a ledge, a ladder or a wall (and the right button there without a weapon) runs a camera of
+ * its own (vtable 1.02 + 0x1670400 / 1.00 + 0x1365660) over the walking camera, which
+ * stops; no hook took the mouse there, so it was the right stick ("the pad's aiming sensitivity"). Its update (1.02
+ * 0x4d03b0, 1.00 0x1105b0: rdi the output, rsi the camera, rdx the input) passes a copy of its aim direction (camera +
+ * 0x200, x y z 0) to the games' shared aim function (1.02 0x9285c0, 1.00 0x317740; the aim camera calls it with + 0x11e0
+ * and keeps the result) together with its state (camera + 0x1b0). That function is hooked at its entry for this caller
+ * only (the return address): the mouse turns the direction (+ 0x200 and the copy) as the aim cameras do, with the aim
+ * sensitivity while aiming, inside +-80 degrees; the stick still adds its own turn. Whether the game keeps the turn
+ * shows at the next call (LookCheck: 3 put back and the mouse is the stick for 0.5 s). BB_MOUSELOOK_U3_HANG=0: the
+ * stick there (as before). */
+KNOB(u3_hang_on,"BB_MOUSELOOK_U3_HANG",1)
+static const struct { uint64_t fn, caller_ret, update; } u3_hang_codes[]={
+    {0x9285c0,0x4d09d3,0x4d03b0},   /* 1.02 */
+    {0x317740,0x110a1c,0x1105b0},   /* 1.00 */
+};
+static const unsigned char sig_u3_aimfn_102[]={PUSHES5,0x48,0x81,0xec,0xd8,0x00,0x00,0x00,0xc5,0xfa,0x11,0x85};
+static const unsigned char sig_u3_aimfn_100[]={PUSHES5,0x48,0x81,0xec,0x28,0x03,0x00,0x00,0xc5,0xfa,0x11,0x85};
+static const unsigned char sig_u3_hang_102[]={PUSHES5,0x48,0x81,0xec,0x18,0x02,0x00,0x00,0x48,0x89,0xd3,0x49};
+static const unsigned char sig_u3_hang_100[]={PUSHES5,0x48,0x81,0xec,0x98,0x02,0x00,0x00,0x49,0x89,0xd4,0x49};
+static int u3_hang_check(int v) {
+    const uint64_t call=u3_hang_codes[v].caller_ret-5;
+    int32_t rel;
+    if (!code_is(u3_hang_codes[v].update,v ? sig_u3_hang_100 : sig_u3_hang_102,24) || call+5>image_size || image[call]!=0xe8) return 0;
+    memcpy(&rel,image+call+1,4);
+    return (int64_t)call+5+rel==(int64_t)u3_hang_codes[v].fn;
+}
+static LookCheck u3_hang_look={.name="U3 hanging aim"};
+static void u3_hang_aim_input(unsigned char *state, float *copy) {
+    if (!state || !copy) return;
+    unsigned char *camera=state-0x1b0;
+    float *dir=(float *)(camera+0x200);
+    const float heading=dir_heading(dir), pitch=dir_pitch(dir);
+    if (!u3_hang_on()) { mouse_trace("u3h",camera,1,heading,pitch,0.0f,0.0f,'o'); return; }
+    aim_hook_seen();
+    if (!aim_usable(dir) || !aim_usable(copy)) {
+        u3_hang_look.camera=NULL;
+        mouse_trace("u3h",camera,1,heading,pitch,0.0f,0.0f,'u');
+        return;
+    }
+    if (!look_ready(&u3_hang_look,camera,atan2f(dir[0],dir[2]),now_ms())) {
+        mouse_trace("u3h",camera,1,heading,pitch,0.0f,0.0f,'f');
+        return;
+    }
+    const int player=*(const int *)(camera+0xe4);
+    const int *flags=player>=0 && player<=3 ? u3_aim_invert_flags(player) : NULL;
+    float dx=0, dy=0;
+    char mode='-';
+    int took;
+    if (aim_buttons()) {
+        took=take_mouse(&dx,&dy) && (dx!=0.0f || dy!=0.0f);
+        if (took) mode='d';
+    } else {
+        /* (the fade after the release: the walking camera may run in the same frame, so they share one take) */
+        took=frame_take(&u3_frame,camera,u3_clock_ticks(),&dx,&dy,&mode) && (dx!=0.0f || dy!=0.0f);
+    }
+    trace_extra[0]=dir_heading(copy);
+    mouse_trace("u3h",camera,1,heading,pitch,dx,dy,took ? mode : '-');
+    if (!took) return;
+    u3_hang_look.taken[0]+=dx;
+    u3_hang_look.taken[1]+=dy;
+    game_invert(flags,&dx,&dy);
+    const float per_count=look_scale();
+    if (dx!=0.0f) checked_turn(&u3_hang_look,camera,dir,dx,per_count);
+    if (dy!=0.0f) pitch_dir(dir,dy,per_count,-80.0f,80.0f);
+    memcpy(copy,dir,3*sizeof(float));
+}
 static void u3_cover_camera_input(unsigned char *camera) {
     if (!camera) return;
     const float lo=-*(const float *)(camera+0x21c), hi=*(const float *)(camera+0x218);
@@ -1702,6 +1772,11 @@ CB(u3_aim_102) { UNUSED; (void)rsi; (void)regs; if (u3==&u3_codes[0]) u3_aim_cam
 CB(u3_aim_100) { UNUSED; (void)rsi; (void)regs; if (u3==&u3_codes[1]) u3_aim_camera_input((unsigned char *)rdi); }
 CB(u3_cover_102) { UNUSED; (void)rsi; (void)regs; if (u3==&u3_codes[0]) u3_cover_camera_input((unsigned char *)rdi); }
 CB(u3_cover_100) { UNUSED; (void)rsi; (void)regs; if (u3==&u3_codes[1]) u3_cover_camera_input((unsigned char *)rdi); }
+/* the shared aim function: only for the hanging camera's call (its return address at regs[25]) */
+CB(u3_aimfn_102) { UNUSED; (void)rdi; if (u3==&u3_codes[0] && u3_hang_ok[0] && regs[25]==(uint64_t)(uintptr_t)(image+u3_hang_codes[0].caller_ret))
+                       u3_hang_aim_input((unsigned char *)rsi,(float *)regs[6]); }
+CB(u3_aimfn_100) { UNUSED; (void)rdi; if (u3==&u3_codes[1] && u3_hang_ok[1] && regs[25]==(uint64_t)(uintptr_t)(image+u3_hang_codes[1].caller_ret))
+                       u3_hang_aim_input((unsigned char *)rsi,(float *)regs[6]); }
 #define SITE(name,at,sig,cb) {name,at,sig,sizeof(sig),6,cb,NULL}
 static const RuntimeGuestCallback sites[]={
     SITE("U1 1.02 follow camera (mouse look)",0xaff80,sig_u1_follow,u1_follow_102),
@@ -1726,6 +1801,8 @@ static const RuntimeGuestCallback sites[]={
     SITE("U3 1.00 camera input (mouse look)",0x11d4e0,sig_u3_input_100,u3_input_100),
     SITE("U3 1.00 aim camera (mouse look)",0x13c230,sig_u3_aim_100,u3_aim_100),
     SITE("U3 1.00 cover camera (mouse look)",0x10e6d0,sig_u3_cover_100,u3_cover_100),
+    SITE("U3 1.02 aim function, hanging aim camera (mouse look)",0x9285c0,sig_u3_aimfn_102,u3_aimfn_102),
+    SITE("U3 1.00 aim function, hanging aim camera (mouse look)",0x317740,sig_u3_aimfn_100,u3_aimfn_100),
 };
 const RuntimeGuestCallback *runtime_mouselook_callbacks(size_t *count) {
     /* Nothing when off, or for a game whose version was not found (its sites would do nothing). */
