@@ -35,6 +35,7 @@
 #include "bbport_hdr.h"
 #include "bbport_i18n.h"
 #include "bbport_menu_rows.h"
+#include "bbport_menusound.h"
 #include "bbport_options.h"
 #include "bbport_saves.h"
 #include "bbport_settings.h"
@@ -245,6 +246,7 @@ void SetOpen(bool value) {
     }
     // (ImGui draws its own cursor while the menu is open: Render sets that from the state, every frame.)
     if (value) {
+        BbMenuSound::Play(BbMenuSound::Open); // (played at the end of the menu's first frame)
         menu_focus_first = true; // the page's first row takes the cursor
         // The mouse as it is now: while the menu was closed its events went to the game, so ImGui's cursor would
         // stand where the last menu left it until the mouse moves, and a button released meanwhile would still count
@@ -271,6 +273,8 @@ void SetOpen(bool value) {
     }
     BbOptions::SaveTick(true);
     ControlsFlush();
+    BbMenuSound::Play(BbMenuSound::Close);
+    BbMenuSound::EndFrame(); // (no frame of the menu follows)
 }
 
 ImGuiKey KeyFromSdl(SDL_Keycode key) {
@@ -1918,9 +1922,37 @@ void Menu() {
         BbOptions::Touch();
     }
     save_failed = !BbOptions::SaveTick(false);
+    // The menu's sounds (bbport_menusound.h), from what ImGui itself knows, so every row, button and list entry of
+    // every page has them: the cursor on another item, an item activated (Cross, Enter, a click), a list or a
+    // question closed without a choice, another page. A stepped value is BbRows' (it knows the step); opening and
+    // closing are SetOpen's. One sound per frame: BbMenuSound prefers the more telling one.
+    {
+        const ImGuiContext& g = *ImGui::GetCurrentContext();
+        static ImGuiID focus = 0;
+        static int page_shown = -1, activated_frame = -10;
+        static bool popup_was = false;
+        if (g.NavCursorVisible && g.NavId != 0 && focus != 0 && g.NavId != focus) {
+            BbMenuSound::Play(BbMenuSound::Move);
+        }
+        focus = g.NavId;
+        if (g.NavActivateId != 0 || (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && g.HoveredId != 0)) {
+            BbMenuSound::Play(BbMenuSound::Select);
+            activated_frame = ImGui::GetFrameCount();
+        }
+        const bool popup_now = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+        if (popup_was && !popup_now && ImGui::GetFrameCount() - activated_frame > 2) {
+            BbMenuSound::Play(BbMenuSound::Back); // (closed by Circle or Esc, not by a choice)
+        }
+        popup_was = popup_now;
+        if (page_shown >= 0 && page_shown != menu_tab) {
+            BbMenuSound::Play(BbMenuSound::Page);
+        }
+        page_shown = menu_tab;
+    }
     if (close) {
         SetOpen(false);
     }
+    BbMenuSound::EndFrame();
 }
 
 // The game's text dialog: what is typed, and how to finish (keyboard or controller).

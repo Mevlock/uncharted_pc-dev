@@ -36,6 +36,7 @@
 #include <cstdio>
 #include <string>
 
+#include "bbport_menusound.h"
 #include "imgui_internal.h" // SetKeyOwner, SetFocusID, NavCursorVisible
 
 namespace BbMenuStyle {
@@ -539,6 +540,9 @@ int Row(const char* id, const char* label, const char* desc, const View& v, cons
                     note, nullptr, 0.0f, &note_clip);
     }
     ImGui::PopID();
+    if (!off && (step == 1 || step == -1)) {
+        BbMenuSound::Play(BbMenuSound::Change); // (an activation's sound is the menu's own: every item's)
+    }
     return off ? 0 : step;
 }
 
