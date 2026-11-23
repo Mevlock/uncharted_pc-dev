@@ -172,7 +172,7 @@ XBOX_STYLES = [('antik', 'antikmewzik (hand-drawn, coloured halos)'),
 BUTTON_PROMPTS = [('auto', 'Automatic (follows the device you used last)'),
                   ('keyboard', 'Keyboard and mouse keys'), ('xbox', 'Xbox buttons'),
                   ('nintendo', 'Nintendo buttons (B A Y X)'), ('0', "PlayStation buttons (the game's own)")]
-PERF_DISPLAY = [('off', 'Off'), ('fps', 'FPS counter'), ('full', 'FPS counter and frame time graph')]
+PERF_DISPLAY = [('off', 'Off'), ('fps', 'FPS counter'), ('full', 'Full panel')]
 PERF_CORNERS = [('top_left', 'Top left'), ('top_right', 'Top right'), ('bottom_left', 'Bottom left'),
                 ('bottom_right', 'Bottom right')]
 SHADER_PREPARATION = [('before', 'Before playing (recommended)'), ('background', 'In the background while playing'),
@@ -220,13 +220,13 @@ def _options():
           'The game waits to read the controller until the GPU is ready for the next frame, so '
           'what you press shows sooner. It helps most when the GPU is the limit; the FPS '
           'counter shows it when it is on.', values=LOW_LATENCY, env='BB_LOW_LATENCY'),
-        # The performance display (the FPS counter and its graph until the fuller display is merged). The game
-        # keeps bbport.ini's older show_fps / show_fps_graph in step with it (BbSettings).
+        # The performance display (gpu/shim/bbport_perfhud.h): the compact FPS counter or the full panel. The game
+        # keeps bbport.ini's older show_fps / show_fps_graph in step with it (BbSettings: both on is the full panel).
         o('perf_display', CHOICE, 'off', LIVE, 'display', 'Performance display', 'Performance display',
-          "Top line, the game's own frames: FPS and frame time, 1%L the average of the slowest "
-          '1% (stutter), MAX the slowest frame (last 5 seconds). Below: the anti-aliasing, the '
-          'render size (Q, B, P: Quality, Balanced, Performance) and with frame generation FG, '
-          "the frames on screen. The graph: the game's frame times, a spike is a hitch.",
+          "The counter: the game's own frames (FPS and frame time); below, the anti-aliasing, the render size "
+          '(Q, B, P: Quality, Balanced, Performance) and with frame generation FG, the frames on screen. The '
+          "full panel adds the 1% and 0.1% lows, a graph of the game's frame times (a spike is a hitch), the "
+          "processor, memory and graphics card, and the engine's own timings.",
           launcher='show_fps', values=PERF_DISPLAY),
         o('perf_corner', CHOICE, 'top_right', LIVE, 'display', 'Performance display', 'Corner',
           'The corner of the screen the performance display sits in.', values=PERF_CORNERS),

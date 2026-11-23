@@ -13,6 +13,7 @@
 #include <imgui.h>
 
 #include "bbport_hdr.h"
+#include "bbport_menu_rows.h"
 #include "bbport_perfmon.h"
 #include "bbport_settings.h"
 #include "video_core/renderer_vulkan/vk_low_latency.h"
@@ -24,19 +25,20 @@ namespace BbPerfHud {
 namespace {
 
 // ---- the look ------------------------------------------------------------------------------------------------------
-// One place for the colours and sizes (1080p base, scaled by the display height): the in-game menu's shared style
-// can replace Theme()'s values when it lands. Colours are sRGB as the overlay draws them (in HDR the presenter
-// composes the overlay at paper white).
+// One place for the colours and sizes (1080p base, scaled by the display height). The colours are the in-game
+// menu's palette (BbMenuStyle, bbport_menu_rows.h): its window brown, more translucent over the game, warm white
+// for the numbers, sand for the labels, the logo's orange-red as the one accent. Colours are sRGB as the overlay
+// draws them (in HDR the presenter composes the overlay at paper white).
 struct Style {
-    ImU32 panel = IM_COL32(16, 14, 12, 200);     ///< dark, translucent
-    ImU32 border = IM_COL32(217, 184, 115, 70);  ///< the accent, faint
-    ImU32 text = IM_COL32(245, 238, 222, 255);   ///< warm white
-    ImU32 dim = IM_COL32(176, 166, 148, 255);    ///< labels
-    ImU32 accent = IM_COL32(217, 184, 115, 255); ///< gold (the overlay's prompt colour)
-    ImU32 alert = IM_COL32(255, 153, 51, 255);   ///< a fresh compile
+    ImU32 panel = BbMenuStyle::U32(BbMenuStyle::Window, 0.82f);   ///< dark, translucent
+    ImU32 border = BbMenuStyle::U32(BbMenuStyle::Sand, 0.35f);    ///< the menu's border
+    ImU32 text = BbMenuStyle::U32(BbMenuStyle::TextColor);        ///< warm white
+    ImU32 dim = BbMenuStyle::U32(BbMenuStyle::Sand);              ///< labels
+    ImU32 accent = BbMenuStyle::U32(BbMenuStyle::Accent);         ///< the menu's accent
+    ImU32 alert = BbMenuStyle::U32(BbMenuStyle::Warn);            ///< a fresh compile
     ImU32 dev = IM_COL32(89, 255, 89, 255);      ///< "DEV MODE", green like the game's own developer text
-    ImU32 graph_fill = IM_COL32(217, 184, 115, 46);
-    ImU32 guide = IM_COL32(245, 238, 222, 40);
+    ImU32 graph_fill = BbMenuStyle::U32(BbMenuStyle::Accent, 0.20f);
+    ImU32 guide = BbMenuStyle::U32(BbMenuStyle::TextColor, 0.16f);
     float font = 14.0f;      ///< text size
     float font_big = 28.0f;  ///< the frame rate of the full panel
     float font_small = 12.0f;

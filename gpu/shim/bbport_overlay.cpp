@@ -3026,8 +3026,10 @@ void Render(vk::CommandBuffer cmdbuf, vk::ImageView view, vk::Extent2D extent) {
         Menu();
         BbMenuStyle::Pop();
     }
-    if (BbPerfHud::Shown() && !menu_open) {
-        BbPerfHud::Draw(base_scale); // the performance display (bbport_perfhud.h)
+    if (BbPerfHud::Shown()) {
+        // The performance display (bbport_perfhud.h), also behind the open menu (the background draw list: over the
+        // menu's dimming, under its window), so the menu's Performance display and Corner rows show at once.
+        BbPerfHud::Draw(base_scale);
     }
     if (text_entry_active) {
         TextEntryBox();
