@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "bbport_settings.h"
 
+#include "bbport_live.h"
+
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -333,6 +335,10 @@ std::vector<std::pair<std::string, std::string>> ReadFile() {
 }
 
 bool Apply(const std::string& key, const std::string& value) {
+    // The options taken over at a frame boundary (bbport_live.h); false: this session cannot take the value over.
+    if (BbLive::Handles(key)) {
+        return BbLive::Request(key, value);
+    }
     Set(Get(), key, value);
     return true;
 }

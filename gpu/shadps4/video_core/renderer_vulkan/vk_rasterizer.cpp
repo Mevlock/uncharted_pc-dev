@@ -19,6 +19,8 @@
 #include "bbport_toggles.h"
 #include "bbport_trace.h"
 #include "bbport_keyicons.h"
+#include "bbport_live.h"
+#include "bbport_nan_guard.h"
 #include "video_core/renderer_vulkan/vk_frame_capture.h"
 #include "common/debug.h"
 #include "core/debug_state.h"
@@ -44,6 +46,7 @@
 #include "video_core/renderer_vulkan/vk_scheduler.h"
 #include "video_core/renderer_vulkan/vk_vram.h"
 #include "video_core/renderer_vulkan/vk_shader_hle.h"
+#include "video_core/texture_cache/button_prompts.h"
 #include "video_core/texture_cache/image_view.h"
 #include "video_core/texture_cache/texture_cache.h"
 #include <vk_mem_alloc.h>
@@ -4545,14 +4548,15 @@ extern "C" void bbgpu_note_aiming(void) {
                       std::memory_order_relaxed);
 }
 static bool SkipDepthOfField(u64 hash) {
-    static const int mode = [] { // 0 the game's, 1 off, 2 off while aiming
-        const char* env = std::getenv("BB_DOF");
-        return !env ? 0 : env[0] == '0' ? 1 : std::strcmp(env, "aim") == 0 ? 2 : 0;
-    }();
-    if (!mode || (static_cast<u32>(hash) != 0x8b10b4cbu && static_cast<u32>(hash) != 0x1c3672c5u)) {
+    if (static_cast<u32>(hash) != 0x8b10b4cbu && static_cast<u32>(hash) != 0x1c3672c5u) {
         return false;
     }
-    if (mode == 1) {
+    // The frame's value (BbLive: the in-game menu's Depth of field changes it between frames).
+    const int mode = BbLive::Render().depth_of_field;
+    if (mode == BbLive::DofGame) {
+        return false;
+    }
+    if (mode == BbLive::DofOff) {
         return true;
     }
     const double now = std::chrono::duration<double>(
@@ -6192,6 +6196,11 @@ void Rasterizer::DispatchRecord(const ComputePipeline* pipeline) {
 
     scheduler.EndRendering();
     mark();
+    if (BbNanGuard::BloomPass(cs.pgm_hash)) {
+        // The bright pass multiplies what it writes by this (emit_spirv_image.cpp): 0 with Bloom off, the frame's
+        // value (BbLive). A compute shader has no use of its own for the viewport scale's slot.
+        push_data.xscale = BbLive::Render().bloom ? 1.0f : 0.0f;
+    }
     pipeline->BindResources(set_writes, push_data);
     dispatch_timer.Section(2);
 
@@ -8596,13 +8605,14 @@ void Rasterizer::BindTextures(const Shader::Info& stage, const PreparedStage* pr
 // (default 16; 0 = the game's) times. Not post-processing: on every draw it softened U3's picture
 // (blur and downsampling passes read their mip chains on purpose).
 static void ForceAnisotropy(AmdGpu::Sampler& sharp, bool is_depth, bool scene) {
-    static const int forced = [] {
-        const char* value = std::getenv("BB_ANISO");
-        const int n = value ? std::atoi(value) : 16;
-        std::printf("Anisotropic filtering: %s\n", n > 1 ? std::to_string(n).append("x").c_str()
-                                                        : "the game's");
-        return n;
-    }();
+    // The frame's value (BbLive: Texture filtering can change in the in-game menu; a sampler is looked up from its
+    // state at every bind, so the next frame's draws get the new one).
+    const int forced = BbLive::Render().anisotropy;
+    if (static int noted = -1; noted != forced) {
+        noted = forced;
+        std::printf("Anisotropic filtering: %s\n", forced > 1 ? std::to_string(forced).append("x").c_str()
+                                                              : "the game's");
+    }
     if (forced <= 1 || is_depth || !scene || sharp.mip_filter == AmdGpu::MipFilter::None ||
         (sharp.xy_min_filter != AmdGpu::Filter::Bilinear &&
          sharp.xy_min_filter != AmdGpu::Filter::AnisoLinear)) {
@@ -9362,6 +9372,7 @@ bool Rasterizer::ReadMemory(VAddr addr, u64 size, bool assume_locks) {
 
 // src/runtime_ultrawide.c: the camera widening of gameplay frames on or off.
 extern "C" void runtime_ultrawide_select(int wide);
+extern "C" void runtime_fov_take(unsigned percent); // runtime_ultrawide.c
 extern "C" int runtime_ultrawide_fill;
 
 namespace Vulkan {
@@ -9426,6 +9437,11 @@ u32 SceneExitDraws() {
 
 
 bool Rasterizer::TakeSceneFrame() noexcept {
+    // bbport: the frame boundary of the options that change while the game runs (bbport_live.h): what the menu
+    // asked for since the last frame is in use from here, for everything recorded for the next frame.
+    BbLive::TakeRender();
+    runtime_fov_take(static_cast<unsigned>(BbLive::Render().fov_percent));
+    VideoCore::ButtonPrompts::TakeSetting();
     const u32 scene_draws = g_frame_scene_draws.exchange(0, std::memory_order_relaxed);
     const u32 menu_draws = g_frame_menu_draws.exchange(0, std::memory_order_relaxed);
     const u32 movie_reads = g_frame_movie_reads.exchange(0, std::memory_order_relaxed);

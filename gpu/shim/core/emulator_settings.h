@@ -10,6 +10,9 @@
 #include "common/types.h"
 
 u32 BbDisplayRefreshHz(); // bbgpu.cpp: primary display refresh rate, 60 when unknown
+namespace BbLive {
+unsigned GameFrameLimit(unsigned vblank_hz, unsigned without); // bbport_live.h
+}
 
 enum GpuReadbacksMode : int { Disabled, Relaxed, Precise };
 
@@ -66,14 +69,17 @@ public:
         }();
         return value;
     }
-    /// Frames per second the present thread lets through; 0 = no limit. BB_FPS_LIMIT overrides.
+    /// The game's frames per second the present thread lets through; 0 = no limit. BB_FPS_LIMIT (tests): that
+    /// many, for the session. Else the Frame rate limit of the launcher and the in-game menu (BB_FPS_LIMIT_SHOWN at
+    /// start), which counts the frames shown and can change while the game runs (BbLive::GameFrameLimit: the present
+    /// thread's view, so the value holds for a whole tick of that thread); without one, the uncapped presets' own.
     u32 GetFrameLimit() {
-        static const u32 value = [] {
-            const long limit = Number("BB_FPS_LIMIT", -1);
-            if (limit >= 0) return u32(limit);
-            return Number("BB_VBLANK_HZ", 60) > 0 ? 0u : std::min<u32>(BbDisplayRefreshHz(), 120);
-        }();
-        return value;
+        static const long fixed = Number("BB_FPS_LIMIT", -1);
+        if (fixed >= 0) {
+            return u32(fixed);
+        }
+        static const u32 without = Number("BB_VBLANK_HZ", 60) > 0 ? 0u : std::min<u32>(BbDisplayRefreshHz(), 120);
+        return BbLive::GameFrameLimit(GetVblankFrequency(), without);
     }
     bool IsCopyGpuBuffers() { static const auto value = Flag("BB_COPY_GPU_BUFFERS", false); return value; }
     bool IsDirectMemoryAccessEnabled() { static const auto value = Flag("BB_DIRECT_MEMORY_ACCESS", false); return value; }

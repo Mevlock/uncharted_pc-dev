@@ -15,6 +15,7 @@
 #include <sys/resource.h>
 #endif
 #include "common/assert.h"
+#include "bbport_live.h"
 #include "bbport_overlay.h"
 #include "bbport_threads.h"
 #include "bbport_toggles.h"
@@ -1101,16 +1102,34 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
     // also the frame limit, kept at the game's frame start (before its input) instead of by
     // holding finished frames for a vblank tick: a frame is shown as soon as it is done. The game
     // still gets its vblanks at the Frame rate.
-    const u32 frame_limit = EmulatorSettings.GetFrameLimit()
-                                ? EmulatorSettings.GetFrameLimit()
-                                : (Vulkan::LowLatency::StartPacingRequested()
-                                       ? EmulatorSettings.GetVblankFrequency()
-                                       : 0u);
-    const auto frame_period = frame_limit ? std::chrono::nanoseconds(1000000000 / frame_limit)
-                                          : std::chrono::nanoseconds(0);
+    // The limit can change while the game runs (the in-game menu's Frame rate limit; frame generation switched on
+    // or off changes what it means for the game's frames): taken at the top of each tick (take_frame_limit), never
+    // within one.
+    u32 frame_limit = 0;
+    std::chrono::nanoseconds frame_period{0};
     auto next_flip = std::chrono::steady_clock::now();
-    std::printf("VideoOut: vblank %u Hz, frame limit %u FPS\n",
-                EmulatorSettings.GetVblankFrequency(), frame_limit);
+    // with a frame limit (uncapped presets) a queued flip is presented as soon as it
+    // arrives and its slot allows, between vblanks, instead of on the next vblank tick.
+    bool immediate_flips = false;
+    u32 limit_setting = ~0u;
+    const auto take_frame_limit = [&] {
+        const u32 setting = EmulatorSettings.GetFrameLimit();
+        if (setting == limit_setting) {
+            return;
+        }
+        const bool first = limit_setting == ~0u;
+        limit_setting = setting;
+        frame_limit = setting ? setting
+                              : (Vulkan::LowLatency::StartPacingRequested() ? EmulatorSettings.GetVblankFrequency()
+                                                                            : 0u);
+        frame_period = frame_limit ? std::chrono::nanoseconds(1000000000 / frame_limit) : std::chrono::nanoseconds(0);
+        immediate_flips = frame_limit != 0;
+        next_flip = std::chrono::steady_clock::now(); // the slots start again at the new period
+        std::printf("VideoOut: vblank %u Hz, frame limit %u FPS%s\n", EmulatorSettings.GetVblankFrequency(),
+                    frame_limit, first ? "" : " (changed in the menu)");
+    };
+    BbLive::TakePresent();
+    take_frame_limit();
 
     const auto receive_request = [this] -> Request {
         std::scoped_lock lk{mutex};
@@ -1121,10 +1140,6 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
         }
         return {};
     };
-
-    // bbport: with a frame limit (uncapped presets) a queued flip is presented as soon as it
-    // arrives and its slot allows, between vblanks, instead of on the next vblank tick.
-    const bool immediate_flips = frame_limit != 0;
 
     // bbport: prerecorded movies (Uncharted's cutscenes) show one video frame per vblank of
     // a 60 Hz display and played too fast at 120 Hz. While a movie is being decoded the guest
@@ -1140,6 +1155,9 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
 
     while (!token.stop_requested()) {
         BbThreads::SampleCore(BbThreads::CorePresent);
+        // bbport: this thread's boundary for the options that change while the game runs (bbport_live.h).
+        BbLive::TakePresent();
+        take_frame_limit();
         const bool boot_boost =
             BootVblankBoost(main_port.is_open, MovieActive(std::chrono::steady_clock::now()));
         Common::AccurateTimer& timer = boot_boost ? boot_timer : vblank_timer;

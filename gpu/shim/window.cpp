@@ -10,6 +10,7 @@
 #include "common/assert.h"
 #include "common/logging/log.h"
 #include "sdl_window.h"
+#include "bbport_live.h"
 #include "bbport_overlay.h"
 #include "video_core/renderer_vulkan/vk_frame_capture.h"
 
@@ -49,10 +50,47 @@ std::atomic<bool> enter_swallowed{false};
 // windowed_w/h: the window's own size (as created, or the last size while not fullscreen).
 double start_aspect = 0.0;
 int windowed_w = 0, windowed_h = 0;
+// The two shapes as the window thread last saw them, for the in-game menu's Fullscreen row (another thread:
+// BbWindowCanSwitchFullscreen).
+std::atomic<double> desktop_aspect_seen{0.0}, windowed_aspect_seen{0.0};
 
 double DesktopAspect(SDL_Window* window) {
     const SDL_DisplayMode* mode = SDL_GetDesktopDisplayMode(SDL_GetDisplayForWindow(window));
-    return mode && mode->w > 0 && mode->h > 0 ? double(mode->w) / double(mode->h) : 0.0;
+    const double aspect = mode && mode->w > 0 && mode->h > 0 ? double(mode->w) / double(mode->h) : 0.0;
+    desktop_aspect_seen.store(aspect, std::memory_order_relaxed);
+    return aspect;
+}
+
+double WindowedAspect() {
+    const double aspect = double(windowed_w) / double(windowed_h > 0 ? windowed_h : 1);
+    windowed_aspect_seen.store(aspect, std::memory_order_relaxed);
+    return aspect;
+}
+
+bool ShapeAsAtStart(double target) {
+    return start_aspect > 0.0 && target > 0.0 && std::abs(target / start_aspect - 1.0) <= 0.01;
+}
+
+// Window <-> fullscreen while playing (Alt+Enter, the in-game menu's Fullscreen; the launcher's Fullscreen is SDL's
+// borderless fullscreen on the desktop's mode, as here). The swapchain follows the size change through the resize
+// events (the presenter recreates it when the window size differs). Leaving fullscreen gives the window its own size
+// back (BB_WINDOW_SIZE as the game started, or the last window size). Only when the screen and the window have the
+// same shape (within 1%): the game's field of view and render size stay as they were set up at start
+// (start_aspect above). The window thread.
+void SwitchFullscreen(SDL_Window* window, bool to_fullscreen, const char* by) {
+    const double target = to_fullscreen ? DesktopAspect(window) : WindowedAspect();
+    if (!ShapeAsAtStart(target)) {
+        LOG_WARNING(Frontend,
+                    "{}: window and screen shapes differ ({:.3f} set up at start, {:.3f} for {}); "
+                    "not switched, change it in the launcher",
+                    by, start_aspect, target, to_fullscreen ? "fullscreen" : "the window");
+        std::printf("%s: window and screen shapes differ; change it in the launcher\n", by);
+        std::fflush(stdout);
+    } else if (SDL_SetWindowFullscreen(window, to_fullscreen)) {
+        LOG_INFO(Frontend, "{}: {}", by, to_fullscreen ? "fullscreen" : "window");
+    } else {
+        LOG_WARNING(Frontend, "{}: could not switch: {}", by, SDL_GetError());
+    }
 }
 
 u32 MouseBit(u8 button) {
@@ -222,21 +260,24 @@ extern "C" int bbgpu_take_back_request(void) {
     return back_request.exchange(0, std::memory_order_acq_rel);
 }
 
+// bbport_live.cpp: the in-game menu's Fullscreen can be taken over (the shapes as the window thread last saw them).
+bool BbWindowCanSwitchFullscreen(bool to_fullscreen) {
+    return ShapeAsAtStart((to_fullscreen ? desktop_aspect_seen : windowed_aspect_seen).load(std::memory_order_relaxed));
+}
+
 static void BackgroundPause(bool away) {
-    static const bool on = [] {
-        const char* env = std::getenv("BB_PAUSE_ON_FOCUS_LOST");
-        return env && env[0] == '1';
-    }();
+    // (the option: the window thread's view, BbLive; it changes in the in-game menu, with the window in front)
+    const bool pause = away && BbLive::Window().pause_in_background;
     static bool frozen = false, was_gameplay = false;
-    if (!on || away == frozen) {
+    if (pause == frozen) {
         return;
     }
-    if (away) {
+    if (pause) {
         was_gameplay = Vulkan::g_last_frame_scene.load(std::memory_order_relaxed);
     }
-    frozen = away;
-    runtime_freeze_reason(2, away ? 1 : 0, "the game's window is in the background");
-    if (!away && was_gameplay) {
+    frozen = pause;
+    runtime_freeze_reason(2, pause ? 1 : 0, "the game's window is in the background");
+    if (!pause && was_gameplay) {
         back_request.store(1, std::memory_order_release);
     }
 }
@@ -275,8 +316,8 @@ WindowSDL::WindowSDL(s32 width_, s32 height_, const char* title) : width{width_}
     ASSERT_MSG(window, "Failed to create window: {}", SDL_GetError());
     windowed_w = width_;
     windowed_h = height_;
-    start_aspect = fullscreen && fullscreen[0] == '1' ? DesktopAspect(window)
-                                                      : double(width_) / double(height_ > 0 ? height_ : 1);
+    const double desktop_aspect = DesktopAspect(window), windowed_aspect = WindowedAspect();
+    start_aspect = fullscreen && fullscreen[0] == '1' ? desktop_aspect : windowed_aspect;
     // bbport: a game started from the collection menu (run.py sets BB_RAISE_WINDOW) opened behind
     // other windows, as the menu's process had ended: no input until the window was clicked.
     if (const char* raise = std::getenv("BB_RAISE_WINDOW"); raise && raise[0] == '1') {
@@ -336,6 +377,18 @@ void WindowSDL::UpdateTextTitle() {
 }
 
 bool WindowSDL::PollEvents() {
+    // bbport: the window's options that change while the game runs (bbport_live.h): this thread's boundary. A new
+    // Fullscreen value (the in-game menu) is carried out here; Alt+Enter switches without changing the option.
+    BbLive::TakeWindow();
+    {
+        static bool fullscreen_option = BbLive::Window().fullscreen;
+        if (const bool wanted = BbLive::Window().fullscreen; wanted != fullscreen_option) {
+            fullscreen_option = wanted;
+            if (((SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0) != wanted) {
+                SwitchFullscreen(window, wanted, "Fullscreen (in-game menu)");
+            }
+        }
+    }
     {
         std::scoped_lock lock{text_mutex};
         if (text_requested) { // SDL text input must be toggled from the window thread
@@ -457,30 +510,11 @@ bool WindowSDL::PollEvents() {
             UpdateTextTitle();
             continue;
         }
-        // Alt+Enter: window <-> fullscreen while playing (the launcher's Fullscreen is SDL's borderless
-        // fullscreen on the desktop's mode, as here). The swapchain follows the size change through the
-        // resize events below (the presenter recreates it when the window size differs). Leaving
-        // fullscreen gives the window its own size back (BB_WINDOW_SIZE as the game started, or the
-        // last window size). The Enter is kept from the game (Options) until it is released.
-        // Only when the screen and the window have the same shape (within 1%): the game's field of
-        // view and render size stay as they were set up at start (start_aspect above).
+        // Alt+Enter: window <-> fullscreen while playing (SwitchFullscreen). The Enter is kept from the game
+        // (Options) until it is released.
         if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat &&
             (event.key.key == SDLK_RETURN || event.key.key == SDLK_KP_ENTER) && (event.key.mod & SDL_KMOD_ALT)) {
-            const bool full = (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0;
-            const double target = full ? double(windowed_w) / double(windowed_h > 0 ? windowed_h : 1)
-                                       : DesktopAspect(window);
-            if (start_aspect <= 0.0 || target <= 0.0 || std::abs(target / start_aspect - 1.0) > 0.01) {
-                LOG_WARNING(Frontend,
-                            "Alt+Enter: window and screen shapes differ ({:.3f} set up at start, {:.3f} for {}); "
-                            "not switched, change it in the launcher",
-                            start_aspect, target, full ? "the window" : "fullscreen");
-                std::printf("Alt+Enter: window and screen shapes differ; change it in the launcher\n");
-                std::fflush(stdout);
-            } else if (SDL_SetWindowFullscreen(window, !full)) {
-                LOG_INFO(Frontend, "Alt+Enter: {}", full ? "window" : "fullscreen");
-            } else {
-                LOG_WARNING(Frontend, "Alt+Enter: could not switch: {}", SDL_GetError());
-            }
+            SwitchFullscreen(window, (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) == 0, "Alt+Enter");
             enter_swallowed = true;
             continue;
         }
@@ -564,6 +598,7 @@ bool WindowSDL::PollEvents() {
                 !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN)) {
                 windowed_w = event.window.data1;
                 windowed_h = event.window.data2;
+                WindowedAspect();
             }
             break;
         }
