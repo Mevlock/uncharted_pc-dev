@@ -6,6 +6,11 @@
 // after a restart of the game, its page and section, label and description, values and default, and the environment
 // variables run.py makes from it. The launcher reads and writes the same file.
 //
+// A preset is an option whose values each set a group of other options (Option::sets: the performance display's
+// "Panel shows"): choosing a value writes its members, changing a member to something else puts the preset on its
+// value without a set ("custom"), and at Load a preset's members are its own. So the members always hold what is in
+// effect, and only they are read by what they configure.
+//
 // A live option goes to the renderer's settings (bbport_settings.h) the moment it changes. A restart option only
 // changes the store: run.py reads the store again when the game restarts (Restart). An option whose environment
 // variable was set from outside when the game started (BB_OPTIONS_FIXED, from run.py) is fixed: the menu greys it out.
@@ -39,6 +44,8 @@ struct Option {
     float lo, hi, step;    ///< Slider
     const char* format;    ///< Slider: printf format of the shown value
     const char* env;       ///< the environment variables made from it, comma separated ("" none)
+    const char* when;      ///< the row shows only while these hold: "key=value" / "key!=value", comma separated
+    const char* const* sets; ///< Choice, per value: "key=value,..." the options choosing it also sets (null: none)
 };
 
 int Count();
@@ -62,6 +69,8 @@ bool Pending(const Option& option);
 int PendingCount();
 /// Any value differs from its default (the menu's Reset row).
 bool IsDefault(const Option& option);
+/// The menu shows the option's row: its conditions on other options' values (Option::when) hold.
+bool Shown(const Option& option);
 
 /// A setting outside the table changed (the HDR section, the developer options): the file is written as after a
 /// row's change.

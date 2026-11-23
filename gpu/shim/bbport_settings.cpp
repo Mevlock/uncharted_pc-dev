@@ -109,6 +109,24 @@ void Set(Values& v, const std::string& key, const std::string& value) {
     } else if (key == "perf_display") {
         v.show_fps = value == "fps" || value == "full";
         v.show_fps_graph = value == "full";
+    } else if (key.rfind("perf_show_", 0) == 0) {
+        for (unsigned bit = 0; bit < std::size(PerfShowNames); ++bit) {
+            if (key.compare(10, std::string::npos, PerfShowNames[bit]) == 0) {
+                if (i != 0) {
+                    v.perf_show.fetch_or(1u << bit);
+                } else {
+                    v.perf_show.fetch_and(~(1u << bit));
+                }
+            }
+        }
+    } else if (key == "perf_size") {
+        v.perf_size = Clamp(f, 70.0f, 160.0f) / 100.0f;
+    } else if (key == "perf_opacity") {
+        v.perf_opacity = Clamp(f, 0.0f, 100.0f) / 100.0f;
+    } else if (key == "perf_graph_height") {
+        v.perf_graph_height = Clamp(f, 50.0f, 250.0f) / 100.0f;
+    } else if (key == "perf_graph_frames") {
+        v.perf_graph_frames = std::clamp(i, 30, PerfGraphFramesMax);
     } else if (key == "menu_size") {
         v.menu_size = Clamp(f, 70.0f, 160.0f) / 100.0f;
     } else if (key == "perf_corner") {

@@ -97,6 +97,55 @@ bool ApplyLive(const Option& option, const std::string& value) {
     return BbSettings::Apply(option.key, value);
 }
 
+/// Calls `each(key, value)` for the "key=value" (or "key!=value": the key ends in '!') parts of a comma separated
+/// list, until one returns false. True when none did.
+template <typename Each>
+bool Pairs(const char* list, Each each) {
+    std::string_view rest{list ? list : ""};
+    while (!rest.empty()) {
+        const size_t comma = rest.find(',');
+        const std::string_view part = rest.substr(0, comma);
+        rest = comma == std::string_view::npos ? std::string_view{} : rest.substr(comma + 1);
+        const size_t eq = part.find('=');
+        if (eq == std::string_view::npos) {
+            continue;
+        }
+        if (!each(std::string(part.substr(0, eq)), std::string(part.substr(eq + 1)))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// The members a preset's value sets ("" none: the value without a set, or not a preset).
+const char* SetOf(const Option& preset, const std::string& value) {
+    for (int i = 0; preset.sets && i < preset.count; ++i) {
+        if (value == preset.values[i]) {
+            return preset.sets[i];
+        }
+    }
+    return "";
+}
+
+/// `member` got `value`: a preset whose present value sets it to another moves to its value without a set.
+void LeavePresets(const Option& member, const std::string& value) {
+    for (const Option& preset : kOptions) {
+        if (!preset.sets) {
+            continue;
+        }
+        const bool kept = Pairs(SetOf(preset, states[IndexOf(preset)].value),
+                                [&](const std::string& key, const std::string& set) {
+                                    return key != member.key || set == value;
+                                });
+        for (int i = 0; !kept && i < preset.count; ++i) {
+            if (!preset.sets[i][0]) {
+                Set(preset, preset.values[i]);
+                break;
+            }
+        }
+    }
+}
+
 } // namespace
 
 int Count() {
@@ -154,6 +203,15 @@ void Load() {
         const auto& s = BbSettings::Get();
         states[IndexOf(*Find("perf_display"))].value = !s.show_fps ? "off" : s.show_fps_graph ? "full" : "fps";
     }
+    // A preset's members are the preset's (a file edited by hand, or written before a preset changed).
+    for (const Option& preset : kOptions) {
+        Pairs(SetOf(preset, states[IndexOf(preset)].value), [](const std::string& key, const std::string& value) {
+            if (const Option* member = Find(key.c_str())) {
+                states[IndexOf(*member)].value = value;
+            }
+            return true;
+        });
+    }
     // What run.py found set from outside when it started the game: those options keep the environment's value.
     const char* fixed = std::getenv("BB_OPTIONS_FIXED");
     std::string_view rest{fixed ? fixed : ""};
@@ -206,6 +264,14 @@ bool Set(const Option& option, const std::string& value) {
     }
     save_pending = true;
     save_at = std::chrono::steady_clock::now() + std::chrono::milliseconds(400);
+    // A preset: its members follow. A member: a preset that says otherwise becomes "custom".
+    Pairs(SetOf(option, normal), [](const std::string& key, const std::string& member_value) {
+        if (const Option* member = Find(key.c_str())) {
+            Set(*member, member_value);
+        }
+        return true;
+    });
+    LeavePresets(option, normal);
     return true;
 }
 
@@ -246,6 +312,17 @@ int PendingCount() {
 
 bool IsDefault(const Option& option) {
     return states[IndexOf(option)].value == option.def;
+}
+
+bool Shown(const Option& option) {
+    return Pairs(option.when, [](std::string key, const std::string& value) {
+        const bool wanted = key.empty() || key.back() != '!';
+        if (!wanted) {
+            key.pop_back();
+        }
+        const Option* other = Find(key.c_str());
+        return !other || (states[IndexOf(*other)].value == value) == wanted;
+    });
 }
 
 bool SaveTick(bool force) {

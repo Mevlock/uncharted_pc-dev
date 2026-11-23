@@ -29,6 +29,26 @@ enum DebugView : int { DebugNone = 0, DebugReactive = 1, DebugMotion = 2, DebugV
 /// The performance display (bbport_perfhud.h): its mode (off, the compact FPS counter, the full panel) and corner.
 enum PerfDisplay : int { PerfOff = 0, PerfFps = 1, PerfFull = 2, PerfDisplayCount };
 enum PerfCorner : int { PerfTopLeft = 0, PerfTopRight = 1, PerfBottomLeft = 2, PerfBottomRight = 3, PerfCornerCount };
+/// The parts of the full performance panel, each a bbport.ini switch perf_show_<name> (PerfShowNames, in the bits'
+/// order; scripts/port_options.py PERF_PARTS). The frame rate itself is always shown. What is not shown is not
+/// measured (BbPerfMon).
+enum PerfShow : unsigned {
+    PerfShowLows = 1u << 0,     ///< the 1% and 0.1% lows and the longest frame
+    PerfShowGraph = 1u << 1,    ///< the frame-time graph
+    PerfShowGpu = 1u << 2,      ///< the graphics card's load
+    PerfShowVram = 1u << 3,     ///< video memory
+    PerfShowCpu = 1u << 4,      ///< the processor's load
+    PerfShowRam = 1u << 5,      ///< memory
+    PerfShowSensors = 1u << 6,  ///< temperatures and power beside the loads, the clock beside the card's name
+    PerfShowPicture = 1u << 7,  ///< anti-aliasing, render size, frame generation, presentation, HDR
+    PerfShowEngine = 1u << 8,   ///< the engine's own timings
+    PerfShowHardware = 1u << 9, ///< the graphics card's and the processor's names
+    PerfShowStandard = PerfShowLows | PerfShowGraph | PerfShowGpu | PerfShowVram | PerfShowCpu | PerfShowRam |
+                       PerfShowSensors | PerfShowPicture,
+};
+inline constexpr const char* PerfShowNames[] = {"lows", "graph",   "gpu",     "vram",   "cpu",
+                                                "ram",  "sensors", "picture", "engine", "hardware"};
+inline constexpr int PerfGraphFramesMax = 480; ///< the longest graph (perf_graph_frames)
 
 /// Game effects switched by the community patches at start (patches.py EFFECTS): ini key,
 /// menu label, default (the game's own behaviour).
@@ -95,6 +115,15 @@ struct Values {
     /// 3 bottom right. The display itself is `perf_display` in bbport.ini: off, fps (show_fps) or full (show_fps and
     /// show_fps_graph); the two older keys are still written, in step with it.
     std::atomic<int> perf_corner{1};
+    /// The performance display's own settings (the menu's Performance display rows): the full panel's parts
+    /// (PerfShow bits), its size on top of the menu's size, its background's opacity (0 the numbers alone), the
+    /// graph's height (times the normal one) and how many frames it shows. Read once per frame, as one set, by
+    /// BbPerfMon::Present.
+    std::atomic<unsigned> perf_show{PerfShowStandard};
+    std::atomic<float> perf_size{1.0f};
+    std::atomic<float> perf_opacity{0.8f};
+    std::atomic<float> perf_graph_height{1.0f};
+    std::atomic<int> perf_graph_frames{120};
     /// The menu's Menu size (menu_size, percent): times the size the overlay takes from the picture's height.
     std::atomic<float> menu_size{1.0f};
     // FSR 4 checks (menu): the provider's auto exposure, the jitter sign it is given.
