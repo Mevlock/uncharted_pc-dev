@@ -324,6 +324,11 @@ def _options():
         o('hdr_paper_white', CHOICE, '203', LIVE, 'hdr', 'HDR (experimental)', 'Paper white (nits)',
           'The brightness of white in the game, the HUD and the menus. 203 is the HDR reference; raise it in a '
           'bright room.', values=HDR_PAPER_WHITE, slider=(80.0, 500.0, 1.0, '%.0f'), env='BB_HDR_PAPER_WHITE'),
+        # The port's own overlay (gpu/shim/bbport_hdr.h UiNits): no variable, the game takes it from the store.
+        o('hdr_ui_nits', SLIDER, '150', LIVE, 'hdr', 'HDR (experimental)', 'Menu brightness (nits)',
+          'The brightness of white in this menu, the performance display and the port’s other pages and '
+          'notices, apart from the game’s paper white. Lower it if the menu glares in a dark room.',
+          slider=(60.0, 400.0, 5.0, '%.0f')),
         # ---- Game ------------------------------------------------------------------------------------------
         o('language', CHOICE, '1', RESTART, 'game', 'Console', 'Language',
           'The language the PS4 would be set to; the games use it for text and speech.',

@@ -132,6 +132,8 @@ void Set(Values& v, const std::string& key, const std::string& value) {
         v.live_resolution = value == "auto" ? -1 : std::clamp(i, 0, 1);
     } else if (key == "hdr_paper_white") {
         v.hdr_paper_white = Clamp(f, 80.0f, 500.0f);
+    } else if (key == "hdr_ui_nits") {
+        v.hdr_ui_nits = Clamp(f, 60.0f, 400.0f);
     } else if (key == "hdr_peak_nits") {
         if (value == "auto") {
             const float nits = DisplayPeakNits();

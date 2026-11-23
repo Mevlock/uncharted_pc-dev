@@ -137,6 +137,10 @@ struct Values {
     /// chroma). Gamut expansion (everything): the colours spread towards a wider gamut.
     std::atomic<float> hdr_paper_white{203.0f};
     std::atomic<float> hdr_peak_nits{1000.0f};
+    /// The white of the port's own overlay (the in-game menu, the performance display, toasts, the preparation
+    /// page, the save list) in HDR10 output, in nits: its own value, not the game's paper white, so a bright game
+    /// picture does not make a page of text glare (the menu's "Menu brightness", hdr_ui_nits, live).
+    std::atomic<float> hdr_ui_nits{150.0f};
     std::atomic<float> hdr_exposure{1.0f};
     std::atomic<float> hdr_saturation{1.1f};
     std::atomic<float> hdr_highlight_saturation{1.0f};
