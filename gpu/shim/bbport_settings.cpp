@@ -127,6 +127,8 @@ void Set(Values& v, const std::string& key, const std::string& value) {
         v.perf_graph_height = Clamp(f, 50.0f, 250.0f) / 100.0f;
     } else if (key == "perf_graph_frames") {
         v.perf_graph_frames = std::clamp(i, 30, PerfGraphFramesMax);
+    } else if (key == "journal_look") {
+        v.journal_look = value == "b" ? 1 : value == "c" ? 2 : 0;
     } else if (key == "menu_style") {
         v.menu_style = value == "classic" ? 0 : value == "journal" ? 2 : 1;
     } else if (key == "menu_sounds") {

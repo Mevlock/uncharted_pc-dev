@@ -1749,15 +1749,20 @@ void Menu() {
     const bool popup = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
     const bool typing = ImGui::GetIO().WantTextInput || controls.capture_action >= 0;
 
+    // The sheet's edges (the title line, the footer) are the paper's darkest parts in the Journal style: what stands
+    // there is written in the rows' dark ink, not in the accent or the faded colour of the dark styles.
+    const bool paper = BbMenuStyle::Current() == BbMenuStyle::Journal;
+    const ImVec4 title_colour = paper ? BbMenuStyle::TextColor : BbMenuStyle::Accent;
+    const ImVec4 edge_colour = paper ? BbMenuStyle::Sand : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
     ImGui::PushFont(nullptr, 28.0f);
-    ImGui::TextColored(BbMenuStyle::Accent, "%s", T("Uncharted — settings"));
+    ImGui::TextColored(title_colour, "%s", T("Uncharted — settings"));
     ImGui::PopFont();
     UpdateGameStats();
     char stats[96];
     std::snprintf(stats, sizeof(stats), T("%.0f FPS  (%.1f ms)   1%% low %.0f"), game_fps,
                   game_fps > 0.0f ? 1000.0f / game_fps : 0.0f, game_low_fps);
     ImGui::SameLine(ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x - ImGui::CalcTextSize(stats).x);
-    ImGui::TextDisabled("%s", stats);
+    ImGui::TextColored(edge_colour, "%s", stats);
 
     // The pages: the options table's, then Controls, and with a game running Checkpoints and Saves.
     struct Tab {
@@ -1887,7 +1892,8 @@ void Menu() {
         ImGui::TextColored(BbMenuStyle::Warn, "%s", waiting.c_str());
     } else {
         ImGui::SetCursorPosY(y + style.FramePadding.y);
-        ImGui::TextDisabled("%s", T("L1 / R1 or Q / E: page    Left / Right: change    Circle (B) or Esc: close"));
+        ImGui::TextColored(edge_colour, "%s",
+                           T("L1 / R1 or Q / E: page    Left / Right: change    Circle (B) or Esc: close"));
     }
     const char* resume = TI("Continue");
     const char* quit = TI("Quit game");
@@ -2655,6 +2661,14 @@ static void TakeJournalPaper() {
 
 /// Before the ImGui frame (the atlas takes no new font inside one): the menu style's palette, its font and paper.
 static void TakeMenuStyle() {
+    // (BB_JOURNAL_VARIANT, for comparisons from outside, wins over the menu's Journal look)
+    static const bool variant_fixed = [] {
+        const char* env = std::getenv("BB_JOURNAL_VARIANT");
+        return env && env[0];
+    }();
+    if (!variant_fixed) {
+        BbMenuStyle::SetJournalVariant(BbSettings::Get().journal_look.load(std::memory_order_relaxed));
+    }
     BbMenuStyle::Select(BbSettings::Get().menu_style.load(std::memory_order_relaxed));
     if (menu_open && BbMenuStyle::Current() == BbMenuStyle::Journal) {
         TakeJournalPaper();
@@ -3400,7 +3414,7 @@ void NotePresent() {
 //   set <key> <value>       an option of the table, as its row does (BbOptions::Set)
 //   key <name>              one press of up, down, left, right, enter, escape, q, e, cross, circle: through ImGui's
 //                           own input, so the rows, lists and questions answer as to a player
-//   journal <a|b|c>         the Journal style's contrast variant (BbMenuStyle::SetJournalVariant)
+//   journal <a|b|c>         the Journal style's contrast (the option journal_look)
 //   wait <frames>           nothing for that many frames
 void MenuScript() {
     static const char* path = std::getenv("BB_MENU_SCRIPT");
@@ -3475,8 +3489,12 @@ void MenuScript() {
                 ok = true;
             }
         }
-    } else if (command == "journal") {
-        BbMenuStyle::SetJournalVariant(rest == "b" ? 1 : rest == "c" ? 2 : 0);
+    } else if (command == "journal") { // (the menu's Journal look, as its row sets it)
+        const BbOptions::Option* option = BbOptions::Find("journal_look");
+        ok = option != nullptr;
+        if (ok) {
+            BbOptions::Set(*option, rest);
+        }
     } else if (command == "wait") {
         wait = std::max(0, std::atoi(rest.c_str()));
     } else {

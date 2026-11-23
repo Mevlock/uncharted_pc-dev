@@ -1453,6 +1453,26 @@ TRANSLATIONS = {
         'Longitud de la gráfica', 'Comprimento do gráfico', 'Longueur du graphique', 'Grafiklänge', 'Lunghezza del grafico', 'グラフの長さ'),
     'How many of the last frames the graph shows.': L(
         'Cuántos de los últimos cuadros muestra la gráfica.', 'Quantos dos últimos quadros o gráfico mostra.', 'Combien des dernières images le graphique montre.', 'Wie viele der letzten Bilder die Grafik zeigt.', 'Quanti degli ultimi fotogrammi mostra il grafico.', 'グラフに表示する直近のフレーム数です。'),
+    'Journal look': L(
+        'Aspecto del diario', 'Aparência do diário', 'Aspect du journal', 'Aussehen des Tagebuchs',
+        'Aspetto del diario', '手帳の見た目'),
+    "How strongly the text of Drake's journal stands out from its paper: the paper as it is, a lighter wash behind the text, or stronger ink on a lighter sheet.": L(
+        'Cuánto destaca el texto del diario de Drake sobre su papel: el papel tal cual, un fondo más claro detrás del texto o tinta más fuerte sobre una hoja más clara.',
+        'O quanto o texto do diário do Drake se destaca do papel: o papel como é, um fundo mais claro atrás do texto ou tinta mais forte em uma folha mais clara.',
+        'À quel point le texte du journal de Drake ressort sur son papier : le papier tel quel, un fond plus clair derrière le texte, ou une encre plus forte sur une feuille plus claire.',
+        'Wie stark sich der Text in Drakes Tagebuch vom Papier abhebt: das Papier, wie es ist, ein hellerer Grund hinter dem Text oder kräftigere Tinte auf einem helleren Blatt.',
+        'Quanto il testo del diario di Drake risalta sulla carta: la carta così com’è, uno sfondo più chiaro dietro il testo oppure inchiostro più forte su un foglio più chiaro.',
+        'ドレイクの手帳の文字が紙からどれだけ際立つかを選びます。紙そのまま、文字の後ろを明るく、または明るい紙に濃いインク。'),
+    'A: ink on the paper': L(
+        'A: tinta sobre el papel', 'A: tinta sobre o papel', 'A : encre sur le papier', 'A: Tinte auf dem Papier',
+        'A: inchiostro sulla carta', 'A: 紙にインク'),
+    'B: lighter behind the text': L(
+        'B: más claro detrás del texto', 'B: mais claro atrás do texto', 'B : plus clair derrière le texte',
+        'B: heller hinter dem Text', 'B: più chiaro dietro il testo', 'B: 文字の後ろを明るく'),
+    'C: stronger ink, lighter paper': L(
+        'C: tinta más fuerte, papel más claro', 'C: tinta mais forte, papel mais claro',
+        'C : encre plus forte, papier plus clair', 'C: kräftigere Tinte, helleres Papier',
+        'C: inchiostro più forte, carta più chiara', 'C: 濃いインク、明るい紙'),
     'Menu style': L(
         'Estilo del menú', 'Estilo do menu', 'Style du menu', 'Menüstil', 'Stile del menu', 'メニューのスタイル'),
     "How this menu looks. Uncharted: as the games' own menus, the pages in a list on the left, in the game's own font (read from your game files). Drake's journal: the same on a sheet of paper, in ink. Classic: a brown window with the pages as tabs along the top.": L(
@@ -1875,6 +1895,11 @@ RUSSIAN = {
     'Graph length': 'Длина графика',
     'How many of the last frames the graph shows.': 'Сколько последних кадров показывает график.',
     'Menu style': 'Стиль меню',
+    'Journal look': 'Вид дневника',
+    "How strongly the text of Drake's journal stands out from its paper: the paper as it is, a lighter wash behind the text, or stronger ink on a lighter sheet.": 'Насколько текст дневника Дрейка выделяется на бумаге: бумага как есть, более светлый фон за текстом или более тёмные чернила на более светлом листе.',
+    'A: ink on the paper': 'A: чернила на бумаге',
+    'B: lighter behind the text': 'B: светлее за текстом',
+    'C: stronger ink, lighter paper': 'C: темнее чернила, светлее бумага',
     "How this menu looks. Uncharted: as the games' own menus, the pages in a list on the left, in the game's own font (read from your game files). Drake's journal: the same on a sheet of paper, in ink. Classic: a brown window with the pages as tabs along the top.": 'Как выглядит это меню. Uncharted: как собственные меню игр, страницы списком слева, шрифтом самой игры (читается из файлов вашей игры). Дневник Дрейка: то же на листе бумаги, чернилами. Классика: коричневое окно со страницами в виде вкладок сверху.',
     'Menu sounds': 'Звуки меню',
     "The games' own menu sounds in this menu, read from your game files: how loud they are; 0% turns them off.": 'Собственные звуки меню игр в этом меню, читаются из файлов вашей игры: громкость; 0% выключает их.',

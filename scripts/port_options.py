@@ -181,6 +181,8 @@ BUTTON_PROMPTS = [('auto', 'Automatic (follows the device you used last)'),
                   ('keyboard', 'Keyboard and mouse keys'), ('xbox', 'Xbox buttons'),
                   ('nintendo', 'Nintendo buttons (B A Y X)'), ('0', "PlayStation buttons (the game's own)")]
 MENU_STYLES = [('uncharted', 'Uncharted'), ('journal', "Drake's journal"), ('classic', 'Classic')]
+JOURNAL_LOOKS = [('a', 'A: ink on the paper'), ('b', 'B: lighter behind the text'),
+                 ('c', 'C: stronger ink, lighter paper')]
 PERF_DISPLAY = [('off', 'Off'), ('fps', 'FPS counter'), ('full', 'Full panel')]
 PERF_CORNERS = [('top_left', 'Top left'), ('top_right', 'Top right'), ('bottom_left', 'Bottom left'),
                 ('bottom_right', 'Bottom right')]
@@ -292,6 +294,10 @@ def _options():
           "How this menu looks. Uncharted: as the games' own menus, the pages in a list on the left, in the game's "
           "own font (read from your game files). Drake's journal: the same on a sheet of paper, in ink. Classic: "
           'a brown window with the pages as tabs along the top.', values=MENU_STYLES),
+        o('journal_look', CHOICE, 'a', LIVE, 'display', 'Menu', 'Journal look',
+          "How strongly the text of Drake's journal stands out from its paper: the paper as it is, a lighter "
+          'wash behind the text, or stronger ink on a lighter sheet.', values=JOURNAL_LOOKS,
+          when='menu_style=journal'),
         o('menu_size', SLIDER, '100', LIVE, 'display', 'Menu', 'Menu size',
           'The size of this menu and of the performance display, in percent of their normal size (which follows '
           'the height of the picture).', slider=(70.0, 160.0, 5.0, '%.0f%%')),
