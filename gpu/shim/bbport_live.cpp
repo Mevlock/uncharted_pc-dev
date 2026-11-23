@@ -8,7 +8,14 @@
 #include <mutex>
 #include <string>
 
+#include <algorithm>
+#include <cmath>
+
+#include "bbport_settings.h"
+
 extern "C" int runtime_fov_live(void); // runtime_ultrawide.c
+/// window.cpp: the window can go to fullscreen / back to a window (the shape the game was set up for at start).
+bool BbWindowCanSwitchFullscreen(bool to_fullscreen);
 
 namespace BbLive {
 
@@ -21,7 +28,7 @@ struct View {
 };
 
 // (constant-initialised: a view is read on hot paths with one load; null until the first use makes the start values)
-View render_view, present_view;
+View render_view, present_view, window_view;
 
 struct State {
     std::mutex mutex;              // `requested`
@@ -82,6 +89,34 @@ bool Parse(Values& v, std::string_view key, std::string_view value) {
         } else {
             return false;
         }
+    } else if (key == "anisotropy") {
+        if (!Number(value, n) || n < 0 || n > 16) {
+            return false;
+        }
+        v.anisotropy = int(n);
+    } else if (key == "fps_limit") {
+        if (!Number(value, n) || n < 0 || n > 1000) {
+            return false;
+        }
+        v.fps_limit_shown = int(n);
+    } else if (key == "present_mode") {
+        static constexpr std::string_view modes[] = {"Mailbox", "Fifo", "FifoRelaxed", "Immediate"};
+        int mode = -1;
+        for (int m = 0; m < 4; ++m) {
+            if (value == modes[m]) {
+                mode = m;
+            }
+        }
+        if (mode < 0) {
+            return false;
+        }
+        v.present_mode = mode;
+    } else if (key == "fullscreen" || key == "pause_in_background" || key == "pad_background") {
+        if (value != "0" && value != "1") {
+            return false;
+        }
+        (key == "fullscreen" ? v.fullscreen : key == "pause_in_background" ? v.pause_in_background
+                                                                           : v.pad_background) = value == "1";
     } else {
         return false;
     }
@@ -122,13 +157,25 @@ State& Get() {
         const char* attenuation = env("BB_RCAS_ATTENUATION");
         start("sharpening", "BB_RCAS_ATTENUATION", attenuation ? attenuation : "250");
         v.rcas = rcas_on;
+        // BB_ANISO: 16 when it is not set (the renderer's own default; run.py sets it from the store)
+        start("anisotropy", "BB_ANISO", env("BB_ANISO"));
+        start("fps_limit", "BB_FPS_LIMIT_SHOWN", env("BB_FPS_LIMIT_SHOWN"));
+        start("present_mode", "BB_PRESENT_MODE", env("BB_PRESENT_MODE"));
+        const auto flag = [&](const char* key, const char* name) {
+            const char* value = env(name);
+            start(key, name, value && value[0] == '1' ? "1" : "0");
+        };
+        flag("fullscreen", "BB_FULLSCREEN");
+        flag("pause_in_background", "BB_PAUSE_ON_FOCUS_LOST");
+        flag("pad_background", "BB_PAD_BACKGROUND");
         if (v.dlss_model) {
             std::printf("DLSS: model preset %u (BB_DLSS_PRESET)\n", v.dlss_model);
         }
         const Values* first = new Values(v);
-        render_view.version = present_view.version = state.version.load();
+        render_view.version = present_view.version = window_view.version = state.version.load();
         render_view.values.store(first, std::memory_order_release);
         present_view.values.store(first, std::memory_order_release);
+        window_view.values.store(first, std::memory_order_release);
     });
     return state;
 }
@@ -150,7 +197,9 @@ void Take(State& state, View& view) {
 } // namespace
 
 bool Handles(std::string_view key) {
-    static constexpr std::string_view keys[] = {"fov", "depth_of_field", "bloom", "dlss_model", "scaler", "sharpening"};
+    static constexpr std::string_view keys[] = {"fov", "depth_of_field", "bloom", "dlss_model", "scaler", "sharpening",
+                                              "anisotropy", "fps_limit", "present_mode", "fullscreen",
+                                              "pause_in_background", "pad_background"};
     for (const std::string_view known : keys) {
         if (key == known) {
             return true;
@@ -179,6 +228,11 @@ bool Request(std::string_view key, std::string_view value) {
         // "Off everywhere" is the engine's own switch too, kept by bb-probe from the start (BB_KEEP_BYTES): without
         // it the composite still mixes in the half-size picture (soft, shimmering distance); with it kept off the
         // game has no depth of field to turn on.
+        return false;
+    }
+    if (key == "fullscreen" && !BbWindowCanSwitchFullscreen(next.fullscreen)) {
+        // The screen and the window have different shapes: the game's view and render size were set up for one of
+        // them at start (as Alt+Enter, window.cpp).
         return false;
     }
     state.requested = next;
@@ -216,6 +270,33 @@ const Values& Present() {
 
 void TakePresent() {
     Take(Get(), present_view);
+}
+
+const Values& Window() {
+    return Read(window_view);
+}
+
+void TakeWindow() {
+    Take(Get(), window_view);
+}
+
+unsigned GameFrameLimit(unsigned vblank_hz, unsigned without) {
+    const int shown = Present().fps_limit_shown;
+    if (shown <= 0) {
+        return without;
+    }
+    const auto& settings = BbSettings::Get();
+    const int multiplier = settings.frame_gen.load(std::memory_order_relaxed) != BbSettings::FrameGenOff
+                               ? std::max(1, settings.frame_gen_multiplier.load(std::memory_order_relaxed))
+                               : 1;
+    // (nearbyint: to even, as Python's round in scripts/port_options.py frame_cap)
+    const unsigned cap = unsigned(std::max(1.0, std::nearbyint(double(shown) / double(multiplier))));
+    return cap < vblank_hz ? cap : without;
+}
+
+// runtime_pad.c: the game takes the controller also while another window is in front.
+extern "C" int bbgpu_pad_background(void) {
+    return Window().pad_background ? 1 : 0;
 }
 
 } // namespace BbLive

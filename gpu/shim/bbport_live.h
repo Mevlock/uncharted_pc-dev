@@ -12,8 +12,12 @@
 //              of view's constants). Replaced by TakeRender(), called once per game frame where the presenter
 //              takes the finished frame (Rasterizer::TakeSceneFrame): everything recorded for the next frame sees
 //              the new set.
-//   Present()  what the present thread shows frames with (the frame rate limit). Replaced by TakePresent(), at
-//              the top of each of that thread's ticks.
+//   Present()  what the present thread shows frames with (the frame rate limit, the presentation mode). Replaced
+//              by TakePresent(), at the top of each of that thread's ticks; the swapchain is made again for a new
+//              mode where the presenter makes it again for a new window size.
+//   Window()   the window's own state (fullscreen, pause in the background, the controller in the background).
+//              Replaced by TakeWindow(), at the top of the window thread's event poll, which also carries out a
+//              fullscreen change (SDL's window calls belong to that thread).
 //
 // A view is an immutable snapshot behind one atomic pointer: reading it costs one load, from any thread (the draw
 // workers too), and a reader that took the reference keeps a consistent set. A new snapshot is made only when a
@@ -32,6 +36,7 @@
 namespace BbLive {
 
 enum DepthOfField : int { DofGame = 0, DofOff = 1, DofOffAiming = 2 };
+enum PresentMode : int { PresentMailbox = 0, PresentFifo = 1, PresentFifoRelaxed = 2, PresentImmediate = 3 };
 
 struct Values {
     int fov_percent = 100;         ///< fov: the game's field of view in percent (60-150)
@@ -41,6 +46,12 @@ struct Values {
     bool fsr1 = false;             ///< scaler: fsr1 (FSR 1 and the sharpening run) / bilinear
     bool rcas = true;              ///< sharpening: off, else on with
     int rcas_attenuation = 250;    ///< ... this RCAS attenuation in thousandths (0 the sharpest)
+    int anisotropy = 16;           ///< anisotropy: the scene's texture filtering, 0 or 1 the game's own
+    int fps_limit_shown = 0;       ///< fps_limit: at most this many frames shown per second (generated ones count), 0 off
+    int present_mode = PresentMailbox; ///< present_mode: Mailbox, Fifo, FifoRelaxed, Immediate
+    bool fullscreen = false;       ///< fullscreen
+    bool pause_in_background = false; ///< pause_in_background
+    bool pad_background = false;   ///< pad_background: the controller also while another window is in front
 
     bool operator==(const Values&) const = default;
 };
@@ -58,5 +69,14 @@ void TakeRender();
 /// The present thread's view and its boundary.
 const Values& Present();
 void TakePresent();
+/// The window thread's view and its boundary.
+const Values& Window();
+void TakeWindow();
+
+/// The frame rate limit in the game's own frames per second, from the present thread's view: the Frame rate limit
+/// counts the frames shown, so with frame generation on (BbSettings: frame_gen, frame_gen_multiplier) the game is
+/// held to limit / multiplier (rounded to even, as scripts/port_options.py frame_cap), and a limit at or above the
+/// frame rate (`vblank_hz`) limits nothing. `without`: what applies with the limit off.
+unsigned GameFrameLimit(unsigned vblank_hz, unsigned without);
 
 } // namespace BbLive

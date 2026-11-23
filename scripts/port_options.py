@@ -190,27 +190,27 @@ def _options():
     o = Option
     rows = [
         # ---- Display ---------------------------------------------------------------------------------------
-        o('fullscreen', TOGGLE, '0', RESTART, 'display', 'Window', 'Fullscreen',
+        o('fullscreen', TOGGLE, '0', LIVE, 'display', 'Window', 'Fullscreen',
           'Alt+Enter switches between window and fullscreen while you play.', env='BB_FULLSCREEN'),
         o('window_size', CHOICE, '1920x1080', RESTART, 'display', 'Window', 'Window size',
           "The window's size in windowed mode. With Render resolution at 1920 × 1080, a larger "
           'window, or fullscreen on a 1440p or 4K screen, gets the image upscaled to fit.',
           values=WINDOW_SIZES, env='BB_WINDOW_SIZE'),
-        o('pause_in_background', TOGGLE, '0', RESTART, 'display', 'Window', 'Pause in the background',
+        o('pause_in_background', TOGGLE, '0', LIVE, 'display', 'Window', 'Pause in the background',
           'The game stands still while its window is minimized or another window has the focus, and its '
           'pause menu opens when you come back to gameplay.', env='BB_PAUSE_ON_FOCUS_LOST'),
-        o('present_mode', CHOICE, 'Mailbox', RESTART, 'display', 'Frames', 'Presentation',
+        o('present_mode', CHOICE, 'Mailbox', LIVE, 'display', 'Frames', 'Presentation',
           'Mailbox shows each frame as soon as it is ready without tearing; FIFO waits for the display.',
           values=PRESENT_MODES, env='BB_PRESENT_MODE'),
         o('frame_rate', CHOICE, '60', RESTART, 'display', 'Frames', 'Frame rate',
           'Gameplay keeps its normal speed at every setting; the cutscene videos always play at '
           "60 FPS. Above your display's refresh rate use Mailbox or Immediate.",
           values=FRAME_RATES, env='BB_VBLANK_HZ'),
-        o('fps_limit', CHOICE, '0', RESTART, 'display', 'Frames', 'Frame rate limit',
+        o('fps_limit', CHOICE, '0', LIVE, 'display', 'Frames', 'Frame rate limit',
           'Shows at most this many frames per second, generated frames included. It only '
           'lowers the rate: a limit at or above what the frame rate (and frame generation) give '
           'changes nothing. Lower it for a steadier picture on a slower PC or to save power.',
-          values=FPS_LIMITS, env='BB_FPS_LIMIT'),
+          values=FPS_LIMITS, env=('BB_FPS_LIMIT', 'BB_FPS_LIMIT_SHOWN')),
         o('frame_pacing', CHOICE, 'off', RESTART, 'display', 'Frames', 'Frame pacing',
           'Shows frames at even intervals for smoother motion. Off: as before. Balanced: a small extra '
           'GPU load. Smoothest: the smoothest, but keeps the GPU busy and uses more power; best on '
@@ -248,7 +248,7 @@ def _options():
         o('fov', CHOICE, '100', LIVE, 'graphics', 'Resolution', 'Field of view',
           'Shows more of the scene in every direction, also when aiming and in cutscenes.',
           values=FIELDS_OF_VIEW, env='BB_FOV'),
-        o('anisotropy', CHOICE, '0', RESTART, 'graphics', 'Quality', 'Texture filtering',
+        o('anisotropy', CHOICE, '0', LIVE, 'graphics', 'Quality', 'Texture filtering',
           'Anisotropic filtering: floors, roads and walls seen at a shallow angle stay sharp '
           'into the distance. In Uncharted 3 with DLSS it makes the picture softer, so it is off by default.',
           values=ANISOTROPY, env='BB_ANISO'),
@@ -361,7 +361,7 @@ def _options():
           "How the Xbox buttons look: antikmewzik's hand-drawn pictures with coloured halos, or "
           "BilalReloaded's dark buttons with coloured letters and a softer glow. Takes effect at the next start.",
           values=XBOX_STYLES, env='BB_XBOX_STYLE'),
-        o('pad_background', TOGGLE, '0', RESTART, 'game', 'Controller',
+        o('pad_background', TOGGLE, '0', LIVE, 'game', 'Controller',
           'Keep the controller working in the background',
           'The game takes the controller also while another window is in front (the game on one '
           'screen, other programs on the other). The keyboard and mouse only work while the game '
@@ -637,9 +637,11 @@ def render_sizes(choice, output, small_card):
 
 
 def frame_cap(values):
-    """BB_FPS_LIMIT for the Frame rate limit, or 0 to leave it unset. The port's limit counts the
-    game's own frames and lets them through as soon as they are ready, apart from the vblank: the
-    option counts the frames shown, generated ones included, and only ever lowers the rate."""
+    """What the Frame rate limit means for the game's own frames, or 0 for no limit. The port's limit counts
+    the game's own frames and lets them through as soon as they are ready, apart from the vblank: the
+    option counts the frames shown, generated ones included, and only ever lowers the rate. The game works
+    this out itself (gpu/shim/bbport_live.cpp GameFrameLimit, the same rule), also when the limit or frame
+    generation changes in the in-game menu: it is given the option as BB_FPS_LIMIT_SHOWN."""
     try:
         limit = int(values.get('fps_limit') or 0)
         rate = max(1, int(values.get('frame_rate') or 60))
@@ -716,9 +718,10 @@ def derived(values, port_dir, vram_mib=None):
     }
     if v['player_name'].strip():
         env['BB_USER_NAME'] = v['player_name'].strip()
-    cap = frame_cap(v)
-    if cap:
-        env['BB_FPS_LIMIT'] = str(cap)
+    # The Frame rate limit as chosen (frames shown): the game derives its own frames' limit (frame_cap's rule).
+    # BB_FPS_LIMIT, set from outside (tests), is the game's own frames as given and fixes the option.
+    if v['fps_limit'] != '0':
+        env['BB_FPS_LIMIT_SHOWN'] = v['fps_limit']
     env.update(FRAME_PACING_ENV.get(v['frame_pacing'], ()))
 
     def small_card():

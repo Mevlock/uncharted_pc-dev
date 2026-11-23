@@ -77,7 +77,7 @@ class EnvironmentTests(unittest.TestCase):
         self.assertEqual(env['BB_OPTIONS_FIXED'], '')
         self.assertEqual((env['BB_UPSCALER'], env['BB_VBLANK_HZ'], env['BB_FULLSCREEN'], env['BB_CHEATS']),
                          ('off', '60', '0', ''))
-        for name in ('BB_RENDER_RES', 'BB_HDR', 'BB_FPS_LIMIT', 'BB_BLOOM', 'BB_DEV_MENU', 'BB_SKIP_INTRO'):
+        for name in ('BB_RENDER_RES', 'BB_HDR', 'BB_FPS_LIMIT', 'BB_FPS_LIMIT_SHOWN', 'BB_BLOOM', 'BB_DEV_MENU', 'BB_SKIP_INTRO'):
             self.assertNotIn(name, env)
 
     def test_a_variable_set_outside_wins_and_fixes_its_option(self):
@@ -92,8 +92,12 @@ class EnvironmentTests(unittest.TestCase):
         self.assertEqual((env['BB_RENDER_RES'], env['BB_OUTPUT_RES']), ('2288x960', '3440x1440'))
 
     def test_frame_limit_counts_generated_frames(self):
-        env, _fixed = self.environment(fps_limit='120', frame_rate='240', frame_gen='fsr3')
-        self.assertEqual(env['BB_FPS_LIMIT'], '60')
+        # the game is given the limit as chosen and works out its own frames' limit by frame_cap's rule
+        values = {**port_options.defaults(), 'fps_limit': '120', 'frame_rate': '240', 'frame_gen': 'fsr3'}
+        env, _fixed = self.environment(**{k: values[k] for k in ('fps_limit', 'frame_rate', 'frame_gen')})
+        self.assertEqual(env['BB_FPS_LIMIT_SHOWN'], '120')
+        self.assertNotIn('BB_FPS_LIMIT', env)
+        self.assertEqual(port_options.frame_cap(values), 60)
 
     def test_cheats_of_every_game(self):
         env, _fixed = self.environment(u1_infinite_health='1', u2_infinite_ammo='1', u3_devmode='1',

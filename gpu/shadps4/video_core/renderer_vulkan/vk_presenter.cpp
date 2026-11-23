@@ -1321,8 +1321,10 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame,
         return;
     }
 
-    // Recreate the swapchain if the window was resized.
-    if (window.GetWidth() != swapchain.GetWidth() || window.GetHeight() != swapchain.GetHeight()) {
+    // Recreate the swapchain if the window was resized (bbport: or another Presentation was chosen in the in-game
+    // menu: between two presents, where a new size is taken too).
+    if (window.GetWidth() != swapchain.GetWidth() || window.GetHeight() != swapchain.GetHeight() ||
+        swapchain.PresentModeChanged()) {
         swapchain.Recreate(window.GetWidth(), window.GetHeight());
     }
 

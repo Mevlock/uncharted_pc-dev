@@ -1515,11 +1515,12 @@ static void sample_host(PadData *d) {
          * in the background (BB_PAD_BACKGROUND=1, launcher Controls page; the game on one screen,
          * other programs on the other). The keyboard and mouse are only ever read in front. */
         const unsigned long long taps=__atomic_exchange_n(&pad_taps,0ull,__ATOMIC_RELAXED);
-        static int pad_background=-1;
-        if (pad_background<0) {
-            const char *e=getenv("BB_PAD_BACKGROUND");
-            pad_background=e && e[0]=='1';
-            if (pad_background) printf("Runtime: the controller keeps working while the game window is in the background\n");
+        /* (the option's value now: it changes in the in-game menu, gpu/shim/bbport_live.h) */
+        static int pad_background_logged=0;
+        const int pad_background=bbgpu_pad_background();
+        if (pad_background!=pad_background_logged) {
+            pad_background_logged=pad_background;
+            printf("Runtime: the controller %s while the game window is in the background\n",pad_background ? "keeps working" : "is not read");
         }
         if (!bbgpu_window_foreground()) {
             if (!pad_background) g=0;

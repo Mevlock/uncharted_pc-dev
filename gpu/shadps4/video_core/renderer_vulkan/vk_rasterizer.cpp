@@ -8604,13 +8604,14 @@ void Rasterizer::BindTextures(const Shader::Info& stage, const PreparedStage* pr
 // (default 16; 0 = the game's) times. Not post-processing: on every draw it softened U3's picture
 // (blur and downsampling passes read their mip chains on purpose).
 static void ForceAnisotropy(AmdGpu::Sampler& sharp, bool is_depth, bool scene) {
-    static const int forced = [] {
-        const char* value = std::getenv("BB_ANISO");
-        const int n = value ? std::atoi(value) : 16;
-        std::printf("Anisotropic filtering: %s\n", n > 1 ? std::to_string(n).append("x").c_str()
-                                                        : "the game's");
-        return n;
-    }();
+    // The frame's value (BbLive: Texture filtering can change in the in-game menu; a sampler is looked up from its
+    // state at every bind, so the next frame's draws get the new one).
+    const int forced = BbLive::Render().anisotropy;
+    if (static int noted = -1; noted != forced) {
+        noted = forced;
+        std::printf("Anisotropic filtering: %s\n", forced > 1 ? std::to_string(forced).append("x").c_str()
+                                                              : "the game's");
+    }
     if (forced <= 1 || is_depth || !scene || sharp.mip_filter == AmdGpu::MipFilter::None ||
         (sharp.xy_min_filter != AmdGpu::Filter::Bilinear &&
          sharp.xy_min_filter != AmdGpu::Filter::AnisoLinear)) {
