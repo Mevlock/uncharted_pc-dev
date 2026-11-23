@@ -11,6 +11,7 @@
 #include <cpuid.h>
 #include "runtime.h"
 #include "gpu/bbgpu.h"
+#include "runtime_cheats.h"
 #include "gpu/shim/bbport_upscaler_order.h"
 /* BB_TIME_SCALE: rdtsc instructions of the game patched to ud2 (patch_rdtsc). */
 static int is_patched_rdtsc(uintptr_t rip);
@@ -794,36 +795,6 @@ static int image_ready;
 int runtime_image_ready(void) { return __atomic_load_n(&image_ready, __ATOMIC_ACQUIRE); }
 uintptr_t runtime_image_base(void) { return (uintptr_t)image; }
 size_t runtime_image_size(void) { return (size_t)guest_image_size; }
-#ifdef _WIN32
-/* BB_KEEP_BYTES=offset=value,... (cheats.py, from BB_CHEATS and BB_UNLOCK_REWARDS): guest image bytes kept at a
- * value (hex offsets), written every 100 ms: Naughty Dog's debug-menu switches ("No Reload", "One Hit Kills",
- * "Give all Store Items", "Give All Movies") live in memory the games create and may reset; their menu is
- * unreachable, so the runtime holds them. Offsets past the image are ignored. */
-static DWORD WINAPI keep_bytes_thread(void *argument) {
-    struct { uint64_t offset; unsigned char value; } keep[16];
-    int count=0;
-    for (const char *p=argument; p && *p && count<16; ) {
-        char *end; uint64_t offset=strtoull(p,&end,16);
-        if (*end!='=') break;
-        unsigned long value=strtoul(end+1,&end,0);
-        if (offset<guest_image_size) {
-            keep[count].offset=offset;
-            keep[count].value=(unsigned char)value;
-            ++count;
-        }
-        p=*end==',' ? end+1 : NULL;
-    }
-    printf("Debug switches kept set (cheats, unlock all rewards): %d\n", count);
-    for (;;) {
-        for (int i=0; i<count; ++i) {
-            volatile unsigned char *at=image+keep[i].offset;
-            if (*at!=keep[i].value) *at=keep[i].value;
-        }
-        Sleep(100);
-    }
-    return 0;
-}
-#endif
 /* A pointer argument into the image (or guest memory the tracker knows) shown as text. */
 static void print_hook_string(const char *name, uint64_t value) {
     const unsigned char *p=(const unsigned char *)(uintptr_t)value;
@@ -1404,6 +1375,7 @@ static volatile uint64_t *paced_clock;   /* near the image (rip-relative load at
 static uint64_t paced_clock_frame=UINT64_MAX;
 static uint64_t paced_clock_last;        /* the last value written there (0: none yet) */
 static int frame_start_sleeps;           /* the low latency mode or the cap at the frame start */
+static int game_frame_hooked;            /* game_frame_start runs at every frame start */
 /* BB_FRAME_CLOCK_LOG=<file> (diagnosis): per frame start, after the sleep: the game's frame number, the TSC and the
  * game's last frame time read ([now]: the previous frame's read, so its steps are the differences), and the host ms
  * (CLOCK_MONOTONIC, PresentMon's QPC clock); with BB_LATENCY_FRAMES joined by the frame number (its id - 1). */
@@ -1413,6 +1385,8 @@ static uint64_t frame_clock_logged=UINT64_MAX;
 static void __attribute__((ms_abi)) game_frame_start(uint64_t rdi, uint64_t rsi, uint64_t base, uint64_t r14) {
     (void)rdi; (void)rsi; (void)base; (void)r14;
     const uint64_t frame=*game_frame_count;
+    /* the cheats asked for in the in-game menu are taken over here, between two frames (runtime_cheats.c) */
+    runtime_cheats_frame();
     if (frame_start_sleeps) {
         const volatile uint64_t *kicked=runtime_draw_frame_number;
         bbgpu_game_frame_start(frame, kicked ? *kicked : UINT64_MAX);
@@ -1531,7 +1505,7 @@ static void install_game_frame_start(uint64_t image_size) {
         frame_clock_log=fopen(log_env,"w");
         frame_clock_now=(const volatile uint64_t *)(image+now);
     }
-    if (!low_latency && clock<0 && !frame_clock_log) return;
+    if (!low_latency && clock<0 && !frame_clock_log && !runtime_cheats_want_frame()) return;
     frame_start_sleeps=low_latency;
     if (frame<0 || (uint64_t)frame+16>image_size || memcmp(image+frame,entry,sizeof(entry))) {
         printf("Low latency: the game's frame start was not found (unexpected frame function)\n");
@@ -1550,6 +1524,7 @@ static void install_game_frame_start(uint64_t image_size) {
         if (low_latency) bbgpu_game_frame_source(0);
         return;
     }
+    game_frame_hooked=1;
     if (low_latency) {
         printf("Low latency: the game's frame start at %#" PRIx64 " (main loop at %#" PRIx64 ", frame number at %#" PRIx64 ")\n",
                (uint64_t)frame,(uint64_t)(a>=0 ? a : b),(uint64_t)count);
@@ -3181,7 +3156,7 @@ int main(int argc, char **argv) {
 #endif
     int cpu_only = 0, strict_imports = 0, list_missing = 0;
     unsigned timeout_seconds = 10;
-    const char *content_profile=NULL, *app0=NULL, *user_dir=NULL, *patch_file=NULL, *guest_argv_file=NULL, *trophy_dir=NULL, *isa_file=NULL;
+    const char *content_profile=NULL, *app0=NULL, *user_dir=NULL, *patch_file=NULL, *cheats_file=NULL, *guest_argv_file=NULL, *trophy_dir=NULL, *isa_file=NULL;
     for (int i = 2; i < argc; ++i) {
         if (!strcmp(argv[i], "--cpu-only")) cpu_only = 1;
         else if (!strcmp(argv[i], "--strict-imports")) strict_imports = 1;
@@ -3190,6 +3165,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--app0") && i+1<argc) app0=argv[++i];
         else if (!strcmp(argv[i], "--user") && i+1<argc) user_dir=argv[++i];
         else if (!strcmp(argv[i], "--patches") && i+1<argc) patch_file=argv[++i];
+        else if (!strcmp(argv[i], "--cheats") && i+1<argc) cheats_file=argv[++i];
         else if (!strcmp(argv[i], "--guest-argv") && i+1<argc) guest_argv_file=argv[++i];
         else if (!strcmp(argv[i], "--trophies") && i+1<argc) trophy_dir=argv[++i];
         else if (!strcmp(argv[i], "--isa-rewrite") && i+1<argc) isa_file=argv[++i];
@@ -3471,6 +3447,9 @@ int main(int argc, char **argv) {
         memcpy(image + relocs[i].target, &value, 8);
     }
     if (patch_file) apply_patches(patch_file, segments, ns, relocs, nr);
+    /* The game's cheats (run.py: scripts/cheats.py's table): the ones on at start are set here, before the code is
+     * read by the passes below; every one of them can be asked for later (runtime_cheats.c). */
+    runtime_cheats_load(cheats_file, image, size);
     install_guest_hooks(segments, ns);
     {
         uint64_t image_end=0;
@@ -3570,9 +3549,10 @@ int main(int argc, char **argv) {
 #ifdef _WIN32
     SetThreadDescription(GetCurrentThread(),L"bb:GuestMain");   /* found by name by the sampler (BB_HITCH_MS) */
     if (getenv("BB_WATCH")) CloseHandle(CreateThread(NULL,0,watch_thread,getenv("BB_WATCH"),0,NULL));
-    if (getenv("BB_KEEP_BYTES") && *getenv("BB_KEEP_BYTES"))
-        CloseHandle(CreateThread(NULL,0,keep_bytes_thread,getenv("BB_KEEP_BYTES"),0,NULL));
 #endif
+    /* The cheats (runtime_cheats.c): which ones can be switched while the game runs, now that its code is as it will
+     * run; the thread that keeps the debug switches set. */
+    runtime_cheats_start(game_frame_hooked);
     /* argv: the executable and, after sceSystemServiceLoadExec, the arguments it was given
      * as its argv (--guest-argv: one per line, argv[0] first). */
     struct { uint64_t argc; const char *argv[34]; } params = {1, {"/app0/eboot.bin", NULL}};

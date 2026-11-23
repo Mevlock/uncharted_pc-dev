@@ -173,6 +173,9 @@ if [[ ${1:-} == --test ]]; then
     out/sema-test
     "$CC" -std=c11 -D_GNU_SOURCE -O2 -g -Wall -Wextra -Werror -I. -Isrc tests/test_content.c src/runtime_content.c -o out/content-test
     out/content-test
+    # The cheats' table and their switching in a running image (one locked write, the gate, a detour, kept switches).
+    "$CC" -std=c11 -O1 -g -Wall -Wextra -Werror -pthread -I. -Isrc tests/test_cheats_live.c src/runtime_cheats.c -o out/cheats-live-test
+    out/cheats-live-test
     # U1's ultrawide camera check (the flashlight's square camera kept, mirrored reflections widened): runs the emitted stubs.
     "$CC" -std=c11 -O2 -g -Wall -Wextra -Werror tests/test_ultrawide_u1_guard.c -o out/ultrawide-u1-test
     out/ultrawide-u1-test

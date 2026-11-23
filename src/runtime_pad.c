@@ -1817,12 +1817,19 @@ int runtime_dev_text_shown(void) {
     const unsigned char *p=dev_text_switch(0);
     return p ? p[0]==0xeb : -1;
 }
-static void dev_text_toggle(void) {
+int runtime_dev_text_set(int shown) {
     unsigned char *p=dev_text_switch(1);
-    if (!p) return;
-    const uint16_t on=0xeb|0x05<<8, off=0x66|0x90<<8, now=p[0]==0xeb ? on : off;
-    if (runtime_code_swap16(p,now,now==on ? off : on)) printf("Runtime: developer text switch could not be changed\n");
-    else printf("Runtime: developer text %s (F7)\n",p[0]==0xeb ? "shown" : "hidden");
+    if (!p) return -1;
+    const uint16_t on=0xeb|0x05<<8, off=0x66|0x90<<8, now=p[0]==0xeb ? on : off, next=shown ? on : off;
+    if (now==next) return 0;
+    if (runtime_code_swap16(p,now,next)) { printf("Runtime: developer text switch could not be changed\n"); return -1; }
+    printf("Runtime: developer text %s\n",shown ? "shown" : "hidden");
+    return 0;
+}
+static void dev_text_toggle(void) {   /* F7 */
+    const int shown=runtime_dev_text_shown();
+    if (shown<0) dev_text_switch(1);   /* (says why there is none) */
+    else runtime_dev_text_set(!shown);
 }
 static void dev_menu_key(void) {
     static int checked, on, f11_was_down, f8_was_down, f7_was_down;

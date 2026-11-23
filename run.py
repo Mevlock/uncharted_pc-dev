@@ -284,16 +284,16 @@ def main():
                     (['hiresshadow'] if child.get('BB_HIRES_SHADOWS') == '1' else []) +
                     # Depth of field: Off everywhere
                     (['nodof'] if child.get('BB_DOF') == '0' and child.get('BB_DOF_ENGINE', '1') != '0' else []))
-        patches = cheats.build(game / exe, out, enabled)
-        child['BB_KEEP_BYTES'] = cheats.keep_bytes(game / exe, enabled)
+        # The table of this game's cheats, on or off (the in-game menu switches them while the game runs).
+        cheat_table = cheats.build(game / exe, out, enabled)
         # Developer mode: where its debug text switch is (F7 turns the text on and off, runtime_pad.c).
         child['BB_DEV_TEXT_SWITCH'] = (cheats.dev_text_switch(game / exe)
                                        if {'devmode', 'devmode_quiet'} & set(enabled) else '')
         command = [str(probe), str(out / 'boot-linked.bin'), '--content-profile', str(out / 'content.bin'),
                    '--app0', str(game), '--user', str(user_dir), '--timeout', env.get('BB_TIMEOUT', '0')]
         command += isa_rewrite_args(probe, out)
-        if patches:
-            command += ['--patches', str(patches)]
+        if cheat_table:
+            command += ['--cheats', str(cheat_table)]
         if guest_argv:
             command += ['--guest-argv', str(guest_argv)]
         if key and (trophy_dir / 'trophies.txt').is_file():

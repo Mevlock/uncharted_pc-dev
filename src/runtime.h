@@ -95,6 +95,8 @@ int runtime_image_ready(void);
 int runtime_code_swap16(void *at, uint16_t expect, uint16_t value);
 /* Developer mode's debug text: 1 shown, 0 hidden, -1 no developer mode (runtime_pad.c). */
 int runtime_dev_text_shown(void);
+/* Shows or hides it (the in-game menu, runtime_cheats.c; F7 toggles it). 0 done or already so, -1 no developer mode. */
+int runtime_dev_text_set(int shown);
 /* Windows: reserves the PS4 user address range as a placeholder (no-op elsewhere). */
 void runtime_memory_reserve(void);
 uintptr_t runtime_ajm_resolve(const char *name);
