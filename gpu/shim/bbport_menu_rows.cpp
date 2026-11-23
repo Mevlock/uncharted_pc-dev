@@ -395,6 +395,8 @@ bool g_stacked = false; // the description under the rows (a narrow page), not b
 
 // The description pane: this frame's hovered and selected rows, the page's first row, and the last one shown.
 std::string g_hover, g_focus, g_first, g_shown;
+// ... and their pictures (NextPicture), with the one the next row takes.
+Picture g_hover_picture, g_focus_picture, g_first_picture, g_shown_picture, g_next_picture;
 
 std::string Describe(const char* desc, const char* left_note, const char* disabled_note) {
     std::string text = desc ? desc : "";
@@ -417,6 +419,10 @@ void FocusNext() {
 
 bool Held() {
     return g_held;
+}
+
+void NextPicture(const Picture& picture) {
+    g_next_picture = picture;
 }
 
 void Begin(const char* id, float scale, float bottom) {
@@ -449,11 +455,15 @@ void End() {
     // the hovered row (mouse) wins, else the selected one (controller), else the last shown, else the first row
     if (!g_hover.empty()) {
         g_shown = g_hover;
+        g_shown_picture = g_hover_picture;
     } else if (!g_focus.empty()) {
         g_shown = g_focus;
+        g_shown_picture = g_focus_picture;
     } else if (g_shown.empty() || g_take_first) {
         g_shown = g_first;
+        g_shown_picture = g_first_picture;
     }
+    g_next_picture = {};
     const float gap = 24.0f * g_scale;
     ImVec2 avail;
     if (g_stacked) { // under the rows: a line across, then the description
@@ -476,6 +486,44 @@ void End() {
     ImGui::BeginChild("##desc", ImVec2(0.0f, avail.y), ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoNav);
     ImGui::PopStyleVar();
     ImGui::PushFont(BodyFont(), 0.0f); // (null: the font in use; 0: its size)
+    if (const Picture& picture = g_shown_picture; picture.frame) {
+        // The described row's picture, in the save list's frame (ChoiceBox, bbport_overlay.cpp: its colours in every
+        // style): as wide as the pane, at most 45 % of its height, the picture fitted inside with its shape kept.
+        const float mount = Current() == Journal ? 7.0f * g_scale : 0.0f; // (Journal: a light mount, as a photograph)
+        const float room = ImGui::GetContentRegionAvail().x - 2.0f * mount;
+        float width = room, height = width / std::max(picture.frame_aspect, 0.1f);
+        if (const float most = avail.y * 0.45f; height > most) {
+            height = most;
+            width = height * picture.frame_aspect;
+        }
+        const ImVec2 origin = ImGui::GetCursorScreenPos();
+        const ImVec2 at(origin.x + mount, origin.y + mount), box_max(at.x + width, at.y + height);
+        ImDrawList* draw = ImGui::GetWindowDrawList();
+        const float round = 4.0f * g_scale;
+        if (mount > 0.0f) {
+            const ImVec2 edge_min(at.x - mount, at.y - mount), edge_max(box_max.x + mount, box_max.y + mount);
+            draw->AddRectFilled(ImVec2(edge_min.x + 3.0f * g_scale, edge_min.y + 4.0f * g_scale),
+                                ImVec2(edge_max.x + 3.0f * g_scale, edge_max.y + 4.0f * g_scale), IM_COL32(40, 26, 12, 60),
+                                2.0f * g_scale);
+            draw->AddRectFilled(edge_min, edge_max, IM_COL32(244, 236, 214, 255), 2.0f * g_scale);
+        }
+        draw->AddRectFilled(at, box_max, IM_COL32(18, 16, 14, 255), round);
+        if (picture.width > 0 && picture.height > 0) {
+            const float fit = std::min(width / float(picture.width), height / float(picture.height));
+            const ImVec2 size(float(picture.width) * fit, float(picture.height) * fit);
+            const ImVec2 min(at.x + (width - size.x) * 0.5f, at.y + (height - size.y) * 0.5f);
+            draw->AddImageRounded(picture.texture, min, ImVec2(min.x + size.x, min.y + size.y), ImVec2(0.0f, 0.0f),
+                                  ImVec2(float(picture.width) / float(picture.texture_width),
+                                         float(picture.height) / float(picture.texture_height)),
+                                  IM_COL32_WHITE, round);
+        } else {
+            const ImVec2 text = ImGui::CalcTextSize(picture.empty);
+            draw->AddText(ImVec2(at.x + (width - text.x) * 0.5f, at.y + (height - text.y) * 0.5f),
+                          IM_COL32(110, 104, 96, 255), picture.empty);
+        }
+        draw->AddRect(at, box_max, IM_COL32(70, 62, 50, 255), round, 0, 1.0f * g_scale);
+        ImGui::Dummy(ImVec2(width + 2.0f * mount, height + 2.0f * mount + 10.0f * g_scale));
+    }
     ImGui::PushTextWrapPos(0.0f);
     ImGui::TextColored(Current() == Classic ? TextColor : Sand, "%s", g_shown.c_str());
     ImGui::PopTextWrapPos();
@@ -553,13 +601,17 @@ int Row(const char* id, const char* label, const char* desc, const View& v, cons
     }
     if (foc) {
         g_focus = Describe(desc, left_note, disabled_note);
+        g_focus_picture = g_next_picture;
     }
     if (hov) {
         g_hover = Describe(desc, left_note, disabled_note);
+        g_hover_picture = g_next_picture;
     }
     if (g_first.empty()) {
         g_first = Describe(desc, left_note, disabled_note);
+        g_first_picture = g_next_picture;
     }
+    g_next_picture = {};
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
     ImFont* font = ImGui::GetFont();
@@ -685,13 +737,17 @@ int SlotRow(const char* id, const char* label, const char* desc, const char* con
             ImGui::SetKeyOwner(key, ImGui::GetItemID());
         }
         g_focus = Describe(desc, nullptr, nullptr);
+        g_focus_picture = g_next_picture;
     }
     if (hov) {
         g_hover = Describe(desc, nullptr, nullptr);
+        g_hover_picture = g_next_picture;
     }
     if (g_first.empty()) {
         g_first = Describe(desc, nullptr, nullptr);
+        g_first_picture = g_next_picture;
     }
+    g_next_picture = {};
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
     ImFont* font = ImGui::GetFont();

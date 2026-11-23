@@ -440,6 +440,32 @@ bool ReadSaves(std::vector<GameSave>& games, GameSave& undo, bool& has_undo) {
     return true;
 }
 
+std::vector<unsigned char> Picture(int digit, bool undo) {
+    std::unique_lock guard(lock, std::try_to_lock);
+    const int game = Game();
+    if (!guard.owns_lock() || !game) {
+        return {};
+    }
+    fs::path meta;
+    if (undo) {
+        const std::string name = UndoName(game);
+        if (name.empty()) {
+            return {};
+        }
+        meta = OverwriteDir(game) / (name + ".sce_sys");
+    } else {
+        meta = SavesDir() / (CampaignName(game, digit) + ".sce_sys");
+    }
+    for (const char* file : {"thumb.png", "icon0.png"}) {
+        std::ifstream in(meta / file, std::ios::binary);
+        std::vector<unsigned char> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        if (!bytes.empty()) {
+            return bytes;
+        }
+    }
+    return {};
+}
+
 bool UndoSave(GameSave& out) {
     std::lock_guard guard(lock);
     const int game = Game();

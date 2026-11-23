@@ -42,6 +42,10 @@ std::vector<GameSave> Games();
 bool UndoSave(GameSave& out);
 // Both at once without waiting (the overlay): false while a save copy holds the saves (nothing read; try again).
 bool ReadSaves(std::vector<GameSave>& games, GameSave& undo, bool& has_undo);
+// The picture of one of your games (digit 0-9) or of the Undo copy (undo), as the game's save list shows it: the
+// file of thumb.png (the game in play when it was saved), else of the game's icon0.png; empty when it has none, or
+// while a save copy holds the saves.
+std::vector<unsigned char> Picture(int digit, bool undo);
 // Restarts the game into one of your games: before the game opens its saves it is made the newest, so Continue
 // starts there.
 bool LoadGame(int digit, std::string& message);

@@ -704,6 +704,65 @@ void CheckpointsPage(float bottom) {
 // Saves page: your games and the Undo copy as rows, as in the game's own Save and Load lists (bbport_saves.cpp);
 // each row where it is and when it was saved. Choosing one offers Load and Delete; each asks first (Cancel under the
 // cursor). What is chosen and what comes of it goes to the log.
+// The pictures of the Saves page's rows, for the description pane (BbRows::NextPicture): the same files the game's
+// save list shows (BbSaves::Picture), decoded when a save's date changes, one texture each (kept for the session).
+struct SavePicture {
+    ImTextureData* texture = nullptr;
+    int width = 0, height = 0; // 0: no picture
+    std::string stamp;         // the save's date the picture was read for
+    bool read = false;
+};
+SavePicture save_pictures[11]; // your games 0-9, the Undo copy
+
+bool DecodePng(const std::vector<unsigned char>& png, std::vector<unsigned char>& rgba, int& width, int& height,
+               int max_width, int max_height);
+extern const int SavePictureW, SavePictureH; // (the save list's picture size, below)
+
+BbRows::Picture SavePictureOf(int digit, bool undo, const std::string& stamp) {
+    SavePicture& p = save_pictures[undo ? 10 : std::clamp(digit, 0, 9)];
+    if (!p.read || p.stamp != stamp) {
+        p.read = true;
+        p.stamp = stamp;
+        p.width = p.height = 0;
+        std::vector<unsigned char> rgba;
+        int w = 0, h = 0;
+        if (const std::vector<unsigned char> png = BbSaves::Picture(digit, undo);
+            !png.empty() && DecodePng(png, rgba, w, h, SavePictureW, SavePictureH)) {
+            const bool created = p.texture == nullptr;
+            if (created) {
+                p.texture = IM_NEW(ImTextureData)();
+                p.texture->Create(ImTextureFormat_RGBA32, SavePictureW, SavePictureH);
+                p.texture->UseColors = true;
+            }
+            std::memset(p.texture->Pixels, 0, size_t(SavePictureW) * SavePictureH * 4);
+            for (int y = 0; y < h; ++y) {
+                std::memcpy(p.texture->GetPixelsAt(0, y), &rgba[size_t(y) * w * 4], size_t(w) * 4);
+            }
+            if (created) {
+                ImGui::RegisterUserTexture(p.texture);
+            } else {
+                p.texture->UpdateRect = {0, 0, u16(SavePictureW), u16(SavePictureH)};
+                p.texture->Updates.push_back(p.texture->UpdateRect);
+                p.texture->Status = ImTextureStatus_WantUpdates;
+            }
+            p.width = w;
+            p.height = h;
+        }
+    }
+    BbRows::Picture picture;
+    picture.frame = true;
+    picture.frame_aspect = float(SavePictureW) / float(SavePictureH);
+    picture.empty = T("No picture");
+    if (p.texture && p.width > 0) {
+        picture.texture = p.texture->GetTexRef();
+        picture.width = p.width;
+        picture.height = p.height;
+        picture.texture_width = SavePictureW;
+        picture.texture_height = SavePictureH;
+    }
+    return picture;
+}
+
 void SavesPage(float bottom) {
     enum class Action { None, LoadGame, DeleteGame, LoadUndo, DeleteUndo };
     static Action action = Action::None; // what the question is about
@@ -743,6 +802,7 @@ void SavesPage(float bottom) {
         const std::string name =
             fmt::format(fmt::runtime(g.playing ? T("Game {} - the one you are playing") : T("Game {}")), g.digit + 1);
         const std::string desc = BbSaves::Describe(g.checkpoint) + "\n\n" + about;
+        BbRows::NextPicture(SavePictureOf(g.digit, false, g.date));
         if (ActionRow(id.c_str(), name.c_str(), desc.c_str(), g.date.c_str(), g.playing)) {
             if (practice) {
                 message = practice_note;
@@ -759,6 +819,7 @@ void SavesPage(float bottom) {
             fmt::format(fmt::runtime(T("Undo - Game {} as it was before it was saved over")), undo.digit + 1);
         const std::string kept = undo.date.empty() ? std::string() : fmt::format(fmt::runtime(T("Kept {}")), undo.date);
         const std::string desc = BbSaves::Describe(undo.checkpoint) + "\n\n" + about;
+        BbRows::NextPicture(SavePictureOf(undo.digit, true, undo.date));
         if (ActionRow("undo", name.c_str(), desc.c_str(), kept.c_str())) {
             if (practice) {
                 message = practice_note;
@@ -2186,6 +2247,7 @@ void TrophyToast() {
 // Delete. Controller: D-pad, Cross (A), Circle (B), Triangle (Y). A delete takes a second press (Delete, Triangle or
 // the button) on the same entry. Guarded by imgui_mutex.
 constexpr int ChoicePictureW = 456, ChoicePictureH = 256; // a save picture (bbport_thumbnail.h); icon0.png is smaller
+extern const int SavePictureW = ChoicePictureW, SavePictureH = ChoicePictureH; // (the Saves page, above)
 std::string choice_title;
 std::vector<std::string> choice_items;
 std::vector<std::string> choice_sections; // a heading above an entry (empty = none)

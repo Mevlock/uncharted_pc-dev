@@ -120,6 +120,20 @@ int Row(const char* id, const char* label, const char* desc, const View& view, c
         const char* disabled_note);
 /// The last row's left / right has been held a while (sliders go faster).
 bool Held();
+
+/// A picture for the description pane, shown above the text while its row is the one described (a save's picture on
+/// the Saves page): in the frame of the port's save list (a dark box with a thin border, in every menu style; in the
+/// Journal style on a light mount, like a photograph laid on the page), as wide as the pane, its shape kept.
+struct Picture {
+    bool frame = false;            ///< the row has a picture frame (false: none, the text alone)
+    ImTextureRef texture;          ///< the picture; with width 0: none, the frame says `empty`
+    int width = 0, height = 0;     ///< the picture's size in the texture, from its top left corner
+    int texture_width = 1, texture_height = 1;
+    float frame_aspect = 1.0f;     ///< the frame's width over its height
+    const char* empty = "";        ///< the frame's text without a picture
+};
+/// The next Row's (or SlotRow's) picture; taken by that row only.
+void NextPicture(const Picture& picture);
 /// A row with two value boxes at the right (a binding's first and second key; "" or null: an empty box). Left and
 /// right choose a box (the choice is kept from row to row). Returns 2 when a box is to be set (Cross, Enter, a click
 /// on it), 3 when it is to be emptied (Square, Delete, Backspace, a click on its small x), else 0; `*slot` is the
