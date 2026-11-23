@@ -50,7 +50,7 @@ KNOB(u3_aim_on,"BB_MOUSELOOK_U3_AIM",1)
 KNOB(u2_cover_on,"BB_MOUSELOOK_U2_COVER",1)
 KNOB(u3_cover_on,"BB_MOUSELOOK_U3_COVER",1)
 KNOB(frame_clock_on,"BB_MOUSELOOK_FRAME_CLOCK",1) /* FrameTurn tells frames apart by the game's clock too (frame_take); 0: by cameras only */
-static int aim_frame_on(void), u3_hang_on(void), u3_hold_fix(void), u3_hold_ms(void), u3_hang_check(int v);   /* (Uncharted 3, below) */
+static int aim_frame_on(void), aim_release_on(void), u3_hang_on(void), u3_hold_fix(void), u3_hold_ms(void), u3_hang_check(int v);   /* (Uncharted 3, below) */
 static int u1_aim_rebuild_on(void), u1_aim_share_enabled(void), u1_zoom_mode(void);   /* (Uncharted 1, below) */
 static int u3_hang_ok[2];
 static int u1_cover_enabled(void) { return u1_enabled() && u1_cover_on(); }
@@ -131,6 +131,7 @@ KNOB(aim_start_fix,"BB_MOUSELOOK_AIM_START",1)
 KNOB(l1_aim_fix,"BB_MOUSELOOK_L1_AIM",1)
 static volatile uint64_t aim_hook_us;    /* the last call of an aim camera hook (any game) */
 static volatile uint64_t aim_press_us;   /* when the aim button(s) went down (aim_buttons_track), 0: up */
+static volatile uint64_t aim_release_us; /* when they last went up (aim_buttons_track; the release share, aim_input) */
 /* An aim button is held: L2, or L1 (with BB_MOUSELOOK_L1_AIM) while an aim camera runs. */
 static int aim_buttons(void) {
     if (runtime_pad_aim_held()) return 1;
@@ -140,7 +141,7 @@ static int aim_buttons(void) {
 }
 static void aim_buttons_track(void) {
     const int held=runtime_pad_aim_held() || (l1_aim_fix() && runtime_pad_l1_held());
-    if (!held) aim_press_us=0;
+    if (!held) { if (aim_press_us) aim_release_us=now_us(); aim_press_us=0; }
     else if (!aim_press_us) aim_press_us=now_us();
 }
 /* An aim camera hook runs now (call at its entry). */
@@ -499,6 +500,7 @@ void runtime_mouselook_prepare(unsigned char *base, uint64_t size) {
         u2g.aim_hi=(const float *)hi;
         u2=c;
         printf("Mouse look: Uncharted 2 (game code %s): follow, cover and aim cameras\n",c->version);
+        if (aim_release_on()) puts("Mouse look: Uncharted 2 aim release: the fading aim camera shares the follow cameras' turn for 1.2 s (BB_MOUSELOOK_AIM_RELEASE=0: it keeps still)");
     }
     for (size_t i=0;i<sizeof(u3_codes)/sizeof(*u3_codes) && !u3;++i) {
         const U3Code *c=&u3_codes[i];
@@ -519,6 +521,7 @@ void runtime_mouselook_prepare(unsigned char *base, uint64_t size) {
         printf("Mouse look: Uncharted 3 (game code %s): follow, cover and aim cameras\n",c->version);
         u3_hang_ok[i]=u3_hang_check((int)i);
         if (u3_hang_on()) printf("Mouse look: Uncharted 3 hanging aim camera: %s\n",u3_hang_ok[i] ? "the mouse turns it (BB_MOUSELOOK_U3_HANG=0: the stick)" : "other code, the stick there");
+        if (aim_release_on()) puts("Mouse look: Uncharted 3 aim release: the fading aim camera shares the follow cameras' turn for 1.2 s (BB_MOUSELOOK_AIM_RELEASE=0: it keeps still)");
         if (aim_frame_on()) puts("Mouse look: Uncharted 3 aim cameras turn about the up axis the game gives its aim (it leans with Drake on the tilted hulk of chapter 12; BB_MOUSELOOK_AIM_FRAME=0: about the vertical)");
         if (u3_hold_fix()) printf("Mouse look: Uncharted 3 aim hold: after an aim the camera stays where it was aimed, %s (mouse and pad; a change from the original game, which eases it toward the mount's heading; BB_U3_AIM_HOLD=0: the game's recentre)\n",
                                   u3_hold_ms()>0 ? "for BB_MOUSELOOK_U3_HOLD_MS" : "until the player turns it");
@@ -1029,6 +1032,15 @@ static int64_t u3_clock_ticks(void) {
     return u3g.clock_base ? *(const int *)(u3g.clock_base+0x194) : -1;
 }
 static int64_t u2_clock_ticks(void) { return u2g.clock_base ? *(const int *)(u2g.clock_base+0x184) : -1; }
+/* The follow cameras' invert options of a player (u3_invert_flags; the aim's release share). */
+static const int *u3_follow_invert_flags(int player) {
+    const unsigned char *options=*u3g.options;
+    if (!options || player<0 || player>3) return NULL;
+    static _Thread_local int flags[2];
+    flags[0]=*(const int *)(options+player*4+0x4c50);
+    flags[1]=*(const int *)(options+player*4+0x4c58);
+    return flags;
+}
 static const int *u3_invert_flags(const unsigned char *camera) {
     const unsigned char *options=*u3g.options;
     const int player=*(const int *)(camera+0xe4);
@@ -1397,8 +1409,38 @@ static int aim_take(LookCheck *s, const int *flags, float *dx, float *dy) {
     game_invert(flags,dx,dy);
     return 1;
 }
+/* ---- the aim's blend-out, Uncharted 2 and 3 --------------------------------------------------------------------------
+ * After the aim button goes up the games fade the aim camera out over ~1 s: the picture is w x the follow (or cover)
+ * camera + (1 - w) x the aim camera, and the aim hooks stopped at the release while the follow camera had the mouse, so a
+ * turn right after a release showed damped (U1 measured 2026-11-22: 50% / 90% of a turn in 362-402 / 533-681 ms; fixed
+ * there by u1_release). BB_MOUSELOOK_AIM_RELEASE=1 (default): for 1.2 s after the release an aim camera still running
+ * shares the follow cameras' frame turn (frame_take: the same counts, taken once per frame, as the cameras of a follow
+ * blend and the hanging aim's fade do), yaw about the game's aim axis at the follow sensitivity with the follow
+ * camera's invert options, so every camera of the fade turns alike (yaw only: the follow camera's up and down moves along
+ * its arc, not by an angle). 0: the aim camera keeps still after the release (as before). */
+KNOB(aim_release_on,"BB_MOUSELOOK_AIM_RELEASE",1)
+static int aim_release_share(const char *hook, LookCheck *s, unsigned char *camera, float *dir, const AimFrame *frame,
+                             FrameTurn *share, int64_t ticks, const int *follow_flags, float heading, float pitch) {
+    const uint64_t r=aim_release_us;
+    if (!aim_release_on() || !share || !r || aim_buttons() || (int64_t)(now_us()-r)>1200000) return 0;
+    if (!frame_usable(frame,dir)) return 0;
+    if (!look_ready(s,camera,frame_heading(frame,dir),now_ms())) {
+        mouse_trace(hook,camera,1,heading,pitch,0.0f,0.0f,'f');
+        return 1;
+    }
+    float dx=0, dy=0;
+    char mode='-';
+    const int took=frame_take(share,camera,ticks,&dx,&dy,&mode) && dx!=0.0f;
+    mouse_trace(hook,camera,1,heading,pitch,took ? dx : 0.0f,0.0f,took ? (mode=='s' ? 'S' : 'R') : '-');
+    if (!took) return 1;
+    game_invert(follow_flags,&dx,&dy);
+    frame_checked_turn(s,camera,frame,dir,dx,look_scale());
+    return 1;
+}
+/* share, ticks, follow_flags: the follow cameras' frame turn, the game's clock and their invert options (the release
+ * share above; share NULL: none). */
 static void aim_input(const char *hook, LookCheck *s, int enabled, unsigned char *camera, float *dir, const int *flags,
-                      float lo, float hi, const float *up) {
+                      float lo, float hi, const float *up, FrameTurn *share, int64_t ticks, const int *follow_flags) {
     aim_hook_seen();
     const float heading=dir_heading(dir), pitch=dir_pitch(dir);
     /* up: the axis the game turns this aim about (aim_frame; NULL: +Y); trace extras: the elevation from the frame's
@@ -1409,6 +1451,7 @@ static void aim_input(const char *hook, LookCheck *s, int enabled, unsigned char
     trace_extra[0]=frame_elevation(&frame,dir)*57.29578f;
     trace_extra[1]=frame_tilt(&frame);
     if (!enabled || !aim_active()) {
+        if (enabled && aim_release_share(hook,s,camera,dir,&frame,share,ticks,follow_flags,heading,pitch)) return;
         s->camera=NULL;
         mouse_trace(hook,camera,1,heading,pitch,0.0f,0.0f,!enabled ? 'o' : 'r');
         return;
@@ -1448,14 +1491,16 @@ static void u3_aim_camera_input(unsigned char *camera) {
     aim_limits(-table[2],table[3],&lo,&hi);
     u3_hold_align(camera,(float *)(camera+0x11e0));
     aim_input("u3a",&u3_aim,u3_aim_on(),camera,(float *)(camera+0x11e0),u3_aim_invert_flags(player),lo,hi,
-              (const float *)(camera+0x11f0));   /* (the up axis it passes to the aim function, aim_frame) */
+              (const float *)(camera+0x11f0),   /* (the up axis it passes to the aim function, aim_frame) */
+              &u3_frame,u3_clock_ticks(),u3_follow_invert_flags(player));
     u3_hold_aim_call((const float *)(camera+0x11e0),aiming());
 }
 static void u2_aim_camera_input(unsigned char *camera) {
     if (!camera) return;
     float lo, hi;
     aim_limits(-*u2g.aim_lo,*u2g.aim_hi,&lo,&hi);
-    aim_input("u2a",&u2_aim,u2_aim_on(),camera,(float *)(camera+0x1f30),u2g.aim_invert,lo,hi,NULL);
+    aim_input("u2a",&u2_aim,u2_aim_on(),camera,(float *)(camera+0x1f30),u2g.aim_invert,lo,hi,NULL,
+              &u2_frame,u2_clock_ticks(),u2g.invert);
 }
 /* A cover camera: flat direction dir (x, 0, z, 0) and pitch in degrees inside lo..hi; follow-camera input
  * (not while aiming), the follow camera's invert options. */
