@@ -46,6 +46,10 @@ def render():
                          ', '.join(c_string(value) for value, _name in option.values) + '};')
             lines.append(f'static const char* const kNames_{ident}[] = {{' +
                          ', '.join(text(name) for _value, name in option.values) + '};')
+        if option.sets:  # per value: "key=value,key=value" ("" none), what choosing it also sets
+            lines.append(f'static const char* const kSets_{ident}[] = {{' + ', '.join(
+                c_string(','.join(f'{key}={member}' for key, member in option.sets.get(value, {}).items()))
+                for value, _name in option.values) + '};')
         kind = ('Slider' if slider else {port_options.TOGGLE: 'Toggle', port_options.CHOICE: 'Choice',
                                          port_options.TEXT: 'Text'}[option.kind])
         low, high, step, fmt = option.slider or (0.0, 0.0, 0.0, '')  # (a list that also takes numbers keeps its range)
@@ -59,7 +63,8 @@ def render():
             str(count if not slider else 0),
             f'{low:g}f' if '.' in f'{low:g}' else f'{low:g}.0f', f'{high:g}f' if '.' in f'{high:g}' else f'{high:g}.0f',
             f'{step:g}f' if '.' in f'{step:g}' else f'{step:g}.0f', c_string(fmt),
-            c_string(','.join(option.env))]) + '},')
+            c_string(','.join(option.env)), c_string(option.when),
+            f'kSets_{ident}' if option.sets else 'nullptr']) + '},')
     lines.append('static const BbOptions::Option kOptions[] = {')
     lines += rows
     lines.append('};')

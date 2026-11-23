@@ -1410,7 +1410,7 @@ void OptionsPage(int page, float bottom) {
     const char* section = nullptr;
     for (int i = 0; i < BbOptions::Count(); ++i) {
         const BbOptions::Option& o = BbOptions::At(i);
-        if (o.page != page || (game && !(o.games & (1 << (game - 1))))) {
+        if (o.page != page || (game && !(o.games & (1 << (game - 1)))) || !BbOptions::Shown(o)) {
             continue;
         }
         if (!section || std::strcmp(section, o.section) != 0) {

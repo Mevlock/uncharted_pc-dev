@@ -40,10 +40,14 @@ class Option:
     the store; the launcher's code still uses these names). values: [(value, English name)] for a choice.
     slider: (low, high, step, printf format): the in-game menu shows a slider (row=CHOICE keeps the list there,
     as for a list with an automatic entry) and any number in the range is a value. env: the variables environment() sets from it (the in-game menu
-    names them when one is fixed from outside). games: the games it applies to (the menu hides the others')."""
+    names them when one is fixed from outside). games: the games it applies to (the menu hides the others').
+    when: the in-game menu shows the row only while these conditions on other options hold: 'key=value' or
+    'key!=value', several joined by ',' (all of them). sets: {value: {key: value}}: choosing that value also sets
+    those options (a preset); changing one of them away from it puts this option on its value without a set
+    ('custom'). The in-game menu's store carries both out (bbport_options.cpp)."""
 
     def __init__(self, key, kind, default, live, page, section, label, desc='', *, launcher=None, values=None,
-                 slider=None, row=None, env=(), games=ALL_GAMES):
+                 slider=None, row=None, env=(), games=ALL_GAMES, when='', sets=None):
         self.key, self.kind, self.default, self.live = key, kind, default, live
         self.page, self.section, self.label, self.desc = page, section, label, desc
         self.launcher = launcher or key
@@ -53,6 +57,8 @@ class Option:
         self.row = row or (SLIDER if slider else kind)
         self.env = (env,) if isinstance(env, str) else tuple(env)
         self.games = tuple(games)
+        self.when = when
+        self.sets = dict(sets or {})
 
     def normal(self, value):
         """value as the store keeps it, or None when it is not one of this option's."""
@@ -175,6 +181,30 @@ BUTTON_PROMPTS = [('auto', 'Automatic (follows the device you used last)'),
 PERF_DISPLAY = [('off', 'Off'), ('fps', 'FPS counter'), ('full', 'Full panel')]
 PERF_CORNERS = [('top_left', 'Top left'), ('top_right', 'Top right'), ('bottom_left', 'Bottom left'),
                 ('bottom_right', 'Bottom right')]
+# The full panel's parts (bbport.ini perf_show_<name>, BbSettings::PerfShow): (name, label, description, shown in
+# the presets Minimal, Standard, Everything). The frame rate itself is always shown.
+PERF_PARTS = (
+    ('lows', 'Lows', 'The frame rate of the slowest 1% and 0.1% of the frames of the last ten seconds, and the '
+     'longest frame of the last second.', True, True, True),
+    ('graph', 'Frame-time graph', "The game's frame times as a line: a spike is a hitch.", True, True, True),
+    ('gpu', 'Graphics card', 'How busy the graphics card is.', False, True, True),
+    ('vram', 'Video memory', "The graphics card's memory in use, its size and the game's share.", False, True, True),
+    ('cpu', 'Processor', 'How busy the processor is, and the game\'s share.', False, True, True),
+    ('ram', 'Memory', "The PC's memory in use, its size and the game's share.", False, True, True),
+    ('sensors', 'Temperatures, power and clock', "The graphics card's temperature and power draw and the "
+     "processor's temperature beside their load, and the graphics card's clock beside its name. Not every PC "
+     'reports all of them.', False, True, True),
+    ('picture', 'Picture', 'The anti-aliasing, the render size, frame generation, the presentation and HDR.',
+     False, True, True),
+    ('engine', 'Engine', "The port's own timings: the graphics card's work per frame, shaders built while "
+     'playing, waits.', False, False, True),
+    ('hardware', 'Hardware names', 'The names of the graphics card and the processor.', False, False, True),
+)
+PERF_PRESETS = [('minimal', 'Minimal'), ('standard', 'Standard'), ('everything', 'Everything'),
+                ('custom', 'Custom')]
+PERF_PRESET_SETS = {preset: {f'perf_show_{part[0]}': '1' if part[3 + index] else '0' for part in PERF_PARTS}
+                    for index, preset in enumerate(('minimal', 'standard', 'everything'))}
+PERF_GRAPH_FRAMES = [('60', '60 frames'), ('120', '120 frames'), ('240', '240 frames'), ('480', '480 frames')]
 SHADER_PREPARATION = [('before', 'Before playing (recommended)'), ('background', 'In the background while playing'),
                       ('off', 'Off (shaders are built as the game meets them)')]
 PREPARATION_SPEED = [('all', 'All CPU cores (fastest)'), ('half', 'Half the cores (the PC stays responsive)')]
@@ -229,7 +259,31 @@ def _options():
           "processor, memory and graphics card, and the engine's own timings.",
           launcher='show_fps', values=PERF_DISPLAY),
         o('perf_corner', CHOICE, 'top_right', LIVE, 'display', 'Performance display', 'Corner',
-          'The corner of the screen the performance display sits in.', values=PERF_CORNERS),
+          'The corner of the screen the performance display sits in.', values=PERF_CORNERS,
+          when='perf_display!=off'),
+        o('perf_size', SLIDER, '100', LIVE, 'display', 'Performance display', 'Size',
+          'The size of the performance display, in percent; the Menu size applies on top of it.',
+          slider=(70.0, 160.0, 5.0, '%.0f%%'), when='perf_display!=off'),
+        o('perf_opacity', SLIDER, '80', LIVE, 'display', 'Performance display', 'Background',
+          'How strong the dark background behind the performance display is: 0% shows the numbers alone, over '
+          'the picture.', slider=(0.0, 100.0, 5.0, '%.0f%%'), when='perf_display!=off'),
+        # The full panel's parts: a preset sets them all; Custom shows a row for each (BbOptions: `sets`, `when`).
+        o('perf_preset', CHOICE, 'standard', LIVE, 'display', 'Performance display', 'Panel shows',
+          'What the full panel shows. Minimal: the frame rate, its lows and the graph. Standard adds the '
+          'graphics card, the processor, memory and the picture. Everything adds the engine\'s own timings and '
+          'the hardware names. Custom: choose each part below. What is not shown is not measured.',
+          values=PERF_PRESETS, sets=PERF_PRESET_SETS, when='perf_display=full'),
+    ] + [
+        o(f'perf_show_{name}', TOGGLE, '1' if standard else '0', LIVE, 'display', 'Performance display', label, desc,
+          when='perf_display=full,perf_preset=custom')
+        for name, label, desc, _minimal, standard, _everything in PERF_PARTS
+    ] + [
+        o('perf_graph_height', SLIDER, '100', LIVE, 'display', 'Performance display', 'Graph height',
+          "The height of the frame-time graph, in percent of its normal height.",
+          slider=(50.0, 250.0, 10.0, '%.0f%%'), when='perf_display=full,perf_show_graph=1'),
+        o('perf_graph_frames', CHOICE, '120', LIVE, 'display', 'Performance display', 'Graph length',
+          'How many of the last frames the graph shows.', values=PERF_GRAPH_FRAMES,
+          when='perf_display=full,perf_show_graph=1'),
         o('menu_size', SLIDER, '100', LIVE, 'display', 'Menu', 'Menu size',
           'The size of this menu and of the performance display, in percent of their normal size (which follows '
           'the height of the picture).', slider=(70.0, 160.0, 5.0, '%.0f%%')),
@@ -409,6 +463,27 @@ OPTIONS = _options()
 BY_KEY = {option.key: option for option in OPTIONS}
 BY_LAUNCHER = {option.launcher: option for option in OPTIONS}
 assert len(BY_KEY) == len(OPTIONS) and len(BY_LAUNCHER) == len(OPTIONS)
+
+
+def conditions(option):
+    """option.when as [(key, value, wanted)]: the row shows while every (store value of key == value) is wanted."""
+    out = []
+    for part in filter(None, option.when.split(',')):
+        key, value = part.split('=', 1)
+        out.append((key[:-1], value, False) if key.endswith('!') else (key, value, True))
+    return out
+
+
+for _option in OPTIONS:  # the table's own rules hold: conditions and sets name real options and values
+    for _key, _value, _wanted in conditions(_option):
+        assert BY_KEY[_key].normal(_value) == _value, (_option.key, _key, _value)
+    assert all(_value in dict(_option.values) for _value in _option.sets), _option.key
+    for _members in _option.sets.values():
+        for _key, _value in _members.items():
+            assert BY_KEY[_key].normal(_value) == _value and BY_KEY[_key].live == _option.live, (_option.key, _key)
+    # a set that is the defaults when its value is the default: a new store is consistent
+    for _key, _value in _option.sets.get(_option.default, {}).items():
+        assert BY_KEY[_key].default == _value, (_option.key, _key)
 # The variables the shader preparation is told its lists by (the launcher sets them; "When: Off" drops them).
 PREPARATION_LISTS = ('BB_VARIANT_SHIP', 'BB_KEY_LIST', 'BB_SHADER_LOCATIONS', 'BB_TILING_LIST', 'BB_COMPUTE_LIST')
 

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later AND MIT
 // bbport: the performance display's numbers (bbport_perfmon.h). The frame times come from the presenter (only while
-// the display is on); the engine's timings from counters the engine keeps anyway or only in full mode; the machine's
-// numbers are sampled twice a second on a thread of their own (some calls take milliseconds), which runs only in
-// full mode. Temperature, power and clock come from the GPU vendor's driver library, loaded at run time from the
+// the display is on); the engine's timings from counters the engine keeps anyway or only while the panel's Engine
+// part is shown; the machine's numbers are sampled twice a second on a thread of their own (some calls take
+// milliseconds), which runs only while the panel shows one of them and asks only for those. Temperature, power and
+// clock come from the GPU vendor's driver library, loaded at run time from the
 // system folder: NVML on NVIDIA, ADL's PM log on AMD; load and video memory from Windows' own counters (PDH: every
 // vendor, Intel included). None of them is required and none needs administrator rights: what a machine does not
 // give stays negative (the display shows a dash).
@@ -95,7 +96,7 @@ u16 low_hist[LowSlices][LowBins];
 int low_slice = 0;
 s64 low_slice_ns = 0;
 
-Mode mode = Off;
+Config config;            // the settings Present() last took
 Stats stats{};            // the frame and engine numbers; the machine's are copied in from `machine`
 s64 numbers_ns = 0;       // when the frame numbers were last made (twice a second: readable)
 u64 numbers_presents = 0; // the presents counted then
@@ -225,7 +226,6 @@ void EngineNumbers(s64 now) {
 
 // ---- the machine (the sampler thread) -------------------------------------------------------------------------------
 struct Machine {
-    char cpu_name[64];
     float cpu_total_pct, cpu_game_pct, cpu_temp_c;
     float ram_used_mb, ram_total_mb, ram_game_mb;
     float gpu_pct, gpu_temp_c, gpu_power_w, gpu_clock_mhz, vram_used_mb, vram_total_mb, vram_game_mb;
@@ -239,7 +239,8 @@ struct Machine {
 
 std::mutex machine_mutex; // `machine`, `sampler_*` and `gpu`
 Machine machine{};
-bool sampler_wanted = false, sampler_alive = false;
+u32 sampler_needs = 0; // the Need bits the sampler measures; 0: it ends
+bool sampler_alive = false;
 std::condition_variable sampler_wake;
 
 struct Gpu {
@@ -356,21 +357,25 @@ void NvmlOpen(const char* gpu_name) {
                 nvml.ok ? "found the rendering GPU" : "has no device matching the rendering GPU");
 }
 
-void NvmlSample(Machine& m) {
+/// `needs`: NeedGpuLoad (only where the system's counters give none), NeedVram, NeedGpuSensors.
+void NvmlSample(Machine& m, u32 needs) {
     if (!nvml.ok) {
         return;
     }
     NvmlUtil util;
     NvmlMem mem;
     unsigned value;
-    if (m.gpu_pct < 0.0f && nvml.util && nvml.util(nvml.device, &util) == 0) {
-        m.gpu_pct = float(util.gpu); // the system's counters first
+    if ((needs & NeedGpuLoad) && m.gpu_pct < 0.0f && nvml.util && nvml.util(nvml.device, &util) == 0) {
+        m.gpu_pct = float(util.gpu);
     }
-    if (nvml.mem && nvml.mem(nvml.device, &mem) == 0) {
+    if ((needs & NeedVram) && nvml.mem && nvml.mem(nvml.device, &mem) == 0) {
         if (m.vram_used_mb < 0.0f) {
             m.vram_used_mb = float(mem.used >> 20);
         }
         m.vram_total_mb = float(mem.total >> 20);
+    }
+    if (!(needs & NeedGpuSensors)) {
+        return;
     }
     if (nvml.temp && nvml.temp(nvml.device, 0 /* NVML_TEMPERATURE_GPU */, &value) == 0) {
         m.gpu_temp_c = float(value);
@@ -477,13 +482,17 @@ void AdlOpen(const char* gpu_name) {
                 adl.ok ? "found the rendering GPU" : "has no PM log for the rendering GPU");
 }
 
-void AdlSample(Machine& m) {
+/// `needs`: NeedGpuLoad (only where the system's counters give none), NeedGpuSensors.
+void AdlSample(Machine& m, u32 needs) {
     if (!adl.ok || !AdlAnswers(adl.index)) {
         return;
     }
     const AdlSensor* v = adl.log.sensors;
-    if (m.gpu_pct < 0.0f && v[ADL_PMLOG_INFO_ACTIVITY_GFX].supported) { // the system's counters first
+    if ((needs & NeedGpuLoad) && m.gpu_pct < 0.0f && v[ADL_PMLOG_INFO_ACTIVITY_GFX].supported) {
         m.gpu_pct = float(v[ADL_PMLOG_INFO_ACTIVITY_GFX].value);
+    }
+    if (!(needs & NeedGpuSensors)) {
+        return;
     }
     if (v[ADL_PMLOG_TEMPERATURE_EDGE].supported) {
         m.gpu_temp_c = float(v[ADL_PMLOG_TEMPERATURE_EDGE].value);
@@ -507,7 +516,7 @@ struct {
 void AdlOpen(const char*) {
     adl.tried = true;
 }
-void AdlSample(Machine&) {}
+void AdlSample(Machine&, u32) {}
 #endif
 
 // ---- the system's counters -----------------------------------------------------------------------------------------
@@ -541,31 +550,36 @@ void PdhLoad() {
     }
 }
 
-/// One PDH query with its wildcard counters ("\Object(*)\Counter"). A query whose open failed stays null.
+/// One PDH query with one wildcard counter ("\Object(*)\Counter"), opened the first time it is collected (a part of
+/// the panel that is never shown never opens its query). A query whose open failed stays null.
 struct PdhQuery {
+    const wchar_t* path;
+    bool tried = false;
     PDH_HQUERY query = nullptr;
-    PDH_HCOUNTER counters[2]{};
+    PDH_HCOUNTER counter = nullptr;
 
-    void Open(const wchar_t* first, const wchar_t* second) {
-        PdhLoad();
-        if (!pdh.open || pdh.open(nullptr, 0, &query) != ERROR_SUCCESS) {
-            query = nullptr;
-            return;
+    /// Opens the query if this is its first use and collects it: true when the counter can be read.
+    bool Collect() {
+        if (!tried) {
+            tried = true;
+            PdhLoad();
+            if (!pdh.open || pdh.open(nullptr, 0, &query) != ERROR_SUCCESS) {
+                query = nullptr;
+            } else if (pdh.add(query, path, 0, &counter) != ERROR_SUCCESS) {
+                Close();
+            }
         }
-        if (pdh.add(query, first, 0, &counters[0]) != ERROR_SUCCESS) {
-            counters[0] = nullptr;
-        }
-        if (!second || pdh.add(query, second, 0, &counters[1]) != ERROR_SUCCESS) {
-            counters[1] = nullptr;
-        }
-        if (!counters[0] && !counters[1]) {
-            Close();
-        }
+        return query && pdh.collect(query) == ERROR_SUCCESS;
+    }
+    /// False once its open has failed: the system gives this number on no path.
+    bool Usable() const {
+        return !tried || query;
     }
     void Close() {
         if (query) {
             pdh.close(query);
             query = nullptr;
+            counter = nullptr;
         }
     }
 };
@@ -595,7 +609,9 @@ u64 FileTime(const FILETIME& t) {
 
 struct SystemLoad {
     u64 idle = 0, kernel = 0, user = 0, process = 0; // the previous call's times; kernel 0 before the first
-    PdhQuery thermal, gpu_query;                     // gpu_query: engine utilisation, adapter dedicated memory
+    PdhQuery thermal{L"\\Thermal Zone Information(*)\\Temperature"};
+    PdhQuery gpu_engine{L"\\GPU Engine(*)\\Utilization Percentage"};
+    PdhQuery gpu_memory{L"\\GPU Adapter Memory(*)\\Dedicated Usage"};
     wchar_t luid[40]{};                              // "luid_0x<high>_0x<low>" of the adapter, lower case; empty: any
 
     explicit SystemLoad(const u8* gpu_luid) {
@@ -605,12 +621,11 @@ struct SystemLoad {
             std::memcpy(&high, gpu_luid + 4, 4);
             swprintf(luid, std::size(luid), L"luid_0x%08x_0x%08x", high, low);
         }
-        thermal.Open(L"\\Thermal Zone Information(*)\\Temperature", nullptr);
-        gpu_query.Open(L"\\GPU Engine(*)\\Utilization Percentage", L"\\GPU Adapter Memory(*)\\Dedicated Usage");
     }
     ~SystemLoad() {
         thermal.Close();
-        gpu_query.Close();
+        gpu_engine.Close();
+        gpu_memory.Close();
     }
 
     void Cpu(Machine& m) {
@@ -626,12 +641,19 @@ struct SystemLoad {
             }
             idle = i, kernel = k, user = u, process = p;
         }
+    }
+
+    /// The processor's load was not asked for a while: its next number starts from new times.
+    void CpuRest() {
+        kernel = 0;
+    }
+
+    void CpuTemperature(Machine& m) {
         // The firmware's ACPI zones, near the CPU on most boards (many desktop boards have none: a dash); the exact
         // package temperature needs a kernel driver.
         DWORD count;
         PDH_FMT_COUNTERVALUE_ITEM_W* items;
-        if (thermal.query && pdh.collect(thermal.query) == ERROR_SUCCESS &&
-            (items = PdhItems(thermal.counters[0], count))) {
+        if (thermal.Collect() && (items = PdhItems(thermal.counter, count))) {
             for (DWORD n = 0; n < count; ++n) { // the hottest zone, in kelvin
                 const double celsius = items[n].FmtValue.doubleValue - 273.15;
                 if (items[n].FmtValue.CStatus == PDH_CSTATUS_VALID_DATA && celsius > m.cpu_temp_c && celsius < 150.0) {
@@ -653,8 +675,13 @@ struct SystemLoad {
         out[n] = 0;
     }
 
+    /// False: the system's counters give no GPU load here (the vendor's library is asked instead).
+    bool HasGpuLoad() const {
+        return gpu_engine.Usable();
+    }
+
     void GpuLoad(Machine& m) {
-        if (!gpu_query.query || pdh.collect(gpu_query.query) != ERROR_SUCCESS) {
+        if (!gpu_engine.Collect()) {
             return;
         }
         // Engine instances: "pid_<n>_luid_0x.._0x.._phys_<n>_eng_<n>_engtype_<type>". Per adapter and engine type
@@ -666,7 +693,7 @@ struct SystemLoad {
         } types[Types];
         int type_count = 0;
         DWORD count;
-        PDH_FMT_COUNTERVALUE_ITEM_W* items = PdhItems(gpu_query.counters[0], count);
+        PDH_FMT_COUNTERVALUE_ITEM_W* items = PdhItems(gpu_engine.counter, count);
         for (DWORD i = 0; items && i < count; ++i) {
             if (items[i].FmtValue.CStatus != PDH_CSTATUS_VALID_DATA) {
                 continue;
@@ -700,8 +727,15 @@ struct SystemLoad {
                 m.gpu_pct = float(std::min(types[k].sum, 100.0));
             }
         }
+    }
+
+    void GpuMemory(Machine& m) {
+        if (!gpu_memory.Collect()) {
+            return;
+        }
         // Adapter memory instances: "luid_0x.._0x.._phys_<n>", bytes. Without a LUID: the adapter that uses the most.
-        items = PdhItems(gpu_query.counters[1], count);
+        DWORD count;
+        PDH_FMT_COUNTERVALUE_ITEM_W* items = PdhItems(gpu_memory.counter, count);
         double sum = 0.0, most = -1.0;
         for (DWORD i = 0; items && i < count; ++i) {
             if (items[i].FmtValue.CStatus != PDH_CSTATUS_VALID_DATA) {
@@ -740,7 +774,13 @@ struct SystemLoad {
 struct SystemLoad {
     explicit SystemLoad(const u8*) {}
     void Cpu(Machine&) {}
+    void CpuRest() {}
+    void CpuTemperature(Machine&) {}
+    bool HasGpuLoad() const {
+        return false;
+    }
     void GpuLoad(Machine&) {}
+    void GpuMemory(Machine&) {}
     void Memory(Machine&) {}
 };
 #endif
@@ -776,64 +816,116 @@ void Sampler() {
         std::scoped_lock lock{machine_mutex};
         g = gpu;
     }
-    CpuName(m.cpu_name, sizeof(m.cpu_name));
-    if (g.vendor == 0x10de && !nvml.tried) {
-        NvmlOpen(g.name);
-    }
-    if (g.vendor == 0x1002 && !adl.tried) {
-        AdlOpen(g.name);
-    }
     SystemLoad load{g.has_luid ? g.luid : nullptr};
     std::unique_lock lock{machine_mutex};
-    while (sampler_wanted) {
+    // Only what the panel shows is asked for (`sampler_needs`, taken anew every round): each of the system's
+    // counters, and the GPU vendor's library (loaded the first time it is needed) for the card's sensors, its memory,
+    // or its load where the system's counters give none.
+    while (const u32 needs = sampler_needs) {
         lock.unlock();
         m.Clear();
-        load.Cpu(m);
-        load.Memory(m);
-        load.GpuLoad(m);
-        VulkanMemory(g, m);
-        NvmlSample(m);
-        AdlSample(m);
+        if (needs & NeedCpu) {
+            load.Cpu(m);
+        } else {
+            load.CpuRest();
+        }
+        if (needs & NeedCpuTemp) {
+            load.CpuTemperature(m);
+        }
+        if (needs & NeedRam) {
+            load.Memory(m);
+        }
+        if (needs & NeedGpuLoad) {
+            load.GpuLoad(m);
+        }
+        if (needs & NeedVram) {
+            load.GpuMemory(m);
+            VulkanMemory(g, m);
+        }
+        const u32 vendor = (needs & (NeedVram | NeedGpuSensors)) |
+                           ((needs & NeedGpuLoad) && !load.HasGpuLoad() ? u32(NeedGpuLoad) : 0u);
+        if (vendor && g.vendor == 0x10de) {
+            if (!nvml.tried) {
+                NvmlOpen(g.name);
+            }
+            NvmlSample(m, vendor);
+        }
+        if ((vendor & (NeedGpuLoad | NeedGpuSensors)) && g.vendor == 0x1002) {
+            if (!adl.tried) {
+                AdlOpen(g.name);
+            }
+            AdlSample(m, vendor);
+        }
         lock.lock();
         machine = m;
-        if (sampler_wanted) {
+        if (sampler_needs) {
             sampler_wake.wait_for(lock, std::chrono::milliseconds(500));
         }
     }
-    sampler_alive = false; // in the same locked section as the last check: a new full mode starts a new thread
+    sampler_alive = false; // in the same locked section as the last check: a new need starts a new thread
 }
 
-void Apply(Mode next) {
-    const bool full = next == Full;
-    g_engine_timing.store(full, std::memory_order_relaxed);
+/// The settings of this present, as one set, and what they need measured.
+Config TakeConfig() {
+    const auto& v = BbSettings::Get();
+    Config c;
+    c.mode = Mode(BbSettings::PerfDisplayMode());
+    c.corner = v.perf_corner.load(std::memory_order_relaxed);
+    c.size = v.perf_size.load(std::memory_order_relaxed);
+    c.opacity = v.perf_opacity.load(std::memory_order_relaxed);
+    c.graph_height = v.perf_graph_height.load(std::memory_order_relaxed);
+    c.graph_frames = std::clamp(v.perf_graph_frames.load(std::memory_order_relaxed), 2, GraphFrames);
+    if (c.mode != Full) {
+        return c;
+    }
+    c.show = v.perf_show.load(std::memory_order_relaxed);
+    const auto shown = [&](u32 part) { return (c.show & part) != 0; };
+    const bool sensors = shown(BbSettings::PerfShowSensors);
+    c.needs = (shown(BbSettings::PerfShowLows) ? u32(NeedLows) : 0u) |
+              (shown(BbSettings::PerfShowGpu) ? NeedGpuLoad | (sensors ? u32(NeedGpuSensors) : 0u) : 0u) |
+              (shown(BbSettings::PerfShowVram) ? u32(NeedVram) : 0u) |
+              (shown(BbSettings::PerfShowCpu) ? NeedCpu | (sensors ? u32(NeedCpuTemp) : 0u) : 0u) |
+              (shown(BbSettings::PerfShowRam) ? u32(NeedRam) : 0u) |
+              (shown(BbSettings::PerfShowEngine) ? u32(NeedEngine) : 0u) |
+              // (the card's clock stands beside its name)
+              (shown(BbSettings::PerfShowHardware) ? NeedNames | (sensors ? u32(NeedGpuSensors) : 0u) : 0u);
+    return c;
+}
+
+/// The mode or the needs changed: starts and stops what is measured.
+void Apply(const Config& next) {
+    g_engine_timing.store((next.needs & NeedEngine) != 0, std::memory_order_relaxed);
     {
         std::scoped_lock lock{machine_mutex};
-        if (full) {
-            sampler_wanted = true;
-            if (!sampler_alive) {
-                machine.Clear(); // dashes until the first sample, not the numbers of the last time
-                sampler_alive = true;
-                std::thread(Sampler).detach();
-            }
-        } else {
-            sampler_wanted = false;
-            sampler_wake.notify_all();
+        sampler_needs = next.needs & NeedMachine;
+        if (sampler_needs && !sampler_alive) {
+            machine.Clear(); // dashes until the first sample, not the numbers of the last time
+            sampler_alive = true;
+            std::thread(Sampler).detach();
         }
+        sampler_wake.notify_all(); // the new needs at once (or the thread ends)
     }
-    if (next == Off) { // the next start begins a new graph
-        ring_count = ring_next = 0;
-        last_frame_ns = 0;
-        std::memset(low_hist, 0, sizeof(low_hist));
-        low_slice_ns = 0;
+    if (next.mode != config.mode) {
+        if (next.mode == Off) { // the next start begins a new graph
+            ring_count = ring_next = 0;
+            last_frame_ns = 0;
+            std::memset(low_hist, 0, sizeof(low_hist));
+            low_slice_ns = 0;
+        }
+        stats.shown_fps = 0.0f;
+        numbers_ns = 0;
     }
-    // every mode starts with new windows (dashes until they fill)
-    window = {};
-    compile_history.clear();
-    EngineClear();
-    stats.low1_fps = stats.low01_fps = -1.0f;
-    stats.shown_fps = 0.0f;
-    numbers_ns = 0;
-    mode = next;
+    // what starts being measured starts with new windows (dashes until they fill)
+    const u32 started = next.needs & ~config.needs;
+    if (started & NeedEngine) {
+        window = {};
+        compile_history.clear();
+        EngineClear();
+    }
+    if (started & NeedLows) {
+        stats.low1_fps = stats.low01_fps = -1.0f;
+        numbers_ns = 0; // the percentiles with the next numbers, not half a second later
+    }
 }
 
 } // namespace
@@ -870,15 +962,16 @@ void PlayStarts() {
 }
 
 void Present() {
-    const Mode wanted = Mode(BbSettings::PerfDisplayMode());
-    if (wanted != mode) {
-        Apply(wanted);
+    const Config next = TakeConfig();
+    if (next.mode != config.mode || next.needs != config.needs) {
+        Apply(next);
     }
-    presents_total += mode != Off;
+    config = next;
+    presents_total += config.mode != Off;
 }
 
 void GameFrame(s64 at_ns) {
-    if (mode == Off) {
+    if (config.mode == Off) {
         return;
     }
     ++frames_total;
@@ -901,8 +994,8 @@ void GameFrame(s64 at_ns) {
     bin += bin < 65535;
 }
 
-Mode Current() {
-    return mode;
+const Config& Current() {
+    return config;
 }
 
 void Snapshot(Stats& out) {
@@ -914,15 +1007,21 @@ void Snapshot(Stats& out) {
         numbers_ns = now;
         numbers_presents = presents_total;
         FrameNumbers(now);
-        if (mode == Full) {
+        if (config.needs & NeedLows) {
             LowNumbers();
         }
     }
-    if (mode == Full) {
+    if (config.needs & NeedEngine) {
         EngineNumbers(now);
+    }
+    if (config.needs & NeedNames) {
+        static const bool named = (CpuName(stats.cpu_name, sizeof(stats.cpu_name)), true); // once: it never changes
+        (void)named;
         std::scoped_lock lock{machine_mutex};
-        std::memcpy(stats.cpu_name, machine.cpu_name, sizeof(stats.cpu_name));
         std::memcpy(stats.gpu_name, gpu.name, sizeof(stats.gpu_name));
+    }
+    if (config.needs & NeedMachine) {
+        std::scoped_lock lock{machine_mutex};
         stats.cpu_total_pct = machine.cpu_total_pct;
         stats.cpu_game_pct = machine.cpu_game_pct;
         stats.cpu_temp_c = machine.cpu_temp_c;
@@ -937,8 +1036,9 @@ void Snapshot(Stats& out) {
         stats.vram_total_mb = machine.vram_total_mb;
         stats.vram_game_mb = machine.vram_game_mb;
     }
-    for (int i = 0; i < GraphFrames; ++i) { // oldest first; frames not seen yet read 0
-        const int age = GraphFrames - 1 - i;
+    const int graph_frames = config.graph_frames;
+    for (int i = 0; i < graph_frames; ++i) { // oldest first; frames not seen yet read 0
+        const int age = graph_frames - 1 - i;
         stats.frame_ms[i] = age < ring_count ? ring_ms[(ring_next - 1 - age + 2 * RingFrames) % RingFrames] : 0.0f;
     }
     stats.present_mode = present_mode.load(std::memory_order_relaxed);

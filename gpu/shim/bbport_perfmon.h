@@ -3,9 +3,14 @@
 // and lows, the engine's own timings (GPU time, the draw threads, compiles, the frame limiter's wait) and the
 // machine's CPU, memory and GPU load, temperature, power and clock. A value the machine does not give is negative.
 //
-// Modes (BbSettings::PerfDisplayMode): off costs two atomic loads per present; fps keeps the frame times; full also
-// starts the machine sampling thread (twice a second) and switches the engine's timings on (g_engine_timing: GPU
-// timestamps, the frame limiter's wait). Leaving full stops both.
+// Modes (BbSettings::PerfDisplayMode): off costs a few atomic loads per present; fps keeps the frame times; full
+// measures what the panel's parts shown need (Config::needs, from BbSettings::perf_show) and nothing else: the
+// machine sampling thread (twice a second) runs only while a machine number is shown and asks only for those (the
+// system's counters per kind, the GPU vendor's library only for the card's sensors or memory), the engine's timings
+// (g_engine_timing: GPU timestamps, the frame limiter's wait) are on only with the Engine part.
+//
+// The display's settings are taken once per present, as one set (Config, Present()): the numbers are kept and the
+// panel is drawn for the same set.
 //
 // The frame ring with its one-second summary, the lows' histogram and the layout of Stats are adapted from the
 // Tears of the Kingdom PC recompilation's runtime/perfmon.h (MIT, Copyright (c) 2026 Valiantsin Dzerakh), itself
@@ -17,6 +22,7 @@
 
 #include <atomic>
 
+#include "bbport_settings.h"
 #include "common/types.h"
 #include "video_core/renderer_vulkan/vk_common.h"
 
@@ -24,7 +30,34 @@ namespace BbPerfMon {
 
 enum Mode : int { Off = 0, Fps = 1, Full = 2 };
 
-inline constexpr int GraphFrames = 120; ///< frame times kept for the graph
+inline constexpr int GraphFrames = BbSettings::PerfGraphFramesMax; ///< frame times kept for the longest graph
+
+/// What is measured (Config::needs).
+enum Need : u32 {
+    NeedLows = 1u << 0,       ///< the lows' percentiles (twice a second)
+    NeedCpu = 1u << 1,        ///< the processor's load
+    NeedCpuTemp = 1u << 2,    ///< ... and its temperature (the thermal zone counters)
+    NeedRam = 1u << 3,        ///< memory
+    NeedGpuLoad = 1u << 4,    ///< the graphics card's load (the GPU engine counters)
+    NeedVram = 1u << 5,       ///< video memory (the adapter memory counters, Vulkan's budget, the vendor's library)
+    NeedGpuSensors = 1u << 6, ///< the card's temperature, power and clock (NVML / ADL)
+    NeedEngine = 1u << 7,     ///< the engine's timings (g_engine_timing)
+    NeedNames = 1u << 8,      ///< the device names
+    NeedMachine = NeedCpu | NeedCpuTemp | NeedRam | NeedGpuLoad | NeedVram | NeedGpuSensors, ///< the sampler thread
+};
+
+/// The display's settings of one present (BbSettings: perf_display, perf_corner, perf_show, perf_size,
+/// perf_opacity, perf_graph_height, perf_graph_frames), and what they need measured.
+struct Config {
+    Mode mode = Off;
+    int corner = BbSettings::PerfTopRight;
+    u32 show = 0;              ///< BbSettings::PerfShow bits (full mode)
+    float size = 1.0f;         ///< times the overlay's scale
+    float opacity = 0.8f;      ///< of the background
+    float graph_height = 1.0f; ///< times the normal height
+    int graph_frames = 120;    ///< frames the graph shows (up to GraphFrames)
+    u32 needs = 0;             ///< Need bits
+};
 
 struct Stats {
     // The game's own frames (not generated, not shown again) over the last second, and the pictures shown a
@@ -32,7 +65,7 @@ struct Stats {
     float fps, frame_ms_avg, frame_ms_max, shown_fps;
     // The frame rate of the slowest 1% and 0.1% of the frames of the last ten seconds (-1: too few frames yet).
     float low1_fps, low01_fps;
-    float frame_ms[GraphFrames]; ///< oldest first; 0 where there is no frame yet
+    float frame_ms[GraphFrames]; ///< the last Config::graph_frames frames, oldest first; 0 where there is none yet
     // CPU: the whole machine and this process, percent of all logical processors.
     char cpu_name[64];
     float cpu_total_pct, cpu_game_pct, cpu_temp_c;
@@ -57,8 +90,8 @@ struct Stats {
 };
 
 // ---- the engine's side ------------------------------------------------------------------------------------------
-/// Full mode is on: the engine keeps the timings below (GPU timestamps, vk_gpu_timer.h; the frame start's wait,
-/// vk_low_latency.cpp). Off: one relaxed load at each site.
+/// The full panel shows its Engine part: the engine keeps the timings below (GPU timestamps, vk_gpu_timer.h; the
+/// frame start's wait, vk_low_latency.cpp). Off: one relaxed load at each site.
 inline std::atomic<bool> g_engine_timing{false};
 /// The game's wait at its frame start, summed (only while g_engine_timing).
 inline std::atomic<u64> g_frame_start_wait_ns{0};
@@ -74,12 +107,13 @@ void SetPipeCounters(const std::atomic<u64>* stage_a_wait_cycles, const std::ato
 void PlayStarts();
 
 // ---- the present thread ------------------------------------------------------------------------------------------
-/// Every present: follows the setting (starts and stops what a mode needs) and counts the pictures shown.
+/// Every present: takes the settings (Current()), starts and stops what they need measured, counts the pictures
+/// shown.
 void Present();
 /// A new frame of the game's own is shown at `at_ns` (steady clock).
 void GameFrame(s64 at_ns);
-/// The mode Present() last applied.
-Mode Current();
+/// The settings Present() last took: what the numbers are kept for and the display is drawn with.
+const Config& Current();
 /// The latest numbers (the display, while it is drawn).
 void Snapshot(Stats& out);
 

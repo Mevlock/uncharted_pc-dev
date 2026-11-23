@@ -13,6 +13,7 @@
 #include <imgui.h>
 
 #include "bbport_hdr.h"
+#include "bbport_i18n.h"
 #include "bbport_live.h"
 #include "bbport_menu_rows.h"
 #include "bbport_perfmon.h"
@@ -25,13 +26,14 @@ namespace BbPerfHud {
 
 namespace {
 
+using BbI18n::T;
+
 // ---- the look ------------------------------------------------------------------------------------------------------
 // One place for the colours and sizes (1080p base, scaled by the display height). The colours are the in-game
 // menu's palette (BbMenuStyle, bbport_menu_rows.h): its window brown, more translucent over the game, warm white
 // for the numbers, sand for the labels, the logo's orange-red as the one accent. Colours are sRGB as the overlay
 // draws them (in HDR the presenter composes the overlay at paper white).
 struct Style {
-    ImU32 panel = BbMenuStyle::U32(BbMenuStyle::Window, 0.82f);   ///< dark, translucent
     ImU32 border = BbMenuStyle::U32(BbMenuStyle::Sand, 0.35f);    ///< the menu's border
     ImU32 text = BbMenuStyle::U32(BbMenuStyle::TextColor);        ///< warm white
     ImU32 dim = BbMenuStyle::U32(BbMenuStyle::Sand);              ///< labels
@@ -111,7 +113,7 @@ struct Panel {
 struct Picture {
     std::string render = "1920x1080", output;
     char mode_letter = 0;           ///< Q, B, P; 0: native
-    const char* mode = "native";    ///< Quality, Balanced, Performance
+    const char* mode = N_("native"); ///< Quality, Balanced, Performance (English; translated when shown)
     bool before_post = false;       ///< the scaled mode upscales before the game's post effects
 };
 
@@ -130,7 +132,7 @@ const Picture& ThePicture() {
                 const float render_w = float(std::atoi(render)), output_w = float(std::atoi(output));
                 const float scale = render_w > 0.0f ? output_w / render_w : 1.0f;
                 p.mode_letter = scale < 1.6f ? 'Q' : scale < 1.85f ? 'B' : 'P';
-                p.mode = scale < 1.6f ? "Quality" : scale < 1.85f ? "Balanced" : "Performance";
+                p.mode = scale < 1.6f ? N_("Quality") : scale < 1.85f ? N_("Balanced") : N_("Performance");
             }
         }
         return p;
@@ -194,10 +196,13 @@ void BuildFps(Panel& panel, const BbPerfMon::Stats& s) {
     panel.Add(Line::Text).cells[0].Set(style.dim, "%s", text);
 }
 
-void BuildFull(Panel& panel, const BbPerfMon::Stats& s) {
+/// The full panel: the frame rate, then the parts the settings show (BbSettings::PerfShow), in a fixed order.
+void BuildFull(Panel& panel, const BbPerfMon::Stats& s, const BbPerfMon::Config& config) {
     const Style& style = Theme();
     const auto& v = BbSettings::Get();
     const auto gb = [](float mb) { return mb < 0.0f ? -1.0f : mb / 1024.0f; };
+    const auto shown = [&](unsigned part) { return (config.show & part) != 0; };
+    const bool sensors = shown(BbSettings::PerfShowSensors);
 
     // the frames: the rate over the last second, the lows over the last ten, the frame times
     Line& head = panel.Add(Line::Head);
@@ -207,130 +212,155 @@ void BuildFull(Panel& panel, const BbPerfMon::Stats& s) {
     if (runtime_dev_text_shown() == 0) {
         head.cells[3].Set(style.dev, "DEV MODE");
     }
-    Line& lows = panel.Add(Line::Table);
-    lows.cells[0].Set(style.dim, "Lows");
-    lows.cells[1].Number("1%%  %.0f", s.low1_fps);
-    lows.cells[2].Number("0.1%%  %.0f", s.low01_fps);
-    lows.cells[3].Set(style.text, "max %.1f ms", double(s.frame_ms_max));
-    panel.Add(Line::Graph);
-
-    // the machine
-    Line& gpu = panel.Add(Line::Table);
-    gpu.cells[0].Set(style.accent, "GPU");
-    gpu.cells[1].Number("%.0f %%", s.gpu_pct);
-    gpu.cells[2].Number("%.0f \xC2\xB0""C", s.gpu_temp_c);
-    gpu.cells[3].Number("%.0f W", s.gpu_power_w);
-    Line& vram = panel.Add(Line::Table);
-    vram.cells[0].Set(style.accent, "VRAM");
-    vram.cells[1].Number("%.1f GB", gb(s.vram_used_mb));
-    vram.cells[2].Number("of %.1f GB", gb(s.vram_total_mb));
-    vram.cells[3].Number("game %.1f GB", gb(s.vram_game_mb));
-    Line& cpu = panel.Add(Line::Table);
-    cpu.cells[0].Set(style.accent, "CPU");
-    cpu.cells[1].Number("%.0f %%", s.cpu_total_pct);
-    cpu.cells[2].Number("%.0f \xC2\xB0""C", s.cpu_temp_c);
-    cpu.cells[3].Number("game %.0f %%", s.cpu_game_pct);
-    Line& ram = panel.Add(Line::Table);
-    ram.cells[0].Set(style.accent, "RAM");
-    ram.cells[1].Number("%.1f GB", gb(s.ram_used_mb));
-    ram.cells[2].Number("of %.1f GB", gb(s.ram_total_mb));
-    ram.cells[3].Number("game %.1f GB", gb(s.ram_game_mb));
-
-    // the engine, per game frame and as shares of the time (the last half second): plain names for players, the
-    // engine's own in developer mode
-    const bool dev = runtime_dev_text_shown() >= 0;
-    panel.Add(Line::Section).cells[0].Set(style.accent, "ENGINE");
-    Line& gpu_time = panel.Add(Line::Pair);
-    gpu_time.cells[0].Set(style.dim, dev ? "GPU time" : "GPU work per frame");
-    if (s.gpu_ms < 0.0f) {
-        gpu_time.cells[1].Number("", -1.0f);
-    } else {
-        gpu_time.cells[1].Set(style.text, "%.2f ms  \xC2\xB7  busy %.0f %%", double(s.gpu_ms), double(s.gpu_busy_pct));
+    if (shown(BbSettings::PerfShowLows)) {
+        Line& lows = panel.Add(Line::Table);
+        lows.cells[0].Set(style.dim, "%s", T("Lows"));
+        lows.cells[1].Number("1%%  %.0f", s.low1_fps);
+        lows.cells[2].Number("0.1%%  %.0f", s.low01_fps);
+        lows.cells[3].Set(style.text, T("max %.1f ms"), double(s.frame_ms_max));
     }
-    Line& stages = panel.Add(Line::Pair);
-    stages.cells[0].Set(style.dim, dev ? "Draw threads" : "GPU feed busy");
-    if (s.stage_a_wait_pct < 0.0f) {
-        stages.cells[1].Number("", -1.0f);
-    } else if (dev) {
-        stages.cells[1].Set(style.text, "A waits %.0f %%  \xC2\xB7  B busy %.0f %%", double(s.stage_a_wait_pct),
-                            double(s.stage_b_busy_pct));
-    } else {
-        // (the thread that hands the draws to the graphics card: near 100 % it is what limits the frame rate)
-        stages.cells[1].Set(style.text, "%.0f %%", double(s.stage_b_busy_pct));
-    }
-    Line& compiles = panel.Add(Line::Pair);
-    compiles.cells[0].Set(style.dim, dev ? "Compiles in play" : "Shaders built while playing");
-    compiles.cells[1].Set(s.compile_fresh ? style.alert : style.text, "%u (%.0f ms)  \xC2\xB7  10 s: %u", s.compiles_play,
-                          double(s.compiles_play_ms), s.compiles_10s);
-    Line& workers = panel.Add(Line::Pair);
-    workers.cells[0].Set(style.dim, dev ? "Background compiles" : "Shaders built in the background");
-    workers.cells[1].Set(style.text, "%u", s.compiles_workers);
-    Line& pipeline = panel.Add(Line::Pair);
-    pipeline.cells[0].Set(style.dim, dev ? "Pipeline wait" : "Waiting for shaders");
-    pipeline.cells[1].Number("%.2f ms", s.compile_ms);
-    if (s.compile_ms >= 0.05f) {
-        pipeline.cells[1].color = style.alert;
-    }
-    Line& limiter = panel.Add(Line::Pair);
-    limiter.cells[0].Set(style.dim, dev ? "Limiter wait" : "Frame limit wait");
-    limiter.cells[1].Number("%.2f ms", s.limiter_ms);
-
-    // the picture
-    panel.Add(Line::Section).cells[0].Set(style.accent, "PICTURE");
-    const Picture& p = ThePicture();
-    char upscaler[24];
-    UpscalerName(upscaler, sizeof(upscaler), v.upscaler);
-    Line& aa = panel.Add(Line::Pair);
-    aa.cells[0].Set(style.dim, dev ? "Upscaler" : "Anti-aliasing");
-    aa.cells[1].Set(style.text, "%s  \xC2\xB7  %s%s", upscaler, p.mode, p.before_post ? " (before post)" : "");
-    Line& render = panel.Add(Line::Pair);
-    render.cells[0].Set(style.dim, "Render size");
-    if (p.output.empty()) {
-        render.cells[1].Set(style.text, "%s", p.render.c_str());
-    } else {
-        render.cells[1].Set(style.text, "%s \xE2\x86\x92 %s", p.render.c_str(), p.output.c_str());
-    }
-    Line& frame_gen = panel.Add(Line::Pair);
-    frame_gen.cells[0].Set(style.dim, "Frame generation");
-    if (v.frame_gen == BbSettings::FrameGenOff) {
-        frame_gen.cells[1].Set(style.dim, "off");
-    } else if (Generating(s)) {
-        frame_gen.cells[1].Set(style.text, "%s %dx  \xC2\xB7  %.0f shown", BbSettings::FrameGenName(v.frame_gen),
-                               Multiplier(), double(s.shown_fps));
-    } else {
-        // none in menus and movies, or the provider cannot run
-        frame_gen.cells[1].Set(style.dim, "%s %dx  \xC2\xB7  idle", BbSettings::FrameGenName(v.frame_gen), Multiplier());
-    }
-    Line& present = panel.Add(Line::Pair);
-    present.cells[0].Set(style.dim, dev ? "Present" : "Presentation");
-    const char* latency = Vulkan::LowLatency::Name();
-    if (!s.present_mode) {
-        present.cells[1].Number("", -1.0f);
-    } else if (latency) {
-        present.cells[1].Set(style.text, "%s  \xC2\xB7  %s", s.present_mode, latency);
-    } else {
-        present.cells[1].Set(style.text, "%s", s.present_mode);
-    }
-    Line& hdr = panel.Add(Line::Pair);
-    hdr.cells[0].Set(style.dim, "HDR");
-    if (BbHdr::Output()) {
-        hdr.cells[1].Set(style.text, "on%s  \xC2\xB7  %.0f / %.0f nits", BbHdr::Scene() ? " (scene)" : "",
-                         double(BbHdr::PaperWhite()), double(BbHdr::PeakNits()));
-    } else {
-        hdr.cells[1].Set(style.dim, "off");
+    if (shown(BbSettings::PerfShowGraph)) {
+        panel.Add(Line::Graph);
     }
 
-    // the devices
-    if (s.gpu_name[0]) {
-        Line& name = panel.Add(Line::Note);
-        if (s.gpu_clock_mhz >= 0.0f) {
-            name.cells[0].Set(style.dim, "%.50s  \xC2\xB7  %.0f MHz", s.gpu_name, double(s.gpu_clock_mhz));
-        } else {
-            name.cells[0].Set(style.dim, "%.64s", s.gpu_name);
+    // the machine (a number that is not shown stays empty: nothing measures it)
+    if (shown(BbSettings::PerfShowGpu)) {
+        Line& gpu = panel.Add(Line::Table);
+        gpu.cells[0].Set(style.accent, "GPU");
+        gpu.cells[1].Number("%.0f %%", s.gpu_pct);
+        if (sensors) {
+            gpu.cells[2].Number("%.0f \xC2\xB0""C", s.gpu_temp_c);
+            gpu.cells[3].Number("%.0f W", s.gpu_power_w);
         }
     }
-    if (s.cpu_name[0]) {
-        panel.Add(Line::Note).cells[0].Set(style.dim, "%.64s", s.cpu_name);
+    if (shown(BbSettings::PerfShowVram)) {
+        Line& vram = panel.Add(Line::Table);
+        vram.cells[0].Set(style.accent, "VRAM");
+        vram.cells[1].Number("%.1f GB", gb(s.vram_used_mb));
+        vram.cells[2].Number(T("of %.1f GB"), gb(s.vram_total_mb));
+        vram.cells[3].Number(T("game %.1f GB"), gb(s.vram_game_mb));
+    }
+    if (shown(BbSettings::PerfShowCpu)) {
+        Line& cpu = panel.Add(Line::Table);
+        cpu.cells[0].Set(style.accent, "CPU");
+        cpu.cells[1].Number("%.0f %%", s.cpu_total_pct);
+        if (sensors) {
+            cpu.cells[2].Number("%.0f \xC2\xB0""C", s.cpu_temp_c);
+        }
+        cpu.cells[3].Number(T("game %.0f %%"), s.cpu_game_pct);
+    }
+    if (shown(BbSettings::PerfShowRam)) {
+        Line& ram = panel.Add(Line::Table);
+        ram.cells[0].Set(style.accent, "RAM");
+        ram.cells[1].Number("%.1f GB", gb(s.ram_used_mb));
+        ram.cells[2].Number(T("of %.1f GB"), gb(s.ram_total_mb));
+        ram.cells[3].Number(T("game %.1f GB"), gb(s.ram_game_mb));
+    }
+
+    // the engine, per game frame and as shares of the time (the last half second): plain names for players (in the
+    // menu's language), the engine's own in developer mode
+    if (shown(BbSettings::PerfShowEngine)) {
+        const bool dev = runtime_dev_text_shown() >= 0;
+        panel.Add(Line::Section).cells[0].Set(style.accent, "%s", T("ENGINE"));
+        Line& gpu_time = panel.Add(Line::Pair);
+        gpu_time.cells[0].Set(style.dim, "%s", dev ? "GPU time" : T("GPU work per frame"));
+        if (s.gpu_ms < 0.0f) {
+            gpu_time.cells[1].Number("", -1.0f);
+        } else {
+            gpu_time.cells[1].Set(style.text, T("%.2f ms  \xC2\xB7  busy %.0f %%"), double(s.gpu_ms),
+                                  double(s.gpu_busy_pct));
+        }
+        Line& stages = panel.Add(Line::Pair);
+        stages.cells[0].Set(style.dim, "%s", dev ? "Draw threads" : T("GPU feed busy"));
+        if (s.stage_a_wait_pct < 0.0f) {
+            stages.cells[1].Number("", -1.0f);
+        } else if (dev) {
+            stages.cells[1].Set(style.text, "A waits %.0f %%  \xC2\xB7  B busy %.0f %%", double(s.stage_a_wait_pct),
+                                double(s.stage_b_busy_pct));
+        } else {
+            // (the thread that hands the draws to the graphics card: near 100 % it is what limits the frame rate)
+            stages.cells[1].Set(style.text, "%.0f %%", double(s.stage_b_busy_pct));
+        }
+        Line& compiles = panel.Add(Line::Pair);
+        compiles.cells[0].Set(style.dim, "%s", dev ? "Compiles in play" : T("Shaders built while playing"));
+        compiles.cells[1].Set(s.compile_fresh ? style.alert : style.text, "%u (%.0f ms)  \xC2\xB7  10 s: %u",
+                              s.compiles_play, double(s.compiles_play_ms), s.compiles_10s);
+        Line& workers = panel.Add(Line::Pair);
+        workers.cells[0].Set(style.dim, "%s", dev ? "Background compiles" : T("Shaders built in the background"));
+        workers.cells[1].Set(style.text, "%u", s.compiles_workers);
+        Line& pipeline = panel.Add(Line::Pair);
+        pipeline.cells[0].Set(style.dim, "%s", dev ? "Pipeline wait" : T("Waiting for shaders"));
+        pipeline.cells[1].Number("%.2f ms", s.compile_ms);
+        if (s.compile_ms >= 0.05f) {
+            pipeline.cells[1].color = style.alert;
+        }
+        Line& limiter = panel.Add(Line::Pair);
+        limiter.cells[0].Set(style.dim, "%s", dev ? "Limiter wait" : T("Frame limit wait"));
+        limiter.cells[1].Number("%.2f ms", s.limiter_ms);
+    }
+
+    // the picture
+    if (shown(BbSettings::PerfShowPicture)) {
+        const bool dev = runtime_dev_text_shown() >= 0;
+        panel.Add(Line::Section).cells[0].Set(style.accent, "%s", T("PICTURE"));
+        const Picture& p = ThePicture();
+        char upscaler[24];
+        UpscalerName(upscaler, sizeof(upscaler), v.upscaler);
+        Line& aa = panel.Add(Line::Pair);
+        aa.cells[0].Set(style.dim, "%s", dev ? "Upscaler" : T("Anti-aliasing"));
+        aa.cells[1].Set(style.text, "%s  \xC2\xB7  %s%s", upscaler, T(p.mode), p.before_post ? " (before post)" : "");
+        Line& render = panel.Add(Line::Pair);
+        render.cells[0].Set(style.dim, "%s", T("Render size"));
+        if (p.output.empty()) {
+            render.cells[1].Set(style.text, "%s", p.render.c_str());
+        } else {
+            render.cells[1].Set(style.text, "%s \xE2\x86\x92 %s", p.render.c_str(), p.output.c_str());
+        }
+        Line& frame_gen = panel.Add(Line::Pair);
+        frame_gen.cells[0].Set(style.dim, "%s", T("Frame generation"));
+        if (v.frame_gen == BbSettings::FrameGenOff) {
+            frame_gen.cells[1].Set(style.dim, "%s", T("off"));
+        } else if (Generating(s)) {
+            frame_gen.cells[1].Set(style.text, T("%s %dx  \xC2\xB7  %.0f shown"), BbSettings::FrameGenName(v.frame_gen),
+                                   Multiplier(), double(s.shown_fps));
+        } else {
+            // none in menus and movies, or the provider cannot run
+            frame_gen.cells[1].Set(style.dim, T("%s %dx  \xC2\xB7  idle"), BbSettings::FrameGenName(v.frame_gen),
+                                   Multiplier());
+        }
+        Line& present = panel.Add(Line::Pair);
+        present.cells[0].Set(style.dim, "%s", dev ? "Present" : T("Presentation"));
+        const char* latency = Vulkan::LowLatency::Name();
+        if (!s.present_mode) {
+            present.cells[1].Number("", -1.0f);
+        } else if (latency) {
+            present.cells[1].Set(style.text, "%s  \xC2\xB7  %s", s.present_mode, latency);
+        } else {
+            present.cells[1].Set(style.text, "%s", s.present_mode);
+        }
+        Line& hdr = panel.Add(Line::Pair);
+        hdr.cells[0].Set(style.dim, "HDR");
+        if (BbHdr::Output()) {
+            hdr.cells[1].Set(style.text, "%s%s  \xC2\xB7  %.0f / %.0f nits", T("on"), BbHdr::Scene() ? " (scene)" : "",
+                             double(BbHdr::PaperWhite()), double(BbHdr::PeakNits()));
+        } else {
+            hdr.cells[1].Set(style.dim, "%s", T("off"));
+        }
+    }
+
+    // the devices (the card's clock beside its name, with the sensors)
+    if (shown(BbSettings::PerfShowHardware)) {
+        if (s.gpu_name[0]) {
+            Line& name = panel.Add(Line::Note);
+            if (sensors && s.gpu_clock_mhz >= 0.0f) {
+                name.cells[0].Set(style.dim, "%.50s  \xC2\xB7  %.0f MHz", s.gpu_name, double(s.gpu_clock_mhz));
+            } else {
+                name.cells[0].Set(style.dim, "%.64s", s.gpu_name);
+            }
+        }
+        if (s.cpu_name[0]) {
+            panel.Add(Line::Note).cells[0].Set(style.dim, "%.64s", s.cpu_name);
+        }
     }
 }
 
@@ -339,6 +369,7 @@ struct Canvas {
     ImDrawList* list;
     ImFont* font;
     float scale;
+    ImU32 shadow; ///< under every text (0: none): the numbers stay readable over the picture with a faint background
 
     float Width(const char* text, float size) const {
         return font->CalcTextSizeA(size * scale, FLT_MAX, 0.0f, text).x;
@@ -351,16 +382,20 @@ struct Canvas {
         if (align) {
             x -= Width(text, size);
         }
+        if (shadow) {
+            const float offset = std::max(1.0f, scale);
+            list->AddText(font, size * scale, ImVec2(x + offset, y + offset), shadow, text);
+        }
         list->AddText(font, size * scale, ImVec2(x, y), color, text);
     }
 };
 
-float LineHeight(const Line& line, const Style& style) {
+float LineHeight(const Line& line, const Style& style, const BbPerfMon::Config& config) {
     switch (line.kind) {
     case Line::Head:
         return style.font_big + 6.0f;
     case Line::Graph:
-        return style.graph_height + 8.0f;
+        return style.graph_height * config.graph_height + 8.0f;
     case Line::Section:
         return style.row + 6.0f;
     default:
@@ -379,16 +414,18 @@ float TargetFrameMs() {
     return limit ? 1000.0f / float(limit) : 0.0f;
 }
 
-/// The game's frame times, oldest left, on a scale that follows them: the top is a little above the slowest frame
+/// The game's last `frames` frame times (Config::graph_frames), oldest left, on a scale that follows them: the top is a little above the slowest frame
 /// shown and above the target frame time, never under 4 ms; it rises at once and comes down slowly, so the line does
 /// not jump. A dashed guide with its number at the target frame time; the top's number in the corner.
-void DrawGraph(const Canvas& c, const Style& style, const BbPerfMon::Stats& s, ImVec2 min, ImVec2 max) {
+void DrawGraph(const Canvas& c, const Style& style, const BbPerfMon::Stats& s, int frames, float backing, ImVec2 min,
+               ImVec2 max) {
+    frames = std::clamp(frames, 2, BbPerfMon::GraphFrames);
     int first = 0;
-    while (first < BbPerfMon::GraphFrames && s.frame_ms[first] <= 0.0f) {
+    while (first < frames && s.frame_ms[first] <= 0.0f) {
         ++first;
     }
     float slowest = 0.0f;
-    for (int i = first; i < BbPerfMon::GraphFrames; ++i) {
+    for (int i = first; i < frames; ++i) {
         slowest = std::max(slowest, s.frame_ms[i]);
     }
     const float target = TargetFrameMs();
@@ -396,12 +433,12 @@ void DrawGraph(const Canvas& c, const Style& style, const BbPerfMon::Stats& s, I
     static float top = 0.0f; // the present thread's
     top = wanted > top || top <= 0.0f ? wanted : top + (wanted - top) * 0.03f;
     const float width = max.x - min.x, height = max.y - min.y;
-    c.list->AddRectFilled(min, max, IM_COL32(0, 0, 0, 90), 2.0f * c.scale);
-    const int n = BbPerfMon::GraphFrames - first;
+    c.list->AddRectFilled(min, max, IM_COL32(0, 0, 0, int(90.0f * backing + 0.5f)), 2.0f * c.scale);
+    const int n = frames - first;
     if (n >= 2) {
         ImVec2 points[BbPerfMon::GraphFrames];
         for (int i = 0; i < n; ++i) {
-            const float x = min.x + width * float(first + i) / float(BbPerfMon::GraphFrames - 1);
+            const float x = min.x + width * float(first + i) / float(frames - 1);
             const float y = max.y - (height - 2.0f) * std::min(s.frame_ms[first + i] / top, 1.0f) - 1.0f;
             points[i] = ImVec2(x, y);
             if (i) { // the area under the line, one quad per step
@@ -428,9 +465,15 @@ void DrawGraph(const Canvas& c, const Style& style, const BbPerfMon::Stats& s, I
     c.Text(max.x - 3.0f * c.scale, min.y + 1.0f * c.scale, 1, style.dim, label, small);
 }
 
-void DrawPanel(const Panel& panel, const BbPerfMon::Stats& s, bool full, float scale) {
+void DrawPanel(const Panel& panel, const BbPerfMon::Stats& s, const BbPerfMon::Config& config, float scale) {
     const Style& style = Theme();
-    Canvas c{ImGui::GetBackgroundDrawList(), ImGui::GetFont(), scale};
+    const bool full = config.mode == BbPerfMon::Full;
+    // The background's strength: the panel's colour at that opacity, its border fading with it; under half, a
+    // shadow under the text that grows as the background goes.
+    const float opacity = std::clamp(config.opacity, 0.0f, 1.0f);
+    const float backing = std::min(opacity / 0.8f, 1.0f); // 1 at the normal background and above
+    const ImU32 shadow = opacity < 0.5f ? IM_COL32(0, 0, 0, int(200.0f * (1.0f - opacity * 2.0f) + 0.5f)) : 0;
+    Canvas c{ImGui::GetBackgroundDrawList(), ImGui::GetFont(), scale, shadow};
     const float pad = style.pad * scale;
 
     // the size: the full panel's width is fixed (the numbers do not move it), the counter's follows its text
@@ -448,13 +491,13 @@ void DrawPanel(const Panel& panel, const BbPerfMon::Stats& s, bool full, float s
         inner = std::max(inner, 150.0f * scale);
     }
     for (int i = 0; i < panel.count; ++i) {
-        height += LineHeight(panel.lines[i], style) * scale;
+        height += LineHeight(panel.lines[i], style, config) * scale;
     }
     const ImVec2 size(inner + 2.0f * pad, height + 2.0f * pad - 2.0f * scale);
 
     // the corner of the whole picture (any aspect ratio: ultrawide keeps it at the screen's edge)
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
-    const int corner = BbSettings::Get().perf_corner.load(std::memory_order_relaxed);
+    const int corner = config.corner;
     const float margin = style.margin * scale;
     const bool right = corner == BbSettings::PerfTopRight || corner == BbSettings::PerfBottomRight;
     const bool bottom = corner == BbSettings::PerfBottomLeft || corner == BbSettings::PerfBottomRight;
@@ -462,8 +505,13 @@ void DrawPanel(const Panel& panel, const BbPerfMon::Stats& s, bool full, float s
                      bottom ? viewport->WorkPos.y + viewport->WorkSize.y - margin - size.y
                             : viewport->WorkPos.y + margin);
     const ImVec2 max(min.x + size.x, min.y + size.y);
-    c.list->AddRectFilled(min, max, style.panel, style.rounding * scale);
-    c.list->AddRect(min, max, style.border, style.rounding * scale, ImDrawFlags_None, 1.0f);
+    if (opacity > 0.0f) {
+        const ImVec4& window = BbMenuStyle::Window; // the menu's window brown
+        c.list->AddRectFilled(min, max, ImGui::ColorConvertFloat4ToU32(ImVec4(window.x, window.y, window.z, opacity)),
+                              style.rounding * scale);
+        c.list->AddRect(min, max, BbMenuStyle::U32(BbMenuStyle::Sand, 0.35f * backing), style.rounding * scale,
+                        ImDrawFlags_None, 1.0f);
+    }
     c.list->PushClipRect(ImVec2(min.x + pad * 0.5f, min.y), ImVec2(max.x - pad * 0.5f, max.y), true);
 
     const float left = min.x + pad, right_edge = max.x - pad;
@@ -472,7 +520,7 @@ void DrawPanel(const Panel& panel, const BbPerfMon::Stats& s, bool full, float s
     for (int i = 0; i < panel.count; ++i) {
         const Line& line = panel.lines[i];
         const Cell* cell = line.cells;
-        const float line_height = LineHeight(line, style) * scale;
+        const float line_height = LineHeight(line, style, config) * scale;
         switch (line.kind) {
         case Line::Head: {
             c.Text(left, y - 3.0f * scale, 0, cell[0].color, cell[0].text, style.font_big);
@@ -507,7 +555,8 @@ void DrawPanel(const Panel& panel, const BbPerfMon::Stats& s, bool full, float s
             break;
         }
         case Line::Graph:
-            DrawGraph(c, style, s, ImVec2(left, y + 4.0f * scale), ImVec2(right_edge, y + line_height - 4.0f * scale));
+            DrawGraph(c, style, s, config.graph_frames, backing, ImVec2(left, y + 4.0f * scale),
+                      ImVec2(right_edge, y + line_height - 4.0f * scale));
             break;
         case Line::Note:
             c.Text(left, y + text_top, 0, cell[0].color, cell[0].text, style.font_small);
@@ -533,20 +582,21 @@ bool Shown() {
 }
 
 void Draw(float scale) {
-    // The mode the numbers are kept for (BbPerfMon::Present applies the setting on this thread, before the draw).
-    const BbPerfMon::Mode mode = BbPerfMon::Current();
-    if (mode == BbPerfMon::Off) {
+    // The settings the numbers are kept for (BbPerfMon::Present takes them on this thread, before the draw): one set
+    // for what is measured and what is drawn.
+    const BbPerfMon::Config config = BbPerfMon::Current();
+    if (config.mode == BbPerfMon::Off) {
         return;
     }
     static BbPerfMon::Stats stats; // the present thread's
     BbPerfMon::Snapshot(stats);
     Panel panel;
-    if (mode == BbPerfMon::Full) {
-        BuildFull(panel, stats);
+    if (config.mode == BbPerfMon::Full) {
+        BuildFull(panel, stats, config);
     } else {
         BuildFps(panel, stats);
     }
-    DrawPanel(panel, stats, mode == BbPerfMon::Full, scale);
+    DrawPanel(panel, stats, config, scale * config.size);
 }
 
 } // namespace BbPerfHud
