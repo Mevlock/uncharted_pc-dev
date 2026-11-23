@@ -215,7 +215,7 @@ Presenter::Presenter(Frontend::WindowSDL& window_, AmdGpu::Liverpool* liverpool_
     // blitted into the swapchain's format.
     // HDR10 output (BbHdr, the swapchain chose an HDR10 format at start): the frames hold the
     // HDR10 signal in A2B10G10R10 (an 8-bit frame would band), the post process pass encodes it
-    // and the overlay is blended on at paper white. Nothing of it is made with HDR off.
+    // and the overlay is blended on at its own white (BbHdr::UiNits). Nothing of it is made with HDR off.
     own_hdr = BbHdr::Output() && swapchain.GetHDR();
     if (own_hdr) {
         FrameGenerator::ColorFormat = vk::Format::eA2B10G10R10UnormPack32;
@@ -407,7 +407,7 @@ void Presenter::RenderOverlayHdr(vk::CommandBuffer cmdbuf, vk::Extent2D extent) 
     BbOverlay::Render(cmdbuf, overlay_view, extent);
     barrier(vk::ImageLayout::eColorAttachmentOptimal, vk::ImageLayout::eShaderReadOnlyOptimal,
             vk::AccessFlagBits::eColorAttachmentWrite, vk::AccessFlagBits::eShaderRead);
-    pp_pass.RenderOverlay(cmdbuf, overlay_view, swapchain.ImageView(), extent, pp_settings);
+    pp_pass.RenderOverlay(cmdbuf, overlay_view, swapchain.ImageView(), extent, BbHdr::UiNits());
 }
 
 bool Presenter::IsVideoOutSurface(const AmdGpu::ColorBuffer& color_buffer) const {

@@ -47,10 +47,10 @@ public:
                 Frame& output, Settings settings);
 
     /// bbport (HDR10 output): blends `overlay` (8-bit, premultiplied by ImGui's blending into
-    /// transparent black, ShaderReadOnlyOptimal) onto `target` (ColorAttachmentOptimal) at
-    /// paper white.
+    /// transparent black, ShaderReadOnlyOptimal) onto `target` (ColorAttachmentOptimal), its
+    /// white at `white_nits` (BbHdr::UiNits).
     void RenderOverlay(vk::CommandBuffer cmdbuf, vk::ImageView overlay, vk::ImageView target,
-                       vk::Extent2D extent, const Settings& settings);
+                       vk::Extent2D extent, float white_nits);
 
 private:
     vk::UniquePipeline pipeline{};

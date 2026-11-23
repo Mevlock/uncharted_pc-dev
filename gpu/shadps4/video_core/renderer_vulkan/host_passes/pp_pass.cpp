@@ -318,7 +318,11 @@ void PostProcessingPass::Render(vk::CommandBuffer cmdbuf, vk::ImageView input,
 
 void PostProcessingPass::RenderOverlay(vk::CommandBuffer cmdbuf, vk::ImageView overlay,
                                        vk::ImageView target, vk::Extent2D extent,
-                                       const Settings& settings) {
+                                       float white_nits) {
+    // (the pipeline layout's push constants are the post process pass's block: overlay_hdr.frag
+    // reads its paper_nits as the overlay's white)
+    Settings settings{};
+    settings.paper_nits = white_nits;
     const vk::RenderingAttachmentInfo attachment{
         .imageView = target,
         .imageLayout = vk::ImageLayout::eColorAttachmentOptimal,

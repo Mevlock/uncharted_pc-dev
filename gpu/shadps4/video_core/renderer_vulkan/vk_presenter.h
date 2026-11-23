@@ -139,7 +139,8 @@ private:
     void SetExpectedGameSize(s32 width, s32 height);
 
     /// bbport (HDR10 output): the overlay drawn into `overlay_image` (the swapchain's SDR format,
-    /// cleared) and blended onto the swapchain image (ColorAttachmentOptimal) at paper white.
+    /// cleared) and blended onto the swapchain image (ColorAttachmentOptimal) at the overlay's
+    /// own white (BbHdr::UiNits).
     void RenderOverlayHdr(vk::CommandBuffer cmdbuf, vk::Extent2D extent);
 
 private:

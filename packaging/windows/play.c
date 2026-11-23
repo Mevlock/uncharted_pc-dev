@@ -1,7 +1,9 @@
 /* Play Uncharted.exe: starts the game with the settings saved by the launcher, without opening
  * the launcher (it runs `Uncharted.exe --play` from its own folder and waits for it, so Steam
  * and other front ends see the game running). Extra arguments are passed on: `u1`, `u2` or `u3`
- * starts that game instead of the one selected in the launcher. */
+ * starts that game instead of the one selected in the launcher. Without a game folder in the
+ * settings (the launcher was never used) `--play` asks for it with a folder picker and keeps
+ * it (launcher/uncharted_launcher.py ask_game_folder); cancelling it starts nothing. */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <wchar.h>

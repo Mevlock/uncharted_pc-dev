@@ -4132,6 +4132,54 @@ def play_without_window(settings):
         return process.wait()
 
 
+def place_game_folder(settings, folder, key):
+    """A folder chosen for game `key` goes where the Game page would keep it: the collection's folder (or any folder
+    with that game's own executable) as the Game folder, a game dumped on its own (its executable named eboot.bin,
+    not the collection) as that game's own folder. True when the game is then there (game_available); the settings
+    are left as they were otherwise."""
+    folder = str(folder or '').strip()
+    if not folder:
+        return False
+    for name in ('game_dir', f'game_dir_{key}'):
+        tried = {**settings, 'game_dir': '', f'game_dir_{key}': '', name: folder}
+        if game_available(tried, key):
+            settings[name] = folder
+            if name == 'game_dir':
+                settings[f'game_dir_{key}'] = ''   # (an own folder would win over the Game folder, game_folder)
+            return True
+    return False
+
+
+def ask_game_folder(settings, key):
+    """--play without the game where the settings say (no Game folder yet: the game was never started from the
+    launcher, or the folder moved): a folder picker instead of the launcher's window. The choice is checked as the
+    Game page does and kept in the launcher's settings, so the launcher and the next start know it. False when the
+    picker was cancelled."""
+    global UI_LANGUAGE
+    UI_LANGUAGE = uncharted_i18n.language_code(settings.get('ui_language', ''))
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(1)
+    except (AttributeError, OSError):
+        pass
+    import tkinter as tk
+    from tkinter import filedialog, messagebox
+    root = tk.Tk()
+    root.withdraw()   # only the dialogs show
+    try:
+        start = game_folder(settings, key) or str(PORT_DIR)
+        while True:
+            chosen = filedialog.askdirectory(parent=root, title=f"{NAME}: {_('The folder with eboot.bin')}",
+                                             initialdir=start, mustexist=True)
+            if not chosen:
+                return False
+            if place_game_folder(settings, chosen, key):
+                return True
+            messagebox.showerror(NAME, _('Choose the game folder with eboot.bin.'), parent=root)
+            start = chosen
+    finally:
+        root.destroy()
+
+
 def main():
     args = sys.argv[1:]
     if args and args[0] in ('--run', '--script'):
@@ -4148,9 +4196,19 @@ def main():
         # /u2, -u2 and --u2 work as well.
         chosen = [arg.lstrip('/-').lower() for arg in args[args.index('--play') + 1:]]
         game = next((arg for arg in chosen if arg in (key for key, *_rest in GAMES)), None)
+        saved_start = settings['start']
         if game:
             settings['start'] = game
-    if '--play' in args and game_available(settings, settings['start']):
+        if not game_available(settings, settings['start']):
+            # The game is not where the settings say (or they name no folder yet): ask for the folder, without
+            # the launcher's window. Cancelled: nothing starts.
+            if not ask_game_folder(settings, settings['start']):
+                sys.exit(0)
+            try:
+                CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+                write_atomic(CONFIG_FILE, json.dumps({**settings, 'start': saved_start}, indent=2) + '\n')
+            except OSError:   # (a locked settings file: this start has the folder, the next one asks again)
+                pass
         sys.exit(play_without_window(settings))
     try:
         ctypes.windll.shcore.SetProcessDpiAwareness(1)
