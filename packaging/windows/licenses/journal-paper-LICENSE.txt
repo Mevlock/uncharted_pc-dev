@@ -1,0 +1,15 @@
+The paper of the in-game menu's "Drake's journal" style (bin/journal_paper.png)
+
+Made from the photo "Empty Brown Canvas"
+  https://www.pexels.com/photo/empty-brown-canvas-235985/
+  by Pixabay on Pexels
+
+Changed for this use: scaled down to 1024 x 684, the middle evened out and lightened a little
+so text reads well on it (tools/make_journal_paper.py in the port's source).
+
+Licence: the Pexels licence, https://www.pexels.com/license/
+In short:
+  - Free to use and to modify, also commercially.
+  - Attribution is not required (it is given here all the same).
+  - Not allowed: selling unaltered copies of the photo, offering it on other stock photo or
+    wallpaper platforms, implying that the people or brands in a photo endorse a product.

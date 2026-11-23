@@ -2618,9 +2618,47 @@ static void AddBundledFonts(ImFontAtlas* atlas, bool merge) {
     }
 }
 
-/// Before the ImGui frame (the atlas takes no new font inside one): the menu style's palette, and its font.
+/// The Journal style's paper: journal_paper.png next to the game's program (the package's bin folder; made by
+/// tools/make_journal_paper.py from a photo under the Pexels licence, licenses/journal-paper-LICENSE.txt), read once,
+/// the first time the menu is open in that style. Without the file the style draws its own parchment.
+static void TakeJournalPaper() {
+    static bool tried = false;
+    if (tried) {
+        return;
+    }
+    tried = true;
+    constexpr int MaxSize = 4096;
+    const char* base = SDL_GetBasePath(); // (SDL's own string: not freed)
+    const std::string path = std::string(base ? base : "") + "journal_paper.png";
+    std::vector<unsigned char> png, rgba;
+    size_t size = 0;
+    if (void* data = SDL_LoadFile(path.c_str(), &size)) {
+        png.assign(static_cast<unsigned char*>(data), static_cast<unsigned char*>(data) + size);
+        SDL_free(data);
+    }
+    int width = 0, height = 0;
+    if (png.empty() || !DecodePng(png, rgba, width, height, MaxSize, MaxSize)) {
+        std::printf("Overlay: journal paper %s %s, drawn instead\n", path.c_str(),
+                    png.empty() ? "not found" : "is not a PNG this reader takes (8-bit RGB or RGBA, not interlaced)");
+        return;
+    }
+    ImTextureData* texture = IM_NEW(ImTextureData)(); // kept for the session
+    texture->Create(ImTextureFormat_RGBA32, width, height);
+    texture->UseColors = true;
+    for (int y = 0; y < height; ++y) {
+        std::memcpy(texture->GetPixelsAt(0, y), &rgba[size_t(y) * width * 4], size_t(width) * 4);
+    }
+    ImGui::RegisterUserTexture(texture);
+    BbMenuStyle::SetPaper(texture->GetTexRef(), float(width) / float(height));
+    std::printf("Overlay: journal paper %s loaded (%d x %d)\n", path.c_str(), width, height);
+}
+
+/// Before the ImGui frame (the atlas takes no new font inside one): the menu style's palette, its font and paper.
 static void TakeMenuStyle() {
     BbMenuStyle::Select(BbSettings::Get().menu_style.load(std::memory_order_relaxed));
+    if (menu_open && BbMenuStyle::Current() == BbMenuStyle::Journal) {
+        TakeJournalPaper();
+    }
     if (menu_open && BbMenuStyle::PageList() && !game_font_tried) {
         game_font_tried = true;
         ImFontAtlas* atlas = ImGui::GetIO().Fonts;

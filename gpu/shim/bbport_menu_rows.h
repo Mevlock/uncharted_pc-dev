@@ -23,7 +23,7 @@ namespace BbMenuStyle {
 ///   Classic    the first look: a rounded leather-brown window, the pages as tabs along the top, boxed rows.
 ///   Uncharted  as the games' own menus: a dark sheet, the pages as a list on the left with a soft light bar on the
 ///              chosen one, plain rows with the same bar, the game's own font (bbport_gamefont.h).
-///   Journal    Drake's journal: a sheet of paper (drawn, not a picture), ink for the text, ruled rows.
+///   Journal    Drake's journal: a sheet of aged paper (the port's picture, else drawn), ink for the text, ruled rows.
 enum Style : int { Classic = 0, Uncharted = 1, Journal = 2, StyleCount };
 
 // The palette of the style in use, set by Select once per frame (the overlay's thread): what is selected
@@ -63,9 +63,12 @@ ImFont* BodyFont();
 void Push(float scale);
 void Pop();
 
-/// The menu window's ground, right after its Begin: the sheet's edge lines (Uncharted), the paper with its grain,
-/// stains and darker edges (Journal); nothing for Classic.
+/// The menu window's ground, right after its Begin: the sheet's edge lines (Uncharted), the paper (Journal: the
+/// picture given by SetPaper, else a drawn parchment, with a fine grain on top); nothing for Classic.
 void Ground(float scale);
+/// The Journal style's paper as a picture (the overlay reads the port's journal_paper.png): its texture and its
+/// width over its height. Ground lays it over the sheet so that it covers it, its shape kept (what overflows is cut).
+void SetPaper(ImTextureRef texture, float aspect);
 /// One page of the page list (PageList), as wide as the room: its name with the style's mark on the chosen one.
 /// True when clicked. Not a stop of the controller's cursor (the pages change with L1 / R1 and Q / E).
 bool Page(const char* id, const char* label, bool selected, float scale);

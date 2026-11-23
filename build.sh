@@ -69,6 +69,8 @@ MINGW*|MSYS*)
         echo 'Build failed (full log: out/gpu-build.log)' >&2; exit 1
     fi
     cp out/gpu/bb-probe.exe out/gpu/bb-gpu-capabilities.exe out/gpu/bb-play.exe out/
+    # (the in-game menu's Journal paper: bb-probe reads it from its own folder)
+    cp gpu/shim/assets/journal_paper.png out/
     if [[ $pgo == use ]]; then
         # How far the code has moved from the profile: clang's per-file counts of functions
         # changed since it was recorded (out of date) or added (no data). Only the files
@@ -159,6 +161,7 @@ fi
 # The ISA emulator runs inside guest code and must not touch XMM/YMM registers.
 "$CC" -std=c11 -O2 -g -Wall -Wextra -Werror -mgeneral-regs-only -Isrc -c src/isa_emulate.c -o out/isa_emulate.o
 "$CC" -std=c11 -O2 -g -Wall -Wextra -Werror -pthread -no-pie "${includes[@]}" -I. -Isrc src/probe.c "${runtime[@]}" src/vulkan_smoke.c src/cpu_check.c src/isa_rewrite.c out/isa_emulate.o out/libatrac9.a -lm "${gpu[@]}" "${libraries[@]}" -o out/bb-probe
+cp gpu/shim/assets/journal_paper.png out/ # (the in-game menu's Journal paper, read from bb-probe's folder)
 echo "Built $PWD/out/bb-probe"
 # GPU check for run.sh (live_resolution=auto): links only the Vulkan loader.
 "$CC" -std=c11 -O2 -Wall -Wextra -Werror tools/gpu_capabilities.c "${libraries[@]}" -o out/bb-gpu-capabilities

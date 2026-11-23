@@ -48,6 +48,10 @@ uses the NVIDIA SDK, compiled with MSVC 2022) and copies it with `nvngx_dlss.dll
 time (`vk_dlss.cpp`), adds the Vulkan extensions NGX asks for, and DLSS gets the same inputs as
 FSR 3 (scene color, depth, render-pixel motion vectors, jitter). `BB_DLSS=0` turns it off.
 
+The in-game menu's Journal paper: `gpu/shim/assets/journal_paper.png` (made by `tools/make_journal_paper.py` from a
+photo under the Pexels licence, `licenses/journal-paper-LICENSE.txt`) is copied next to `bb-probe.exe` by `build.sh`
+and `package.sh`; the game reads it from its own folder and draws a parchment itself when it is missing.
+
 XeSS (optional, any GPU): `bash packaging/windows/fetch_xess.sh` downloads Intel's `libxess.dll` and its
 license into `out/` (next to `out/bb-probe.exe`); `package.sh` ships them when present. The renderer
 loads the DLL at run time (`vk_xess.cpp`, no MSVC needed) with the same inputs as DLSS. The PC needs the

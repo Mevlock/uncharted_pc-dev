@@ -57,6 +57,9 @@ ldd "$dest/bin/bb-probe.exe" "$dest/bin/bb-gpu-capabilities.exe" |
     awk '/\/clang64\/bin\// {print $3}' | sort -u | while read -r dll; do
         cp -u "$dll" "$dest/bin/"
     done
+# The paper of the in-game menu's Journal style, read by bb-probe from its own folder (the overlay's
+# TakeJournalPaper; its licence: packaging/windows/licenses/journal-paper-LICENSE.txt, shipped below).
+cp gpu/shim/assets/journal_paper.png "$dest/bin/"
 # Only what run.py runs to prepare a game (Bloodborne's patch and mod tools stay out).
 cp scripts/prepare.py scripts/link_modules.py scripts/link_libc.py scripts/content_profile.py scripts/trophies.py scripts/isa_rewrite.py "$dest/scripts/"
 cp run.py LICENSE "$dest/"
