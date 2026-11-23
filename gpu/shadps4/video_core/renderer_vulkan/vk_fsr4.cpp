@@ -276,7 +276,7 @@ struct Fsr4Upscaler::Impl {
     }
 
     bool Record(const Frame& f) {
-        if (BbSettings::Get().upscaler == BbSettings::UpscalerFsr411) {
+        if (f.fsr411) {
             return Record411(f);
         }
         if (fatal) {
