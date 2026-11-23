@@ -295,6 +295,10 @@ def _options():
         o('menu_size', SLIDER, '100', LIVE, 'display', 'Menu', 'Menu size',
           'The size of this menu and of the performance display, in percent of their normal size (which follows '
           'the height of the picture).', slider=(70.0, 160.0, 5.0, '%.0f%%')),
+        # The games' own menu sounds, read from the player's sound banks (gpu/shim/bbport_menusound.h).
+        o('menu_sounds', SLIDER, '70', LIVE, 'display', 'Menu', 'Menu sounds',
+          "The games' own menu sounds in this menu, read from your game files: how loud they are; 0% turns them "
+          'off.', slider=(0.0, 100.0, 10.0, '%.0f%%')),
         # ---- Graphics --------------------------------------------------------------------------------------
         o('render_resolution', CHOICE, '1080', RESTART, 'graphics', 'Resolution', 'Render resolution',
           'The size the game draws its picture at. Native draws at your window size (or your '

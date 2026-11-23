@@ -36,6 +36,7 @@
 #include <cstdio>
 #include <string>
 
+#include "bbport_menusound.h"
 #include "imgui_internal.h" // SetKeyOwner, SetFocusID, NavCursorVisible
 
 namespace BbMenuStyle {
@@ -162,12 +163,47 @@ void Ground(float scale) {
     list->AddRectFilledMultiColor(ImVec2(max.x - band, min.y), max, none, edge, edge, none);
     list->AddRectFilledMultiColor(min, ImVec2(max.x, min.y + band), edge, edge, none, none);
     list->AddRectFilledMultiColor(ImVec2(min.x, max.y - band), max, none, none, edge, edge);
+    // The stains, as on aged parchment: each a soft brown that is strongest near its uneven rim and fades into the
+    // paper both ways (inwards to a faint tint, outwards to nothing); no flat disc, no hard edge.
     uint32_t n = 1;
     for (int stain = 0; stain < 5; ++stain) {
         const ImVec2 centre(min.x + size.x * Grain(n++), min.y + size.y * Grain(n++));
         const float radius = (50.0f + 110.0f * Grain(n++)) * scale;
-        for (int ring = 0; ring < 4; ++ring) { // (soft: four rings on top of each other)
-            list->AddCircleFilled(centre, radius * (1.0f - 0.2f * float(ring)), IM_COL32(120, 84, 40, 7), 32);
+        const float wobble_a = 6.2832f * Grain(n++), wobble_b = 6.2832f * Grain(n++);
+        const int strength = 16 + int(14.0f * Grain(n++));
+        constexpr int Segments = 48;
+        // rings from the centre outwards: where each lies (of the radius) and how strong the brown is there
+        static constexpr float At[] = {0.0f, 0.62f, 0.86f, 0.94f, 1.0f};
+        static constexpr float Strength[] = {0.22f, 0.30f, 0.85f, 1.0f, 0.0f};
+        ImVec2 ring[std::size(At)][Segments];
+        for (int s = 0; s < Segments; ++s) {
+            const float angle = 6.2832f * float(s) / float(Segments);
+            // (an outline that is not a circle: two slow waves around it)
+            const float r = radius * (1.0f + 0.07f * std::sin(angle * 3.0f + wobble_a) +
+                                      0.04f * std::sin(angle * 7.0f + wobble_b));
+            for (size_t k = 0; k < std::size(At); ++k) {
+                ring[k][s] = ImVec2(centre.x + std::cos(angle) * r * At[k], centre.y + std::sin(angle) * r * At[k]);
+            }
+        }
+        const ImVec2 uv = list->_Data->TexUvWhitePixel;
+        for (size_t k = 0; k + 1 < std::size(At); ++k) {
+            const ImU32 inner = IM_COL32(112, 76, 36, int(float(strength) * Strength[k]));
+            const ImU32 outer = IM_COL32(112, 76, 36, int(float(strength) * Strength[k + 1]));
+            list->PrimReserve(Segments * 6, Segments * 4);
+            for (int s = 0; s < Segments; ++s) {
+                const int next = (s + 1) % Segments;
+                const ImDrawIdx base = ImDrawIdx(list->_VtxCurrentIdx);
+                list->PrimWriteIdx(base);
+                list->PrimWriteIdx(ImDrawIdx(base + 1));
+                list->PrimWriteIdx(ImDrawIdx(base + 2));
+                list->PrimWriteIdx(base);
+                list->PrimWriteIdx(ImDrawIdx(base + 2));
+                list->PrimWriteIdx(ImDrawIdx(base + 3));
+                list->PrimWriteVtx(ring[k][s], uv, inner);
+                list->PrimWriteVtx(ring[k + 1][s], uv, outer);
+                list->PrimWriteVtx(ring[k + 1][next], uv, outer);
+                list->PrimWriteVtx(ring[k][next], uv, inner);
+            }
         }
     }
     for (int fibre = 0; fibre < 260; ++fibre) {
@@ -539,6 +575,9 @@ int Row(const char* id, const char* label, const char* desc, const View& v, cons
                     note, nullptr, 0.0f, &note_clip);
     }
     ImGui::PopID();
+    if (!off && (step == 1 || step == -1)) {
+        BbMenuSound::Play(BbMenuSound::Change); // (an activation's sound is the menu's own: every item's)
+    }
     return off ? 0 : step;
 }
 
