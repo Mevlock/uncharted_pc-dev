@@ -53,6 +53,7 @@ struct View {
     const char* note = nullptr; ///< under the value, in the warning colour (the row is then two lines high)
     bool restart = false;     ///< a small round arrow after the label: a change applies after a restart
     bool pending = false;     ///< ... and one waits: the arrow and the left note in the warning colour
+    bool marked = false;      ///< an accent bar at the row's left edge and a bright label (where the player is now)
 };
 
 /// The rows pane of a page; `bottom`: the height kept free under the panes (the menu's bottom row).
@@ -61,6 +62,9 @@ void Begin(const char* id, float scale, float bottom);
 void End();
 /// The next page's first row takes the cursor (opening the menu, switching tabs).
 void FocusFirst();
+/// The next row drawn takes the cursor and is scrolled into view (a list that follows the player: the current
+/// checkpoint). A FocusFirst of the same frame is dropped.
+void FocusNext();
 /// A group heading in the accent colour; a wrapped paragraph (warn: the warning colour).
 void Group(const char* title);
 void Text(const char* text, bool warn = false);
@@ -71,5 +75,10 @@ int Row(const char* id, const char* label, const char* desc, const View& view, c
         const char* disabled_note);
 /// The last row's left / right has been held a while (sliders go faster).
 bool Held();
+/// A row with two value boxes at the right (a binding's first and second key; "" or null: an empty box). Left and
+/// right choose a box (the choice is kept from row to row). Returns 2 when a box is to be set (Cross, Enter, a click
+/// on it), 3 when it is to be emptied (Square, Delete, Backspace, a click on its small x), else 0; `*slot` is the
+/// box. waiting: the box that waits for its new value (drawn lit, the row then takes no other change), -1 none.
+int SlotRow(const char* id, const char* label, const char* desc, const char* const slots[2], int waiting, int* slot);
 
 } // namespace BbRows

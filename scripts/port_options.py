@@ -30,9 +30,11 @@ TOGGLE, CHOICE, SLIDER, TEXT = 'toggle', 'choice', 'slider', 'text'
 LIVE, RESTART = True, False
 GAMES = (('u1', "Drake's Fortune"), ('u2', 'Among Thieves'), ('u3', "Drake's Deception"))
 ALL_GAMES = ('u1', 'u2', 'u3')
-# The in-game menu's pages, in order (the Controls, Checkpoints and Saves pages are the overlay's own).
+# The in-game menu's pages, in order (the Checkpoints and Saves pages are the overlay's own). Controls: the overlay's
+# own page too (the bindings and the mouse and controller settings, input.ini), which shows this table's rows of the
+# page in its Controller and Button pictures sections.
 PAGES = (('display', 'Display'), ('graphics', 'Graphics'), ('antialiasing', 'Anti-aliasing'), ('hdr', 'HDR'),
-         ('game', 'Game'), ('cheats', 'Cheats'), ('advanced', 'Advanced'))
+         ('game', 'Game'), ('controls', 'Controls'), ('cheats', 'Cheats'), ('advanced', 'Advanced'))
 
 
 class Option:
@@ -414,16 +416,16 @@ def _options():
           'normally need the game finished first can be turned on right away. Nothing is written to the '
           'save: turned off, the menus show your own progress again. Treasures, medals and trophies are '
           'not touched. By BilalReloaded.', env='BB_UNLOCK_REWARDS'),
-        # ---- Game: button pictures (the Controls page itself is the overlay's own: input.ini) ---------------
-        o('button_prompts', CHOICE, 'auto', LIVE, 'game', 'Button pictures', 'Show in the game',
+        # ---- Controls: the table's rows on the overlay's Controls page (the rest of it: input.ini) -----------
+        o('button_prompts', CHOICE, 'auto', LIVE, 'controls', 'Button pictures', 'Show in the game',
           'The pictures of buttons in menus and hints. Automatic shows your keys while you use '
           'the keyboard or mouse, Xbox buttons after an Xbox (or other) controller, and the '
           'PlayStation buttons after a PlayStation controller.', values=BUTTON_PROMPTS, env='BB_BUTTON_PROMPTS'),
-        o('xbox_style', CHOICE, 'antik', RESTART, 'game', 'Button pictures', 'Xbox button style',
+        o('xbox_style', CHOICE, 'antik', RESTART, 'controls', 'Button pictures', 'Xbox button style',
           "How the Xbox buttons look: antikmewzik's hand-drawn pictures with coloured halos, or "
           "BilalReloaded's dark buttons with coloured letters and a softer glow. Takes effect at the next start.",
           values=XBOX_STYLES, env='BB_XBOX_STYLE'),
-        o('pad_background', TOGGLE, '0', LIVE, 'game', 'Controller',
+        o('pad_background', TOGGLE, '0', LIVE, 'controls', 'Controller',
           'Keep the controller working in the background',
           'The game takes the controller also while another window is in front (the game on one '
           'screen, other programs on the other). The keyboard and mouse only work while the game '
