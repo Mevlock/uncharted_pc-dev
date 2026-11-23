@@ -475,7 +475,6 @@ int Row(const char* id, const char* label, const char* desc, const View& v, cons
         if (Current() == Journal) {
             dl->AddLine(ImVec2(p.x, p.y + h - 0.5f), ImVec2(p.x + w, p.y + h - 0.5f), U32(Sand, 0.28f), 1.0f);
         }
-        }
     }
     if (v.marked) {
         dl->AddRectFilled(ImVec2(p.x + 3.0f * g_scale, p.y + h * 0.2f), ImVec2(p.x + 7.0f * g_scale, p.y + h * 0.8f),

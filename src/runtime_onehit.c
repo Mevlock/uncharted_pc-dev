@@ -5,11 +5,12 @@
  * game itself reads it (slot -> object, valid while object+0x44 == the id); its +0x30 is its type id, +0x150 its
  * faction (the friend/enemy table's row).
  * The player's type id is 0xa5a63e9b (faction 1; measured 2026-11-11: its bullets did 13-54, an ally, type
- * 3c5648dd faction 7, always 9, enemies fd2c9c09 faction 2). With the cheat on (BB_CHEATS holds "onehit", run.py: this
- * game's cheats) an attack of the player's does 100000 damage: the NPC dies at once; allies' and enemies' attacks
+ * 3c5648dd faction 7, always 9, enemies fd2c9c09 faction 2). With the cheat on (runtime_cheat_onehit: "onehit" of
+ * this game's cheats, runtime_cheats.c) an attack of the player's does 100000 damage: the NPC dies at once; allies' and enemies' attacks
  * stay as they are (an ally shot by an enemy is not a one-hit kill).
  * BB_ONEHIT_LOG=1: each attack is printed (kind, damage, attacker type and faction, the NPC's faction). */
 #include "runtime.h"
+#include "runtime_cheats.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,17 +20,8 @@
 #define U2_PLAYER_TYPE 0xa5a63e9bu
 #define ONE_HIT_DAMAGE 100000
 
-static int onehit_on(void) {
-    static int on=-1;
-    if (on<0) {
-        const char *e=getenv("BB_CHEATS");
-        char list[512];
-        snprintf(list,sizeof(list),",%s,",e ? e : "");
-        on=strstr(list,",onehit,")!=NULL;
-        if (on) printf("Cheats: One Hit Kills on (the player's attacks on NPCs)\n");
-    }
-    return on;
-}
+/* The cheat's switch (runtime_cheats.c: on at start or from the in-game menu, taken over at a frame start). */
+static int onehit_on(void) { return __atomic_load_n(&runtime_cheat_onehit,__ATOMIC_RELAXED); }
 
 static int onehit_log(void) {
     static int on=-1;

@@ -215,6 +215,7 @@ PREPARATION_SPEED = [('all', 'All CPU cores (fastest)'), ('half', 'Half the core
 CHEATS = (('infinite_health', 'health', 'Infinite Health'), ('infinite_ammo', 'ammo', 'Infinite Ammo'),
           ('noreload', 'noreload', 'No Reload'), ('onehit', 'onehit', 'One-Hit Kills'),
           ('grenades', 'grenades', 'Infinite Grenades'))
+CHEAT_HINT = 'Each cheat only affects its own game. In the game it switches at once, while you play.'
 CHARACTER_MOTION_HINT = ('With DLSS or FSR: more accurate motion for characters, so moving characters smear less. '
                          'A small CPU cost; applies at the next start.')
 
@@ -415,7 +416,7 @@ def _options():
           'Every chapter in Chapter Select and the Brutal difficulty from the start, in all three '
           'games. Saves and progress are not changed; turned off, the menus show your own progress. '
           'By BilalReloaded.', env='BB_UNLOCK_CHAPTERS'),
-        o('unlock_rewards', TOGGLE, '0', RESTART, 'game', 'Unlocks', 'Unlock all rewards',
+        o('unlock_rewards', TOGGLE, '0', LIVE, 'game', 'Unlocks', 'Unlock all rewards',
           'Every reward in Bonuses (skins, weapons, render modes, art galleries, gameplay tweaks such as '
           'Slow Motion or Mirror World) and every story cutscene, in all three games; rewards that '
           'normally need the game finished first can be turned on right away. Nothing is written to the '
@@ -437,18 +438,19 @@ def _options():
           'window is in front.', env='BB_PAD_BACKGROUND'),
     ]
     # ---- Cheats: each game's own (the in-game menu shows the running game's) ------------------------------
+    # Live: the running game switches them at its next frame (src/runtime_cheats.c; a cheat it cannot switch in this
+    # session waits for a restart like a restart option). Developer mode is set when the game starts.
     for game, title in GAMES:
         for name, _env, label in CHEATS:
-            rows.append(o(f'{game}_{name}', TOGGLE, '0', RESTART, 'cheats', title, label,
-                          'Each cheat only affects its own game; changes apply when the game starts.',
+            rows.append(o(f'{game}_{name}', TOGGLE, '0', LIVE, 'cheats', title, label, CHEAT_HINT,
                           env='BB_CHEATS', games=(game,)))
         rows.append(o(f'{game}_devmode', TOGGLE, '0', RESTART, 'cheats', title,
                       "Developer mode: Naughty Dog's debug text; F11 Dev Menu, F8 Quick Menu",
-                      'Each cheat only affects its own game; changes apply when the game starts.',
+                      'Developer mode only affects its own game; it is set when the game starts.',
                       env=('BB_CHEATS', 'BB_DEV_MENU'), games=(game,)))
-        rows.append(o(f'{game}_devmode_text', TOGGLE, '1', RESTART, 'cheats', title,
+        rows.append(o(f'{game}_devmode_text', TOGGLE, '1', LIVE, 'cheats', title,
                       'Show the debug text (FPS, timings, memory) in developer mode; F7 in play',
-                      'Each cheat only affects its own game; changes apply when the game starts.',
+                      'The text of developer mode, shown or hidden while you play.',
                       env='BB_CHEATS', games=(game,)))
     rows += [
         # ---- Advanced --------------------------------------------------------------------------------------

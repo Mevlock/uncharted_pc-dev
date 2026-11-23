@@ -14,6 +14,8 @@
 #include "bbport_settings.h"
 
 extern "C" void runtime_restart(void); // bb-probe (probe.c)
+extern "C" int runtime_cheat_set(const char* name, int on); // bb-probe (src/runtime_cheats.h)
+extern "C" int runtime_uncharted_game;                      // 1, 2, 3; 0 before the game is known
 
 namespace {
 #include "bbport_options_table.inc"
@@ -93,6 +95,24 @@ bool ApplyLive(const Option& option, const std::string& value) {
         // In use from the next frame, or (the game was patched at start for the other order, bbport_upscaler_order.h)
         // kept for the next start: the row then waits for a restart like a restart option.
         return to >= 0 && BbSettings::SelectUpscaler(to);
+    }
+    // The cheats (src/runtime_cheats.c): switched at the game's next frame start; 0: not in this session (the row
+    // then waits for a restart). Another game's cheat is only kept: it is that game's start that reads it.
+    static constexpr struct {
+        const char* suffix;
+        const char* cheat;
+    } cheats[] = {{"_infinite_health", "health"}, {"_infinite_ammo", "ammo"}, {"_noreload", "noreload"},
+                  {"_onehit", "onehit"},          {"_grenades", "grenades"},  {"_devmode_text", "devmode_text"}};
+    const std::string_view key{option.key};
+    if (key == "unlock_rewards") {
+        return runtime_cheat_set("unlock_rewards", value == "1") != 0;
+    }
+    if (key.size() > 3 && key[0] == 'u' && key[2] == '_' && key[1] >= '1' && key[1] <= '3') {
+        for (const auto& cheat : cheats) {
+            if (key.substr(2) == cheat.suffix) {
+                return key[1] - '0' != runtime_uncharted_game || runtime_cheat_set(cheat.cheat, value == "1") != 0;
+            }
+        }
     }
     return BbSettings::Apply(option.key, value);
 }
