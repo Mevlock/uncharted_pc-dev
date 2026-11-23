@@ -263,34 +263,50 @@ TRANSLATIONS = {
                                    "Contatore FPS nell'angolo", '画面隅に FPS カウンター'),
     'Frame time graph': L('Gráfico de tiempos de cuadro', 'Gráfico de tempo de quadro', 'Graphique des temps d’image',
                           'Frametime-Diagramm', 'Grafico dei tempi dei fotogrammi', 'フレームタイムのグラフ'),
-    "Top line, the game's own frames: FPS and frame time, 1%L the average of the slowest 1% (stutter), MAX the "
-    "slowest frame (last 5 seconds). Below: the anti-aliasing, the render size (Q, B, P: Quality, Balanced, "
-    "Performance) and with frame generation FG, the frames on screen. The graph: the game's frame times, a spike is "
-    "a hitch.": L(
-        'Línea superior, los cuadros del propio juego: FPS y tiempo de cuadro, 1%L la media del 1% más lento '
-        '(tirones), MAX el cuadro más lento (últimos 5 segundos). Debajo: el suavizado de bordes, el tamaño de '
-        'renderizado (Q, B, P: Calidad, Equilibrado, Rendimiento) y, con generación de cuadros, FG y los cuadros en '
-        'pantalla. El gráfico: los tiempos de cuadro del juego; un pico es un tirón.',
-        'Linha de cima, os quadros do próprio jogo: FPS e tempo de quadro, 1%L a média do 1% mais lento (engasgos), '
-        'MAX o quadro mais lento (últimos 5 segundos). Abaixo: o antisserrilhamento, o tamanho de renderização (Q, B, '
-        'P: Qualidade, Equilibrado, Desempenho) e, com geração de quadros, FG e os quadros na tela. O gráfico: os '
-        'tempos de quadro do jogo; um pico é um engasgo.',
-        'Ligne du haut, les images du jeu lui-même : FPS et temps d’image, 1%L la moyenne du 1% le plus lent '
-        '(saccades), MAX l’image la plus lente (5 dernières secondes). En dessous : l’anticrénelage, la taille de rendu '
-        '(Q, B, P : Qualité, Équilibré, Performance) et, avec la génération d’images, FG et les images à l’écran. Le '
-        'graphique : les temps d’image du jeu ; un pic est une saccade.',
-        'Obere Zeile, die Frames des Spiels selbst: FPS und Frametime, 1%L der Durchschnitt der langsamsten 1% '
-        '(Ruckler), MAX der langsamste Frame (letzte 5 Sekunden). Darunter: die Kantenglättung, die Rendergröße (Q, B, '
-        'P: Qualität, Ausgewogen, Leistung) und mit Frame-Generierung FG und die Frames auf dem Bildschirm. Das '
-        'Diagramm: die Frametimes des Spiels, eine Spitze ist ein Ruckler.',
-        "Riga in alto, i fotogrammi del gioco stesso: FPS e tempo per fotogramma, 1%L la media dell'1% più lento "
-        "(scatti), MAX il fotogramma più lento (ultimi 5 secondi). Sotto: l'antialiasing, la dimensione di rendering "
-        "(Q, B, P: Qualità, Bilanciata, Prestazioni) e, con la generazione fotogrammi, FG e i fotogrammi a schermo. "
-        "Il grafico: i tempi dei fotogrammi del gioco; un picco è uno scatto.",
-        '上の行はゲーム本来のフレーム: FPS とフレームタイム、1%L は最も遅い 1% の平均(カクつき)、MAX は最も遅い'
-        'フレーム(直近 5 秒)。その下: アンチエイリアス、レンダリングサイズ(Q、B、P: クオリティ、バランス、'
-        'パフォーマンス)、フレーム生成時は FG と画面上のフレーム数。グラフ: ゲームのフレームタイムで、'
-        '突き出た山はカクつきです。'),
+    'Full performance panel': L('Panel de rendimiento completo', 'Painel de desempenho completo',
+                                'Panneau de performances complet', 'Volle Leistungsanzeige',
+                                'Pannello prestazioni completo', 'パフォーマンスのフル表示'),
+    'Corner': L('Esquina', 'Canto', 'Coin', 'Ecke', 'Angolo', '表示位置'),
+    'Top left': L('Arriba a la izquierda', 'Em cima à esquerda', 'En haut à gauche', 'Oben links',
+                  'In alto a sinistra', '左上'),
+    'Top right': L('Arriba a la derecha', 'Em cima à direita', 'En haut à droite', 'Oben rechts',
+                   'In alto a destra', '右上'),
+    'Bottom left': L('Abajo a la izquierda', 'Embaixo à esquerda', 'En bas à gauche', 'Unten links',
+                     'In basso a sinistra', '左下'),
+    'Bottom right': L('Abajo a la derecha', 'Embaixo à direita', 'En bas à droite', 'Unten rechts',
+                      'In basso a destra', '右下'),
+    "The counter: the game's own frames (FPS and frame time); below, the anti-aliasing, the render size (Q, B, P: "
+    "Quality, Balanced, Performance) and with frame generation FG, the frames on screen. The full panel adds the 1% "
+    "and 0.1% lows, a graph of the game's frame times (a spike is a hitch), the processor, memory and graphics card, "
+    "and the engine's own timings.": L(
+        'El contador: los cuadros del propio juego (FPS y tiempo de cuadro); debajo, el suavizado de bordes, el '
+        'tamaño de renderizado (Q, B, P: Calidad, Equilibrado, Rendimiento) y, con generación de cuadros, FG y los '
+        'cuadros en pantalla. El panel completo añade los mínimos del 1% y del 0,1%, un gráfico de los tiempos de '
+        'cuadro del juego (un pico es un tirón), el procesador, la memoria y la tarjeta gráfica, y los tiempos '
+        'propios del motor.',
+        'O contador: os quadros do próprio jogo (FPS e tempo de quadro); abaixo, o antisserrilhamento, o tamanho de '
+        'renderização (Q, B, P: Qualidade, Equilibrado, Desempenho) e, com geração de quadros, FG e os quadros na '
+        'tela. O painel completo acrescenta os mínimos de 1% e de 0,1%, um gráfico dos tempos de quadro do jogo (um '
+        'pico é um engasgo), o processador, a memória e a placa de vídeo, e os tempos próprios do motor.',
+        'Le compteur : les images du jeu lui-même (FPS et temps d’image) ; en dessous, l’anticrénelage, la taille de '
+        'rendu (Q, B, P : Qualité, Équilibré, Performance) et, avec la génération d’images, FG et les images à '
+        'l’écran. Le panneau complet ajoute les minimums à 1% et à 0,1%, un graphique des temps d’image du jeu (un '
+        'pic est une saccade), le processeur, la mémoire et la carte graphique, ainsi que les mesures propres au '
+        'moteur.',
+        'Der Zähler: die Frames des Spiels selbst (FPS und Frametime); darunter die Kantenglättung, die Rendergröße '
+        '(Q, B, P: Qualität, Ausgewogen, Leistung) und mit Frame-Generierung FG und die Frames auf dem Bildschirm. '
+        'Die volle Anzeige ergänzt die Tiefstwerte (1% und 0,1%), ein Diagramm der Frametimes des Spiels (eine '
+        'Spitze ist ein Ruckler), Prozessor, Arbeitsspeicher und Grafikkarte sowie die eigenen Zeitmessungen der '
+        'Engine.',
+        "Il contatore: i fotogrammi del gioco stesso (FPS e tempo per fotogramma); sotto, l'antialiasing, la "
+        "dimensione di rendering (Q, B, P: Qualità, Bilanciata, Prestazioni) e, con la generazione fotogrammi, FG e i "
+        "fotogrammi a schermo. Il pannello completo aggiunge i minimi dell'1% e dello 0,1%, un grafico dei tempi dei "
+        "fotogrammi del gioco (un picco è uno scatto), il processore, la memoria e la scheda grafica, e i tempi "
+        "propri del motore.",
+        'カウンター: ゲーム本来のフレーム(FPS とフレームタイム)。その下: アンチエイリアス、レンダリングサイズ'
+        '(Q、B、P: クオリティ、バランス、パフォーマンス)、フレーム生成時は FG と画面上のフレーム数。'
+        'フル表示では 1% と 0.1% の最も遅いフレーム、ゲームのフレームタイムのグラフ(突き出た山はカクつきです)、'
+        'CPU、メモリ、GPU、エンジンの時間も表示します。'),
     'Developer options': L('Opciones de desarrollador', 'Opções de desenvolvedor', 'Options de développement',
                            'Entwickleroptionen', 'Opzioni sviluppatore', '開発者向けオプション'),
     'Sub-pixel jitter': L('Jitter de subpíxel', 'Jitter de subpixel', 'Jitter sous-pixel', 'Subpixel-Jitter',

@@ -20,6 +20,9 @@ enum Preset : int { NativeAA = 0, Quality, Balanced, Performance, UltraPerforman
 /// Frame generation (vk_frame_generation.h): frames generated between two of the game's.
 enum FrameGen : int { FrameGenOff = 0, FrameGenFsr3 = 1, FrameGenDlss = 2, FrameGenCount };
 enum DebugView : int { DebugNone = 0, DebugReactive = 1, DebugMotion = 2, DebugViewCount };
+/// The performance display (bbport_perfhud.h): its mode (off, the compact FPS counter, the full panel) and corner.
+enum PerfDisplay : int { PerfOff = 0, PerfFps = 1, PerfFull = 2, PerfDisplayCount };
+enum PerfCorner : int { PerfTopLeft = 0, PerfTopRight = 1, PerfBottomLeft = 2, PerfBottomRight = 3, PerfCornerCount };
 
 /// Game effects switched by the community patches at start (patches.py EFFECTS): ini key,
 /// menu label, default (the game's own behaviour).
@@ -76,6 +79,10 @@ struct Values {
     std::atomic<bool> show_fps{false};
     /// The FPS counter also draws the game's frame times of the last few seconds.
     std::atomic<bool> show_fps_graph{false};
+    /// The corner the performance display sits in (the menu's Corner): 0 top left, 1 top right, 2 bottom left,
+    /// 3 bottom right. The display itself is `perf_display` in bbport.ini: off, fps (show_fps) or full (show_fps and
+    /// show_fps_graph); the two older keys are still written, in step with it.
+    std::atomic<int> perf_corner{1};
     // FSR 4 checks (menu): the provider's auto exposure, the jitter sign it is given.
     std::atomic<bool> fsr4_auto_exposure{true};
     std::atomic<bool> fsr4_invert_jitter{false};
@@ -154,6 +161,15 @@ struct Values {
 };
 
 Values& Get();
+
+/// The performance display's mode (bbport.ini perf_display: off, fps, full), kept as the two older switches:
+/// show_fps (the launcher's check box) and show_fps_graph, which with it means the full panel.
+inline int PerfDisplayMode() {
+    const Values& v = Get();
+    return !v.show_fps.load(std::memory_order_relaxed)        ? PerfOff
+           : v.show_fps_graph.load(std::memory_order_relaxed) ? PerfFull
+                                                              : PerfFps;
+}
 
 /// Reads the file, then the environment overrides. Called once at start.
 void Load();

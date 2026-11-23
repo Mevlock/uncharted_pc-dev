@@ -102,6 +102,16 @@ void Set(Values& v, const std::string& key, const std::string& value) {
         v.reactive_max = Clamp(f, 0.0f, 1.0f);
     } else if (key == "debug_view") {
         v.debug_view = std::clamp(i, 0, DebugViewCount - 1);
+    } else if (key == "perf_display") {
+        v.show_fps = value == "fps" || value == "full";
+        v.show_fps_graph = value == "full";
+    } else if (key == "perf_corner") {
+        static constexpr const char* corners[] = {"top_left", "top_right", "bottom_left", "bottom_right"};
+        for (int c = 0; c < 4; ++c) {
+            if (value == corners[c]) {
+                v.perf_corner = c;
+            }
+        }
     } else if (key == "show_fps") {
         v.show_fps = i != 0;
     } else if (key == "show_fps_graph") {
@@ -227,6 +237,8 @@ void Load() {
         {"BB_HDR_SCENE_MODE", "hdr_scene_mode"},  {"BB_HDR_KNEE", "hdr_knee"},
         {"BB_HDR_SPLIT", "hdr_split"},
         {"BB_HDR_STRENGTH", "hdr_strength"},      {"BB_HDR_HUD_VIVID", "hdr_hud_vivid"},
+        // the performance display (test runs): BB_PERF_DISPLAY=off|fps|full, BB_PERF_CORNER=top_left|...|bottom_right
+        {"BB_PERF_DISPLAY", "perf_display"},      {"BB_PERF_CORNER", "perf_corner"},
     };
     for (const auto& [env, key] : env_keys) {
         if (const char* value = std::getenv(env)) {
@@ -337,6 +349,9 @@ void Save() {
     // Read by run.sh at start.
     std::fprintf(file, "live_resolution=%s\n", v.live_resolution < 0 ? "auto"
                                                   : v.live_resolution ? "1" : "0");
+    // The performance display's corner (its mode is show_fps and show_fps_graph above).
+    static constexpr const char* corners[] = {"top_left", "top_right", "bottom_left", "bottom_right"};
+    std::fprintf(file, "perf_corner=%s\n", corners[std::clamp(v.perf_corner.load(), 0, 3)]);
     std::fprintf(file,
                  "hdr_paper_white=%.0f\nhdr_peak_nits=%.0f\nhdr_exposure=%.2f\nhdr_saturation=%.2f\n"
                  "hdr_highlight_saturation=%.2f\nhdr_contrast=%.2f\nhdr_chrominance=%.2f\n"
