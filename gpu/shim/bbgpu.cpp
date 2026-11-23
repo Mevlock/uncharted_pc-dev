@@ -602,6 +602,10 @@ extern "C" int64_t bbgpu_present_lead_ns(void) {
     return Vulkan::LowLatency::PresentLeadNs();
 }
 
+extern "C" void bbgpu_restart_environment(void) {
+    BbSettings::PrepareRestart();
+}
+
 extern "C" void bbgpu_release_presents(void) {
     Vulkan::PresentRelease::ReleaseAllForExit();
 }

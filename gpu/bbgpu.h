@@ -77,6 +77,9 @@ void bbgpu_prepare_exit(void);
  * could stay as an unkillable zombie behind a GPU wait no one signals. Any thread, the fault handler too; ~100 ms
  * at most. */
 void bbgpu_release_presents(void);
+/* Before the game restarts itself (runtime_restart): the environment the new process starts with (the upscaler
+ * chosen in the menu for the next start, BbSettings::PrepareRestart). */
+void bbgpu_restart_environment(void);
 /* Button prompts (button_prompts.cpp), the device used last: 0 keyboard or mouse (pictures of the
  * bound keys), 1 a PlayStation controller (the game's own buttons), 2 an Xbox or other controller
  * (Xbox buttons). */

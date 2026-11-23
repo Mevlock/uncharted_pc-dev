@@ -315,7 +315,7 @@ void Save() {
                  "upscaler=%s\npreset=%d\nsharpen=%d\nsharpness=%.2f\njitter=%d\n"
                  "reactive=%d\nobject_motion=%d\nreactive_scale=%.2f\nreactive_threshold=%.2f\nreactive_max=%.2f\n"
                  "debug_view=%d\nshow_fps=%d\nshow_fps_graph=%d\nfsr4_auto_exposure=%d\nfsr4_invert_jitter=%d\n",
-                 UpscalerName(v.upscaler), v.preset.load(), int(v.sharpen.load()),
+                 UpscalerName(NextStartUpscaler()), v.preset.load(), int(v.sharpen.load()),
                  v.sharpness.load(), int(v.jitter.load()), int(v.reactive.load()),
                  int(v.object_motion.load()),
                  v.reactive_scale.load(), v.reactive_threshold.load(), v.reactive_max.load(),
@@ -455,6 +455,70 @@ const char* PresetName(int preset) {
 const char* UpscalerName(int upscaler) {
     static constexpr const char* names[UpscalerCount] = {"off", "fsr3", "fsr4", "fsr411", "taa", "dlss", "xess"};
     return names[std::clamp(upscaler, 0, UpscalerCount - 1)];
+}
+
+int UpscalerOrderNow() {
+    return Get().upscaler_order.load(std::memory_order_relaxed);
+}
+
+bool UpscalerSwitchLive(int upscaler) {
+    if (upscaler < 0 || upscaler >= UpscalerCount) {
+        return false;
+    }
+    return upscaler == UpscalerOff || (Get().upscaler_live_mask.load(std::memory_order_relaxed) >> upscaler & 1u);
+}
+
+bool SelectUpscaler(int upscaler) {
+    auto& v = Get();
+    if (upscaler < 0 || upscaler >= UpscalerCount) {
+        return false;
+    }
+    if (UpscalerSwitchLive(upscaler)) {
+        const int pending = v.pending_upscaler.exchange(-1);
+        if (pending >= 0) {
+            std::printf("Upscaler: %s chosen, live: the choice of %s for the next start is dropped\n",
+                        UpscalerName(upscaler), UpscalerName(pending));
+        }
+        v.upscaler = upscaler;
+        return true;
+    }
+    if (v.pending_upscaler.exchange(upscaler) != upscaler) {
+        const int order = UpscalerOrderNow();
+        std::printf("Upscaler: %s chosen: applies after a restart (it takes the picture %s; this session was "
+                    "started for %s, which upscales %s: the game's size is patched at start). %s stays in use\n",
+                    UpscalerName(upscaler),
+                    UpscalerOrderName(order == OrderBeforePost ? OrderAfterPost : OrderBeforePost),
+                    UpscalerName(v.startup_upscaler), UpscalerOrderName(order), UpscalerName(v.upscaler));
+        std::fflush(stdout);
+    }
+    return false;
+}
+
+int NextStartUpscaler() {
+    const auto& v = Get();
+    const int pending = v.pending_upscaler.load();
+    return pending >= 0 ? pending : v.upscaler.load();
+}
+
+void PrepareRestart() {
+    const int pending = Get().pending_upscaler.load();
+    if (pending < 0) {
+        return;
+    }
+    // The launcher's BB_UPSCALER overrides the file at start: the new process gets the choice the same way.
+#ifdef _WIN32
+    _putenv_s("BB_UPSCALER", UpscalerName(pending));
+#else
+    setenv("BB_UPSCALER", UpscalerName(pending), 1);
+#endif
+    std::printf("Upscaler: restarting with %s (BB_UPSCALER), chosen in the menu\n", UpscalerName(pending));
+    std::fflush(stdout);
+}
+
+const char* UpscalerOrderName(int order) {
+    return order == OrderBeforePost  ? "before the post-processing"
+           : order == OrderAfterPost ? "after the post-processing (the finished frame)"
+                                     : "in an order not known yet";
 }
 
 const char* FrameGenName(int frame_gen) {

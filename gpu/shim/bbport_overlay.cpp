@@ -1294,15 +1294,33 @@ void Menu() {
                 : i == BbSettings::UpscalerXess   ? s.xess_supported.load() : true;
             ImGui::BeginDisabled(!supported);
             if (ImGui::Selectable(T(upscalers[i]), i == upscaler)) {
-                Store(s.upscaler, i, true);
+                // Live when it keeps its own order in this session, else kept for the next start (the game's size
+                // is patched at start: bbport_upscaler_order.h).
+                BbSettings::SelectUpscaler(i);
+                dirty = true;
             }
             ImGui::EndDisabled();
             if (!supported) {
                 ImGui::SameLine();
                 ImGui::TextDisabled("%s", T("— not supported by this graphics card"));
+            } else if (!BbSettings::UpscalerSwitchLive(i)) {
+                ImGui::SameLine();
+                ImGui::TextDisabled("%s", T("— after restarting the game"));
             }
         }
         ImGui::EndCombo();
+    }
+    if (const int pending = s.pending_upscaler; pending >= 0) {
+        ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), T("%s: applies after restarting the game"),
+                           T(upscalers[pending]));
+        Hint(T("It takes the picture at another point of the frame (before or after the game's effects) than the "
+               "anti-aliasing this session started with; the game is set up for that when it starts."));
+        ImGui::PushID("upscaler-restart");
+        if (ImGui::Button(TI("Apply and restart the game"))) {
+            BbSettings::Save();
+            runtime_restart();
+        }
+        ImGui::PopID();
     }
     if (const char* problem = s.dlss_problem.load(); problem && upscaler == BbSettings::UpscalerDlss) {
         ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), "DLSS: %s", T(problem));

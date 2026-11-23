@@ -157,6 +157,27 @@ TRANSLATIONS = {
         '— no compatible con esta tarjeta gráfica', '— não suportado por esta placa de vídeo',
         '— non pris en charge par cette carte graphique', '— von dieser Grafikkarte nicht unterstützt',
         '— non supportato da questa scheda video', '— このグラフィックカードでは非対応'),
+    '— after restarting the game': L(
+        '— tras reiniciar el juego', '— depois de reiniciar o jogo', '— après le redémarrage du jeu',
+        '— nach einem Neustart des Spiels', '— dopo il riavvio del gioco', '— ゲームの再起動後'),
+    '%s: applies after restarting the game': L(
+        '%s: se aplica tras reiniciar el juego', '%s: vale depois de reiniciar o jogo',
+        '%s : s’applique après le redémarrage du jeu', '%s: gilt nach einem Neustart des Spiels',
+        '%s: vale dopo il riavvio del gioco', '%s: ゲームの再起動後に適用されます'),
+    "It takes the picture at another point of the frame (before or after the game's effects) than the "
+    'anti-aliasing this session started with; the game is set up for that when it starts.': L(
+        'Toma la imagen en otro punto del fotograma (antes o después de los efectos del juego) que el suavizado '
+        'con el que empezó esta sesión; el juego se prepara para ello al iniciarse.',
+        'Usa a imagem em outro ponto do quadro (antes ou depois dos efeitos do jogo) que o antisserrilhamento com '
+        'que esta sessão começou; o jogo é preparado para isso ao iniciar.',
+        'Il prend l’image à un autre moment de la trame (avant ou après les effets du jeu) que l’anticrénelage '
+        'avec lequel cette session a démarré ; le jeu y est préparé à son lancement.',
+        'Sie nimmt das Bild an einer anderen Stelle des Frames (vor oder nach den Effekten des Spiels) als die '
+        'Kantenglättung, mit der diese Sitzung gestartet wurde; darauf wird das Spiel beim Start eingestellt.',
+        'Prende l’immagine in un altro punto del fotogramma (prima o dopo gli effetti del gioco) rispetto '
+        'all’antialiasing con cui è iniziata questa sessione; il gioco viene preparato per questo all’avvio.',
+        '起動時のアンチエイリアスとは、フレーム内で映像を使う位置(ゲームのエフェクトの前または後)が同じでは'
+        'ありません。ゲームは起動時にそれに合わせて設定されます。'),
     'FSR 4 unavailable: %s': L('FSR 4 no disponible: %s', 'FSR 4 indisponível: %s', 'FSR 4 indisponible : %s',
                                'FSR 4 nicht verfügbar: %s', 'FSR 4 non disponibile: %s', 'FSR 4 は利用できません: %s'),
     'The mode selected above is active. FSR 4 can be selected again.': L(
