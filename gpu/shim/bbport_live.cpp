@@ -14,6 +14,7 @@
 #include "bbport_settings.h"
 
 extern "C" int runtime_fov_live(void); // runtime_ultrawide.c
+extern "C" int runtime_cheat_set(const char* name, int on); // src/runtime_cheats.h: the engine's kept switches too
 /// window.cpp: the window can go to fullscreen / back to a window (the shape the game was set up for at start).
 bool BbWindowCanSwitchFullscreen(bool to_fullscreen);
 
@@ -256,10 +257,14 @@ bool Request(std::string_view key, std::string_view value) {
     }
     if (key == "depth_of_field" && state.dof_engine_used &&
         (next.depth_of_field == DofOff) != state.dof_engine_off) {
-        // "Off everywhere" is the engine's own switch too, kept by bb-probe from the start (BB_KEEP_BYTES): without
+        // "Off everywhere" is the engine's own switch too (the kept switch "nodof", src/runtime_cheats.c): without
         // it the composite still mixes in the half-size picture (soft, shimmering distance); with it kept off the
-        // game has no depth of field to turn on.
-        return false;
+        // game has no depth of field to turn on. Switched at the game's next frame start; a session whose game
+        // code has no such switch waits for a restart.
+        if (!runtime_cheat_set("nodof", next.depth_of_field == DofOff)) {
+            return false;
+        }
+        state.dof_engine_off = next.depth_of_field == DofOff;
     }
     if (key == "button_prompts" && state.prompts_started_off) {
         return false;

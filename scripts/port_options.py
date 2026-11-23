@@ -321,12 +321,12 @@ def _options():
           'Anisotropic filtering: floors, roads and walls seen at a shallow angle stay sharp '
           'into the distance. In Uncharted 3 with DLSS it makes the picture softer, so it is off by default.',
           values=ANISOTROPY, env='BB_ANISO'),
-        o('full_res_textures', TOGGLE, '0', RESTART, 'graphics', 'Quality', 'Full resolution textures',
+        o('full_res_textures', TOGGLE, '0', LIVE, 'graphics', 'Quality', 'Full resolution textures',
           'Uncharted 2 and 3: every texture at its full size from the start, as the developers’ '
           'debug switch does, instead of the smaller versions the games stream in first: trees, leaves and far '
           'buildings stay sharp. Uses more video memory; about 1% slower. From BilalReloaded’s port.',
           env='BB_FULL_RES_TEXTURES', games=('u2', 'u3')),
-        o('hires_shadows', TOGGLE, '0', RESTART, 'graphics', 'Quality', 'Hi-res lamp and flashlight shadows',
+        o('hires_shadows', TOGGLE, '0', LIVE, 'graphics', 'Quality', 'Hi-res lamp and flashlight shadows',
           'Uncharted 2 and 3: a bigger shadow map for lamps and the flashlight, sharper shadow '
           'edges (the developers’ debug switch). From BilalReloaded’s port.',
           env='BB_HIRES_SHADOWS', games=('u2', 'u3')),

@@ -107,6 +107,13 @@ bool ApplyLive(const Option& option, const std::string& value) {
     if (key == "unlock_rewards") {
         return runtime_cheat_set("unlock_rewards", value == "1") != 0;
     }
+    // The engine's own render switches (Uncharted 2 and 3), kept by the same code.
+    if (key == "full_res_textures") {
+        return runtime_cheat_set("fullres", value == "1") != 0;
+    }
+    if (key == "hires_shadows") {
+        return runtime_cheat_set("hiresshadow", value == "1") != 0;
+    }
     if (key.size() > 3 && key[0] == 'u' && key[2] == '_' && key[1] >= '1' && key[1] <= '3') {
         for (const auto& cheat : cheats) {
             if (key.substr(2) == cheat.suffix) {
