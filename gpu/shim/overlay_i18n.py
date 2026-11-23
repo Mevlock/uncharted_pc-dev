@@ -1244,4 +1244,295 @@ TRANSLATIONS = {
         'L’HUD con colori più ampi, come un monitor wide gamut mostra l’SDR. Disattivato: i colori esatti dell’HUD.',
         'ワイドガマットのモニターが SDR を表示する時のように、HUD をより広いカラーで表示します。オフ: HUD の正確な'
         'カラー。'),
+    # ---- the menu rework: Menu style, performance display, cheats, restart prompt (texts the launcher does not have) ----
+    'LB / L1': L(
+        'LB / L1', 'LB / L1', 'LB / L1', 'LB / L1', 'LB / L1', 'LB / L1'),
+    'RB / R1': L(
+        'RB / R1', 'RB / R1', 'RB / R1', 'RB / R1', 'RB / R1', 'RB / R1'),
+    'LT / L2': L(
+        'LT / L2', 'LT / L2', 'LT / L2', 'LT / L2', 'LT / L2', 'LT / L2'),
+    'RT / R2': L(
+        'RT / R2', 'RT / R2', 'RT / R2', 'RT / R2', 'RT / R2', 'RT / R2'),
+    'Start / Options': L(
+        'Start / Options', 'Start / Options', 'Start / Options', 'Start / Options', 'Start / Options', 'Start / Options'),
+    'Back / Share': L(
+        'Back / Share', 'Back / Share', 'Back / Share', 'Back / Share', 'Back / Share', 'Back / Share'),
+    '3840 × 2160 (4K)': L(
+        '3840 × 2160 (4K)', '3840 × 2160 (4K)', '3840 × 2160 (4K)', '3840 × 2160 (4K)', '3840 × 2160 (4K)', '3840 × 2160 (4K)'),
+    'FIFO Relaxed': L(
+        'FIFO Relaxed', 'FIFO Relaxed', 'FIFO Relaxed', 'FIFO Relaxed', 'FIFO Relaxed', 'FIFO Relaxed'),
+    '120 FPS': L(
+        '120 FPS', '120 FPS', '120 FPS', '120 FPS', '120 FPS', '120 FPS'),
+    '30 FPS': L(
+        '30 FPS', '30 FPS', '30 FPS', '30 FPS', '30 FPS', '30 FPS'),
+    '45 FPS': L(
+        '45 FPS', '45 FPS', '45 FPS', '45 FPS', '45 FPS', '45 FPS'),
+    '60 FPS': L(
+        '60 FPS', '60 FPS', '60 FPS', '60 FPS', '60 FPS', '60 FPS'),
+    '90 FPS': L(
+        '90 FPS', '90 FPS', '90 FPS', '90 FPS', '90 FPS', '90 FPS'),
+    '144 FPS': L(
+        '144 FPS', '144 FPS', '144 FPS', '144 FPS', '144 FPS', '144 FPS'),
+    'Uncharted': L(
+        'Uncharted', 'Uncharted', 'Uncharted', 'Uncharted', 'Uncharted', 'Uncharted'),
+    '4x': L(
+        '4x', '4x', '4x', '4x', '4x', '4x'),
+    '8x': L(
+        '8x', '8x', '8x', '8x', '8x', '8x'),
+    '16x': L(
+        '16x', '16x', '16x', '16x', '16x', '16x'),
+    'TAA': L(
+        'TAA', 'TAA', 'TAA', 'TAA', 'TAA', 'TAA'),
+    'NVIDIA DLSS / DLAA (GeForce RTX)': L(
+        'NVIDIA DLSS / DLAA (GeForce RTX)', 'NVIDIA DLSS / DLAA (GeForce RTX)', 'NVIDIA DLSS / DLAA (GeForce RTX)', 'NVIDIA DLSS / DLAA (GeForce RTX)', 'NVIDIA DLSS / DLAA (GeForce RTX)', 'NVIDIA DLSS / DLAA (GeForce RTX)'),
+    'K (DLSS 4)': L(
+        'K (DLSS 4)', 'K (DLSS 4)', 'K (DLSS 4)', 'K (DLSS 4)', 'K (DLSS 4)', 'K (DLSS 4)'),
+    'L (DLSS 4.5)': L(
+        'L (DLSS 4.5)', 'L (DLSS 4.5)', 'L (DLSS 4.5)', 'L (DLSS 4.5)', 'L (DLSS 4.5)', 'L (DLSS 4.5)'),
+    'M (DLSS 4.5)': L(
+        'M (DLSS 4.5)', 'M (DLSS 4.5)', 'M (DLSS 4.5)', 'M (DLSS 4.5)', 'M (DLSS 4.5)', 'M (DLSS 4.5)'),
+    'NVIDIA DLSS Frame Generation (GeForce RTX 40/50)': L(
+        'NVIDIA DLSS Frame Generation (GeForce RTX 40/50)', 'NVIDIA DLSS Frame Generation (GeForce RTX 40/50)', 'NVIDIA DLSS Frame Generation (GeForce RTX 40/50)', 'NVIDIA DLSS Frame Generation (GeForce RTX 40/50)', 'NVIDIA DLSS Frame Generation (GeForce RTX 40/50)', 'NVIDIA DLSS Frame Generation (GeForce RTX 40/50)'),
+    'Español': L(
+        'Español', 'Español', 'Español', 'Español', 'Español', 'Español'),
+    'Português': L(
+        'Português', 'Português', 'Português', 'Português', 'Português', 'Português'),
+    'Français': L(
+        'Français', 'Français', 'Français', 'Français', 'Français', 'Français'),
+    'Русский': L(
+        'Русский', 'Русский', 'Русский', 'Русский', 'Русский', 'Русский'),
+    'Deutsch': L(
+        'Deutsch', 'Deutsch', 'Deutsch', 'Deutsch', 'Deutsch', 'Deutsch'),
+    'Italiano': L(
+        'Italiano', 'Italiano', 'Italiano', 'Italiano', 'Italiano', 'Italiano'),
+    '日本語': L(
+        '日本語', '日本語', '日本語', '日本語', '日本語', '日本語'),
+    "Drake's Fortune": L(
+        "Drake's Fortune", "Drake's Fortune", "Drake's Fortune", "Drake's Fortune", "Drake's Fortune", "Drake's Fortune"),
+    'Among Thieves': L(
+        'Among Thieves', 'Among Thieves', 'Among Thieves', 'Among Thieves', 'Among Thieves', 'Among Thieves'),
+    "Drake's Deception": L(
+        "Drake's Deception", "Drake's Deception", "Drake's Deception", "Drake's Deception", "Drake's Deception", "Drake's Deception"),
+    'You are at this checkpoint.': L(
+        'Estás en este punto de control.', 'Você está neste checkpoint.', 'Vous êtes à ce point de contrôle.', 'Du bist an diesem Checkpoint.', 'Sei a questo checkpoint.', 'このチェックポイントにいます。'),
+    'Go to {}?': L(
+        '¿Ir a {}?', 'Ir para {}?', 'Aller à {} ?', 'Zu {} springen?', 'Vai a {}?', '{} に移動しますか？'),
+    'The menu opens with a key of the keyboard.': L(
+        'El menú se abre con una tecla del teclado.', 'O menu abre com uma tecla do teclado.', 'Le menu s’ouvre avec une touche du clavier.', 'Das Menü öffnet sich mit einer Taste der Tastatur.', 'Il menu si apre con un tasto della tastiera.', 'メニューはキーボードのキーで開きます。'),
+    'How far the camera turns for a mouse movement.': L(
+        'Cuánto gira la cámara con cada movimiento del ratón.', 'Quanto a câmera gira a cada movimento do mouse.', 'De combien la caméra tourne pour un mouvement de la souris.', 'Wie weit sich die Kamera bei einer Mausbewegung dreht.', 'Di quanto ruota la telecamera a ogni movimento del mouse.', 'マウスを動かしたときにカメラが回る量です。'),
+    'Times the mouse sensitivity while aiming (right mouse button or L2): 1.00 turns as fast as looking around, 0.50 half as fast for finer aim.': L(
+        'Multiplica la sensibilidad del ratón al apuntar (botón derecho del ratón o L2): 1.00 gira igual de rápido que al mirar alrededor, 0.50 a la mitad para apuntar con más precisión.', 'Multiplica a sensibilidade do mouse ao mirar (botão direito do mouse ou L2): 1.00 gira tão rápido quanto ao olhar ao redor, 0.50 metade da velocidade, para uma mira mais precisa.', 'Multiplie la sensibilité de la souris en visant (bouton droit de la souris ou L2) : 1.00 tourne aussi vite qu’en regardant autour de soi, 0.50 deux fois moins vite pour un tir plus précis.', 'Faktor für die Mausempfindlichkeit beim Zielen (rechte Maustaste oder L2): 1.00 dreht so schnell wie beim Umsehen, 0.50 halb so schnell für genaueres Zielen.', 'Moltiplica la sensibilità del mouse durante la mira (tasto destro del mouse o L2): 1.00 ruota veloce come quando ti guardi intorno, 0.50 a metà velocità per mirare con più precisione.', '照準中のマウス感度の倍率です（マウスの右ボタンまたは L2）。1.00 は見回すときと同じ速さ、0.50 は半分の速さで、より細かく狙えます。'),
+    'Times the up and down speed of the normal camera only (not while aiming). That camera moves up and down along the game’s own arc, as with the right stick, which is slower than turning sideways; 2 to 4 brings it close.': L(
+        'Multiplica la velocidad vertical de la cámara normal solamente (no al apuntar). Esa cámara sube y baja siguiendo el arco propio del juego, como con el stick derecho, que es más lento que girar hacia los lados; de 2 a 4 se acerca.', 'Multiplica a velocidade vertical apenas da câmera normal (não ao mirar). Essa câmera sobe e desce seguindo o arco do próprio jogo, como com o analógico direito, o que é mais lento do que girar para os lados; de 2 a 4 chega perto.', 'Multiplie la vitesse verticale de la caméra normale uniquement (pas en visant). Cette caméra monte et descend selon l’arc propre au jeu, comme avec le stick droit, ce qui est plus lent que de tourner sur le côté ; de 2 à 4 s’en rapproche.', 'Faktor für die Auf-und-ab-Geschwindigkeit nur der normalen Kamera (nicht beim Zielen). Diese Kamera bewegt sich entlang des eigenen Bogens des Spiels auf und ab, wie mit dem rechten Stick, und damit langsamer als seitliches Drehen; 2 bis 4 kommt dem nahe.', 'Moltiplica la velocità verso l’alto e verso il basso della sola telecamera normale (non durante la mira). Questa telecamera si muove in verticale lungo l’arco del gioco, come con lo stick destro, ed è più lenta della rotazione laterale; da 2 a 4 si avvicina.', '通常のカメラ（照準中を除く）の上下方向の速度の倍率です。このカメラはゲーム本来の弧に沿って上下に動き、右スティックの操作と同じで横回転より遅くなります。2〜4 で近づきます。'),
+    'Cross (A), Enter or a click, then press a key or a mouse button (the wheel counts too); Esc cancels. Left and right choose the first or the second binding; Square (X), Delete or a click on the small x removes it.': L(
+        'Cruz (A), Intro o un clic, y luego pulsa una tecla o un botón del ratón (la rueda también cuenta); Esc cancela. Izquierda y derecha eligen la primera o la segunda asignación; Cuadrado (X), Supr o un clic en la x pequeña la quita.', 'Cruz (A), Enter ou um clique, depois pressione uma tecla ou um botão do mouse (a roda também vale); Esc cancela. Esquerda e direita escolhem a primeira ou a segunda atribuição; Quadrado (X), Delete ou um clique no x pequeno a remove.', 'Croix (A), Entrée ou un clic, puis appuyez sur une touche ou un bouton de la souris (la molette compte aussi) ; Échap annule. Gauche et droite choisissent la première ou la seconde affectation ; Carré (X), Suppr ou un clic sur le petit x la supprime.', 'Kreuz (A), Eingabe oder ein Klick, dann eine Taste oder Maustaste drücken (das Rad zählt auch); Esc bricht ab. Links und rechts wählen die erste oder zweite Belegung; Quadrat (X), Entf oder ein Klick auf das kleine x entfernt sie.', 'Croce (A), Invio o un clic, poi premi un tasto o un pulsante del mouse (conta anche la rotella); Esc annulla. Sinistra e destra scelgono la prima o la seconda assegnazione; Quadrato (X), Canc o un clic sulla piccola x la rimuove.', 'バツ（A）、Enter、またはクリックしてから、キーまたはマウスのボタンを押します（ホイールも使えます）。Esc でキャンセルします。左右で1つ目か2つ目の割り当てを選び、シカク（X）、Delete、または小さな x のクリックで削除します。'),
+    'Menu': L(
+        'Menú', 'Menu', 'Menu', 'Menü', 'Menu', 'メニュー'),
+    'The key that opens and closes this menu; L3 + R3 on the controller always does. Cross (A), Enter or a click, then press the key; Esc cancels.': L(
+        'La tecla que abre y cierra este menú; L3 + R3 en el mando siempre lo hace. Cruz (A), Intro o un clic, y luego pulsa la tecla; Esc cancela.', 'A tecla que abre e fecha este menu; L3 + R3 no controle sempre faz isso. Cruz (A), Enter ou um clique, depois pressione a tecla; Esc cancela.', 'La touche qui ouvre et ferme ce menu ; L3 + R3 sur la manette le fait toujours. Croix (A), Entrée ou un clic, puis appuyez sur la touche ; Échap annule.', 'Die Taste, die dieses Menü öffnet und schließt; L3 + R3 am Controller tut das immer. Kreuz (A), Eingabe oder ein Klick, dann die Taste drücken; Esc bricht ab.', 'Il tasto che apre e chiude questo menu; L3 + R3 sul controller lo fa sempre. Croce (A), Invio o un clic, poi premi il tasto; Esc annulla.', 'このメニューを開閉するキーです。コントローラーの L3 + R3 でもいつでも開閉できます。バツ（A）、Enter、またはクリックしてからキーを押します。Esc でキャンセルします。'),
+    'Set by the environment: {}': L(
+        'Definido por el entorno: {}', 'Definido pelo ambiente: {}', 'Défini par l’environnement : {}', 'Von der Umgebung gesetzt: {}', 'Impostato dall’ambiente: {}', '環境変数で設定済み: {}'),
+    'Applies after restarting the game': L(
+        'Se aplica tras reiniciar el juego', 'Vale depois de reiniciar o jogo', 'S’applique après le redémarrage du jeu', 'Gilt nach einem Neustart des Spiels', 'Vale dopo il riavvio del gioco', 'ゲームの再起動後に適用されます'),
+    'Rendering {}': L(
+        'Renderizando a {}', 'Renderizando em {}', 'Rendu en {}', 'Rendert mit {}', 'Rendering a {}', 'レンダリング: {}'),
+    'Uncharted — settings': L(
+        'Uncharted — ajustes', 'Uncharted — configurações', 'Uncharted — réglages', 'Uncharted — Einstellungen', 'Uncharted — impostazioni', 'Uncharted — 設定'),
+    'The settings file could not be written: changes hold until the game ends.': L(
+        'No se pudo escribir el archivo de ajustes: los cambios valen hasta que termine el juego.', 'Não foi possível gravar o arquivo de configurações: as mudanças valem até o jogo terminar.', 'Le fichier de réglages n’a pas pu être écrit : les changements tiennent jusqu’à la fin du jeu.', 'Die Einstellungsdatei konnte nicht geschrieben werden: Änderungen gelten, bis das Spiel beendet wird.', 'Non è stato possibile scrivere il file delle impostazioni: le modifiche valgono fino alla fine del gioco.', '設定ファイルを書き込めませんでした。変更はゲームを終了するまで有効です。'),
+    '{} change applies after restarting the game': L(
+        '{} cambio se aplica tras reiniciar el juego', '{} mudança vale depois de reiniciar o jogo', '{} changement s’applique après le redémarrage du jeu', '{} Änderung gilt nach einem Neustart des Spiels', '{} modifica vale dopo il riavvio del gioco', '{} 件の変更はゲームの再起動後に適用されます'),
+    '{} changes apply after restarting the game': L(
+        '{} cambios se aplican tras reiniciar el juego', '{} mudanças valem depois de reiniciar o jogo', '{} changements s’appliquent après le redémarrage du jeu', '{} Änderungen gelten nach einem Neustart des Spiels', '{} modifiche valgono dopo il riavvio del gioco', '{} 件の変更はゲームの再起動後に適用されます'),
+    'L1 / R1 or Q / E: page    Left / Right: change    Circle (B) or Esc: close': L(
+        'L1 / R1 o Q / E: página    Izquierda / Derecha: cambiar    Círculo (B) o Esc: cerrar', 'L1 / R1 ou Q / E: página    Esquerda / Direita: alterar    Círculo (B) ou Esc: fechar', 'L1 / R1 ou Q / E : page    Gauche / Droite : changer    Rond (B) ou Échap : fermer', 'L1 / R1 oder Q / E: Seite    Links / Rechts: ändern    Kreis (B) oder Esc: schließen', 'L1 / R1 o Q / E: pagina    Sinistra / Destra: cambia    Cerchio (B) o Esc: chiudi', 'L1 / R1 または Q / E: ページ    左 / 右: 変更    マル（B）または Esc: 閉じる'),
+    'Continue': L(
+        'Continuar', 'Continuar', 'Continuer', 'Weiter', 'Continua', '続ける'),
+    'Quit game': L(
+        'Salir del juego', 'Sair do jogo', 'Quitter le jeu', 'Spiel beenden', 'Esci dal gioco', 'ゲームを終了'),
+    'Restart the game now? It starts again with the new settings; Continue goes on from your last checkpoint.': L(
+        '¿Reiniciar el juego ahora? Empieza de nuevo con los ajustes nuevos; Continuar sigue desde tu último punto de control.', 'Reiniciar o jogo agora? Ele começa de novo com as novas configurações; Continuar segue do seu último checkpoint.', 'Redémarrer le jeu maintenant ? Il repart avec les nouveaux réglages ; Continuer reprend à votre dernier point de contrôle.', 'Spiel jetzt neu starten? Es startet mit den neuen Einstellungen erneut; Weiter macht ab deinem letzten Checkpoint weiter.', 'Riavviare il gioco ora? Riparte con le nuove impostazioni; Continua riprende dal tuo ultimo checkpoint.', 'ゲームを今すぐ再起動しますか？新しい設定で再び起動し、「続ける」で最後のチェックポイントから再開します。'),
+    'Restart': L(
+        'Reiniciar', 'Reiniciar', 'Redémarrer', 'Neu starten', 'Riavvia', '再起動'),
+    'Quit the game? Progress since the last checkpoint is lost.': L(
+        '¿Salir del juego? Se pierde el progreso desde el último punto de control.', 'Sair do jogo? O progresso desde o último checkpoint será perdido.', 'Quitter le jeu ? La progression depuis le dernier point de contrôle sera perdue.', 'Spiel beenden? Der Fortschritt seit dem letzten Checkpoint geht verloren.', 'Uscire dal gioco? Il progresso dall’ultimo checkpoint andrà perso.', 'ゲームを終了しますか？最後のチェックポイント以降の進行状況は失われます。'),
+    'FPS counter': L(
+        'Contador de FPS', 'Contador de FPS', 'Compteur de FPS', 'FPS-Zähler', 'Contatore FPS', 'FPS カウンター'),
+    'Full panel': L(
+        'Panel completo', 'Painel completo', 'Panneau complet', 'Vollständiges Panel', 'Pannello completo', 'フルパネル'),
+    'Minimal': L(
+        'Mínimo', 'Mínimo', 'Minimal', 'Minimal', 'Minimo', '最小'),
+    'Standard': L(
+        'Estándar', 'Padrão', 'Standard', 'Standard', 'Standard', '標準'),
+    'Everything': L(
+        'Todo', 'Tudo', 'Tout', 'Alles', 'Tutto', 'すべて'),
+    'Custom': L(
+        'Personalizado', 'Personalizado', 'Personnalisé', 'Benutzerdefiniert', 'Personalizzato', 'カスタム'),
+    '60 frames': L(
+        '60 cuadros', '60 quadros', '60 images', '60 Bilder', '60 fotogrammi', '60 フレーム'),
+    '120 frames': L(
+        '120 cuadros', '120 quadros', '120 images', '120 Bilder', '120 fotogrammi', '120 フレーム'),
+    '240 frames': L(
+        '240 cuadros', '240 quadros', '240 images', '240 Bilder', '240 fotogrammi', '240 フレーム'),
+    '480 frames': L(
+        '480 cuadros', '480 quadros', '480 images', '480 Bilder', '480 fotogrammi', '480 フレーム'),
+    "Drake's journal": L(
+        'Diario de Drake', 'Diário do Drake', 'Journal de Drake', 'Drakes Tagebuch', 'Diario di Drake', 'ドレイクの手帳'),
+    'Classic': L(
+        'Clásico', 'Clássico', 'Classique', 'Klassisch', 'Classico', 'クラシック'),
+    'Automatic (Windows)': L(
+        'Automático (Windows)', 'Automático (Windows)', 'Automatique (Windows)', 'Automatisch (Windows)', 'Automatico (Windows)', '自動 (Windows)'),
+    'antikmewzik (hand-drawn, coloured halos)': L(
+        'antikmewzik (dibujado a mano, halos de colores)', 'antikmewzik (desenhado à mão, halos coloridos)', 'antikmewzik (dessiné à la main, halos colorés)', 'antikmewzik (handgezeichnet, farbige Lichthöfe)', 'antikmewzik (disegnato a mano, aloni colorati)', 'antikmewzik（手描き、色付きの光彩）'),
+    'BilalReloaded (dark buttons, coloured letters)': L(
+        'BilalReloaded (botones oscuros, letras de colores)', 'BilalReloaded (botões escuros, letras coloridas)', 'BilalReloaded (boutons sombres, lettres colorées)', 'BilalReloaded (dunkle Tasten, farbige Buchstaben)', 'BilalReloaded (pulsanti scuri, lettere colorate)', 'BilalReloaded（ダークなボタン、色付きの文字）'),
+    'Frames': L(
+        'Cuadros', 'Quadros', 'Images', 'Bilder', 'Fotogrammi', 'フレーム'),
+    'Performance display': L(
+        'Indicador de rendimiento', 'Indicador de desempenho', 'Affichage des performances', 'Leistungsanzeige', 'Indicatore delle prestazioni', 'パフォーマンス表示'),
+    'The corner of the screen the performance display sits in.': L(
+        'La esquina de la pantalla donde está el indicador de rendimiento.', 'O canto da tela em que fica o indicador de desempenho.', 'Le coin de l’écran où se trouve l’affichage des performances.', 'Die Bildschirmecke, in der die Leistungsanzeige sitzt.', 'L’angolo dello schermo in cui si trova l’indicatore delle prestazioni.', 'パフォーマンス表示を置く画面の隅です。'),
+    'Size': L(
+        'Tamaño', 'Tamanho', 'Taille', 'Größe', 'Dimensione', 'サイズ'),
+    'The size of the performance display, in percent; the Menu size applies on top of it.': L(
+        'El tamaño del indicador de rendimiento, en porcentaje; el tamaño del menú se aplica además.', 'O tamanho do indicador de desempenho, em porcentagem; o tamanho do menu vale por cima.', 'La taille de l’affichage des performances, en pourcentage ; la taille du menu s’y ajoute.', 'Die Größe der Leistungsanzeige in Prozent; die Menügröße gilt zusätzlich.', 'La dimensione dell’indicatore delle prestazioni, in percentuale; la dimensione del menu si applica in aggiunta.', 'パフォーマンス表示の大きさ（％）です。メニューの大きさがさらに掛かります。'),
+    'Background': L(
+        'Fondo', 'Fundo', 'Arrière-plan', 'Hintergrund', 'Sfondo', '背景'),
+    'How strong the dark background behind the performance display is: 0% shows the numbers alone, over the picture.': L(
+        'La intensidad del fondo oscuro detrás del indicador de rendimiento: 0% muestra solo los números, sobre la imagen.', 'A intensidade do fundo escuro atrás do indicador de desempenho: 0% mostra só os números, sobre a imagem.', 'L’opacité du fond sombre derrière l’affichage des performances : 0 % montre les chiffres seuls, sur l’image.', 'Wie stark der dunkle Hintergrund hinter der Leistungsanzeige ist: 0 % zeigt nur die Zahlen, über dem Bild.', 'L’intensità dello sfondo scuro dietro l’indicatore delle prestazioni: 0% mostra solo i numeri, sopra l’immagine.', 'パフォーマンス表示の後ろの暗い背景の濃さです。0％ なら数字だけが映像の上に表示されます。'),
+    'Panel shows': L(
+        'El panel muestra', 'O painel mostra', 'Le panneau affiche', 'Panel zeigt', 'Il pannello mostra', 'パネルの表示内容'),
+    "What the full panel shows. Minimal: the frame rate, its lows and the graph. Standard adds the graphics card, the processor, memory and the picture. Everything adds the engine's own timings and the hardware names. Custom: choose each part below. What is not shown is not measured.": L(
+        'Lo que muestra el panel completo. Mínimo: la frecuencia de cuadros, sus mínimos y la gráfica. Estándar añade la tarjeta gráfica, el procesador, la memoria y la imagen. Todo añade los tiempos propios del motor y los nombres del hardware. Personalizado: elige cada parte abajo. Lo que no se muestra no se mide.', 'O que o painel completo mostra. Mínimo: a taxa de quadros, seus mínimos e o gráfico. Padrão acrescenta a placa de vídeo, o processador, a memória e a imagem. Tudo acrescenta os tempos do próprio motor e os nomes do hardware. Personalizado: escolha cada parte abaixo. O que não é mostrado não é medido.', 'Ce qu’affiche le panneau complet. Minimal : la fréquence d’images, ses creux et le graphique. Standard ajoute la carte graphique, le processeur, la mémoire et l’image. Tout ajoute les temps propres au moteur et les noms du matériel. Personnalisé : choisissez chaque partie ci-dessous. Ce qui n’est pas affiché n’est pas mesuré.', 'Was das vollständige Panel zeigt. Minimal: die Bildrate, ihre Tiefstwerte und die Grafik. Standard ergänzt Grafikkarte, Prozessor, Speicher und das Bild. Alles ergänzt die eigenen Zeiten der Engine und die Hardwarenamen. Benutzerdefiniert: Wähle unten jeden Teil einzeln. Was nicht angezeigt wird, wird nicht gemessen.', 'Cosa mostra il pannello completo. Minimo: la frequenza dei fotogrammi, i suoi minimi e il grafico. Standard aggiunge la scheda video, il processore, la memoria e l’immagine. Tutto aggiunge i tempi propri del motore e i nomi dell’hardware. Personalizzato: scegli ogni parte qui sotto. Ciò che non viene mostrato non viene misurato.', 'フルパネルに表示する内容です。最小: フレームレート、その最低値、グラフ。標準: これにグラフィックスカード、プロセッサ、メモリ、映像の情報を追加。すべて: さらにエンジン独自の処理時間とハードウェア名を追加。カスタム: 下で各項目を選びます。表示しない項目は計測もしません。'),
+    'Lows': L(
+        'Mínimos', 'Mínimos', 'Creux', 'Tiefstwerte', 'Minimi', '最低値'),
+    'The frame rate of the slowest 1% and 0.1% of the frames of the last ten seconds, and the longest frame of the last second.': L(
+        'La frecuencia de cuadros del 1% y del 0.1% más lentos de los cuadros de los últimos diez segundos, y el cuadro más largo del último segundo.', 'A taxa de quadros do 1% e do 0.1% mais lentos dos quadros dos últimos dez segundos, e o quadro mais longo do último segundo.', 'La fréquence d’images des 1 % et 0,1 % d’images les plus lentes des dix dernières secondes, et l’image la plus longue de la dernière seconde.', 'Die Bildrate der langsamsten 1 % und 0,1 % der Bilder der letzten zehn Sekunden sowie das längste Bild der letzten Sekunde.', 'La frequenza dei fotogrammi dell’1% e dello 0.1% più lenti dei fotogrammi degli ultimi dieci secondi, e il fotogramma più lungo dell’ultimo secondo.', '直近10秒間で最も遅い1％と0.1％のフレームのフレームレートと、直近1秒間で最も長かったフレームです。'),
+    'Frame-time graph': L(
+        'Gráfica de tiempo de cuadro', 'Gráfico de tempo de quadro', 'Graphique du temps d’image', 'Frametime-Grafik', 'Grafico del tempo di fotogramma', 'フレームタイムのグラフ'),
+    "The game's frame times as a line: a spike is a hitch.": L(
+        'Los tiempos de cuadro del juego como una línea: un pico es un tirón.', 'Os tempos de quadro do jogo como uma linha: um pico é uma engasgada.', 'Les temps d’image du jeu sous forme de ligne : un pic est une saccade.', 'Die Frametimes des Spiels als Linie: Ein Ausschlag ist ein Ruckler.', 'I tempi di fotogramma del gioco come linea: un picco è uno scatto.', 'ゲームのフレームタイムを線で表示します。山がカクつきです。'),
+    'Graphics card': L(
+        'Tarjeta gráfica', 'Placa de vídeo', 'Carte graphique', 'Grafikkarte', 'Scheda video', 'グラフィックスカード'),
+    'How busy the graphics card is.': L(
+        'Cuánto trabaja la tarjeta gráfica.', 'Quão ocupada está a placa de vídeo.', 'Le niveau de charge de la carte graphique.', 'Wie ausgelastet die Grafikkarte ist.', 'Quanto è occupata la scheda video.', 'グラフィックスカードの使用率です。'),
+    'Video memory': L(
+        'Memoria de vídeo', 'Memória de vídeo', 'Mémoire vidéo', 'Videospeicher', 'Memoria video', 'ビデオメモリ'),
+    "The graphics card's memory in use, its size and the game's share.": L(
+        'La memoria de la tarjeta gráfica en uso, su tamaño y la parte del juego.', 'A memória da placa de vídeo em uso, seu tamanho e a parte do jogo.', 'La mémoire de la carte graphique utilisée, sa taille et la part du jeu.', 'Der belegte Speicher der Grafikkarte, seine Größe und der Anteil des Spiels.', 'La memoria della scheda video in uso, la sua dimensione e la quota del gioco.', 'グラフィックスカードのメモリ使用量、その容量、ゲームの使用分です。'),
+    'Processor': L(
+        'Procesador', 'Processador', 'Processeur', 'Prozessor', 'Processore', 'プロセッサ'),
+    "How busy the processor is, and the game's share.": L(
+        'Cuánto trabaja el procesador y la parte del juego.', 'Quão ocupado está o processador e a parte do jogo.', 'Le niveau de charge du processeur et la part du jeu.', 'Wie ausgelastet der Prozessor ist, und der Anteil des Spiels.', 'Quanto è occupato il processore e la quota del gioco.', 'プロセッサの使用率と、ゲームの使用分です。'),
+    'Memory': L(
+        'Memoria', 'Memória', 'Mémoire', 'Arbeitsspeicher', 'Memoria', 'メモリ'),
+    "The PC's memory in use, its size and the game's share.": L(
+        'La memoria del PC en uso, su tamaño y la parte del juego.', 'A memória do PC em uso, seu tamanho e a parte do jogo.', 'La mémoire du PC utilisée, sa taille et la part du jeu.', 'Der belegte Arbeitsspeicher des PCs, seine Größe und der Anteil des Spiels.', 'La memoria del PC in uso, la sua dimensione e la quota del gioco.', 'PC のメモリ使用量、その容量、ゲームの使用分です。'),
+    'Temperatures, power and clock': L(
+        'Temperaturas, consumo y reloj', 'Temperaturas, consumo e clock', 'Températures, consommation et fréquence', 'Temperaturen, Leistungsaufnahme und Takt', 'Temperature, consumo e clock', '温度・消費電力・クロック'),
+    "The graphics card's temperature and power draw and the processor's temperature beside their load, and the graphics card's clock beside its name. Not every PC reports all of them.": L(
+        'La temperatura y el consumo de la tarjeta gráfica y la temperatura del procesador junto a su carga, y el reloj de la tarjeta gráfica junto a su nombre. No todos los PC informan de todo.', 'A temperatura e o consumo da placa de vídeo e a temperatura do processador ao lado da carga deles, e o clock da placa de vídeo ao lado do nome. Nem todo PC informa tudo isso.', 'La température et la consommation de la carte graphique et la température du processeur à côté de leur charge, et la fréquence de la carte graphique à côté de son nom. Tous les PC ne les indiquent pas tous.', 'Temperatur und Leistungsaufnahme der Grafikkarte sowie die Temperatur des Prozessors neben ihrer Auslastung, und der Takt der Grafikkarte neben ihrem Namen. Nicht jeder PC meldet alles.', 'La temperatura e il consumo della scheda video e la temperatura del processore accanto al loro carico, e il clock della scheda video accanto al nome. Non tutti i PC li riportano tutti.', 'グラフィックスカードの温度と消費電力、プロセッサの温度を使用率の横に、グラフィックスカードのクロックを名前の横に表示します。すべてを報告しない PC もあります。'),
+    'The anti-aliasing, the render size, frame generation, the presentation and HDR.': L(
+        'El suavizado de bordes, el tamaño de renderizado, la generación de cuadros, la presentación y el HDR.', 'O antisserrilhamento, o tamanho de renderização, a geração de quadros, a apresentação e o HDR.', 'L’anticrénelage, la taille de rendu, la génération d’images, la présentation et le HDR.', 'Die Kantenglättung, die Renderauflösung, die Frame-Generierung, die Darstellung und HDR.', 'L’antialiasing, la dimensione di rendering, la generazione di fotogrammi, la presentazione e l’HDR.', 'アンチエイリアス、レンダリングサイズ、フレーム生成、表示方式、HDR。'),
+    'Engine': L(
+        'Motor', 'Motor', 'Moteur', 'Engine', 'Motore', 'エンジン'),
+    "The port's own timings: the graphics card's work per frame, shaders built while playing, waits.": L(
+        'Los tiempos propios del port: el trabajo de la tarjeta gráfica por cuadro, los shaders creados mientras juegas, las esperas.', 'Os tempos do próprio port: o trabalho da placa de vídeo por quadro, os shaders criados durante o jogo, as esperas.', 'Les temps propres au portage : le travail de la carte graphique par image, les shaders construits pendant le jeu, les attentes.', 'Die eigenen Zeiten des Ports: die Arbeit der Grafikkarte pro Bild, beim Spielen erstellte Shader, Wartezeiten.', 'I tempi propri del port: il lavoro della scheda video per fotogramma, gli shader creati durante il gioco, le attese.', 'このポート独自の計測値です。1フレームあたりのグラフィックスカードの処理、プレイ中に作られたシェーダー、待ち時間。'),
+    'Hardware names': L(
+        'Nombres del hardware', 'Nomes do hardware', 'Noms du matériel', 'Hardwarenamen', 'Nomi dell’hardware', 'ハードウェア名'),
+    'The names of the graphics card and the processor.': L(
+        'Los nombres de la tarjeta gráfica y del procesador.', 'Os nomes da placa de vídeo e do processador.', 'Les noms de la carte graphique et du processeur.', 'Die Namen von Grafikkarte und Prozessor.', 'I nomi della scheda video e del processore.', 'グラフィックスカードとプロセッサの名前です。'),
+    'Graph height': L(
+        'Altura de la gráfica', 'Altura do gráfico', 'Hauteur du graphique', 'Grafikhöhe', 'Altezza del grafico', 'グラフの高さ'),
+    'The height of the frame-time graph, in percent of its normal height.': L(
+        'La altura de la gráfica de tiempo de cuadro, en porcentaje de su altura normal.', 'A altura do gráfico de tempo de quadro, em porcentagem da altura normal.', 'La hauteur du graphique du temps d’image, en pourcentage de sa hauteur normale.', 'Die Höhe der Frametime-Grafik in Prozent ihrer normalen Höhe.', 'L’altezza del grafico del tempo di fotogramma, in percentuale della sua altezza normale.', 'フレームタイムのグラフの高さを、通常の高さに対する割合（％）で指定します。'),
+    'Graph length': L(
+        'Longitud de la gráfica', 'Comprimento do gráfico', 'Longueur du graphique', 'Grafiklänge', 'Lunghezza del grafico', 'グラフの長さ'),
+    'How many of the last frames the graph shows.': L(
+        'Cuántos de los últimos cuadros muestra la gráfica.', 'Quantos dos últimos quadros o gráfico mostra.', 'Combien des dernières images le graphique montre.', 'Wie viele der letzten Bilder die Grafik zeigt.', 'Quanti degli ultimi fotogrammi mostra il grafico.', 'グラフに表示する直近のフレーム数です。'),
+    'Menu style': L(
+        'Estilo del menú', 'Estilo do menu', 'Style du menu', 'Menüstil', 'Stile del menu', 'メニューのスタイル'),
+    "How this menu looks. Uncharted: as the games' own menus, the pages in a list on the left, in the game's own font (read from your game files). Drake's journal: the same on a sheet of paper, in ink. Classic: a brown window with the pages as tabs along the top.": L(
+        'Cómo se ve este menú. Uncharted: como los menús propios de los juegos, con las páginas en una lista a la izquierda, con la fuente del propio juego (leída de tus archivos del juego). Diario de Drake: lo mismo sobre una hoja de papel, en tinta. Clásico: una ventana marrón con las páginas como pestañas arriba.', 'A aparência deste menu. Uncharted: como os menus do próprio jogo, com as páginas em uma lista à esquerda, na fonte do próprio jogo (lida dos arquivos do seu jogo). Diário do Drake: o mesmo em uma folha de papel, em tinta. Clássico: uma janela marrom com as páginas como abas no topo.', 'L’aspect de ce menu. Uncharted : comme les menus des jeux eux-mêmes, avec les pages dans une liste à gauche, dans la police du jeu (lue depuis vos fichiers du jeu). Journal de Drake : la même chose sur une feuille de papier, à l’encre. Classique : une fenêtre marron avec les pages en onglets en haut.', 'So sieht dieses Menü aus. Uncharted: wie die eigenen Menüs der Spiele, mit den Seiten in einer Liste links, in der Schrift des Spiels (aus deinen Spieldateien gelesen). Drakes Tagebuch: dasselbe auf einem Blatt Papier, in Tinte. Klassisch: ein braunes Fenster mit den Seiten als Reitern oben.', 'L’aspetto di questo menu. Uncharted: come i menu dei giochi stessi, con le pagine in un elenco a sinistra, nel carattere del gioco (letto dai file del tuo gioco). Diario di Drake: lo stesso su un foglio di carta, a inchiostro. Classico: una finestra marrone con le pagine come schede in alto.', 'このメニューの見た目です。Uncharted: ゲーム本来のメニューのように、ページを左のリストに並べ、ゲーム自身のフォント（ゲームファイルから読み込み）で表示します。ドレイクの手帳: 同じものを紙の上にインクで書いた見た目です。クラシック: 茶色のウィンドウで、ページを上部のタブにします。'),
+    'Menu size': L(
+        'Tamaño del menú', 'Tamanho do menu', 'Taille du menu', 'Menügröße', 'Dimensione del menu', 'メニューの大きさ'),
+    'The size of this menu and of the performance display, in percent of their normal size (which follows the height of the picture).': L(
+        'El tamaño de este menú y del indicador de rendimiento, en porcentaje de su tamaño normal (que sigue la altura de la imagen).', 'O tamanho deste menu e do indicador de desempenho, em porcentagem do tamanho normal (que acompanha a altura da imagem).', 'La taille de ce menu et de l’affichage des performances, en pourcentage de leur taille normale (qui suit la hauteur de l’image).', 'Die Größe dieses Menüs und der Leistungsanzeige in Prozent ihrer normalen Größe (die der Bildhöhe folgt).', 'La dimensione di questo menu e dell’indicatore delle prestazioni, in percentuale della loro dimensione normale (che segue l’altezza dell’immagine).', 'このメニューとパフォーマンス表示の大きさを、通常の大きさ（映像の高さに連動）に対する割合（％）で指定します。'),
+    'Quality': L(
+        'Calidad', 'Qualidade', 'Qualité', 'Qualität', 'Qualità', 'クオリティ'),
+    'Full resolution textures': L(
+        'Texturas a resolución completa', 'Texturas em resolução total', 'Textures en pleine résolution', 'Texturen in voller Auflösung', 'Texture a piena risoluzione', 'フル解像度テクスチャ'),
+    'Uncharted 2 and 3: every texture at its full size from the start, as the developers’ debug switch does, instead of the smaller versions the games stream in first: trees, leaves and far buildings stay sharp. Uses more video memory; about 1% slower. From BilalReloaded’s port.': L(
+        'Uncharted 2 y 3: todas las texturas a su tamaño completo desde el principio, como hace el interruptor de depuración de los desarrolladores, en vez de las versiones más pequeñas que los juegos cargan primero: árboles, hojas y edificios lejanos se mantienen nítidos. Usa más memoria de vídeo; un 1% más lento aproximadamente. Del port de BilalReloaded.', 'Uncharted 2 e 3: todas as texturas no tamanho total desde o início, como faz a chave de depuração dos desenvolvedores, em vez das versões menores que os jogos carregam primeiro: árvores, folhas e prédios distantes ficam nítidos. Usa mais memória de vídeo; cerca de 1% mais lento. Do port de BilalReloaded.', 'Uncharted 2 et 3 : toutes les textures à leur taille maximale dès le départ, comme le fait l’option de débogage des développeurs, au lieu des versions plus petites que les jeux chargent d’abord : arbres, feuillages et bâtiments lointains restent nets. Utilise plus de mémoire vidéo ; environ 1 % plus lent. Du portage de BilalReloaded.', 'Uncharted 2 und 3: jede Textur von Anfang an in voller Größe, wie es der Debug-Schalter der Entwickler tut, statt der kleineren Versionen, die die Spiele zuerst nachladen: Bäume, Blätter und ferne Gebäude bleiben scharf. Braucht mehr Videospeicher; etwa 1 % langsamer. Aus BilalReloadeds Port.', 'Uncharted 2 e 3: ogni texture a dimensione piena fin dall’inizio, come fa l’interruttore di debug degli sviluppatori, invece delle versioni più piccole che i giochi caricano per prime: alberi, foglie ed edifici lontani restano nitidi. Usa più memoria video; circa l’1% più lento. Dal port di BilalReloaded.', 'Uncharted 2 と 3: 開発者のデバッグスイッチと同じく、最初から全テクスチャを最大サイズで読み込みます（通常はゲームが先に小さい版を読み込みます）。木、葉、遠くの建物もくっきり保たれます。ビデオメモリを多く使い、約1％遅くなります。BilalReloaded のポートより。'),
+    'Hi-res lamp and flashlight shadows': L(
+        'Sombras de alta resolución de lámparas y linterna', 'Sombras em alta resolução de lâmpadas e lanterna', 'Ombres haute résolution des lampes et de la lampe torche', 'Hochauflösende Schatten von Lampen und Taschenlampe', 'Ombre ad alta risoluzione di lampade e torcia', '高解像度のランプとライトの影'),
+    'Uncharted 2 and 3: a bigger shadow map for lamps and the flashlight, sharper shadow edges (the developers’ debug switch). From BilalReloaded’s port.': L(
+        'Uncharted 2 y 3: un mapa de sombras más grande para lámparas y la linterna, bordes de sombra más nítidos (el interruptor de depuración de los desarrolladores). Del port de BilalReloaded.', 'Uncharted 2 e 3: um mapa de sombras maior para lâmpadas e lanterna, bordas de sombra mais nítidas (a chave de depuração dos desenvolvedores). Do port de BilalReloaded.', 'Uncharted 2 et 3 : une carte d’ombres plus grande pour les lampes et la lampe torche, des bords d’ombre plus nets (l’option de débogage des développeurs). Du portage de BilalReloaded.', 'Uncharted 2 und 3: eine größere Shadow-Map für Lampen und die Taschenlampe, schärfere Schattenkanten (der Debug-Schalter der Entwickler). Aus BilalReloadeds Port.', 'Uncharted 2 e 3: una shadow map più grande per lampade e torcia, bordi delle ombre più nitidi (l’interruttore di debug degli sviluppatori). Dal port di BilalReloaded.', 'Uncharted 2 と 3: ランプとライトの影のシャドウマップを大きくし、影の輪郭をくっきりさせます（開発者のデバッグスイッチ）。BilalReloaded のポートより。'),
+    'Final picture': L(
+        'Imagen final', 'Imagem final', 'Image finale', 'Endbild', 'Immagine finale', '最終映像'),
+    "How the brighter highlights of the games' own scenes (see HDR above) are made. SDR + highlights: the game's SDR picture as it is; only what is brighter than a knee gets the scene's own brightness. Game curve extended: the game's own film curve up to its turning point, then straight on into HDR. RenoDX tone mapping: the RenoDX tone mapper with its own picture settings.": L(
+        'Cómo se generan los brillos más intensos de las escenas propias de los juegos (ver HDR arriba). SDR + luces altas: la imagen SDR del juego tal cual; solo lo que supera un umbral recibe el brillo propio de la escena. Curva del juego extendida: la curva fílmica propia del juego hasta su punto de inflexión y luego recta hacia el HDR. Mapeo de tonos RenoDX: el mapeador de tonos de RenoDX con sus propios ajustes de imagen.', 'Como são feitos os realces mais brilhantes das cenas próprias dos jogos (veja HDR acima). SDR + realces: a imagem SDR do jogo como está; só o que passa de um limiar recebe o brilho próprio da cena. Curva do jogo estendida: a curva fílmica do próprio jogo até o ponto de inflexão e depois reta rumo ao HDR. Mapeamento de tons RenoDX: o mapeador de tons do RenoDX com seus próprios ajustes de imagem.', 'Comment sont produites les hautes lumières les plus brillantes des scènes propres aux jeux (voir HDR ci-dessus). SDR + hautes lumières : l’image SDR du jeu telle quelle ; seul ce qui dépasse un seuil reçoit la luminosité propre à la scène. Courbe du jeu prolongée : la courbe filmique propre au jeu jusqu’à son point d’inflexion, puis tout droit vers le HDR. Mappage tonal RenoDX : le mappeur tonal de RenoDX avec ses propres réglages d’image.', 'Wie die helleren Spitzlichter der eigenen Szenen der Spiele (siehe HDR oben) entstehen. SDR + Spitzlichter: das SDR-Bild des Spiels unverändert; nur was über einem Knick liegt, bekommt die eigene Helligkeit der Szene. Spielkurve verlängert: die eigene Filmkurve des Spiels bis zu ihrem Wendepunkt, dann geradeaus weiter ins HDR. RenoDX-Tone-Mapping: der RenoDX-Tone-Mapper mit eigenen Bildeinstellungen.', 'Come vengono prodotte le alte luci più brillanti delle scene proprie dei giochi (vedi HDR sopra). SDR + alte luci: l’immagine SDR del gioco così com’è; solo ciò che supera una soglia riceve la luminosità propria della scena. Curva del gioco estesa: la curva filmica propria del gioco fino al suo punto di flesso, poi dritta verso l’HDR. Mappatura dei toni RenoDX: il mappatore dei toni di RenoDX con le sue impostazioni dell’immagine.', 'ゲーム本来のシーンのより明るいハイライトの作り方です（上の HDR を参照）。SDR + ハイライト: ゲームの SDR 映像をそのまま使い、しきい値を超える部分だけシーン本来の明るさにします。ゲームのカーブを延長: ゲーム本来のフィルムカーブを変曲点まで使い、その先は HDR へまっすぐ延ばします。RenoDX トーンマッピング: 独自の映像設定を持つ RenoDX のトーンマッパーを使います。'),
+    'Menu brightness (nits)': L(
+        'Brillo del menú (nits)', 'Brilho do menu (nits)', 'Luminosité du menu (nits)', 'Menühelligkeit (Nits)', 'Luminosità del menu (nits)', 'メニューの明るさ (nits)'),
+    'The brightness of white in this menu, the performance display and the port’s other pages and notices, apart from the game’s paper white. Lower it if the menu glares in a dark room.': L(
+        'El brillo del blanco en este menú, el indicador de rendimiento y las demás páginas y avisos del port, aparte del blanco de papel del juego. Bájalo si el menú deslumbra en una habitación oscura.', 'O brilho do branco neste menu, no indicador de desempenho e nas demais páginas e avisos do port, à parte o branco de papel do jogo. Reduza se o menu ofuscar em um quarto escuro.', 'La luminosité du blanc dans ce menu, l’affichage des performances et les autres pages et messages du portage, à part le blanc papier du jeu. Baissez-la si le menu éblouit dans une pièce sombre.', 'Die Helligkeit von Weiß in diesem Menü, in der Leistungsanzeige und in den anderen Seiten und Hinweisen des Ports, unabhängig vom Papierweiß des Spiels. Verringere sie, wenn das Menü in einem dunklen Raum blendet.', 'La luminosità del bianco in questo menu, nell’indicatore delle prestazioni e nelle altre pagine e avvisi del port, a parte il bianco carta del gioco. Abbassala se il menu abbaglia in una stanza buia.', 'このメニュー、パフォーマンス表示、ポートのその他のページや通知での白の明るさです（ゲームのペーパーホワイトとは別）。暗い部屋でメニューがまぶしいときは下げてください。'),
+    "The language of the launcher and of this menu. The game's own language is Language above.": L(
+        'El idioma del launcher y de este menú. El idioma propio del juego es Idioma, arriba.', 'O idioma do launcher e deste menu. O idioma do próprio jogo é Idioma, acima.', 'La langue du launcher et de ce menu. La langue du jeu lui-même est Langue, ci-dessus.', 'Die Sprache des Launchers und dieses Menüs. Die Sprache des Spiels selbst ist Sprache oben.', 'La lingua del launcher e di questo menu. La lingua del gioco stesso è Lingua, sopra.', 'ランチャーとこのメニューの言語です。ゲーム自体の言語は上の「言語」です。'),
+    'Start': L(
+        'Inicio', 'Início', 'Démarrage', 'Start', 'Avvio', '起動'),
+    'Unlocks': L(
+        'Desbloqueos', 'Desbloqueios', 'Déblocages', 'Freischaltungen', 'Sblocchi', '解放要素'),
+    'Xbox button style': L(
+        'Estilo de los botones de Xbox', 'Estilo dos botões do Xbox', 'Style des boutons Xbox', 'Stil der Xbox-Tasten', 'Stile dei pulsanti Xbox', 'Xbox ボタンのスタイル'),
+    "How the Xbox buttons look: antikmewzik's hand-drawn pictures with coloured halos, or BilalReloaded's dark buttons with coloured letters and a softer glow. Takes effect at the next start.": L(
+        'Cómo se ven los botones de Xbox: las imágenes dibujadas a mano de antikmewzik con halos de colores, o los botones oscuros de BilalReloaded con letras de colores y un brillo más suave. Se aplica en el próximo inicio.', 'A aparência dos botões do Xbox: as imagens desenhadas à mão de antikmewzik com halos coloridos, ou os botões escuros de BilalReloaded com letras coloridas e um brilho mais suave. Vale a partir da próxima inicialização.', 'L’aspect des boutons Xbox : les images dessinées à la main d’antikmewzik avec des halos colorés, ou les boutons sombres de BilalReloaded avec des lettres colorées et une lueur plus douce. Pris en compte au prochain démarrage.', 'Wie die Xbox-Tasten aussehen: die handgezeichneten Bilder von antikmewzik mit farbigen Lichthöfen oder die dunklen Tasten von BilalReloaded mit farbigen Buchstaben und weicherem Glühen. Gilt ab dem nächsten Start.', 'L’aspetto dei pulsanti Xbox: le immagini disegnate a mano di antikmewzik con aloni colorati, oppure i pulsanti scuri di BilalReloaded con lettere colorate e un bagliore più morbido. Ha effetto al prossimo avvio.', 'Xbox ボタンの見た目です。antikmewzik の手描き画像（色付きの光彩）か、BilalReloaded のダークなボタン（色付きの文字とやわらかい光）から選びます。次回の起動から反映されます。'),
+    'Each cheat only affects its own game. In the game it switches at once, while you play.': L(
+        'Cada truco solo afecta a su propio juego. En el juego se activa al instante, mientras juegas.', 'Cada trapaça afeta apenas o próprio jogo. No jogo, ela muda na hora, enquanto você joga.', 'Chaque triche n’affecte que son propre jeu. Dans le jeu, elle s’active tout de suite, pendant que vous jouez.', 'Jeder Cheat wirkt nur auf sein eigenes Spiel. Im Spiel schaltet er sofort um, während du spielst.', 'Ogni trucco riguarda solo il proprio gioco. Nel gioco scatta subito, mentre giochi.', '各チートは対応するゲームにのみ影響します。ゲーム中は、プレイしながらすぐに切り替わります。'),
+    'Developer mode only affects its own game; it is set when the game starts.': L(
+        'El modo desarrollador solo afecta a su propio juego; se fija al iniciar el juego.', 'O modo desenvolvedor afeta apenas o próprio jogo; ele é definido quando o jogo inicia.', 'Le mode développeur n’affecte que son propre jeu ; il est défini au démarrage du jeu.', 'Der Entwicklermodus wirkt nur auf sein eigenes Spiel; er wird beim Start des Spiels festgelegt.', 'La modalità sviluppatore riguarda solo il proprio gioco; viene impostata all’avvio del gioco.', '開発者モードは対応するゲームにのみ影響し、ゲームの起動時に設定されます。'),
+    'The text of developer mode, shown or hidden while you play.': L(
+        'El texto del modo desarrollador, mostrado u oculto mientras juegas.', 'O texto do modo desenvolvedor, mostrado ou oculto enquanto você joga.', 'Le texte du mode développeur, affiché ou masqué pendant que vous jouez.', 'Der Text des Entwicklermodus, während des Spielens ein- oder ausgeblendet.', 'Il testo della modalità sviluppatore, mostrato o nascosto mentre giochi.', '開発者モードの文字表示を、プレイ中に表示／非表示にします。'),
+    "Each game's shaders are built once for your graphics card, so play does not stutter when it meets a new one. In the background the game starts at once but stutters until it is done.": L(
+        'Los shaders de cada juego se crean una vez para tu tarjeta gráfica, así que el juego no se entrecorta al encontrar uno nuevo. En segundo plano el juego arranca enseguida, pero se entrecorta hasta que termina.', 'Os shaders de cada jogo são criados uma vez para a sua placa de vídeo, então o jogo não engasga ao encontrar um novo. Em segundo plano o jogo inicia na hora, mas engasga até terminar.', 'Les shaders de chaque jeu sont construits une fois pour votre carte graphique, pour que le jeu ne saccade pas en en rencontrant un nouveau. En arrière-plan, le jeu démarre tout de suite mais saccade jusqu’à la fin.', 'Die Shader jedes Spiels werden einmal für deine Grafikkarte erstellt, damit das Spiel nicht ruckelt, wenn es einen neuen braucht. Im Hintergrund startet das Spiel sofort, ruckelt aber, bis alles fertig ist.', 'Gli shader di ogni gioco vengono creati una volta per la tua scheda video, così il gioco non scatta quando ne incontra uno nuovo. In background il gioco parte subito ma scatta finché non ha finito.', '各ゲームのシェーダーはお使いのグラフィックスカード向けに一度だけ作成されるため、新しいシェーダーに出会ってもカクつきません。バックグラウンドの場合はすぐ起動しますが、完了するまでカクつきます。'),
+    'How many CPU cores the shader preparation uses before playing.': L(
+        'Cuántos núcleos de CPU usa la preparación de shaders antes de jugar.', 'Quantos núcleos de CPU a preparação de shaders usa antes de jogar.', 'Combien de cœurs de processeur la préparation des shaders utilise avant de jouer.', 'Wie viele CPU-Kerne die Shader-Vorbereitung vor dem Spielen nutzt.', 'Quanti core della CPU usa la preparazione degli shader prima di giocare.', 'プレイ前のシェーダー準備が使う CPU コアの数です。'),
+    'native': L(
+        'nativo', 'nativo', 'natif', 'nativ', 'nativo', 'ネイティブ'),
+    'max %.1f ms': L(
+        'máx. %.1f ms', 'máx. %.1f ms', 'max %.1f ms', 'max. %.1f ms', 'max %.1f ms', '最大 %.1f ms'),
+    'of %.1f GB': L(
+        'de %.1f GB', 'de %.1f GB', 'sur %.1f Go', 'von %.1f GB', 'di %.1f GB', '/ %.1f GB'),
+    'game %.1f GB': L(
+        'juego %.1f GB', 'jogo %.1f GB', 'jeu %.1f Go', 'Spiel %.1f GB', 'gioco %.1f GB', 'ゲーム %.1f GB'),
+    'game %.0f %%': L(
+        'juego %.0f %%', 'jogo %.0f %%', 'jeu %.0f %%', 'Spiel %.0f %%', 'gioco %.0f %%', 'ゲーム %.0f %%'),
+    'ENGINE': L(
+        'MOTOR', 'MOTOR', 'MOTEUR', 'ENGINE', 'MOTORE', 'エンジン'),
+    'GPU work per frame': L(
+        'Trabajo de la GPU por cuadro', 'Trabalho da GPU por quadro', 'Travail du GPU par image', 'GPU-Arbeit pro Bild', 'Lavoro della GPU per fotogramma', '1フレームあたりの GPU 処理'),
+    '%.2f ms  ·  busy %.0f %%': L(
+        '%.2f ms  ·  ocupada %.0f %%', '%.2f ms  ·  ocupada %.0f %%', '%.2f ms  ·  occupé %.0f %%', '%.2f ms  ·  ausgelastet %.0f %%', '%.2f ms  ·  occupata %.0f %%', '%.2f ms  ·  使用率 %.0f %%'),
+    'GPU feed busy': L(
+        'Alimentación de GPU ocupada', 'Alimentação da GPU ocupada', 'Alimentation du GPU occupée', 'GPU-Zufuhr ausgelastet', 'Alimentazione GPU occupata', 'GPU への投入の使用率'),
+    'Shaders built while playing': L(
+        'Shaders creados al jugar', 'Shaders criados durante o jogo', 'Shaders construits en jouant', 'Beim Spielen erstellte Shader', 'Shader creati durante il gioco', 'プレイ中に作成したシェーダー'),
+    'Shaders built in the background': L(
+        'Shaders creados en segundo plano', 'Shaders criados em segundo plano', 'Shaders construits en arrière-plan', 'Im Hintergrund erstellte Shader', 'Shader creati in background', 'バックグラウンドで作成したシェーダー'),
+    'Waiting for shaders': L(
+        'Esperando shaders', 'Aguardando shaders', 'Attente des shaders', 'Warten auf Shader', 'In attesa degli shader', 'シェーダー待ち'),
+    'Frame limit wait': L(
+        'Espera del límite de cuadros', 'Espera do limite de quadros', 'Attente de la limite d’images', 'Wartezeit der Bildratenbegrenzung', 'Attesa del limite di fotogrammi', 'フレーム上限による待機'),
+    'PICTURE': L(
+        'IMAGEN', 'IMAGEM', 'IMAGE', 'BILD', 'IMMAGINE', '映像'),
+    'Render size': L(
+        'Tamaño de renderizado', 'Tamanho de renderização', 'Taille de rendu', 'Renderauflösung', 'Dimensione di rendering', 'レンダリングサイズ'),
+    'off': L(
+        'desactivado', 'desligado', 'désactivé', 'aus', 'disattivo', 'オフ'),
+    'on': L(
+        'activado', 'ligado', 'activé', 'an', 'attivo', 'オン'),
+    '%s %dx  ·  %.0f shown': L(
+        '%s %dx  ·  %.0f mostrados', '%s %dx  ·  %.0f exibidos', '%s %dx  ·  %.0f affichées', '%s %dx  ·  %.0f angezeigt', '%s %dx  ·  %.0f mostrati', '%s %dx  ·  表示 %.0f'),
+    '%s %dx  ·  idle': L(
+        '%s %dx  ·  inactiva', '%s %dx  ·  inativa', '%s %dx  ·  inactive', '%s %dx  ·  inaktiv', '%s %dx  ·  inattiva', '%s %dx  ·  待機中'),
 }

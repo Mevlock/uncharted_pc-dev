@@ -9,6 +9,7 @@ from paths import ROOT
 
 sys.path.insert(0, str(ROOT / 'launcher'))
 import uncharted_i18n
+import port_options
 
 
 class LauncherTranslationTests(unittest.TestCase):
@@ -80,7 +81,8 @@ class LauncherTranslationTests(unittest.TestCase):
                  and node.args and not isinstance(node.args[0], ast.Constant)}
         # A new _(variable) needs its source list added to variable_texts() (and here).
         self.assertEqual(sites, {'t', 'title', 'subtitle', "subtitle.split(' · ')[0]", 'RESERVED_KEYS[sym]', 'SWITCH_CHEAT_TITLES[cheat]',
-                                 'trophies.GRADE_NAMES[g]', "trophies.GRADE_NAMES.get(grade, 'Bronze')"})
+                                 'trophies.GRADE_NAMES[g]', "trophies.GRADE_NAMES.get(grade, 'Bronze')",
+                                 'PORTABLE_HINT', 'CHARACTER_MOTION_HINT'})
         texts = variable_texts()
         self.assertIn('Cross ✕', texts)
         self.assertIn('Look left', texts)
@@ -143,7 +145,12 @@ def drop_down_labels():
     labels = set()
 
     def collect(node, seen=()):
-        if isinstance(node, ast.Name):
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == 'port_options':
+            # a list the launcher takes from scripts/port_options.py (the options' one table)
+            for item in getattr(port_options, node.attr, ()):
+                if isinstance(item, tuple) and len(item) == 2 and all(isinstance(e, str) for e in item):
+                    labels.add(item[1])
+        elif isinstance(node, ast.Name):
             value = constants.get(node.id, locals_.get(node.id))
             if value is not None and node.id not in seen:
                 collect(value, seen + (node.id,))
@@ -165,6 +172,9 @@ def drop_down_labels():
                     for comp in ast.walk(keyword.value):
                         if isinstance(comp, ast.comprehension):
                             collect(comp.iter)
+    # added to the Anti-aliasing list at run time (aa_modes)
+    for name in ('FSR411', 'XESS'):
+        collect(constants[name])
     return labels
 
 
