@@ -240,6 +240,19 @@ void SetOpen(bool value) {
     // (ImGui draws its own cursor while the menu is open: Render sets that from the state, every frame.)
     if (value) {
         menu_focus_first = true; // the page's first row takes the cursor
+        // The mouse as it is now: while the menu was closed its events went to the game, so ImGui's cursor would
+        // stand where the last menu left it until the mouse moves, and a button released meanwhile would still count
+        // as held (the next click would then not be one).
+        ImGuiIO& io = ImGui::GetIO();
+        float x = 0.0f, y = 0.0f;
+        SDL_GetMouseState(&x, &y);
+        if (SDL_Window* window = SDL_GetMouseFocus()) {
+            const float density = SDL_GetWindowPixelDensity(window);
+            io.AddMousePosEvent(x * (density > 0.0f ? density : 1.0f), y * (density > 0.0f ? density : 1.0f));
+        }
+        for (int button = 0; button < 3; ++button) {
+            io.AddMouseButtonEvent(button, false);
+        }
         return;
     }
     if (stick_key != ImGuiKey_None) { // (the stick held as the menu closes: its key is let go)

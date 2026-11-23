@@ -176,7 +176,11 @@ STICK_ACTIONS = [
 # already uses that key for something else.
 LATE_ACTIONS = ('rotate_ccw', 'rotate_cw', 'walk')
 WALK_SPEED_MIN, WALK_SPEED_MAX = 50, 100
-DEFAULT_KEYS = {a: k for a, _t, k, _p in BUTTON_ACTIONS} | {a: k for a, _t, k in STICK_ACTIONS}
+# The in-game menu's own key (input.ini key.menu, read by the game's overlay, gpu/shim/bbport_overlay.cpp; L3+R3 on
+# the controller always opens it): bound like an action, so a player who uses F1 or Insert in the game moves it.
+MENU_ACTION = ('menu', 'In-game menu', 'F1|Insert')
+DEFAULT_KEYS = ({a: k for a, _t, k, _p in BUTTON_ACTIONS} | {a: k for a, _t, k in STICK_ACTIONS} |
+                {MENU_ACTION[0]: MENU_ACTION[2]})
 DEFAULT_PAD = {a: p for a, _t, _k, p in BUTTON_ACTIONS}
 PAD_BUTTONS = [('a', 'A / Cross'), ('b', 'B / Circle'), ('x', 'X / Square'), ('y', 'Y / Triangle'),
                ('leftshoulder', 'LB / L1'), ('rightshoulder', 'RB / R1'),
@@ -194,7 +198,7 @@ MOUSE_SENSITIVITY = [('0.25', '0.25'), ('0.5', '0.5'), ('0.75', '0.75'), ('1.0',
 TK_KEYS = {'space': 'Space', 'Return': 'Return', 'Escape': 'Escape', 'Tab': 'Tab', 'BackSpace': 'Backspace',
            'Shift_L': 'Left Shift', 'Shift_R': 'Right Shift', 'Control_L': 'Left Ctrl',
            'Control_R': 'Right Ctrl', 'Alt_R': 'Right Alt', 'Caps_Lock': 'CapsLock', 'Up': 'Up',
-           'Down': 'Down', 'Left': 'Left', 'Right': 'Right', 'Delete': 'Delete', 'Home': 'Home',
+           'Down': 'Down', 'Left': 'Left', 'Right': 'Right', 'Delete': 'Delete', 'Insert': 'Insert', 'Home': 'Home',
            'End': 'End', 'Prior': 'PageUp', 'Next': 'PageDown', 'minus': '-', 'equal': '=',
            'Menu': 'Application', '[': '[', ']': ']', 'bracketleft': '[', 'bracketright': ']',
            'semicolon': ';', 'apostrophe': "'", 'comma': ',', 'period': '.', 'slash': '/', 'backslash': '\\', 'grave': '`', 'KP_Enter': 'Keypad Enter',
@@ -210,10 +214,8 @@ MOUSE_SENS_MIN, MOUSE_SENS_MAX = 0.1, 10.0  # the Controls page slider (default 
 # Times the sensitivity while aiming, and for up and down (1 = the same as looking / sideways).
 MOUSE_RATIO_MIN, MOUSE_RATIO_MAX = 0.25, 4.0
 CAMERA_VERTICAL_MAX = 8.0   # the normal camera's up / down (its arc is 1.3-5x slower than sideways)
-# Insert opens the in-game settings menu; Left Alt frees the mouse cursor.
-RESERVED_KEYS = {'Insert': 'Insert opens the in-game settings menu.',
-                 'F1': 'F1 opens the in-game settings menu.',
-                 'Alt_L': 'Left Alt frees the mouse cursor while held.'}
+# Left Alt frees the mouse cursor. (The in-game menu's key is a binding of its own: MENU_ACTION.)
+RESERVED_KEYS = {'Alt_L': 'Left Alt frees the mouse cursor while held.'}
 
 APP_DEFAULTS = {'game_dir': '', 'game_dir_u1': '', 'game_dir_u2': '', 'game_dir_u3': '', 'user_dir': '', 'portable': False, 'start': 'u1', 'language': '1', 'ui_language': '', 'player_name': '',
                 'fullscreen': False, 'pause_in_background': False, 'present_mode': 'Mailbox', 'frame_rate': '60', 'fps_limit': '0', 'frame_pacing': 'off', 'show_fps': False, 'hdr': 'off', 'hdr_tone': '2', 'hdr_peak_nits': '1000', 'hdr_paper_white': '203', 'bloom': True, 'depth_of_field': '1', 'skip_intro': False, 'job_threads': 'auto', 'unlock_chapters': False, 'unlock_rewards': False, 'prep_unknown_versions': False, 'skip_friends_notice': True, 'anisotropy': '0', 'full_res_textures': False, 'hires_shadows': False, 'character_motion': False,
@@ -770,25 +772,29 @@ def input_ini_path():
 
 def key_bindings(s):
     """Every action's keys ("A|B"): the player's own, else the defaults; a late action's default key that
-    the player already gave to something else stays theirs (the late action is left unbound)."""
+    the player already gave to something else stays theirs (the late action is left unbound; the in-game
+    menu keeps the other of its two default keys)."""
     saved = s.get('key_bindings') or {}
     keys = {**DEFAULT_KEYS, **saved}
-    taken = {k.strip() for a, v in keys.items() if a not in LATE_ACTIONS or a in saved for k in v.split('|')}
-    for action in LATE_ACTIONS:
-        if action not in saved and DEFAULT_KEYS[action] in taken:
-            keys[action] = ''
+    late = LATE_ACTIONS + (MENU_ACTION[0],)
+    taken = {k.strip() for a, v in keys.items() if a not in late or a in saved for k in v.split('|')}
+    for action in late:
+        if action not in saved:
+            keys[action] = '|'.join(k for k in DEFAULT_KEYS[action].split('|') if k not in taken)
     return keys
 
 
 # The first line of input.ini when the game's in-game menu wrote it (its Controls page, gpu/shim/bbport_overlay.cpp).
 GAME_CONTROLS_HEADER = "# Uncharted controls (written by the game's in-game menu, Controls page)"
-GAME_CONTROLS_VALUES = ('mouse_sensitivity', 'mouse_aim_sensitivity', 'mouse_vertical', 'mouse_camera_vertical', 'walk_speed')
+GAME_CONTROLS_VALUES = ('mouse_sensitivity', 'mouse_aim_sensitivity', 'mouse_vertical', 'mouse_camera_vertical', 'walk_speed',
+                        'pad_vibration_strength')
+GAME_CONTROLS_SWITCHES = ('mouse_look', 'mouse_invert_y', 'pad_invert_y', 'pad_vibration')
 
 
 def import_game_controls(s):
-    """The in-game menu's Controls page writes input.ini itself (keys, mouse settings): those settings are taken into the
-    launcher's, so that the next write_input_ini keeps them. Returns the settings taken ([] when the launcher wrote the
-    file last)."""
+    """The in-game menu's Controls page writes input.ini itself (keys, mouse and controller settings): those settings
+    are taken into the launcher's, so that the next write_input_ini keeps them. Returns the settings taken ([] when
+    the launcher wrote the file last)."""
     try:
         lines = input_ini_path().read_text(encoding='utf-8').splitlines()
     except (OSError, UnicodeDecodeError):
@@ -796,6 +802,8 @@ def import_game_controls(s):
     if not lines or lines[0].strip() != GAME_CONTROLS_HEADER:
         return []
     keys = dict(s.get('key_bindings') or {})
+    pad = dict(s.get('pad_bindings') or {})
+    buttons = {name for name, _title in PAD_BUTTONS}
     taken = []
     for line in lines[1:]:
         key, sep, value = line.partition('=')
@@ -807,14 +815,20 @@ def import_game_controls(s):
                 keys.pop(key[4:], None)
             else:
                 keys[key[4:]] = value
-        elif key in ('mouse_look', 'mouse_invert_y'):
+        elif key.startswith('pad.') and key[4:] in DEFAULT_PAD and value in buttons:
+            if value == DEFAULT_PAD[key[4:]]:
+                pad.pop(key[4:], None)
+            else:
+                pad[key[4:]] = value
+        elif key in GAME_CONTROLS_SWITCHES:
             s[key] = value == '1'
             taken.append(key)
         elif key in GAME_CONTROLS_VALUES:
             s[key] = value
             taken.append(key)
     s['key_bindings'] = keys
-    return taken + ['key_bindings']
+    s['pad_bindings'] = pad
+    return taken + ['key_bindings', 'pad_bindings']
 
 
 def write_input_ini(s):
@@ -2032,7 +2046,8 @@ class Launcher:
         card = self.target(f)
         table = self.tk.Frame(card, bg=CARD)
         table.grid(row=self.next_row(card), column=0, columnspan=2, sticky='w', pady=(10, 0))
-        rows = [(a, t) for a, t, _k, _p in BUTTON_ACTIONS] + [(a, t) for a, t, _k in STICK_ACTIONS]
+        rows = ([(a, t) for a, t, _k, _p in BUTTON_ACTIONS] + [(a, t) for a, t, _k in STICK_ACTIONS] +
+                [MENU_ACTION[:2]])
         for r, (action, title) in enumerate(rows):
             self.ttk.Label(table, text=_(title)).grid(row=r, column=0, sticky='w', padx=(0, 24), pady=3)
             for slot in (0, 1):
@@ -2201,11 +2216,13 @@ class Launcher:
     def show_imported_controls(self):
         """After game_environment took the in-game menu's controls in (import_game_controls): the Controls page shows
         them, so a later collect() keeps them."""
-        for key in ('mouse_look', 'mouse_invert_y') + GAME_CONTROLS_VALUES:
+        for key in GAME_CONTROLS_SWITCHES + GAME_CONTROLS_VALUES:
             if key in self.vars:
                 self.vars[key].set(self.app[key])
         if getattr(self, 'key_buttons', None):
             self.show_keys()
+        for action, var in (getattr(self, 'pad_vars', None) or {}).items():
+            var.set((self.app.get('pad_bindings') or {}).get(action, DEFAULT_PAD[action]))
 
     def reset_keys(self):
         self.app['key_bindings'] = {}
