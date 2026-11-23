@@ -18,6 +18,10 @@ enum Upscaler : int { UpscalerOff = 0, UpscalerFsr3 = 1, UpscalerFsr4 = 2, Upsca
 inline bool IsFsr4(int upscaler) {
     return upscaler == UpscalerFsr4 || upscaler == UpscalerFsr411;
 }
+/// Where in the frame the upscaler takes the picture: the scene before the game's post-processing (motion blur,
+/// depth of field, bloom, tone map) or the finished frame after it. Fixed for the session when the game's code is
+/// patched to its size at start (bbport_upscaler_order.h); OrderUnknown before the renderer has started.
+enum UpscalerOrder : int { OrderUnknown = 0, OrderBeforePost, OrderAfterPost };
 enum Preset : int { NativeAA = 0, Quality, Balanced, Performance, UltraPerformance, PresetCount };
 /// Frame generation (vk_frame_generation.h): frames generated between two of the game's.
 enum FrameGen : int { FrameGenOff = 0, FrameGenFsr3 = 1, FrameGenDlss = 2, FrameGenCount };
@@ -64,6 +68,12 @@ inline constexpr int OutputDefault = 1; ///< 1920x1080, the game's own size
 
 struct Values {
     std::atomic<int> upscaler{UpscalerFsr3};
+    /// The order this session runs (UpscalerOrder), and the upscalers a switch to which keeps the order they would
+    /// start with (bit n: upscaler n). Set by the renderer every frame (TemporalUpscaler::OnFrameStart).
+    std::atomic<int> upscaler_order{OrderUnknown};
+    std::atomic<unsigned> upscaler_live_mask{~0u};
+    /// An upscaler chosen in the menu that needs the other order: used from the next start (-1: none).
+    std::atomic<int> pending_upscaler{-1};
     std::atomic<int> preset{NativeAA};
     std::atomic<bool> sharpen{true};
     std::atomic<float> sharpness{0.3f};
@@ -197,6 +207,21 @@ std::vector<std::pair<std::string, std::string>> Snapshot();
 /// Sets these keys in the file: a key's line is rewritten in place, new keys go to the end, every other line stays
 /// (the launcher writes the same file). Through a temporary file and a rename. False when it could not be written.
 bool WriteFile(const std::vector<std::pair<std::string, std::string>>& pairs);
+
+/// Switching the upscaler while the game runs (the menus' one entry point).
+/// The order now in effect (UpscalerOrder).
+int UpscalerOrderNow();
+/// A switch to `upscaler` applies at once: it runs in the order it would have after a start with it (Off: always).
+/// False: the game was patched at start for the other order, the switch needs a restart.
+bool UpscalerSwitchLive(int upscaler);
+/// The menu's choice. Live (true): `upscaler` is in use from the next frame, a pending choice is dropped. Not live
+/// (false): the upscaler in use stays, `upscaler` is kept as pending_upscaler; the menu's store (bbport_options.h)
+/// holds the choice, and the next start (the menu's Apply and restart: run.py reads the store) uses it.
+bool SelectUpscaler(int upscaler);
+/// The upscaler the next start uses: the pending choice, else the one in use.
+int NextStartUpscaler();
+/// "before the post-processing" / "after the post-processing (the finished frame)" / "not known yet".
+const char* UpscalerOrderName(int order);
 /// The HDR section's defaults (the menu's Reset); paper white and peak as at start.
 void ResetHdr();
 /// One of the HDR section's bbport.ini keys (hdr_*), set as the menu's slider would (clamped to

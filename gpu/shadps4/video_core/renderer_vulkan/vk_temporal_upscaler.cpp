@@ -20,6 +20,7 @@
 
 #include "bbport_hdr.h"
 #include "bbport_settings.h"
+#include "bbport_upscaler_order.h"
 #include "bbport_thumbnail.h"
 #include "bbport_saves.h"
 #include "bbport_threads.h"
@@ -545,6 +546,76 @@ u32 TemporalUpscaler::SceneHeight() const {
            : Scaled() || early_native ? render_height : scene_targets.Size().height;
 }
 
+bool TemporalUpscaler::BeforePostWanted(int upscaler) const {
+    if (!scaled_session) {
+        return true; // the game's own size, not patched: always the scene (Run)
+    }
+    // Quality .. Performance: the game is patched to the render size (after) or to the output size with a smaller
+    // scene (before), by bb-probe at start.
+    if (early_scene_width != 0 || render_width != target_width || render_height != target_height) {
+        return bb_scaled_before_post(BbSettings::UpscalerName(upscaler)) != 0;
+    }
+    // Native (render = output): before the post-processing (DLSS rework 3) unless BB_NATIVE_BEFORE_POST=0;
+    // Uncharted 1 only with BB_NATIVE_BEFORE_POST=1 (rework 3d).
+    const char* env = std::getenv("BB_NATIVE_BEFORE_POST");
+    if (env && env[0] == '0') {
+        return false;
+    }
+    if (runtime_uncharted_game == 1) {
+        return env && env[0] == '1';
+    }
+    return true;
+}
+
+void TemporalUpscaler::PublishOrder(int upscaler) {
+    // Which path a frame takes is fixed by the session: Run (the scene, before the post-processing) without a
+    // patched size and with early_native, RunScaledVelocity (the finished frame) otherwise.
+    const bool before = !scaled_session || early_native;
+    const int order = before ? BbSettings::OrderBeforePost : BbSettings::OrderAfterPost;
+    auto& settings = BbSettings::Get();
+    // The rule's inputs besides the environment: the session's order and the game (known a little after the start).
+    // Worked out again only when one changes: this runs for every draw into the display buffer.
+    if (const int key = order | runtime_uncharted_game << 8; key != order_key) {
+        order_key = key;
+        unsigned live = 1u << BbSettings::UpscalerOff;
+        for (int u = BbSettings::UpscalerOff + 1; u < BbSettings::UpscalerCount; ++u) {
+            if (BeforePostWanted(u) == before) {
+                live |= 1u << u;
+            }
+        }
+        settings.upscaler_live_mask.store(live, std::memory_order_relaxed);
+        settings.upscaler_order.store(order, std::memory_order_relaxed);
+    }
+    if (logged_order == order && logged_upscaler == upscaler) {
+        return;
+    }
+    const unsigned live = settings.upscaler_live_mask.load(std::memory_order_relaxed);
+    char from[48] = "start";
+    if (logged_upscaler >= 0 && logged_upscaler != upscaler) {
+        std::snprintf(from, sizeof(from), "live switch from %s", BbSettings::UpscalerName(logged_upscaler));
+    } else if (logged_upscaler >= 0) {
+        std::snprintf(from, sizeof(from), "order changed");
+    }
+    if (upscaler == BbSettings::UpscalerOff) {
+        std::printf("Upscaler order: off, no upscaler runs; the session upscales %s [%s]\n",
+                    BbSettings::UpscalerOrderName(order), from);
+    } else if (live >> upscaler & 1u) {
+        std::printf("Upscaler order: %s takes the picture %s, its own order [%s]\n",
+                    BbSettings::UpscalerName(upscaler), BbSettings::UpscalerOrderName(order), from);
+    } else {
+        // Not from the menus (SelectUpscaler keeps such a choice for the next start): a provider that failed and
+        // fell back, or a start whose BB_UPSCALER was not the upscaler that came up.
+        std::printf("Upscaler order: %s takes the picture %s, NOT its own order (a start with it upscales %s): "
+                    "the game's size was patched at start for another upscaler [%s]\n",
+                    BbSettings::UpscalerName(upscaler), BbSettings::UpscalerOrderName(order),
+                    BbSettings::UpscalerOrderName(before ? BbSettings::OrderAfterPost
+                                                         : BbSettings::OrderBeforePost), from);
+    }
+    std::fflush(stdout);
+    logged_order = order;
+    logged_upscaler = upscaler;
+}
+
 bool TemporalUpscaler::OnFrameStart() {
     // bbport: BB_PRESET_FILE=<file> holding a preset number, read about once a second: switches
     // the preset like the menu does (scripted tests of live preset changes).
@@ -563,7 +634,7 @@ bool TemporalUpscaler::OnFrameStart() {
                 BbSettings::Get().output_res.store(output);
             }
             if (fields == 3 && provider >= 0 && provider < BbSettings::UpscalerCount) {
-                BbSettings::Get().upscaler.store(provider);
+                BbSettings::SelectUpscaler(provider); // as the menu: live, or kept for the next start
             }
             std::fclose(f);
         }
@@ -574,9 +645,8 @@ bool TemporalUpscaler::OnFrameStart() {
     // known once its code is patched, after this object is made: checked here, once.
     if (static bool checked = false; !checked && runtime_uncharted_game != 0) {
         checked = true;
-        const char* env = std::getenv("BB_NATIVE_BEFORE_POST");
         if (runtime_uncharted_game == 1 && early_native && !EarlyScaled() &&
-            !(env && env[0] == '1')) {
+            !BeforePostWanted(BbSettings::Get().startup_upscaler)) {
             early_native = false;
             reset = true;
             std::printf("Upscaler: Uncharted 1: native before post-processing not used (softer there); "
@@ -622,6 +692,7 @@ bool TemporalUpscaler::OnFrameStart() {
         if (BbSettings::IsFsr4(upscaler)) BbSettings::Get().fsr4_problem = nullptr;
     }
     if (applied_upscaler != upscaler) fsr4_failed = false; // retry after a menu change
+    PublishOrder(upscaler);
     // Dynamic scene resolution scaling (live preset switching) works on all GPUs.
     // On GPUs without D32S8 blit support, UI depth is cleared instead of copied from scene.
     if (!scaled_session) {

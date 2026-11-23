@@ -76,11 +76,3 @@ bool SaveTick(bool force);
 std::string Number(double value);
 
 } // namespace BbOptions
-
-/// Whether changing the anti-aliasing from one upscaler to another (BbSettings::Upscaler) takes effect in the running
-/// game. STUB: the order the upscaler runs in (before or after the game's post-processing) is fixed at start, so some
-/// switches (DLSS <-> FSR at a scaled render resolution) need a restart; fix/upscaler-live-switch brings the real
-/// answer. Until it is merged every switch counts as live, as before this menu.
-namespace BbUpscalerSwitch {
-bool Live(int from, int to);
-}

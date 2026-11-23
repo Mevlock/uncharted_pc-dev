@@ -347,7 +347,7 @@ std::vector<std::pair<std::string, std::string>> Snapshot() {
         std::snprintf(text, sizeof(text), format, value);
         pairs.emplace_back(key, text);
     };
-    pairs.emplace_back("upscaler", UpscalerName(v.upscaler));
+    pairs.emplace_back("upscaler", UpscalerName(NextStartUpscaler()));
     whole("preset", v.preset);
     flag("sharpen", v.sharpen);
     real("sharpness", v.sharpness);
@@ -563,6 +563,55 @@ const char* PresetName(int preset) {
 const char* UpscalerName(int upscaler) {
     static constexpr const char* names[UpscalerCount] = {"off", "fsr3", "fsr4", "fsr411", "taa", "dlss", "xess"};
     return names[std::clamp(upscaler, 0, UpscalerCount - 1)];
+}
+
+int UpscalerOrderNow() {
+    return Get().upscaler_order.load(std::memory_order_relaxed);
+}
+
+bool UpscalerSwitchLive(int upscaler) {
+    if (upscaler < 0 || upscaler >= UpscalerCount) {
+        return false;
+    }
+    return upscaler == UpscalerOff || (Get().upscaler_live_mask.load(std::memory_order_relaxed) >> upscaler & 1u);
+}
+
+bool SelectUpscaler(int upscaler) {
+    auto& v = Get();
+    if (upscaler < 0 || upscaler >= UpscalerCount) {
+        return false;
+    }
+    if (UpscalerSwitchLive(upscaler)) {
+        const int pending = v.pending_upscaler.exchange(-1);
+        if (pending >= 0) {
+            std::printf("Upscaler: %s chosen, live: the choice of %s for the next start is dropped\n",
+                        UpscalerName(upscaler), UpscalerName(pending));
+        }
+        v.upscaler = upscaler;
+        return true;
+    }
+    if (v.pending_upscaler.exchange(upscaler) != upscaler) {
+        const int order = UpscalerOrderNow();
+        std::printf("Upscaler: %s chosen: applies after a restart (it takes the picture %s; this session was "
+                    "started for %s, which upscales %s: the game's size is patched at start). %s stays in use\n",
+                    UpscalerName(upscaler),
+                    UpscalerOrderName(order == OrderBeforePost ? OrderAfterPost : OrderBeforePost),
+                    UpscalerName(v.startup_upscaler), UpscalerOrderName(order), UpscalerName(v.upscaler));
+        std::fflush(stdout);
+    }
+    return false;
+}
+
+int NextStartUpscaler() {
+    const auto& v = Get();
+    const int pending = v.pending_upscaler.load();
+    return pending >= 0 ? pending : v.upscaler.load();
+}
+
+const char* UpscalerOrderName(int order) {
+    return order == OrderBeforePost  ? "before the post-processing"
+           : order == OrderAfterPost ? "after the post-processing (the finished frame)"
+                                     : "in an order not known yet";
 }
 
 const char* FrameGenName(int frame_gen) {

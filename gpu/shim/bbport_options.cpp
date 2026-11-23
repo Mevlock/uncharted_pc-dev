@@ -83,7 +83,6 @@ bool Normal(const Option& option, const std::string& in, std::string& out) {
 
 /// A live option's value reaches the renderer's settings. False when it has to wait for a restart.
 bool ApplyLive(const Option& option, const std::string& value) {
-    auto& s = BbSettings::Get();
     if (std::strcmp(option.key, "upscaler") == 0) {
         int to = -1;
         for (int u = 0; u < BbSettings::UpscalerCount; ++u) {
@@ -91,9 +90,9 @@ bool ApplyLive(const Option& option, const std::string& value) {
                 to = u;
             }
         }
-        if (to < 0 || !BbUpscalerSwitch::Live(s.upscaler.load(), to)) {
-            return false;
-        }
+        // In use from the next frame, or (the game was patched at start for the other order, bbport_upscaler_order.h)
+        // kept for the next start: the row then waits for a restart like a restart option.
+        return to >= 0 && BbSettings::SelectUpscaler(to);
     }
     return BbSettings::Apply(option.key, value);
 }
@@ -287,11 +286,3 @@ void Restart() {
 }
 
 } // namespace BbOptions
-
-namespace BbUpscalerSwitch {
-
-bool Live(int, int) {
-    return true;
-}
-
-} // namespace BbUpscalerSwitch

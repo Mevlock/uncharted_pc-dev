@@ -11,6 +11,7 @@
 #include <cpuid.h>
 #include "runtime.h"
 #include "gpu/bbgpu.h"
+#include "gpu/shim/bbport_upscaler_order.h"
 /* BB_TIME_SCALE: rdtsc instructions of the game patched to ud2 (patch_rdtsc). */
 static int is_patched_rdtsc(uintptr_t rip);
 uint64_t runtime_guest_tsc(void);
@@ -3131,22 +3132,33 @@ int main(int argc, char **argv) {
     mallopt(M_MMAP_THRESHOLD,32*1024*1024);
 #endif
 #ifdef _WIN32
-    /* DLSS rework 12 (BB_SCALED_BEFORE_POST=1, off by default): Quality .. Performance upscale before the game's
+    /* DLSS rework 12 (bb_scaled_before_post, gpu/shim/bbport_upscaler_order.h): Quality .. Performance upscale
+     * before the game's
      * post-processing. The game is then patched to the OUTPUT size like Native (its post effects, HUD and display
      * buffer at full size) and only the scene's passes are drawn at the render size, into reduced stand-ins
      * (SceneTargets); the upscaler runs on the HDR scene before the post (TemporalUpscaler::Run). Set up here,
-     * before anything reads the sizes: BB_SCENE_SIZE takes the render size, BB_RENDER_RES the output size. */
+     * before anything reads the sizes: BB_SCENE_SIZE takes the render size, BB_RENDER_RES the output size
+     * (only in this process: after the menu's Apply and restart, run.py starts the game from the store again and
+     * the order is decided anew, for the upscaler chosen then). */
     {
-        const char *on = getenv("BB_SCALED_BEFORE_POST"), *render = getenv("BB_RENDER_RES"), *output = getenv("BB_OUTPUT_RES");
+        const char *render = getenv("BB_RENDER_RES"), *output = getenv("BB_OUTPUT_RES"), *upscaler = getenv("BB_UPSCALER");
+        const char *on = getenv("BB_SCALED_BEFORE_POST");
         unsigned rw = 0, rh = 0, ow = 0, oh = 0;
-        if (on && on[0] == '1' && render && output && sscanf(render, "%ux%u", &rw, &rh) == 2 &&
-            sscanf(output, "%ux%u", &ow, &oh) == 2 && rw && rh && (rw < ow || rh < oh) && rw <= ow && rh <= oh) {
-            char scene[32];
+        const int scaled = render && output && sscanf(render, "%ux%u", &rw, &rh) == 2 &&
+                           sscanf(output, "%ux%u", &ow, &oh) == 2 && rw && rh && (rw < ow || rh < oh) && rw <= ow && rh <= oh;
+        if (scaled && bb_scaled_before_post(upscaler ? upscaler : "")) {
+            char scene[32], out[32];
             snprintf(scene, sizeof(scene), "%ux%u", rw, rh);
+            snprintf(out, sizeof(out), "%s", output);
             _putenv_s("BB_SCENE_SIZE", scene);
-            _putenv_s("BB_RENDER_RES", output);
-            printf("Render resolution: scene %s upscaled to %s before the post-processing (BB_SCALED_BEFORE_POST=1): "
-                   "the game runs at the output size\n", scene, output);
+            _putenv_s("BB_RENDER_RES", out);
+            printf("Render resolution: scene %s upscaled to %s before the post-processing (BB_UPSCALER=%s, "
+                   "BB_SCALED_BEFORE_POST=%s): the game runs at the output size\n", scene, out,
+                   upscaler ? upscaler : "unset", on && on[0] ? on : "unset");
+        } else if (scaled) {
+            printf("Render resolution: %s upscaled to %s after the post-processing (BB_UPSCALER=%s, "
+                   "BB_SCALED_BEFORE_POST=%s): the game runs at the render size\n", render, output,
+                   upscaler ? upscaler : "unset", on && on[0] ? on : "unset");
         }
     }
 #endif
