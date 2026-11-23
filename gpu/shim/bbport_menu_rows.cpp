@@ -75,7 +75,7 @@ constexpr Look Looks[StyleCount] = {
     // Journal: paper, dark ink for what is selected, faded ink for the rest, red-brown ink as the accent.
     {{0.56f, 0.15f, 0.10f, 1.0f}, {0.50f, 0.30f, 0.22f, 1.0f}, {0.13f, 0.09f, 0.06f, 1.0f}, {0.36f, 0.27f, 0.18f, 1.0f},
      {0.50f, 0.41f, 0.30f, 1.0f}, {0.68f, 0.34f, 0.04f, 1.0f}, {0.72f, 0.10f, 0.08f, 1.0f},
-     {0.875f, 0.805f, 0.665f, 0.98f}, {0.810f, 0.730f, 0.580f, 1.0f}, {0.745f, 0.655f, 0.495f, 1.0f},
+     {0.788f, 0.651f, 0.459f, 1.0f}, {0.810f, 0.730f, 0.580f, 1.0f}, {0.745f, 0.655f, 0.495f, 1.0f},
      {0.670f, 0.570f, 0.410f, 1.0f}, {0.42f, 0.27f, 0.13f, 1.0f},
      {0.905f, 0.845f, 0.715f, 0.99f}, {0.800f, 0.720f, 0.570f, 1.0f}, {0.700f, 0.610f, 0.450f, 1.0f},
      3.0f, 3.0f, 1.0f, 0.35f},
@@ -155,63 +155,56 @@ void Ground(float scale) {
         list->AddRectFilledMultiColor(ImVec2(min.x, max.y - thick), max, line, none, none, line);
         return;
     }
-    // Journal: the paper. Darker towards the edges, a few faint stains, the grain as short fibres, a pen line
-    // around the sheet. All drawn; the same every frame (Grain).
-    const ImU32 edge = IM_COL32(92, 62, 30, 46), none = IM_COL32(92, 62, 30, 0);
-    const float band = 110.0f * scale;
-    list->AddRectFilledMultiColor(min, ImVec2(min.x + band, max.y), edge, none, none, edge);
-    list->AddRectFilledMultiColor(ImVec2(max.x - band, min.y), max, none, edge, edge, none);
-    list->AddRectFilledMultiColor(min, ImVec2(max.x, min.y + band), edge, edge, none, none);
-    list->AddRectFilledMultiColor(ImVec2(min.x, max.y - band), max, none, none, edge, edge);
-    // The stains, as on aged parchment: each a soft brown that is strongest near its uneven rim and fades into the
-    // paper both ways (inwards to a faint tint, outwards to nothing); no flat disc, no hard edge.
-    uint32_t n = 1;
-    for (int stain = 0; stain < 5; ++stain) {
-        const ImVec2 centre(min.x + size.x * Grain(n++), min.y + size.y * Grain(n++));
-        const float radius = (50.0f + 110.0f * Grain(n++)) * scale;
-        const float wobble_a = 6.2832f * Grain(n++), wobble_b = 6.2832f * Grain(n++);
-        const int strength = 16 + int(14.0f * Grain(n++));
-        constexpr int Segments = 48;
-        // rings from the centre outwards: where each lies (of the radius) and how strong the brown is there
-        static constexpr float At[] = {0.0f, 0.62f, 0.86f, 0.94f, 1.0f};
-        static constexpr float Strength[] = {0.22f, 0.30f, 0.85f, 1.0f, 0.0f};
-        ImVec2 ring[std::size(At)][Segments];
-        for (int s = 0; s < Segments; ++s) {
-            const float angle = 6.2832f * float(s) / float(Segments);
-            // (an outline that is not a circle: two slow waves around it)
-            const float r = radius * (1.0f + 0.07f * std::sin(angle * 3.0f + wobble_a) +
-                                      0.04f * std::sin(angle * 7.0f + wobble_b));
-            for (size_t k = 0; k < std::size(At); ++k) {
-                ring[k][s] = ImVec2(centre.x + std::cos(angle) * r * At[k], centre.y + std::sin(angle) * r * At[k]);
+    // Journal: smooth parchment. An even warm tan (the window's own colour), lighter in the middle and darkening
+    // gently towards the edges, the corners darkest, with a very fine grain and a pen line around the sheet; no
+    // stains, no shapes. All drawn (nothing is shipped or read from a picture); the same every frame (Grain).
+    {
+        // the light and the shade as one mesh over the sheet: each corner of a cell takes its colour from how far
+        // it is from the middle (0) towards the corners (1)
+        constexpr int Columns = 28, Rows = 18;
+        const auto shade = [](float d) -> ImU32 {
+            if (d < 0.38f) { // the middle: a lighter tan, strongest at the centre
+                const float t = 1.0f - d / 0.38f;
+                return IM_COL32(226, 204, 160, int(150.0f * t * t * (3.0f - 2.0f * t)));
+            }
+            const float t = std::min((d - 0.38f) / 0.62f, 1.0f); // towards the edges: a darker brown
+            return IM_COL32(112, 80, 44, int(205.0f * t * t * (0.55f + 0.45f * t)));
+        };
+        const float pad = 1.0f; // (inside the window's border)
+        const ImVec2 from(min.x + pad, min.y + pad), span(size.x - 2.0f * pad, size.y - 2.0f * pad);
+        const ImVec2 uv = list->_Data->TexUvWhitePixel;
+        list->PrimReserve(Columns * Rows * 6, (Columns + 1) * (Rows + 1));
+        const ImDrawIdx base = ImDrawIdx(list->_VtxCurrentIdx);
+        for (int y = 0; y <= Rows; ++y) {
+            for (int x = 0; x <= Columns; ++x) {
+                const float u = float(x) / float(Columns), v = float(y) / float(Rows);
+                // (the distance on the sheet's own shape, so the shade follows its edges, not a circle)
+                const float dx = std::abs(u - 0.5f) * 2.0f, dy = std::abs(v - 0.5f) * 2.0f;
+                const float d = std::min(1.0f, std::sqrt(dx * dx * dx * dx + dy * dy * dy * dy) * 0.5f +
+                                                   std::max(dx, dy) * 0.5f);
+                list->PrimWriteVtx(ImVec2(from.x + span.x * u, from.y + span.y * v), uv, shade(d));
             }
         }
-        const ImVec2 uv = list->_Data->TexUvWhitePixel;
-        for (size_t k = 0; k + 1 < std::size(At); ++k) {
-            const ImU32 inner = IM_COL32(112, 76, 36, int(float(strength) * Strength[k]));
-            const ImU32 outer = IM_COL32(112, 76, 36, int(float(strength) * Strength[k + 1]));
-            list->PrimReserve(Segments * 6, Segments * 4);
-            for (int s = 0; s < Segments; ++s) {
-                const int next = (s + 1) % Segments;
-                const ImDrawIdx base = ImDrawIdx(list->_VtxCurrentIdx);
-                list->PrimWriteIdx(base);
-                list->PrimWriteIdx(ImDrawIdx(base + 1));
-                list->PrimWriteIdx(ImDrawIdx(base + 2));
-                list->PrimWriteIdx(base);
-                list->PrimWriteIdx(ImDrawIdx(base + 2));
-                list->PrimWriteIdx(ImDrawIdx(base + 3));
-                list->PrimWriteVtx(ring[k][s], uv, inner);
-                list->PrimWriteVtx(ring[k + 1][s], uv, outer);
-                list->PrimWriteVtx(ring[k + 1][next], uv, outer);
-                list->PrimWriteVtx(ring[k][next], uv, inner);
+        for (int y = 0; y < Rows; ++y) {
+            for (int x = 0; x < Columns; ++x) {
+                const ImDrawIdx i = ImDrawIdx(base + y * (Columns + 1) + x);
+                list->PrimWriteIdx(i);
+                list->PrimWriteIdx(ImDrawIdx(i + 1));
+                list->PrimWriteIdx(ImDrawIdx(i + Columns + 2));
+                list->PrimWriteIdx(i);
+                list->PrimWriteIdx(ImDrawIdx(i + Columns + 2));
+                list->PrimWriteIdx(ImDrawIdx(i + Columns + 1));
             }
         }
     }
-    for (int fibre = 0; fibre < 260; ++fibre) {
-        const ImVec2 from(min.x + size.x * Grain(n++), min.y + size.y * Grain(n++));
-        const float length = (2.0f + 7.0f * Grain(n++)) * scale, angle = 6.2832f * Grain(n++);
-        const int alpha = 10 + int(22.0f * Grain(n++));
-        list->AddLine(from, ImVec2(from.x + std::cos(angle) * length, from.y + std::sin(angle) * length * 0.35f),
-                      Grain(n++) < 0.7f ? IM_COL32(96, 66, 34, alpha) : IM_COL32(255, 246, 222, alpha * 2), 1.0f);
+    // the grain: very small, faint specks, darker and lighter than the paper
+    uint32_t n = 1;
+    const float speck = std::max(1.0f, scale);
+    for (int grain = 0; grain < 900; ++grain) {
+        const ImVec2 at(min.x + size.x * Grain(n++), min.y + size.y * Grain(n++));
+        const int alpha = 7 + int(13.0f * Grain(n++));
+        list->AddRectFilled(at, ImVec2(at.x + speck * (1.0f + Grain(n++)), at.y + speck),
+                            Grain(n++) < 0.6f ? IM_COL32(86, 60, 32, alpha) : IM_COL32(244, 228, 190, alpha));
     }
     const float inset = 7.0f * scale;
     list->AddRect(ImVec2(min.x + inset, min.y + inset), ImVec2(max.x - inset, max.y - inset), U32(Sand, 0.45f),
