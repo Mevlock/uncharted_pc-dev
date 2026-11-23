@@ -21,6 +21,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 #define MS_ABI __attribute__((ms_abi))
 
@@ -50,7 +53,8 @@ KNOB(u3_aim_on,"BB_MOUSELOOK_U3_AIM",1)
 KNOB(u2_cover_on,"BB_MOUSELOOK_U2_COVER",1)
 KNOB(u3_cover_on,"BB_MOUSELOOK_U3_COVER",1)
 KNOB(frame_clock_on,"BB_MOUSELOOK_FRAME_CLOCK",1) /* FrameTurn tells frames apart by the game's clock too (frame_take); 0: by cameras only */
-static int aim_frame_on(void), aim_release_on(void), u3_hang_on(void), u3_hold_fix(void), u3_hold_ms(void), u3_hang_check(int v);   /* (Uncharted 3, below) */
+static float u3_turret_lead(void);
+static int aim_frame_on(void), aim_release_on(void), u3_turret_on(void), u3_hang_on(void), u3_hold_fix(void), u3_hold_ms(void), u3_hang_check(int v);   /* (Uncharted 3, below) */
 static int u1_aim_rebuild_on(void), u1_aim_share_enabled(void), u1_zoom_mode(void);   /* (Uncharted 1, below) */
 static int u3_hang_ok[2];
 static int u1_cover_enabled(void) { return u1_enabled() && u1_cover_on(); }
@@ -522,6 +526,7 @@ void runtime_mouselook_prepare(unsigned char *base, uint64_t size) {
         printf("Mouse look: Uncharted 3 (game code %s): follow, cover and aim cameras\n",c->version);
         u3_hang_ok[i]=u3_hang_check((int)i);
         if (u3_hang_on()) printf("Mouse look: Uncharted 3 hanging aim camera: %s\n",u3_hang_ok[i] ? "the mouse turns it (BB_MOUSELOOK_U3_HANG=0: the stick)" : "other code, the stick there");
+        if (u3_turret_on()) printf("Mouse look: Uncharted 3 mounted guns: the aim keeps within %.0f degrees of the gun, the rest given as it turns (BB_MOUSELOOK_U3_TURRET=0: the aim 1:1)\n",u3_turret_lead()*57.29578f);
         if (aim_release_on()) puts("Mouse look: Uncharted 3 aim release: the fading aim camera shares the follow cameras' turn for 1.2 s (BB_MOUSELOOK_AIM_RELEASE=0: it keeps still)");
         if (aim_frame_on()) puts("Mouse look: Uncharted 3 aim cameras turn about the up axis the game gives its aim (it leans with Drake on the tilted hulk of chapter 12; BB_MOUSELOOK_AIM_FRAME=0: about the vertical)");
         if (u3_hold_fix()) printf("Mouse look: Uncharted 3 aim hold: after an aim the camera stays where it was aimed, %s (mouse and pad; a change from the original game, which eases it toward the mount's heading; BB_U3_AIM_HOLD=0: the game's recentre)\n",
@@ -1438,6 +1443,89 @@ static int aim_release_share(const char *hook, LookCheck *s, unsigned char *came
     frame_checked_turn(s,camera,frame,dir,dx,look_scale());
     return 1;
 }
+/* ---- Uncharted 3: the mounted gun's lead ----------------------------------------------------------------------------
+ * On a mounted gun (U3 ch12 first yard, #303) the aim camera runs with no follow camera (aim_active without the button)
+ * and the mouse turned the aim 1:1, but the gun turns after it at its own rate (the pad's full stick turns the aim only
+ * ~46 deg/s there): a fast sweep left the crosshair far ahead of the gun (the user's spot check 2026-11-23).
+ * BB_MOUSELOOK_U3_TURRET=1 (default): while the aim camera runs mounted, the aim keeps within
+ * BB_MOUSELOOK_U3_TURRET_LEAD degrees (8) of the gun's heading, read from the object the aim camera follows (camera +
+ * 0xb0 a handle, + 0xb8 its generation, checked at the object + 0x7c; its orientation + 0x100, a quaternion: found by a
+ * dump while mounted, 2026-11-23: it trails the aim, up to 109 deg behind after a fast sweep, catching up at up to ~170
+ * deg/s, 0.5-3 deg off it at rest), and the counts past
+ * it are kept and given as the gun comes round (nothing lost, nothing through the stick); they are dropped when the gun
+ * stops for 0.3 s (the end of its arc) or the mount ends. 0: the aim 1:1 as before. */
+KNOB(u3_turret_on,"BB_MOUSELOOK_U3_TURRET",1)
+static float u3_turret_lead(void) {
+    static float v=-1.0f;
+    if (v<0.0f) { const char *e=getenv("BB_MOUSELOOK_U3_TURRET_LEAD"); v=e && *e ? (float)atof(e) : 8.0f; if (!(v>0.5f && v<90.0f)) v=8.0f; }
+    return v*0.017453292f;
+}
+static int mem_read(void *dst, uint64_t src, size_t size) {
+    if (src<0x10000 || src>0x00007fffffffffffull) return 0;
+#ifdef _WIN32
+    SIZE_T got=0;
+    return ReadProcessMemory(GetCurrentProcess(),(LPCVOID)(uintptr_t)src,dst,size,&got) && got==size;
+#else
+    memcpy(dst,(const void *)(uintptr_t)src,size);
+    return 1;
+#endif
+}
+/* The heading (radians, atan2(x, z)) of the player an aim camera follows; 0: not found. */
+static int u3_player_heading(const unsigned char *camera, float *out) {
+    uint64_t handle=0, object=0;
+    uint32_t gen=0, object_gen=0;
+    float q[4];
+    if (!mem_read(&handle,(uint64_t)(uintptr_t)(camera+0xb0),8) || !mem_read(&gen,(uint64_t)(uintptr_t)(camera+0xb8),4) || !handle || !gen ||
+        !mem_read(&object,handle,8) || !object || !mem_read(&object_gen,object+0x7c,4) || object_gen!=gen || !mem_read(q,object+0x100,16))
+        return 0;
+    const float n=q[0]*q[0]+q[1]*q[1]+q[2]*q[2]+q[3]*q[3];
+    if (!isfinite(n) || fabsf(n-1.0f)>0.05f) return 0;
+    const float fx=2.0f*(q[0]*q[2]+q[3]*q[1]), fz=1.0f-2.0f*(q[0]*q[0]+q[1]*q[1]);
+    if (!(fx*fx+fz*fz>0.25f)) return 0;
+    *out=atan2f(fx,fz);
+    return 1;
+}
+static struct {
+    int active;            /* set by the U3 aim hook for this call: mounted, with the gun's heading */
+    float gun;             /* radians */
+    float owed;            /* counts past the lead, still to give */
+    float offset;          /* the aim's heading less the gun's at rest */
+    int have_offset;
+    float gun_moved;       /* the gun's heading at the last time it moved */
+    uint64_t moved_us, last_us;
+    unsigned limited;
+} u3_mount;
+/* aim_input's yaw on a mounted gun: dx (counts) becomes what keeps the aim within the lead of the gun; the rest is owed. */
+static void mount_limit(const AimFrame *frame, const float *dir, float *dx, float per_count) {
+    const uint64_t now=now_us();
+    if (u3_mount.last_us && now-u3_mount.last_us>200000) { u3_mount.owed=0.0f; u3_mount.have_offset=0; }   /* (the mount ended in between) */
+    u3_mount.last_us=now;
+    if (fabsf(wrap_angle(u3_mount.gun-u3_mount.gun_moved))>0.0009f) { u3_mount.gun_moved=u3_mount.gun; u3_mount.moved_us=now; }
+    else if (u3_mount.owed!=0.0f && now-u3_mount.moved_us>300000) u3_mount.owed=0.0f;   /* (the gun stopped: its arc) */
+    const float heading=frame_heading(frame,dir);
+    /* where the aim sits on the gun at rest (Drake's facing and the aim differ by a fixed amount): learnt while the gun and
+     * the mouse are still, and taken at the mount's start */
+    const float rest=wrap_angle(heading-u3_mount.gun);
+    if (!u3_mount.have_offset) { u3_mount.offset=rest; u3_mount.have_offset=1; }
+    else if (*dx==0.0f && u3_mount.owed==0.0f && now-u3_mount.moved_us>300000 && fabsf(wrap_angle(rest-u3_mount.offset))<0.35f)
+        u3_mount.offset=wrap_angle(u3_mount.offset+0.2f*wrap_angle(rest-u3_mount.offset));
+    const float total=*dx+u3_mount.owed;
+    if (!(per_count>0.0f) || total==0.0f) { *dx=total; u3_mount.owed=0.0f; return; }
+    const float centre=wrap_angle(u3_mount.gun+u3_mount.offset);
+    const float lead=u3_turret_lead();
+    float rel=wrap_angle(heading-total*per_count-centre);
+    float give=total;
+    if (rel>lead || rel<-lead) {
+        rel=rel>lead ? lead : -lead;
+        give=-wrap_angle(centre+rel-heading)/per_count;
+        if (give*total<0.0f) give=0.0f;   /* (never back: an aim already past the lead stays until the gun comes) */
+        if (fabsf(give)>fabsf(total)) give=total;
+        ++u3_mount.limited;
+    }
+    u3_mount.owed=total-give;
+    if (fabsf(u3_mount.owed)*per_count>3.14159265f) u3_mount.owed=(u3_mount.owed>0.0f ? 3.14159265f : -3.14159265f)/per_count;
+    *dx=give;
+}
 /* share, ticks, follow_flags: the follow cameras' frame turn, the game's clock and their invert options (the release
  * share above; share NULL: none). */
 static void aim_input(const char *hook, LookCheck *s, int enabled, unsigned char *camera, float *dir, const int *flags,
@@ -1468,12 +1556,23 @@ static void aim_input(const char *hook, LookCheck *s, int enabled, unsigned char
         mouse_trace(hook,camera,1,heading,pitch,0.0f,0.0f,'f');
         return;
     }
-    if (!aim_take(s,flags,&dx,&dy)) {
+    const int mounted=u3_mount.active && !aim_buttons();
+    if (!aim_take(s,flags,&dx,&dy) && !(mounted && u3_mount.owed!=0.0f)) {
         mouse_trace(hook,camera,1,heading,pitch,0.0f,0.0f,'-');
         return;
     }
-    mouse_trace(hook,camera,1,heading,pitch,dx,dy,'d');
     const float per_count=look_scale();
+    if (mounted) {
+        const float in=dx;
+        mount_limit(&frame,dir,&dx,per_count);
+        if (trace_file) {
+            pthread_mutex_lock(&trace_lock);
+            fprintf(trace_file,"%.4f u3T gun %.3f aim %.3f in %.1f give %.1f owed %.1f offset %.2f\n",trace_seconds(),u3_mount.gun*57.29578f,
+                    frame_heading(&frame,dir)*57.29578f,in,dx,u3_mount.owed,u3_mount.offset*57.29578f);
+            pthread_mutex_unlock(&trace_lock);
+        }
+    }
+    mouse_trace(hook,camera,1,heading,pitch,dx,dy,mounted ? 'm' : 'd');
     if (dx!=0.0f) frame_checked_turn(s,camera,&frame,dir,dx,per_count);
     if (dy!=0.0f) frame_pitch(&frame,dir,dy,per_count,lo,hi);
 }
@@ -1491,9 +1590,30 @@ static void u3_aim_camera_input(unsigned char *camera) {
     float lo, hi;
     aim_limits(-table[2],table[3],&lo,&hi);
     u3_hold_align(camera,(float *)(camera+0x11e0));
+    /* a mounted gun: the aim camera runs without the button and with no follow camera (aim_active) */
+    u3_mount.active=u3_turret_on() && !aim_buttons() && aim_active() && u3_player_heading(camera,&u3_mount.gun);
+    {   /* (diagnosis) BB_MOUSE_TURRET_DUMP=<file>: while mounted, every 20 ms: double time, float aim heading, uint64 object, then
+         * 0x1000 bytes of the object the camera's + 0xb0 handle names and 0x1400 bytes of the camera */
+        static FILE *df; static int dstate; static uint64_t dlast;
+        if (!dstate) { const char *e=getenv("BB_MOUSE_TURRET_DUMP"); df=e && *e ? fopen(e,"wb") : NULL; dstate=df ? 1 : 2; }
+        const uint64_t now=now_us();
+        if (dstate==1 && !aim_buttons() && aim_active() && now-dlast>=20000) {
+            dlast=now;
+            static unsigned char obj[0x1000], cam[0x1400];
+            uint64_t handle=0, object=0;
+            memset(obj,0,sizeof obj);
+            if (mem_read(&handle,(uint64_t)(uintptr_t)(camera+0xb0),8) && handle && mem_read(&object,handle,8) && object) mem_read(obj,object,sizeof obj);
+            memcpy(cam,camera,sizeof cam);
+            const double t=trace_seconds();
+            const float h=dir_heading((const float *)(camera+0x11e0));
+            fwrite(&t,8,1,df); fwrite(&h,4,1,df); fwrite(&object,8,1,df); fwrite(obj,1,sizeof obj,df); fwrite(cam,1,sizeof cam,df);
+            fflush(df);
+        }
+    }
     aim_input("u3a",&u3_aim,u3_aim_on(),camera,(float *)(camera+0x11e0),u3_aim_invert_flags(player),lo,hi,
               (const float *)(camera+0x11f0),   /* (the up axis it passes to the aim function, aim_frame) */
               &u3_frame,u3_clock_ticks(),u3_follow_invert_flags(player));
+    u3_mount.active=0;
     u3_hold_aim_call((const float *)(camera+0x11e0),aiming());
 }
 /* (read 2026-11-22, 1.02 0x45124b and 1.00 0x18cc5a) U2's aim camera calls its aim function (1.02 0x71a1b0, 1.00 0x334220)
