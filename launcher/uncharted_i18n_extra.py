@@ -3192,3 +3192,333 @@ EXTRA_TRANSLATIONS = {
             'Эта папка находится внутри файлов программы порта или его папки versions, которые смена версии перемещает, а «Удалить резервные копии» удаляет: {}. Сначала переместите её в другое место и снова выберите в лаунчере.',
     },
 }
+
+
+# Added with the in-game menu rework: the FSR 4 download rows, Camera up and down, the Xbox button style and the
+# Uncharted 2/3 quality switches (the in-game menu shows the same English texts: gpu/shim/overlay_i18n.py).
+_ADDED = {
+    'es': {
+        'AMD FSR 4 files':
+            'Archivos de AMD FSR 4',
+        'Download FSR 4 files':
+            'Descargar archivos de FSR 4',
+        'Installed':
+            'Instalado',
+        'Not installed':
+            'No instalado',
+        'Downloaded; the faster passes are not built yet':
+            'Descargado; las pasadas más rápidas aún no se han creado',
+        '{} of {} files missing':
+            'Faltan {} de {} archivos',
+        'Downloading…':
+            'Descargando…',
+        'Downloading… {} of {}':
+            'Descargando… {} de {}',
+        'Building the faster passes… {} of {}':
+            'Creando las pasadas más rápidas… {} de {}',
+        'FSR 4 download failed: {}':
+            'La descarga de FSR 4 falló: {}',
+        'spirv-cross.exe and glslangValidator.exe are missing from the bin folder':
+            'Faltan spirv-cross.exe y glslangValidator.exe en la carpeta bin',
+        "FSR 4 is not included with the port. The button downloads the FSR 4 files published by FireBurn/Q2RTX on GitHub (about 33 MB) into the fsr4_shaders folder, then builds the port's faster versions of two of their passes on this PC. The files come from that third party, not from this port, and AMD has not licensed them for this use: download them only if you are fine with that. Nothing is downloaded unless you press the button.":
+            'FSR 4 no se incluye con el port. El botón descarga los archivos de FSR 4 publicados por FireBurn/Q2RTX en GitHub (unos 33 MB) en la carpeta fsr4_shaders y luego crea en este PC las versiones más rápidas del port de dos de sus pasadas. Los archivos vienen de ese tercero, no de este port, y AMD no los ha licenciado para este uso: descárgalos solo si estás de acuerdo con eso. No se descarga nada hasta que pulses el botón.',
+        'Camera up and down':
+            'Cámara arriba y abajo',
+        'Full resolution textures':
+            'Texturas a resolución completa',
+        'Hi-res lamp and flashlight shadows':
+            'Sombras de alta resolución de lámparas y linterna',
+        'Xbox button style':
+            'Estilo de los botones de Xbox',
+        'antikmewzik (hand-drawn, coloured halos)':
+            'antikmewzik (dibujado a mano, halos de colores)',
+        'BilalReloaded (dark buttons, coloured letters)':
+            'BilalReloaded (botones oscuros, letras de colores)',
+        'Uncharted 2 and 3: every texture at its full size from the start, as the developers’ debug switch does, instead of the smaller versions the games stream in first: trees, leaves and far buildings stay sharp. Uses more video memory; about 1% slower. From BilalReloaded’s port.':
+            'Uncharted 2 y 3: todas las texturas a su tamaño completo desde el principio, como hace el interruptor de depuración de los desarrolladores, en vez de las versiones más pequeñas que los juegos cargan primero: árboles, hojas y edificios lejanos se mantienen nítidos. Usa más memoria de vídeo; un 1% más lento aproximadamente. Del port de BilalReloaded.',
+        'Uncharted 2 and 3: a bigger shadow map for lamps and the flashlight, sharper shadow edges (the developers’ debug switch). From BilalReloaded’s port.':
+            'Uncharted 2 y 3: un mapa de sombras más grande para lámparas y la linterna, bordes de sombra más nítidos (el interruptor de depuración de los desarrolladores). Del port de BilalReloaded.',
+        "How the Xbox buttons look: antikmewzik's hand-drawn pictures with coloured halos, or BilalReloaded's dark buttons with coloured letters and a softer glow. Takes effect at the next start.":
+            'Cómo se ven los botones de Xbox: las imágenes dibujadas a mano de antikmewzik con halos de colores, o los botones oscuros de BilalReloaded con letras de colores y un brillo más suave. Se aplica en el próximo inicio.',
+        'Times the up and down speed of the normal camera only (not while aiming). That camera moves up and down along the game’s own arc, as with the right stick, which is slower than turning sideways; 2 to 4 brings it close. The in-game menu (Insert) changes it while you play.':
+            'Multiplica la velocidad vertical de la cámara normal solamente (no al apuntar). Esa cámara sube y baja siguiendo el arco propio del juego, como con el stick derecho, que es más lento que girar hacia los lados; de 2 a 4 se acerca. El menú del juego (Insert) lo cambia mientras juegas.',
+    },
+    'pt': {
+        'AMD FSR 4 files':
+            'Arquivos do AMD FSR 4',
+        'Download FSR 4 files':
+            'Baixar arquivos do FSR 4',
+        'Installed':
+            'Instalado',
+        'Not installed':
+            'Não instalado',
+        'Downloaded; the faster passes are not built yet':
+            'Baixado; as passagens mais rápidas ainda não foram criadas',
+        '{} of {} files missing':
+            'Faltam {} de {} arquivos',
+        'Downloading…':
+            'Baixando…',
+        'Downloading… {} of {}':
+            'Baixando… {} de {}',
+        'Building the faster passes… {} of {}':
+            'Criando as passagens mais rápidas… {} de {}',
+        'FSR 4 download failed: {}':
+            'O download do FSR 4 falhou: {}',
+        'spirv-cross.exe and glslangValidator.exe are missing from the bin folder':
+            'spirv-cross.exe e glslangValidator.exe não estão na pasta bin',
+        "FSR 4 is not included with the port. The button downloads the FSR 4 files published by FireBurn/Q2RTX on GitHub (about 33 MB) into the fsr4_shaders folder, then builds the port's faster versions of two of their passes on this PC. The files come from that third party, not from this port, and AMD has not licensed them for this use: download them only if you are fine with that. Nothing is downloaded unless you press the button.":
+            'O FSR 4 não vem com o port. O botão baixa os arquivos do FSR 4 publicados por FireBurn/Q2RTX no GitHub (cerca de 33 MB) para a pasta fsr4_shaders e depois cria neste PC as versões mais rápidas do port de duas das passagens deles. Os arquivos vêm desse terceiro, não deste port, e a AMD não os licenciou para este uso: baixe-os só se estiver de acordo. Nada é baixado até você apertar o botão.',
+        'Camera up and down':
+            'Câmera para cima e para baixo',
+        'Full resolution textures':
+            'Texturas em resolução total',
+        'Hi-res lamp and flashlight shadows':
+            'Sombras em alta resolução de lâmpadas e lanterna',
+        'Xbox button style':
+            'Estilo dos botões do Xbox',
+        'antikmewzik (hand-drawn, coloured halos)':
+            'antikmewzik (desenhado à mão, halos coloridos)',
+        'BilalReloaded (dark buttons, coloured letters)':
+            'BilalReloaded (botões escuros, letras coloridas)',
+        'Uncharted 2 and 3: every texture at its full size from the start, as the developers’ debug switch does, instead of the smaller versions the games stream in first: trees, leaves and far buildings stay sharp. Uses more video memory; about 1% slower. From BilalReloaded’s port.':
+            'Uncharted 2 e 3: todas as texturas no tamanho total desde o início, como faz a chave de depuração dos desenvolvedores, em vez das versões menores que os jogos carregam primeiro: árvores, folhas e prédios distantes ficam nítidos. Usa mais memória de vídeo; cerca de 1% mais lento. Do port de BilalReloaded.',
+        'Uncharted 2 and 3: a bigger shadow map for lamps and the flashlight, sharper shadow edges (the developers’ debug switch). From BilalReloaded’s port.':
+            'Uncharted 2 e 3: um mapa de sombras maior para lâmpadas e lanterna, bordas de sombra mais nítidas (a chave de depuração dos desenvolvedores). Do port de BilalReloaded.',
+        "How the Xbox buttons look: antikmewzik's hand-drawn pictures with coloured halos, or BilalReloaded's dark buttons with coloured letters and a softer glow. Takes effect at the next start.":
+            'A aparência dos botões do Xbox: as imagens desenhadas à mão de antikmewzik com halos coloridos, ou os botões escuros de BilalReloaded com letras coloridas e um brilho mais suave. Vale a partir da próxima inicialização.',
+        'Times the up and down speed of the normal camera only (not while aiming). That camera moves up and down along the game’s own arc, as with the right stick, which is slower than turning sideways; 2 to 4 brings it close. The in-game menu (Insert) changes it while you play.':
+            'Multiplica a velocidade vertical apenas da câmera normal (não ao mirar). Essa câmera sobe e desce seguindo o arco do próprio jogo, como com o analógico direito, o que é mais lento do que girar para os lados; de 2 a 4 chega perto. O menu do jogo (Insert) altera isso enquanto você joga.',
+    },
+    'fr': {
+        'AMD FSR 4 files':
+            'Fichiers AMD FSR 4',
+        'Download FSR 4 files':
+            'Télécharger les fichiers FSR 4',
+        'Installed':
+            'Installé',
+        'Not installed':
+            'Non installé',
+        'Downloaded; the faster passes are not built yet':
+            'Téléchargé ; les passes plus rapides ne sont pas encore construites',
+        '{} of {} files missing':
+            '{} fichiers sur {} manquent',
+        'Downloading…':
+            'Téléchargement…',
+        'Downloading… {} of {}':
+            'Téléchargement… {} sur {}',
+        'Building the faster passes… {} of {}':
+            'Construction des passes plus rapides… {} sur {}',
+        'FSR 4 download failed: {}':
+            'Échec du téléchargement de FSR 4 : {}',
+        'spirv-cross.exe and glslangValidator.exe are missing from the bin folder':
+            'spirv-cross.exe et glslangValidator.exe manquent dans le dossier bin',
+        "FSR 4 is not included with the port. The button downloads the FSR 4 files published by FireBurn/Q2RTX on GitHub (about 33 MB) into the fsr4_shaders folder, then builds the port's faster versions of two of their passes on this PC. The files come from that third party, not from this port, and AMD has not licensed them for this use: download them only if you are fine with that. Nothing is downloaded unless you press the button.":
+            'FSR 4 n’est pas fourni avec le portage. Le bouton télécharge les fichiers FSR 4 publiés par FireBurn/Q2RTX sur GitHub (environ 33 Mo) dans le dossier fsr4_shaders, puis construit sur ce PC les versions plus rapides du portage de deux de leurs passes. Les fichiers viennent de ce tiers, pas de ce portage, et AMD ne les a pas autorisés pour cet usage : ne les téléchargez que si cela vous convient. Rien n’est téléchargé tant que vous n’appuyez pas sur le bouton.',
+        'Camera up and down':
+            'Caméra haut et bas',
+        'Full resolution textures':
+            'Textures en pleine résolution',
+        'Hi-res lamp and flashlight shadows':
+            'Ombres haute résolution des lampes et de la lampe torche',
+        'Xbox button style':
+            'Style des boutons Xbox',
+        'antikmewzik (hand-drawn, coloured halos)':
+            'antikmewzik (dessiné à la main, halos colorés)',
+        'BilalReloaded (dark buttons, coloured letters)':
+            'BilalReloaded (boutons sombres, lettres colorées)',
+        'Uncharted 2 and 3: every texture at its full size from the start, as the developers’ debug switch does, instead of the smaller versions the games stream in first: trees, leaves and far buildings stay sharp. Uses more video memory; about 1% slower. From BilalReloaded’s port.':
+            'Uncharted 2 et 3 : toutes les textures à leur taille maximale dès le départ, comme le fait l’option de débogage des développeurs, au lieu des versions plus petites que les jeux chargent d’abord : arbres, feuillages et bâtiments lointains restent nets. Utilise plus de mémoire vidéo ; environ 1 % plus lent. Du portage de BilalReloaded.',
+        'Uncharted 2 and 3: a bigger shadow map for lamps and the flashlight, sharper shadow edges (the developers’ debug switch). From BilalReloaded’s port.':
+            'Uncharted 2 et 3 : une carte d’ombres plus grande pour les lampes et la lampe torche, des bords d’ombre plus nets (l’option de débogage des développeurs). Du portage de BilalReloaded.',
+        "How the Xbox buttons look: antikmewzik's hand-drawn pictures with coloured halos, or BilalReloaded's dark buttons with coloured letters and a softer glow. Takes effect at the next start.":
+            'L’aspect des boutons Xbox : les images dessinées à la main d’antikmewzik avec des halos colorés, ou les boutons sombres de BilalReloaded avec des lettres colorées et une lueur plus douce. Pris en compte au prochain démarrage.',
+        'Times the up and down speed of the normal camera only (not while aiming). That camera moves up and down along the game’s own arc, as with the right stick, which is slower than turning sideways; 2 to 4 brings it close. The in-game menu (Insert) changes it while you play.':
+            'Multiplie la vitesse verticale de la caméra normale uniquement (pas en visant). Cette caméra monte et descend selon l’arc propre au jeu, comme avec le stick droit, ce qui est plus lent que de tourner sur le côté ; de 2 à 4 s’en rapproche. Le menu du jeu (Insert) le modifie pendant que vous jouez.',
+    },
+    'de': {
+        'AMD FSR 4 files':
+            'AMD-FSR-4-Dateien',
+        'Download FSR 4 files':
+            'FSR-4-Dateien herunterladen',
+        'Installed':
+            'Installiert',
+        'Not installed':
+            'Nicht installiert',
+        'Downloaded; the faster passes are not built yet':
+            'Heruntergeladen; die schnelleren Durchläufe sind noch nicht erstellt',
+        '{} of {} files missing':
+            'Es fehlen {} von {} Dateien',
+        'Downloading…':
+            'Wird heruntergeladen…',
+        'Downloading… {} of {}':
+            'Wird heruntergeladen… {} von {}',
+        'Building the faster passes… {} of {}':
+            'Die schnelleren Durchläufe werden erstellt… {} von {}',
+        'FSR 4 download failed: {}':
+            'FSR-4-Download fehlgeschlagen: {}',
+        'spirv-cross.exe and glslangValidator.exe are missing from the bin folder':
+            'spirv-cross.exe und glslangValidator.exe fehlen im Ordner bin',
+        "FSR 4 is not included with the port. The button downloads the FSR 4 files published by FireBurn/Q2RTX on GitHub (about 33 MB) into the fsr4_shaders folder, then builds the port's faster versions of two of their passes on this PC. The files come from that third party, not from this port, and AMD has not licensed them for this use: download them only if you are fine with that. Nothing is downloaded unless you press the button.":
+            'FSR 4 ist nicht im Port enthalten. Die Schaltfläche lädt die von FireBurn/Q2RTX auf GitHub veröffentlichten FSR-4-Dateien (etwa 33 MB) in den Ordner fsr4_shaders herunter und erstellt dann auf diesem PC die schnelleren Versionen des Ports für zwei ihrer Durchläufe. Die Dateien stammen von diesem Dritten, nicht von diesem Port, und AMD hat sie für diese Verwendung nicht lizenziert: Lade sie nur herunter, wenn du damit einverstanden bist. Es wird nichts heruntergeladen, bis du die Schaltfläche drückst.',
+        'Camera up and down':
+            'Kamera hoch und runter',
+        'Full resolution textures':
+            'Texturen in voller Auflösung',
+        'Hi-res lamp and flashlight shadows':
+            'Hochauflösende Schatten von Lampen und Taschenlampe',
+        'Xbox button style':
+            'Stil der Xbox-Tasten',
+        'antikmewzik (hand-drawn, coloured halos)':
+            'antikmewzik (handgezeichnet, farbige Lichthöfe)',
+        'BilalReloaded (dark buttons, coloured letters)':
+            'BilalReloaded (dunkle Tasten, farbige Buchstaben)',
+        'Uncharted 2 and 3: every texture at its full size from the start, as the developers’ debug switch does, instead of the smaller versions the games stream in first: trees, leaves and far buildings stay sharp. Uses more video memory; about 1% slower. From BilalReloaded’s port.':
+            'Uncharted 2 und 3: jede Textur von Anfang an in voller Größe, wie es der Debug-Schalter der Entwickler tut, statt der kleineren Versionen, die die Spiele zuerst nachladen: Bäume, Blätter und ferne Gebäude bleiben scharf. Braucht mehr Videospeicher; etwa 1 % langsamer. Aus BilalReloadeds Port.',
+        'Uncharted 2 and 3: a bigger shadow map for lamps and the flashlight, sharper shadow edges (the developers’ debug switch). From BilalReloaded’s port.':
+            'Uncharted 2 und 3: eine größere Shadow-Map für Lampen und die Taschenlampe, schärfere Schattenkanten (der Debug-Schalter der Entwickler). Aus BilalReloadeds Port.',
+        "How the Xbox buttons look: antikmewzik's hand-drawn pictures with coloured halos, or BilalReloaded's dark buttons with coloured letters and a softer glow. Takes effect at the next start.":
+            'Wie die Xbox-Tasten aussehen: die handgezeichneten Bilder von antikmewzik mit farbigen Lichthöfen oder die dunklen Tasten von BilalReloaded mit farbigen Buchstaben und weicherem Glühen. Gilt ab dem nächsten Start.',
+        'Times the up and down speed of the normal camera only (not while aiming). That camera moves up and down along the game’s own arc, as with the right stick, which is slower than turning sideways; 2 to 4 brings it close. The in-game menu (Insert) changes it while you play.':
+            'Faktor für die Auf-und-ab-Geschwindigkeit nur der normalen Kamera (nicht beim Zielen). Diese Kamera bewegt sich entlang des eigenen Bogens des Spiels auf und ab, wie mit dem rechten Stick, und damit langsamer als seitliches Drehen; 2 bis 4 kommt dem nahe. Das Spielmenü (Insert) ändert den Wert, während du spielst.',
+    },
+    'it': {
+        'AMD FSR 4 files':
+            'File di AMD FSR 4',
+        'Download FSR 4 files':
+            'Scarica i file di FSR 4',
+        'Installed':
+            'Installato',
+        'Not installed':
+            'Non installato',
+        'Downloaded; the faster passes are not built yet':
+            'Scaricato; i passaggi più veloci non sono ancora stati creati',
+        '{} of {} files missing':
+            'Mancano {} file su {}',
+        'Downloading…':
+            'Download in corso…',
+        'Downloading… {} of {}':
+            'Download in corso… {} di {}',
+        'Building the faster passes… {} of {}':
+            'Creazione dei passaggi più veloci… {} di {}',
+        'FSR 4 download failed: {}':
+            'Download di FSR 4 non riuscito: {}',
+        'spirv-cross.exe and glslangValidator.exe are missing from the bin folder':
+            'spirv-cross.exe e glslangValidator.exe mancano nella cartella bin',
+        "FSR 4 is not included with the port. The button downloads the FSR 4 files published by FireBurn/Q2RTX on GitHub (about 33 MB) into the fsr4_shaders folder, then builds the port's faster versions of two of their passes on this PC. The files come from that third party, not from this port, and AMD has not licensed them for this use: download them only if you are fine with that. Nothing is downloaded unless you press the button.":
+            'FSR 4 non è incluso nel port. Il pulsante scarica i file di FSR 4 pubblicati da FireBurn/Q2RTX su GitHub (circa 33 MB) nella cartella fsr4_shaders, poi crea su questo PC le versioni più veloci del port di due dei loro passaggi. I file provengono da quella terza parte, non da questo port, e AMD non li ha concessi in licenza per questo uso: scaricali solo se per te va bene. Non viene scaricato nulla finché non premi il pulsante.',
+        'Camera up and down':
+            'Telecamera su e giù',
+        'Full resolution textures':
+            'Texture a piena risoluzione',
+        'Hi-res lamp and flashlight shadows':
+            'Ombre ad alta risoluzione di lampade e torcia',
+        'Xbox button style':
+            'Stile dei pulsanti Xbox',
+        'antikmewzik (hand-drawn, coloured halos)':
+            'antikmewzik (disegnato a mano, aloni colorati)',
+        'BilalReloaded (dark buttons, coloured letters)':
+            'BilalReloaded (pulsanti scuri, lettere colorate)',
+        'Uncharted 2 and 3: every texture at its full size from the start, as the developers’ debug switch does, instead of the smaller versions the games stream in first: trees, leaves and far buildings stay sharp. Uses more video memory; about 1% slower. From BilalReloaded’s port.':
+            'Uncharted 2 e 3: ogni texture a dimensione piena fin dall’inizio, come fa l’interruttore di debug degli sviluppatori, invece delle versioni più piccole che i giochi caricano per prime: alberi, foglie ed edifici lontani restano nitidi. Usa più memoria video; circa l’1% più lento. Dal port di BilalReloaded.',
+        'Uncharted 2 and 3: a bigger shadow map for lamps and the flashlight, sharper shadow edges (the developers’ debug switch). From BilalReloaded’s port.':
+            'Uncharted 2 e 3: una shadow map più grande per lampade e torcia, bordi delle ombre più nitidi (l’interruttore di debug degli sviluppatori). Dal port di BilalReloaded.',
+        "How the Xbox buttons look: antikmewzik's hand-drawn pictures with coloured halos, or BilalReloaded's dark buttons with coloured letters and a softer glow. Takes effect at the next start.":
+            'L’aspetto dei pulsanti Xbox: le immagini disegnate a mano di antikmewzik con aloni colorati, oppure i pulsanti scuri di BilalReloaded con lettere colorate e un bagliore più morbido. Ha effetto al prossimo avvio.',
+        'Times the up and down speed of the normal camera only (not while aiming). That camera moves up and down along the game’s own arc, as with the right stick, which is slower than turning sideways; 2 to 4 brings it close. The in-game menu (Insert) changes it while you play.':
+            'Moltiplica la velocità verso l’alto e verso il basso della sola telecamera normale (non durante la mira). Questa telecamera si muove in verticale lungo l’arco del gioco, come con lo stick destro, ed è più lenta della rotazione laterale; da 2 a 4 si avvicina. Il menu di gioco (Insert) lo modifica mentre giochi.',
+    },
+    'ja': {
+        'AMD FSR 4 files':
+            'AMD FSR 4 のファイル',
+        'Download FSR 4 files':
+            'FSR 4 のファイルをダウンロード',
+        'Installed':
+            'インストール済み',
+        'Not installed':
+            '未インストール',
+        'Downloaded; the faster passes are not built yet':
+            'ダウンロード済み。高速版のパスはまだ作成されていません',
+        '{} of {} files missing':
+            '{} / {} 個のファイルが不足',
+        'Downloading…':
+            'ダウンロード中…',
+        'Downloading… {} of {}':
+            'ダウンロード中… {} / {}',
+        'Building the faster passes… {} of {}':
+            '高速版のパスを作成中… {} / {}',
+        'FSR 4 download failed: {}':
+            'FSR 4 のダウンロードに失敗しました: {}',
+        'spirv-cross.exe and glslangValidator.exe are missing from the bin folder':
+            'spirv-cross.exe と glslangValidator.exe が bin フォルダーにありません',
+        "FSR 4 is not included with the port. The button downloads the FSR 4 files published by FireBurn/Q2RTX on GitHub (about 33 MB) into the fsr4_shaders folder, then builds the port's faster versions of two of their passes on this PC. The files come from that third party, not from this port, and AMD has not licensed them for this use: download them only if you are fine with that. Nothing is downloaded unless you press the button.":
+            'FSR 4 はこのポートには含まれていません。このボタンは、FireBurn/Q2RTX が GitHub で公開している FSR 4 のファイル（約 33 MB）を fsr4_shaders フォルダーにダウンロードし、そのうち 2 つのパスについて、このポート独自の高速版をこの PC 上で作成します。ファイルは第三者のもので、このポートのものではなく、AMD はこの用途でのライセンスを許諾していません。それでよい場合にのみダウンロードしてください。ボタンを押すまで何もダウンロードされません。',
+        'Camera up and down':
+            'カメラの上下',
+        'Full resolution textures':
+            'フル解像度テクスチャ',
+        'Hi-res lamp and flashlight shadows':
+            '高解像度のランプとライトの影',
+        'Xbox button style':
+            'Xbox ボタンのスタイル',
+        'antikmewzik (hand-drawn, coloured halos)':
+            'antikmewzik（手描き、色付きの光彩）',
+        'BilalReloaded (dark buttons, coloured letters)':
+            'BilalReloaded（ダークなボタン、色付きの文字）',
+        'Uncharted 2 and 3: every texture at its full size from the start, as the developers’ debug switch does, instead of the smaller versions the games stream in first: trees, leaves and far buildings stay sharp. Uses more video memory; about 1% slower. From BilalReloaded’s port.':
+            'Uncharted 2 と 3: 開発者のデバッグスイッチと同じく、最初から全テクスチャを最大サイズで読み込みます（通常はゲームが先に小さい版を読み込みます）。木、葉、遠くの建物もくっきり保たれます。ビデオメモリを多く使い、約1％遅くなります。BilalReloaded のポートより。',
+        'Uncharted 2 and 3: a bigger shadow map for lamps and the flashlight, sharper shadow edges (the developers’ debug switch). From BilalReloaded’s port.':
+            'Uncharted 2 と 3: ランプとライトの影のシャドウマップを大きくし、影の輪郭をくっきりさせます（開発者のデバッグスイッチ）。BilalReloaded のポートより。',
+        "How the Xbox buttons look: antikmewzik's hand-drawn pictures with coloured halos, or BilalReloaded's dark buttons with coloured letters and a softer glow. Takes effect at the next start.":
+            'Xbox ボタンの見た目です。antikmewzik の手描き画像（色付きの光彩）か、BilalReloaded のダークなボタン（色付きの文字とやわらかい光）から選びます。次回の起動から反映されます。',
+        'Times the up and down speed of the normal camera only (not while aiming). That camera moves up and down along the game’s own arc, as with the right stick, which is slower than turning sideways; 2 to 4 brings it close. The in-game menu (Insert) changes it while you play.':
+            '通常のカメラ（照準中を除く）の上下方向の速度の倍率です。このカメラはゲーム本来の弧に沿って上下に動き、右スティックの操作と同じで横回転より遅くなります。2〜4 で近づきます。 ゲーム内メニュー（Insert）でプレイ中に変更できます。',
+    },
+    'ru': {
+        'AMD FSR 4 files':
+            'Файлы AMD FSR 4',
+        'Download FSR 4 files':
+            'Скачать файлы FSR 4',
+        'Installed':
+            'Установлено',
+        'Not installed':
+            'Не установлено',
+        'Downloaded; the faster passes are not built yet':
+            'Скачано; ускоренные проходы ещё не собраны',
+        '{} of {} files missing':
+            'Не хватает файлов: {} из {}',
+        'Downloading…':
+            'Загрузка…',
+        'Downloading… {} of {}':
+            'Загрузка… {} из {}',
+        'Building the faster passes… {} of {}':
+            'Сборка ускоренных проходов… {} из {}',
+        'FSR 4 download failed: {}':
+            'Не удалось скачать FSR 4: {}',
+        'spirv-cross.exe and glslangValidator.exe are missing from the bin folder':
+            'В папке bin отсутствуют spirv-cross.exe и glslangValidator.exe',
+        "FSR 4 is not included with the port. The button downloads the FSR 4 files published by FireBurn/Q2RTX on GitHub (about 33 MB) into the fsr4_shaders folder, then builds the port's faster versions of two of their passes on this PC. The files come from that third party, not from this port, and AMD has not licensed them for this use: download them only if you are fine with that. Nothing is downloaded unless you press the button.":
+            'FSR 4 не входит в состав порта. Кнопка скачивает файлы FSR 4, опубликованные FireBurn/Q2RTX на GitHub (около 33 МБ), в папку fsr4_shaders, а затем собирает на этом ПК ускоренные версии двух их проходов, подготовленные портом. Файлы принадлежат третьей стороне, а не этому порту, и AMD не лицензировала их для такого использования: скачивайте их, только если вас это устраивает. Пока вы не нажмёте кнопку, ничего не скачивается.',
+        'Camera up and down':
+            'Камера вверх и вниз',
+        'Full resolution textures':
+            'Текстуры в полном разрешении',
+        'Hi-res lamp and flashlight shadows':
+            'Тени ламп и фонаря в высоком разрешении',
+        'Xbox button style':
+            'Стиль кнопок Xbox',
+        'antikmewzik (hand-drawn, coloured halos)':
+            'antikmewzik (нарисованные вручную, цветные ореолы)',
+        'BilalReloaded (dark buttons, coloured letters)':
+            'BilalReloaded (тёмные кнопки, цветные буквы)',
+        'Uncharted 2 and 3: every texture at its full size from the start, as the developers’ debug switch does, instead of the smaller versions the games stream in first: trees, leaves and far buildings stay sharp. Uses more video memory; about 1% slower. From BilalReloaded’s port.':
+            'Uncharted 2 и 3: все текстуры сразу в полном размере, как это делает отладочный переключатель разработчиков, вместо уменьшенных версий, которые игры подгружают сначала: деревья, листва и дальние здания остаются чёткими. Использует больше видеопамяти; примерно на 1% медленнее. Из порта BilalReloaded.',
+        'Uncharted 2 and 3: a bigger shadow map for lamps and the flashlight, sharper shadow edges (the developers’ debug switch). From BilalReloaded’s port.':
+            'Uncharted 2 и 3: карта теней побольше для ламп и фонаря, чёткие края теней (отладочный переключатель разработчиков). Из порта BilalReloaded.',
+        "How the Xbox buttons look: antikmewzik's hand-drawn pictures with coloured halos, or BilalReloaded's dark buttons with coloured letters and a softer glow. Takes effect at the next start.":
+            'Как выглядят кнопки Xbox: нарисованные вручную картинки antikmewzik с цветными ореолами или тёмные кнопки BilalReloaded с цветными буквами и более мягким свечением. Вступает в силу при следующем запуске.',
+        'Times the up and down speed of the normal camera only (not while aiming). That camera moves up and down along the game’s own arc, as with the right stick, which is slower than turning sideways; 2 to 4 brings it close. The in-game menu (Insert) changes it while you play.':
+            'Умножает скорость вверх-вниз только обычной камеры (не при прицеливании). Эта камера движется вверх и вниз по собственной дуге игры, как при правом стике, что медленнее поворота в стороны; значения от 2 до 4 приближают её. Меню в игре (Insert) меняет это значение во время игры.',
+    },
+}
+for _code, _texts in _ADDED.items():
+    EXTRA_TRANSLATIONS[_code].update(_texts)
