@@ -9,7 +9,7 @@
 
 namespace {
 
-constexpr const char* languages[] = {"es", "pt", "fr", "de", "it", "ja"};
+constexpr const char* languages[] = {"es", "pt", "fr", "de", "it", "ja", "ru"};
 constexpr int language_count = sizeof(languages) / sizeof(languages[0]);
 
 struct Row {

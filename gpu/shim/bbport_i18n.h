@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// The in-game menu's language: the launcher's (BB_UI_LANGUAGE: en, es, pt, fr, de, it or ja), read once.
+// The in-game menu's language: the launcher's (BB_UI_LANGUAGE: en, es, pt, fr, de, it, ja or ru), read once.
 // The translations are edited in gpu/shim/overlay_i18n.py; tools/make_overlay_i18n.py writes them to
-// bbport_overlay_i18n.inc (checked in) and checks that every text marked here has all six languages.
+// bbport_overlay_i18n.inc (checked in) and checks that every text marked here has all seven languages.
 #pragma once
 
 namespace BbI18n {
 
-// "en", "es", "pt", "fr", "de", "it" or "ja".
+// "en", "es", "pt", "fr", "de", "it", "ja" or "ru".
 const char* Language();
 // The text in the menu's language; English (the text itself) when it has no translation.
 const char* T(const char* english);

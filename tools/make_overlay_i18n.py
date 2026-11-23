@@ -4,7 +4,7 @@ gpu/shim/bbport_overlay_i18n.inc (checked in: the build needs no Python), and ch
 
     python tools/make_overlay_i18n.py           writes the .inc
     python tools/make_overlay_i18n.py --check   checks only (exit 1 on a problem): every text marked in the C++
-                                                files has all six languages with the same placeholders, and the
+                                                files has all seven languages with the same placeholders, and the
                                                 .inc is up to date
     python tools/make_overlay_i18n.py --list    prints the marked texts
     python tools/make_overlay_i18n.py --chars   prints the characters the Japanese texts use (the font subset)
@@ -24,7 +24,7 @@ SOURCES = [SHIM / 'bbport_overlay.cpp', SHIM / 'bbport_saves.cpp', SHIM / 'bbpor
            SHIM / 'bbport_perfhud.cpp', SHIM / 'bbport_menu_rows.cpp', SHIM / 'bbport_options.cpp']
 DATA = SHIM / 'overlay_i18n.py'
 OUTPUT = SHIM / 'bbport_overlay_i18n.inc'
-LANGUAGES = ('es', 'pt', 'fr', 'de', 'it', 'ja')  # the order bbport_i18n.cpp reads
+LANGUAGES = ('es', 'pt', 'fr', 'de', 'it', 'ja', 'ru')  # the order bbport_i18n.cpp reads
 
 MARK = re.compile(r'\b(?:T|TI|N_|tr)\(\s*(?=")')
 LITERAL = re.compile(r'"((?:[^"\\\n]|\\.)*)"\s*')
@@ -89,11 +89,15 @@ def launcher_tables():
 
 def load_data(found=None):
     """The overlay's TRANSLATIONS plus, for each marked text, whatever languages the launcher translates the
-    identical English text into (same placeholders only). The overlay's own entries always win."""
+    identical English text into (same placeholders only; Russian mostly comes this way). The overlay's own entries
+    (L rows, RUSSIAN) always win."""
     spec = importlib.util.spec_from_file_location('overlay_i18n', DATA)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     data = {text: dict(row) for text, row in module.TRANSLATIONS.items()}
+    # Russian is the seventh column, kept apart in RUSSIAN = {english: russian} so the L(...) rows stay as they are
+    for text, russian in module.RUSSIAN.items():
+        data.setdefault(text, {})['ru'] = russian
     launcher = launcher_tables()
     for text in (marked_texts() if found is None else found):
         row = data.setdefault(text, {})
