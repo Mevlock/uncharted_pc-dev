@@ -397,6 +397,10 @@ bool g_stacked = false; // the description under the rows (a narrow page), not b
 std::string g_hover, g_focus, g_first, g_shown;
 // ... and their pictures (NextPicture), with the one the next row takes.
 Picture g_hover_picture, g_focus_picture, g_first_picture, g_shown_picture, g_next_picture;
+// PinNext: asked for / the pinned row's description and picture of this frame.
+bool g_pin_next = false, g_pinned = false;
+std::string g_pin;
+Picture g_pin_picture;
 
 std::string Describe(const char* desc, const char* left_note, const char* disabled_note) {
     std::string text = desc ? desc : "";
@@ -425,6 +429,14 @@ void NextPicture(const Picture& picture) {
     g_next_picture = picture;
 }
 
+int ShownTag() {
+    return g_shown_picture.frame ? g_shown_picture.tag : -1;
+}
+
+void PinNext() {
+    g_pin_next = true;
+}
+
 void Begin(const char* id, float scale, float bottom) {
     g_scale = scale;
     g_bottom = bottom;
@@ -449,9 +461,15 @@ void Begin(const char* id, float scale, float bottom) {
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, 5.0f * scale));
 }
 
-void End() {
+void End(const std::function<void()>& below) {
     ImGui::PopStyleVar();
     ImGui::EndChild();
+    if (g_pinned) { // (a pinned row is the one described)
+        g_hover = g_pin;
+        g_hover_picture = g_pin_picture;
+        g_pinned = false;
+    }
+    g_pin_next = false;
     // the hovered row (mouse) wins, else the selected one (controller), else the last shown, else the first row
     if (!g_hover.empty()) {
         g_shown = g_hover;
@@ -483,7 +501,8 @@ void End() {
         ImGui::SetCursorScreenPos(ImVec2(p.x + gap, p.y));
     }
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14.0f * g_scale, 6.0f * g_scale));
-    ImGui::BeginChild("##desc", ImVec2(0.0f, avail.y), ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoNav);
+    ImGui::BeginChild("##desc", ImVec2(0.0f, avail.y), ImGuiChildFlags_AlwaysUseWindowPadding,
+                      below ? ImGuiWindowFlags_None : ImGuiWindowFlags_NoNav);
     ImGui::PopStyleVar();
     ImGui::PushFont(BodyFont(), 0.0f); // (null: the font in use; 0: its size)
     if (const Picture& picture = g_shown_picture; picture.frame) {
@@ -528,6 +547,9 @@ void End() {
     ImGui::TextColored(Current() == Classic ? TextColor : Sand, "%s", g_shown.c_str());
     ImGui::PopTextWrapPos();
     ImGui::PopFont();
+    if (below) {
+        below();
+    }
     ImGui::EndChild();
     ImGui::PopID();
 }
@@ -598,6 +620,12 @@ int Row(const char* id, const char* label, const char* desc, const View& v, cons
             }
             ImGui::SetKeyOwner(key, ImGui::GetItemID());
         }
+    }
+    if (g_pin_next) {
+        g_pin_next = false;
+        g_pinned = true;
+        g_pin = Describe(desc, left_note, disabled_note);
+        g_pin_picture = g_next_picture;
     }
     if (foc) {
         g_focus = Describe(desc, left_note, disabled_note);

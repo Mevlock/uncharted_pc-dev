@@ -15,6 +15,8 @@
 // thread.
 #pragma once
 
+#include <functional>
+
 #include "imgui.h"
 
 namespace BbMenuStyle {
@@ -104,7 +106,9 @@ struct View {
 /// The rows pane of a page; `bottom`: the height kept free under the panes (the menu's bottom row).
 void Begin(const char* id, float scale, float bottom);
 /// Closes the rows pane and draws the description pane.
-void End();
+/// `below`: drawn in the description pane under the text (a row's own buttons); the pane then takes the
+/// controller's cursor like a window of its own (the caller moves the cursor there and back).
+void End(const std::function<void()>& below = {});
 /// The next page's first row takes the cursor (opening the menu, switching tabs).
 void FocusFirst();
 /// The next row drawn takes the cursor and is scrolled into view (a list that follows the player: the current
@@ -131,9 +135,15 @@ struct Picture {
     int texture_width = 1, texture_height = 1;
     float frame_aspect = 1.0f;     ///< the frame's width over its height
     const char* empty = "";        ///< the frame's text without a picture
+    int tag = -1;                  ///< the caller's number for the row (ShownTag)
 };
 /// The next Row's (or SlotRow's) picture; taken by that row only.
 void NextPicture(const Picture& picture);
+/// The tag of the picture the description pane showed at the last End (-1: none): which row is described.
+int ShownTag();
+/// The next Row is the one described this frame, whatever is hovered or selected (a row whose actions are being
+/// chosen in the pane).
+void PinNext();
 /// A row with two value boxes at the right (a binding's first and second key; "" or null: an empty box). Left and
 /// right choose a box (the choice is kept from row to row). Returns 2 when a box is to be set (Cross, Enter, a click
 /// on it), 3 when it is to be emptied (Square, Delete, Backspace, a click on its small x), else 0; `*slot` is the
