@@ -45,6 +45,8 @@ namespace {
 int pushed_colors = 0, pushed_vars = 0;
 int current = Classic; // the palette's initial values above are Classic's
 ImFont* body_font = nullptr;
+ImTextureRef paper;         // the Journal style's paper (SetPaper)
+float paper_aspect = 0.0f;  // its width over its height; 0: none, the paper is drawn
 
 /// A style's colours and the sizes that differ between the styles.
 struct Look {
@@ -125,6 +127,11 @@ ImFont* BodyFont() {
     return body_font;
 }
 
+void SetPaper(ImTextureRef texture, float aspect) {
+    paper = texture;
+    paper_aspect = aspect;
+}
+
 void LitBar(ImDrawList* list, ImVec2 min, ImVec2 max, float strength, float scale) {
     if (current == Journal) {
         // a wash of ink that thins out to the right, and a line under it as drawn with a pen
@@ -155,9 +162,26 @@ void Ground(float scale) {
         list->AddRectFilledMultiColor(ImVec2(min.x, max.y - thick), max, line, none, none, line);
         return;
     }
-    // Journal: smooth parchment. An even warm tan (the window's own colour), lighter in the middle and darkening
-    // gently towards the edges, the corners darkest, with a very fine grain and a pen line around the sheet; no
-    // stains, no shapes. All drawn (nothing is shipped or read from a picture); the same every frame (Grain).
+    // Journal: the paper. The port's picture of an aged sheet when the overlay has it (SetPaper): laid over the
+    // whole sheet, its shape kept, what overflows cut away evenly on both sides.
+    if (paper_aspect > 0.0f && size.x > 2.0f && size.y > 2.0f) {
+        const float pad = 1.0f; // (inside the window's border)
+        const ImVec2 from(min.x + pad, min.y + pad), to(max.x - pad, max.y - pad);
+        const float sheet = (to.x - from.x) / (to.y - from.y);
+        ImVec2 uv0(0.0f, 0.0f), uv1(1.0f, 1.0f);
+        if (sheet > paper_aspect) { // the sheet is wider than the picture: its top and bottom are cut
+            const float shown = paper_aspect / sheet;
+            uv0.y = (1.0f - shown) * 0.5f;
+            uv1.y = 1.0f - uv0.y;
+        } else {
+            const float shown = sheet / paper_aspect;
+            uv0.x = (1.0f - shown) * 0.5f;
+            uv1.x = 1.0f - uv0.x;
+        }
+        list->AddImageRounded(paper, from, to, uv0, uv1, IM_COL32_WHITE, ImGui::GetStyle().WindowRounding);
+    } else {
+    // Without the picture: smooth parchment, drawn. An even warm tan (the window's own colour), lighter in the
+    // middle and darkening gently towards the edges, the corners darkest; no stains, no shapes.
     {
         // the light and the shade as one mesh over the sheet: each corner of a cell takes its colour from how far
         // it is from the middle (0) towards the corners (1)
@@ -197,7 +221,9 @@ void Ground(float scale) {
             }
         }
     }
-    // the grain: very small, faint specks, darker and lighter than the paper
+    }
+    // the grain: very small, faint specks, darker and lighter than the paper (the picture is enlarged several
+    // times on a large screen: the grain keeps it from looking smooth); the same every frame (Grain)
     uint32_t n = 1;
     const float speck = std::max(1.0f, scale);
     for (int grain = 0; grain < 900; ++grain) {
