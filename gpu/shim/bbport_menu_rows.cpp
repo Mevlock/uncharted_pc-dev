@@ -43,6 +43,7 @@ namespace BbMenuStyle {
 namespace {
 int pushed_colors = 0, pushed_vars = 0;
 int current = Classic; // the palette's initial values above are Classic's
+ImFont* body_font = nullptr;
 
 /// A style's colours and the sizes that differ between the styles.
 struct Look {
@@ -113,6 +114,14 @@ int Current() {
 
 bool PageList() {
     return current != Classic;
+}
+
+void SetBodyFont(ImFont* font) {
+    body_font = font;
+}
+
+ImFont* BodyFont() {
+    return body_font;
 }
 
 void LitBar(ImDrawList* list, ImVec2 min, ImVec2 max, float strength, float scale) {
@@ -345,9 +354,11 @@ void End() {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14.0f * g_scale, 6.0f * g_scale));
     ImGui::BeginChild("##desc", ImVec2(0.0f, avail.y), ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoNav);
     ImGui::PopStyleVar();
+    ImGui::PushFont(BodyFont(), 0.0f); // (null: the font in use; 0: its size)
     ImGui::PushTextWrapPos(0.0f);
     ImGui::TextColored(Current() == Classic ? TextColor : Sand, "%s", g_shown.c_str());
     ImGui::PopTextWrapPos();
+    ImGui::PopFont();
     ImGui::EndChild();
     ImGui::PopID();
 }

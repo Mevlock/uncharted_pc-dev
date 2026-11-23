@@ -97,6 +97,8 @@ struct Values {
     std::atomic<int> perf_corner{1};
     /// The menu's Menu size (menu_size, percent): times the size the overlay takes from the picture's height.
     std::atomic<float> menu_size{1.0f};
+    /// The menu's Menu style (menu_style): a BbMenuStyle::Style (0 classic, 1 uncharted, 2 journal).
+    std::atomic<int> menu_style{1};
     // FSR 4 checks (menu): the provider's auto exposure, the jitter sign it is given.
     std::atomic<bool> fsr4_auto_exposure{true};
     std::atomic<bool> fsr4_invert_jitter{false};

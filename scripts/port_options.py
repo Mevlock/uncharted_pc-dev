@@ -172,6 +172,7 @@ XBOX_STYLES = [('antik', 'antikmewzik (hand-drawn, coloured halos)'),
 BUTTON_PROMPTS = [('auto', 'Automatic (follows the device you used last)'),
                   ('keyboard', 'Keyboard and mouse keys'), ('xbox', 'Xbox buttons'),
                   ('nintendo', 'Nintendo buttons (B A Y X)'), ('0', "PlayStation buttons (the game's own)")]
+MENU_STYLES = [('uncharted', 'Uncharted'), ('journal', "Drake's journal"), ('classic', 'Classic')]
 PERF_DISPLAY = [('off', 'Off'), ('fps', 'FPS counter'), ('full', 'Full panel')]
 PERF_CORNERS = [('top_left', 'Top left'), ('top_right', 'Top right'), ('bottom_left', 'Bottom left'),
                 ('bottom_right', 'Bottom right')]
@@ -230,6 +231,10 @@ def _options():
           launcher='show_fps', values=PERF_DISPLAY),
         o('perf_corner', CHOICE, 'top_right', LIVE, 'display', 'Performance display', 'Corner',
           'The corner of the screen the performance display sits in.', values=PERF_CORNERS),
+        o('menu_style', CHOICE, 'uncharted', LIVE, 'display', 'Menu', 'Menu style',
+          "How this menu looks. Uncharted: as the games' own menus, the pages in a list on the left, in the game's "
+          "own font (read from your game files). Drake's journal: the same on a sheet of paper, in ink. Classic: "
+          'a brown window with the pages as tabs along the top.', values=MENU_STYLES),
         o('menu_size', SLIDER, '100', LIVE, 'display', 'Menu', 'Menu size',
           'The size of this menu and of the performance display, in percent of their normal size (which follows '
           'the height of the picture).', slider=(70.0, 160.0, 5.0, '%.0f%%')),

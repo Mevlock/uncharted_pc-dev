@@ -53,6 +53,10 @@ void Select(int style);
 int Current();
 /// The pages are a list on the left (Uncharted, Journal), not tabs along the top (Classic).
 bool PageList();
+/// The font of running text (the description pane) where the menu's own font is a display face (the game's font,
+/// bbport_gamefont.h): null, the font in use.
+void SetBodyFont(ImFont* font);
+ImFont* BodyFont();
 
 /// The menu's colours and sizes at `scale` (1 at 1080 lines) for everything drawn until Pop(): windows, popups,
 /// buttons, tabs, sliders, check boxes. Every menu window of the overlay goes between Push and Pop.
