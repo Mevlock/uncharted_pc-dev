@@ -95,6 +95,8 @@ struct Values {
     /// 3 bottom right. The display itself is `perf_display` in bbport.ini: off, fps (show_fps) or full (show_fps and
     /// show_fps_graph); the two older keys are still written, in step with it.
     std::atomic<int> perf_corner{1};
+    /// The menu's Menu size (menu_size, percent): times the size the overlay takes from the picture's height.
+    std::atomic<float> menu_size{1.0f};
     // FSR 4 checks (menu): the provider's auto exposure, the jitter sign it is given.
     std::atomic<bool> fsr4_auto_exposure{true};
     std::atomic<bool> fsr4_invert_jitter{false};

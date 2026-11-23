@@ -230,6 +230,9 @@ def _options():
           launcher='show_fps', values=PERF_DISPLAY),
         o('perf_corner', CHOICE, 'top_right', LIVE, 'display', 'Performance display', 'Corner',
           'The corner of the screen the performance display sits in.', values=PERF_CORNERS),
+        o('menu_size', SLIDER, '100', LIVE, 'display', 'Menu', 'Menu size',
+          'The size of this menu and of the performance display, in percent of their normal size (which follows '
+          'the height of the picture).', slider=(70.0, 160.0, 5.0, '%.0f%%')),
         # ---- Graphics --------------------------------------------------------------------------------------
         o('render_resolution', CHOICE, '1080', RESTART, 'graphics', 'Resolution', 'Render resolution',
           'The size the game draws its picture at. Native draws at your window size (or your '

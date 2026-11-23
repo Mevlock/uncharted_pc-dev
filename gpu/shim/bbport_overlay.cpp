@@ -1229,18 +1229,39 @@ const char* ValueProblem(const BbOptions::Option& o, int index) {
     return ok ? nullptr : T("— not supported by this graphics card");
 }
 
+/// A value of a list that can be chosen but waits for a restart of the game (null: it applies at once, or the option
+/// is a restart option anyway): an upscaler that takes the picture in the other order than this session was started
+/// for (BbSettings::UpscalerSwitchLive).
+const char* ValueWaits(const BbOptions::Option& o, int index) {
+    if (std::strcmp(o.key, "upscaler") != 0) {
+        return nullptr;
+    }
+    for (int u = 0; u < BbSettings::UpscalerCount; ++u) {
+        if (std::strcmp(o.values[index], BbSettings::UpscalerName(u)) == 0 && !BbSettings::UpscalerSwitchLive(u)) {
+            return T("— after restarting the game");
+        }
+    }
+    return nullptr;
+}
+
 /// One option of the table as a row; its list or text box when the row asks for it.
 void OptionRow(const BbOptions::Option& o) {
     const std::string value = BbOptions::Value(o);
     const char* fixed = BbOptions::FixedBy(o);
     const std::string fixed_note =
         fixed ? fmt::format(fmt::runtime(T("Set by the environment: {}")), fixed) : std::string();
+    // A restart option carries a small round arrow; the words only once its value differs from the running one (and
+    // in the description).
     const bool pending = BbOptions::Pending(o);
-    const char* left = pending   ? T("Changed: applies after restarting the game")
-                       : !o.live ? T("after restart")
-                                 : nullptr;
+    const char* left = pending ? T("Applies after restarting the game") : nullptr;
+    std::string desc = T(o.desc);
+    if (!o.live || pending) {
+        desc += desc.empty() ? "" : "\n\n";
+        desc += T("Applies after restarting the game");
+    }
     BbRows::View view;
-    view.note_warn = pending;
+    view.restart = !o.live || pending;
+    view.pending = pending;
     view.is_default = BbOptions::IsDefault(o);
     char shown[64];
     int current = -1;
@@ -1269,7 +1290,7 @@ void OptionRow(const BbOptions::Option& o) {
         view.value = value.empty() ? "-" : value.c_str();
         break;
     }
-    const int step = BbRows::Row(o.key, T(o.label), T(o.desc), view, left, fixed ? fixed_note.c_str() : nullptr);
+    const int step = BbRows::Row(o.key, T(o.label), desc.c_str(), view, left, fixed ? fixed_note.c_str() : nullptr);
     bool open_list = false, open_text = false;
     if (step) {
         switch (o.type) {
@@ -1337,7 +1358,8 @@ void OptionRow(const BbOptions::Option& o) {
         for (int i = 0; i < o.count; ++i) {
             const char* problem = ValueProblem(o, i);
             ImGui::BeginDisabled(problem != nullptr);
-            const std::string name = problem ? std::string(T(o.names[i])) + "  " + problem : std::string(T(o.names[i]));
+            const char* waits = problem ? problem : ValueWaits(o, i);
+            const std::string name = waits ? std::string(T(o.names[i])) + "  " + waits : std::string(T(o.names[i]));
             ImGui::PushID(i);
             if (ImGui::Selectable(name.c_str(), i == current)) {
                 BbOptions::Set(o, o.values[i]);
@@ -1464,7 +1486,7 @@ void Menu() {
     const ImVec2 screen = viewport->WorkSize;
     ImGui::GetBackgroundDrawList()->AddRectFilled(viewport->WorkPos,
                                                   ImVec2(viewport->WorkPos.x + screen.x, viewport->WorkPos.y + screen.y),
-                                                  IM_COL32(0, 0, 0, 120));
+                                                  IM_COL32(0, 0, 0, 185));
     // One window in the middle: most of a 16:9 screen, the same size in the middle of a wider one.
     const float width = std::min(screen.x * 0.88f, 1400.0f * scale), height = std::min(screen.y * 0.86f, 820.0f * scale);
     ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + screen.x * 0.5f, viewport->WorkPos.y + screen.y * 0.5f),
@@ -1472,13 +1494,12 @@ void Menu() {
     ImGui::SetNextWindowSize(ImVec2(width, height), ImGuiCond_Always);
     ImGui::Begin("##menu", nullptr,
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
-    ImGui::PushFont(nullptr, 21.0f);
+    ImGui::PushFont(nullptr, 22.0f);
     // A popup (a row's list, a question) takes Circle, Esc and the tab keys while it is open.
     const bool popup = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
     const bool typing = ImGui::GetIO().WantTextInput || controls.capture_action >= 0;
-    BbRows::SetDefaultMark(T("default"));
 
-    ImGui::PushFont(nullptr, 26.0f);
+    ImGui::PushFont(nullptr, 28.0f);
     ImGui::TextColored(BbMenuStyle::Accent, "%s", T("Uncharted — settings"));
     ImGui::PopFont();
     UpdateGameStats();
@@ -3010,8 +3031,10 @@ void Render(vk::CommandBuffer cmdbuf, vk::ImageView view, vk::Extent2D extent) {
     ImGuiIO& io = ImGui::GetIO();
     io.DisplaySize = ImVec2(float(extent.width), float(extent.height));
     io.DeltaTime = ms > 0.0f && ms < 1000.0f ? ms / 1000.0f : 1.0f / 60.0f;
-    // UI scale follows the display height (1080p = 1).
-    const float scale = std::max(float(extent.height) / 1080.0f, 0.75f);
+    // The UI's scale follows the picture's height (1080 lines = 1, never below 0.85: a small window keeps readable
+    // text), times the menu's Menu size.
+    const float scale = std::max(float(extent.height) / 1080.0f, 0.85f) *
+                        BbSettings::Get().menu_size.load(std::memory_order_relaxed);
     if (std::abs(scale - base_scale) > 0.01f) {
         ImGuiStyle& style = ImGui::GetStyle();
         style.ScaleAllSizes(scale / base_scale);

@@ -109,6 +109,8 @@ void Set(Values& v, const std::string& key, const std::string& value) {
     } else if (key == "perf_display") {
         v.show_fps = value == "fps" || value == "full";
         v.show_fps_graph = value == "full";
+    } else if (key == "menu_size") {
+        v.menu_size = Clamp(f, 70.0f, 160.0f) / 100.0f;
     } else if (key == "perf_corner") {
         static constexpr const char* corners[] = {"top_left", "top_right", "bottom_left", "bottom_right"};
         for (int c = 0; c < 4; ++c) {

@@ -48,10 +48,11 @@ namespace BbRows {
 /// What a row shows besides its label.
 struct View {
     const char* value = "";   ///< on the right; "" none
-    bool is_default = false;  ///< the "default" mark under the value, the value not highlighted
+    bool is_default = false;  ///< the value is the default: sand with a small dot before it; else warm white
     bool arrows = false;      ///< a stepper: < value >, the arrows click too
-    const char* note = nullptr; ///< under the value instead of the "default" mark
-    bool note_warn = false;   ///< the left note (under the label) in the warning colour
+    const char* note = nullptr; ///< under the value, in the warning colour (the row is then two lines high)
+    bool restart = false;     ///< a small round arrow after the label: a change applies after a restart
+    bool pending = false;     ///< ... and one waits: the arrow and the left note in the warning colour
 };
 
 /// The rows pane of a page; `bottom`: the height kept free under the panes (the menu's bottom row).
@@ -63,13 +64,12 @@ void FocusFirst();
 /// A group heading in the accent colour; a wrapped paragraph (warn: the warning colour).
 void Group(const char* title);
 void Text(const char* text, bool warn = false);
-/// One row. id: unique on the page. left_note: a short line under the label (null none). disabled_note: the row is
-/// greyed out with this note, takes no change (returns 0) but can still be selected so its description shows.
+/// One row: one line high, two with a note. id: unique on the page. left_note: a short line under the label (null
+/// none). disabled_note: the row is greyed out with this note, takes no change (returns 0) but can still be selected
+/// so its description shows.
 int Row(const char* id, const char* label, const char* desc, const View& view, const char* left_note,
         const char* disabled_note);
 /// The last row's left / right has been held a while (sliders go faster).
 bool Held();
-/// The text for the "default" mark (translated by the caller once per frame).
-void SetDefaultMark(const char* text);
 
 } // namespace BbRows

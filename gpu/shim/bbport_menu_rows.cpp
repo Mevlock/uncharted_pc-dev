@@ -4,8 +4,9 @@
 // The rows (their look, the two panes, the left / right stepping, the hold speed-up, the first row taking the cursor)
 // are ported from the TOTK PC recomp's runtime/ui/option_rows.cpp (https://github.com/valentderah/totk-pc-recomp @ 3c5ae12, MIT),
 // which adapted them from SavageWindRecomp's runtime/ui/option_rows.mm (MIT). Changed here: the rows take their text
-// and state from the caller (bbport_options.h) instead of a settings table, and the colours are this port's
-// (BbMenuStyle). The notices of that code:
+// and state from the caller (bbport_options.h) instead of a settings table, the colours are this port's
+// (BbMenuStyle), a row is one line high (two with a note), the default is a dot and a restart option a round arrow.
+// The notices of that code:
 //
 //   MIT License
 //   Copyright (c) 2026 Valiantsin Dzerakh
@@ -114,7 +115,6 @@ float g_scale = 1.0f;
 bool g_focus_req = false, g_take_first = false; // FocusFirst: requested / this page's first row takes it
 bool g_held = false;   // the last row's left / right has been held a while
 float g_bottom = 0.0f; // kept free under the panes
-const char* g_default_mark = "default";
 
 // The description pane: this frame's hovered and selected rows, the page's first row, and the last one shown.
 std::string g_hover, g_focus, g_first, g_shown;
@@ -136,10 +136,6 @@ void FocusFirst() {
 
 bool Held() {
     return g_held;
-}
-
-void SetDefaultMark(const char* text) {
-    g_default_mark = text;
 }
 
 void Begin(const char* id, float scale, float bottom) {
@@ -214,7 +210,9 @@ int Row(const char* id, const char* label, const char* desc, const View& v, cons
     const ImVec2 p = ImGui::GetCursorScreenPos();
     // h whole pixels: ImGui truncates cursor positions, which rounds a fractional height the other way above the
     // window's top (negative y), so the page grew a pixel per row scrolled out
-    const float fs = ImGui::GetFontSize(), w = ImGui::GetContentRegionAvail().x, h = std::floor(fs * 2.2f);
+    const bool two_lines = left_note || disabled_note || v.note;
+    const float fs = ImGui::GetFontSize(), w = ImGui::GetContentRegionAvail().x,
+                h = std::floor(fs * (two_lines ? 2.3f : 1.7f));
     ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4(0, 0, 0, 0)); // the row's own border shows the selection
     const bool clicked = ImGui::InvisibleButton("##row", ImVec2(w, h), ImGuiButtonFlags_EnableNav);
     ImGui::PopStyleColor();
@@ -265,7 +263,7 @@ int Row(const char* id, const char* label, const char* desc, const View& v, cons
     dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), lit ? U32(PanelHover, 0.85f) : U32(Panel, 0.55f), r);
     dl->AddRect(p, ImVec2(p.x + w, p.y + h), lit ? U32(off ? AccentDim : Accent) : U32(Sand, off ? 0.10f : 0.22f), r, 0,
                 lit ? 2.0f * g_scale : 1.0f);
-    const float ty = p.y + fs * 0.25f, ny = p.y + fs * 1.3f; // the label line and the note line under it
+    const float ty = p.y + fs * (two_lines ? 0.25f : 0.35f), ny = p.y + fs * 1.3f; // the label line, the note line
     float right = p.x + w - pad;                             // the value's right edge
     float value_left = right;
     const char* value = v.value ? v.value : "";
@@ -293,18 +291,34 @@ int Row(const char* id, const char* label, const char* desc, const View& v, cons
             value_left = vx;
         }
     }
-    if (v.note || v.is_default) { // under the value, right-aligned with it
-        const char* t = v.note ? v.note : g_default_mark;
-        const float tw = font->CalcTextSizeA(small, FLT_MAX, 0.0f, t).x;
-        dl->AddText(font, small, ImVec2(right - tw, ny), v.note ? U32(Warn) : U32(Dim), t);
+    if (v.is_default && value[0] && !off) { // the default: a small dot before the value
+        value_left -= fs * 0.5f;
+        dl->AddCircleFilled(ImVec2(value_left, ty + fs * 0.55f), std::max(1.5f, fs * 0.09f), U32(Dim, 0.9f));
     }
-    // the label and its note, clipped before the value
-    const ImVec4 clip(p.x, p.y, value_left - fs * 0.6f, p.y + h);
+    if (v.note) { // under the value, right-aligned with it
+        const float tw = font->CalcTextSizeA(small, FLT_MAX, 0.0f, v.note).x;
+        dl->AddText(font, small, ImVec2(right - tw, ny), U32(Warn), v.note);
+    }
+    // the label, clipped before the value (and before its restart mark), and its note
+    const float mark = v.restart ? fs * 1.2f : 0.0f;
+    const ImVec4 clip(p.x, p.y, value_left - fs * 0.6f - mark, p.y + h);
     dl->AddText(font, fs, ImVec2(p.x + pad, ty), off ? U32(Dim, 0.8f) : lit ? U32(TextColor) : U32(Sand), label, nullptr,
                 0.0f, &clip);
+    if (v.restart) {
+        // a round arrow after the label: three quarters of a circle, clockwise, with its head
+        const float label_end = p.x + pad + font->CalcTextSizeA(fs, FLT_MAX, 0.0f, label).x;
+        const float r = fs * 0.24f;
+        const ImVec2 c(std::min(label_end, clip.z) + fs * 0.55f, ty + fs * 0.54f);
+        const ImU32 colour = v.pending ? U32(Warn) : U32(Dim, off ? 0.5f : 0.9f);
+        dl->PathArcTo(c, r, IM_PI * 0.5f, IM_PI * 2.0f, 14);
+        dl->PathStroke(colour, ImDrawFlags_None, std::max(1.0f, fs * 0.075f));
+        const float head = r * 0.72f; // at the arc's end (the right), pointing down
+        dl->AddTriangleFilled(ImVec2(c.x + r - head, c.y - head * 0.15f), ImVec2(c.x + r + head, c.y - head * 0.15f),
+                              ImVec2(c.x + r, c.y + head), colour);
+    }
     if (const char* note = off ? disabled_note : left_note) {
         const ImVec4 note_clip(p.x, p.y, p.x + w - pad, p.y + h);
-        dl->AddText(font, small, ImVec2(p.x + pad, ny), off || v.note_warn ? U32(Warn, off ? 0.75f : 1.0f) : U32(Dim),
+        dl->AddText(font, small, ImVec2(p.x + pad, ny), off || v.pending ? U32(Warn, off ? 0.75f : 1.0f) : U32(Dim),
                     note, nullptr, 0.0f, &note_clip);
     }
     ImGui::PopID();

@@ -13,6 +13,7 @@
 #include <imgui.h>
 
 #include "bbport_hdr.h"
+#include "bbport_live.h"
 #include "bbport_menu_rows.h"
 #include "bbport_perfmon.h"
 #include "bbport_settings.h"
@@ -37,17 +38,17 @@ struct Style {
     ImU32 accent = BbMenuStyle::U32(BbMenuStyle::Accent);         ///< the menu's accent
     ImU32 alert = BbMenuStyle::U32(BbMenuStyle::Warn);            ///< a fresh compile
     ImU32 dev = IM_COL32(89, 255, 89, 255);      ///< "DEV MODE", green like the game's own developer text
-    ImU32 graph_fill = BbMenuStyle::U32(BbMenuStyle::Accent, 0.20f);
-    ImU32 guide = BbMenuStyle::U32(BbMenuStyle::TextColor, 0.16f);
-    float font = 14.0f;      ///< text size
-    float font_big = 28.0f;  ///< the frame rate of the full panel
-    float font_small = 12.0f;
-    float row = 18.0f;       ///< line height
+    ImU32 graph_fill = BbMenuStyle::U32(BbMenuStyle::Accent, 0.28f);
+    ImU32 guide = BbMenuStyle::U32(BbMenuStyle::Sand, 0.75f);     ///< the target frame time
+    float font = 15.0f;      ///< text size
+    float font_big = 30.0f;  ///< the frame rate of the full panel
+    float font_small = 12.5f;
+    float row = 19.0f;       ///< line height
     float pad = 10.0f;       ///< inside the panel
     float margin = 12.0f;    ///< from the picture's edges
     float rounding = 5.0f;
-    float full_width = 312.0f;
-    float graph_height = 40.0f;
+    float full_width = 336.0f;
+    float graph_height = 54.0f;
 };
 
 const Style& Theme() {
@@ -112,7 +113,6 @@ struct Picture {
     char mode_letter = 0;           ///< Q, B, P; 0: native
     const char* mode = "native";    ///< Quality, Balanced, Performance
     bool before_post = false;       ///< the scaled mode upscales before the game's post effects
-    std::string dlss_model = "auto"; ///< the letter BB_DLSS_PRESET asks for, or "auto" (the driver chooses)
 };
 
 const Picture& ThePicture() {
@@ -133,10 +133,6 @@ const Picture& ThePicture() {
                 p.mode = scale < 1.6f ? "Quality" : scale < 1.85f ? "Balanced" : "Performance";
             }
         }
-        const char* model = std::getenv("BB_DLSS_PRESET");
-        if (model && model[0]) {
-            p.dlss_model = std::string(1, char(std::toupper(static_cast<unsigned char>(model[0]))));
-        }
         return p;
     }();
     return picture;
@@ -153,7 +149,10 @@ void UpscalerName(char* out, size_t size, int upscaler) {
                        : upscaler == BbSettings::UpscalerDlss   ? (p.mode_letter ? "DLSS" : "DLAA")
                                                                 : "NoAA";
     if (upscaler == BbSettings::UpscalerDlss) {
-        std::snprintf(out, size, "%s %s", name, p.dlss_model.c_str());
+        // the model in use (the menu's DLSS model, live): NGX's render preset number as its letter (11 = K)
+        const unsigned model = BbLive::Render().dlss_model;
+        const char letter[2] = {model >= 1 && model <= 26 ? char('A' + model - 1) : '\0', '\0'};
+        std::snprintf(out, size, "%s %s", name, letter[0] ? letter : "auto");
     } else {
         std::snprintf(out, size, "%s", name);
     }
@@ -237,38 +236,43 @@ void BuildFull(Panel& panel, const BbPerfMon::Stats& s) {
     ram.cells[2].Number("of %.1f GB", gb(s.ram_total_mb));
     ram.cells[3].Number("game %.1f GB", gb(s.ram_game_mb));
 
-    // the engine, per game frame and as shares of the time (the last half second)
+    // the engine, per game frame and as shares of the time (the last half second): plain names for players, the
+    // engine's own in developer mode
+    const bool dev = runtime_dev_text_shown() >= 0;
     panel.Add(Line::Section).cells[0].Set(style.accent, "ENGINE");
     Line& gpu_time = panel.Add(Line::Pair);
-    gpu_time.cells[0].Set(style.dim, "GPU time");
+    gpu_time.cells[0].Set(style.dim, dev ? "GPU time" : "GPU work per frame");
     if (s.gpu_ms < 0.0f) {
         gpu_time.cells[1].Number("", -1.0f);
     } else {
         gpu_time.cells[1].Set(style.text, "%.2f ms  \xC2\xB7  busy %.0f %%", double(s.gpu_ms), double(s.gpu_busy_pct));
     }
     Line& stages = panel.Add(Line::Pair);
-    stages.cells[0].Set(style.dim, "Draw threads");
+    stages.cells[0].Set(style.dim, dev ? "Draw threads" : "GPU feed busy");
     if (s.stage_a_wait_pct < 0.0f) {
         stages.cells[1].Number("", -1.0f);
-    } else {
+    } else if (dev) {
         stages.cells[1].Set(style.text, "A waits %.0f %%  \xC2\xB7  B busy %.0f %%", double(s.stage_a_wait_pct),
                             double(s.stage_b_busy_pct));
+    } else {
+        // (the thread that hands the draws to the graphics card: near 100 % it is what limits the frame rate)
+        stages.cells[1].Set(style.text, "%.0f %%", double(s.stage_b_busy_pct));
     }
     Line& compiles = panel.Add(Line::Pair);
-    compiles.cells[0].Set(style.dim, "Compiles in play");
+    compiles.cells[0].Set(style.dim, dev ? "Compiles in play" : "Shaders built while playing");
     compiles.cells[1].Set(s.compile_fresh ? style.alert : style.text, "%u (%.0f ms)  \xC2\xB7  10 s: %u", s.compiles_play,
                           double(s.compiles_play_ms), s.compiles_10s);
     Line& workers = panel.Add(Line::Pair);
-    workers.cells[0].Set(style.dim, "Background compiles");
+    workers.cells[0].Set(style.dim, dev ? "Background compiles" : "Shaders built in the background");
     workers.cells[1].Set(style.text, "%u", s.compiles_workers);
     Line& pipeline = panel.Add(Line::Pair);
-    pipeline.cells[0].Set(style.dim, "Pipeline wait");
+    pipeline.cells[0].Set(style.dim, dev ? "Pipeline wait" : "Waiting for shaders");
     pipeline.cells[1].Number("%.2f ms", s.compile_ms);
     if (s.compile_ms >= 0.05f) {
         pipeline.cells[1].color = style.alert;
     }
     Line& limiter = panel.Add(Line::Pair);
-    limiter.cells[0].Set(style.dim, "Limiter wait");
+    limiter.cells[0].Set(style.dim, dev ? "Limiter wait" : "Frame limit wait");
     limiter.cells[1].Number("%.2f ms", s.limiter_ms);
 
     // the picture
@@ -277,7 +281,7 @@ void BuildFull(Panel& panel, const BbPerfMon::Stats& s) {
     char upscaler[24];
     UpscalerName(upscaler, sizeof(upscaler), v.upscaler);
     Line& aa = panel.Add(Line::Pair);
-    aa.cells[0].Set(style.dim, "Upscaler");
+    aa.cells[0].Set(style.dim, dev ? "Upscaler" : "Anti-aliasing");
     aa.cells[1].Set(style.text, "%s  \xC2\xB7  %s%s", upscaler, p.mode, p.before_post ? " (before post)" : "");
     Line& render = panel.Add(Line::Pair);
     render.cells[0].Set(style.dim, "Render size");
@@ -298,7 +302,7 @@ void BuildFull(Panel& panel, const BbPerfMon::Stats& s) {
         frame_gen.cells[1].Set(style.dim, "%s %dx  \xC2\xB7  idle", BbSettings::FrameGenName(v.frame_gen), Multiplier());
     }
     Line& present = panel.Add(Line::Pair);
-    present.cells[0].Set(style.dim, "Present");
+    present.cells[0].Set(style.dim, dev ? "Present" : "Presentation");
     const char* latency = Vulkan::LowLatency::Name();
     if (!s.present_mode) {
         present.cells[1].Number("", -1.0f);
@@ -364,39 +368,64 @@ float LineHeight(const Line& line, const Style& style) {
     }
 }
 
-/// The game's frame times, oldest left: at least 33 ms high, so a steady 60 or 120 sits low and a hitch stands
-/// out; a guide at 16.7 ms.
+/// The frame time the game aims at, in ms (0: none, the frame rate is not limited): the Frame rate, or the Frame rate
+/// limit below it (frame generation counted, BbLive::GameFrameLimit).
+float TargetFrameMs() {
+    static const unsigned hz = [] {
+        const char* env = std::getenv("BB_VBLANK_HZ");
+        return env && env[0] ? unsigned(std::max(0, std::atoi(env))) : 60u;
+    }();
+    const unsigned limit = BbLive::GameFrameLimit(hz ? hz : ~0u, hz);
+    return limit ? 1000.0f / float(limit) : 0.0f;
+}
+
+/// The game's frame times, oldest left, on a scale that follows them: the top is a little above the slowest frame
+/// shown and above the target frame time, never under 4 ms; it rises at once and comes down slowly, so the line does
+/// not jump. A dashed guide with its number at the target frame time; the top's number in the corner.
 void DrawGraph(const Canvas& c, const Style& style, const BbPerfMon::Stats& s, ImVec2 min, ImVec2 max) {
-    float top = 33.3f;
     int first = 0;
     while (first < BbPerfMon::GraphFrames && s.frame_ms[first] <= 0.0f) {
         ++first;
     }
+    float slowest = 0.0f;
     for (int i = first; i < BbPerfMon::GraphFrames; ++i) {
-        top = std::max(top, s.frame_ms[i]);
+        slowest = std::max(slowest, s.frame_ms[i]);
     }
+    const float target = TargetFrameMs();
+    const float wanted = std::max({slowest * 1.15f, target * 1.4f, 4.0f});
+    static float top = 0.0f; // the present thread's
+    top = wanted > top || top <= 0.0f ? wanted : top + (wanted - top) * 0.03f;
     const float width = max.x - min.x, height = max.y - min.y;
-    c.list->AddRectFilled(min, max, IM_COL32(0, 0, 0, 70), 2.0f * c.scale);
-    const float guide = max.y - height * (16.7f / top);
-    c.list->AddLine(ImVec2(min.x, guide), ImVec2(max.x, guide), style.guide, 1.0f);
+    c.list->AddRectFilled(min, max, IM_COL32(0, 0, 0, 90), 2.0f * c.scale);
     const int n = BbPerfMon::GraphFrames - first;
-    if (n < 2) {
-        return;
-    }
-    ImVec2 points[BbPerfMon::GraphFrames];
-    for (int i = 0; i < n; ++i) {
-        const float x = min.x + width * float(first + i) / float(BbPerfMon::GraphFrames - 1);
-        const float y = max.y - (height - 2.0f) * std::min(s.frame_ms[first + i] / top, 1.0f) - 1.0f;
-        points[i] = ImVec2(x, y);
-        if (i) { // the area under the line, one quad per step
-            c.list->AddQuadFilled(points[i - 1], points[i], ImVec2(points[i].x, max.y),
-                                  ImVec2(points[i - 1].x, max.y), style.graph_fill);
+    if (n >= 2) {
+        ImVec2 points[BbPerfMon::GraphFrames];
+        for (int i = 0; i < n; ++i) {
+            const float x = min.x + width * float(first + i) / float(BbPerfMon::GraphFrames - 1);
+            const float y = max.y - (height - 2.0f) * std::min(s.frame_ms[first + i] / top, 1.0f) - 1.0f;
+            points[i] = ImVec2(x, y);
+            if (i) { // the area under the line, one quad per step
+                c.list->AddQuadFilled(points[i - 1], points[i], ImVec2(points[i].x, max.y),
+                                      ImVec2(points[i - 1].x, max.y), style.graph_fill);
+            }
         }
+        c.list->AddPolyline(points, n, style.text, ImDrawFlags_None, std::max(1.5f, 1.6f * c.scale));
     }
-    c.list->AddPolyline(points, n, style.accent, ImDrawFlags_None, std::max(1.0f, c.scale));
-    char label[16];
-    std::snprintf(label, sizeof(label), "%.0f ms", double(top));
-    c.Text(max.x - 3.0f * c.scale, min.y + 1.0f * c.scale, 1, style.dim, label, style.font_small * 0.9f);
+    const float small = style.font_small * 0.9f;
+    char label[24];
+    if (target > 0.0f && target < top) {
+        const float y = max.y - (height - 2.0f) * (target / top) - 1.0f;
+        const float dash = 5.0f * c.scale;
+        for (float x = min.x; x < max.x; x += dash * 2.0f) {
+            c.list->AddLine(ImVec2(x, y), ImVec2(std::min(x + dash, max.x), y), style.guide, std::max(1.0f, c.scale));
+        }
+        std::snprintf(label, sizeof(label), "%.1f", double(target));
+        // (under the guide when it runs along the top, else above it)
+        const float above = y - (small + 1.0f) * c.scale;
+        c.Text(min.x + 3.0f * c.scale, above < min.y ? y + 1.0f * c.scale : above, 0, style.guide, label, small);
+    }
+    std::snprintf(label, sizeof(label), "%.1f ms", double(top));
+    c.Text(max.x - 3.0f * c.scale, min.y + 1.0f * c.scale, 1, style.dim, label, small);
 }
 
 void DrawPanel(const Panel& panel, const BbPerfMon::Stats& s, bool full, float scale) {
