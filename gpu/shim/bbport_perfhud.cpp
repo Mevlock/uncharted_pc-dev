@@ -29,19 +29,21 @@ namespace {
 using BbI18n::T;
 
 // ---- the look ------------------------------------------------------------------------------------------------------
-// One place for the colours and sizes (1080p base, scaled by the display height). The colours are the in-game
-// menu's palette (BbMenuStyle, bbport_menu_rows.h): its window brown, more translucent over the game, warm white
-// for the numbers, sand for the labels, the logo's orange-red as the one accent. Colours are sRGB as the overlay
-// draws them (in HDR the presenter composes the overlay at paper white).
+// One place for the colours and sizes (1080p base, scaled by the display height). The colours are always those of
+// the menu's Classic style (BbMenuStyle::ClassicPalette), whatever Menu style the menu itself has: its window
+// brown, more translucent over the game, warm white for the numbers, sand for the labels, the logo's orange-red as
+// the one accent. Colours are sRGB as the overlay draws them (in HDR the presenter composes the overlay at its own
+// white).
 struct Style {
-    ImU32 border = BbMenuStyle::U32(BbMenuStyle::Sand, 0.35f);    ///< the menu's border
-    ImU32 text = BbMenuStyle::U32(BbMenuStyle::TextColor);        ///< warm white
-    ImU32 dim = BbMenuStyle::U32(BbMenuStyle::Sand);              ///< labels
-    ImU32 accent = BbMenuStyle::U32(BbMenuStyle::Accent);         ///< the menu's accent
-    ImU32 alert = BbMenuStyle::U32(BbMenuStyle::Warn);            ///< a fresh compile
+    BbMenuStyle::ClassicColours classic = BbMenuStyle::ClassicPalette();
+    ImU32 border = BbMenuStyle::U32(classic.sand, 0.35f);    ///< the menu's border
+    ImU32 text = BbMenuStyle::U32(classic.text);             ///< warm white
+    ImU32 dim = BbMenuStyle::U32(classic.sand);              ///< labels
+    ImU32 accent = BbMenuStyle::U32(classic.accent);         ///< the menu's accent
+    ImU32 alert = BbMenuStyle::U32(classic.warn);            ///< a fresh compile
     ImU32 dev = IM_COL32(89, 255, 89, 255);      ///< "DEV MODE", green like the game's own developer text
-    ImU32 graph_fill = BbMenuStyle::U32(BbMenuStyle::Accent, 0.28f);
-    ImU32 guide = BbMenuStyle::U32(BbMenuStyle::Sand, 0.75f);     ///< the target frame time
+    ImU32 graph_fill = BbMenuStyle::U32(classic.accent, 0.28f);
+    ImU32 guide = BbMenuStyle::U32(classic.sand, 0.75f);     ///< the target frame time
     float font = 15.0f;      ///< text size
     float font_big = 30.0f;  ///< the frame rate of the full panel
     float font_small = 12.5f;
@@ -53,9 +55,9 @@ struct Style {
     float graph_height = 54.0f;
 };
 
-/// The look in the menu style's palette of the moment (BbMenuStyle::Select, once per frame before the draw).
-Style Theme() {
-    return Style{};
+const Style& Theme() {
+    static const Style style;
+    return style;
 }
 
 // ---- the lines -------------------------------------------------------------------------------------------------------
@@ -433,12 +435,7 @@ void DrawGraph(const Canvas& c, const Style& style, const BbPerfMon::Stats& s, i
     static float top = 0.0f; // the present thread's
     top = wanted > top || top <= 0.0f ? wanted : top + (wanted - top) * 0.03f;
     const float width = max.x - min.x, height = max.y - min.y;
-    // (Journal: ink on a light field; the dark styles: a darker field under a light line)
-    const bool paper = BbMenuStyle::Current() == BbMenuStyle::Journal;
-    c.list->AddRectFilled(min, max,
-                          paper ? IM_COL32(250, 240, 214, int(150.0f * backing + 0.5f))
-                                : IM_COL32(0, 0, 0, int(90.0f * backing + 0.5f)),
-                          2.0f * c.scale);
+    c.list->AddRectFilled(min, max, IM_COL32(0, 0, 0, int(90.0f * backing + 0.5f)), 2.0f * c.scale);
     const int n = frames - first;
     if (n >= 2) {
         ImVec2 points[BbPerfMon::GraphFrames];
@@ -448,8 +445,7 @@ void DrawGraph(const Canvas& c, const Style& style, const BbPerfMon::Stats& s, i
             points[i] = ImVec2(x, y);
             if (i) { // the area under the line, one quad per step
                 c.list->AddQuadFilled(points[i - 1], points[i], ImVec2(points[i].x, max.y),
-                                      ImVec2(points[i - 1].x, max.y),
-                                      paper ? BbMenuStyle::U32(BbMenuStyle::Accent, 0.16f) : style.graph_fill);
+                                      ImVec2(points[i - 1].x, max.y), style.graph_fill);
             }
         }
         c.list->AddPolyline(points, n, style.text, ImDrawFlags_None, std::max(1.5f, 1.6f * c.scale));
@@ -512,10 +508,10 @@ void DrawPanel(const Panel& panel, const BbPerfMon::Stats& s, const BbPerfMon::C
                             : viewport->WorkPos.y + margin);
     const ImVec2 max(min.x + size.x, min.y + size.y);
     if (opacity > 0.0f) {
-        const ImVec4& window = BbMenuStyle::Window; // the menu's window brown
+        const ImVec4& window = style.classic.window; // the Classic menu's window brown
         c.list->AddRectFilled(min, max, ImGui::ColorConvertFloat4ToU32(ImVec4(window.x, window.y, window.z, opacity)),
                               style.rounding * scale);
-        c.list->AddRect(min, max, BbMenuStyle::U32(BbMenuStyle::Sand, 0.35f * backing), style.rounding * scale,
+        c.list->AddRect(min, max, BbMenuStyle::U32(style.classic.sand, 0.35f * backing), style.rounding * scale,
                         ImDrawFlags_None, 1.0f);
     }
     c.list->PushClipRect(ImVec2(min.x + pad * 0.5f, min.y), ImVec2(max.x - pad * 0.5f, max.y), true);

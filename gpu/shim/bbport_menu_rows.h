@@ -31,7 +31,7 @@ void SetJournalVariant(int variant);
 
 // The palette of the style in use, set by Select once per frame (the overlay's thread): what is selected
 // (TextColor), the rest (Sand), what is faint (Dim), the one accent, the window's ground and the panels on it.
-// Everything that draws the menu or the performance display takes its colours from here.
+// Everything that draws the menu takes its colours from here.
 inline ImVec4 Accent{0.89f, 0.40f, 0.20f, 1.0f};
 inline ImVec4 AccentDim{0.62f, 0.29f, 0.16f, 1.0f};
 inline ImVec4 TextColor{0.97f, 0.94f, 0.88f, 1.0f};
@@ -49,6 +49,13 @@ inline ImVec4 Bar{0.89f, 0.40f, 0.20f, 1.0f};
 inline ImU32 U32(const ImVec4& colour, float alpha = 1.0f) {
     return ImGui::ColorConvertFloat4ToU32(ImVec4(colour.x, colour.y, colour.z, colour.w * alpha));
 }
+
+/// The Classic style's colours, whatever style is in use: the performance display keeps them (bbport_perfhud.cpp);
+/// only the menu follows the Menu style.
+struct ClassicColours {
+    ImVec4 accent, text, sand, warn, window;
+};
+ClassicColours ClassicPalette();
 
 /// The style from here on (a Style; anything else: Uncharted): its palette. Once per frame, before anything draws.
 void Select(int style);

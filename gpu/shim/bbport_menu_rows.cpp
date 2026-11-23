@@ -127,6 +127,11 @@ void Select(int style) {
     }
 }
 
+ClassicColours ClassicPalette() {
+    const Look& look = Looks[Classic];
+    return {look.accent, look.text, look.sand, look.warn, look.window};
+}
+
 void SetJournalVariant(int variant) {
     journal_variant = variant >= 0 && variant <= 2 ? variant : 0;
 }
