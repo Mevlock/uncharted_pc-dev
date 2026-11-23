@@ -14,6 +14,7 @@
 #include "core/libraries/videoout/driver.h"
 #include <xxhash.h>
 #include "video_core/renderer_vulkan/ui_composition.h"
+#include "bbport_perfmon.h"
 #include "bbport_settings.h"
 #include "bbport_toggles.h"
 #include "bbport_trace.h"
@@ -777,6 +778,7 @@ Rasterizer::Rasterizer(const Instance& instance_, Scheduler& scheduler_, Runtime
                 memory);
         }
         draw_pipe = std::make_unique<DrawPipe>(&RunDrawPacket, this);
+        BbPerfMon::SetPipeCounters(&draw_pipe->drain_cycles, &draw_pipe->busy_cycles);
         draw_pipe->idle_context = this;
         draw_pipe->on_idle = [](void* self) {
             auto& r = *static_cast<Rasterizer*>(self);

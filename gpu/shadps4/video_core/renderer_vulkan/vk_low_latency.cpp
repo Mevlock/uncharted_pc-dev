@@ -17,6 +17,7 @@
 #include <thread>
 #include <vector>
 
+#include "bbport_perfmon.h"
 #include "core/emulator_settings.h"
 #include "core/libraries/videoout/driver.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
@@ -1678,7 +1679,25 @@ void SetFrameSource(bool found) {
     std::fflush(stdout);
 }
 
+namespace {
+/// bbport: the performance display's "limiter wait" (full mode only): how long the game's frame start is held.
+struct FrameStartTimer {
+    const bool on = BbPerfMon::g_engine_timing.load(std::memory_order_relaxed);
+    const std::chrono::steady_clock::time_point start =
+        on ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+    ~FrameStartTimer() {
+        if (on) {
+            BbPerfMon::g_frame_start_wait_ns.fetch_add(
+                u64(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start)
+                        .count()),
+                std::memory_order_relaxed);
+        }
+    }
+};
+} // namespace
+
 void GameFrameStart(u64 frame, u64 kicked) {
+    const FrameStartTimer timer;
     if (!On()) {
         // the frame rate cap alone (the low latency mode off or not supported here)
         const u64 id = frame + 1;

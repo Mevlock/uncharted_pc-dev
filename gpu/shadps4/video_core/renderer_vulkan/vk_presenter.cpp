@@ -15,6 +15,7 @@
 #include "video_core/renderer_vulkan/vk_platform.h"
 #include "bbport_hdr.h"
 #include "bbport_overlay.h"
+#include "bbport_perfmon.h"
 #include "bbport_thumbnail.h"
 #include "video_core/renderer_vulkan/vk_temporal_upscaler.h"
 #include "video_core/renderer_vulkan/vk_presenter.h"
@@ -228,6 +229,7 @@ Presenter::Presenter(Frontend::WindowSDL& window_, AmdGpu::Liverpool* liverpool_
         pp_pass.Create(device, FrameGenerator::ColorFormat);
     }
     BbOverlay::Init(instance, swapchain.GetSurfaceFormat().format, num_images);
+    BbPerfMon::SetGpu(instance.GetPhysicalDevice(), instance.CanReportMemoryUsage());
 
     frame_generator = std::make_unique<FrameGenerator>(instance, draw_scheduler);
     rasterizer->GetUpscaler().SetFrameGenerator(frame_generator.get());
@@ -1358,6 +1360,8 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame,
         }
         last_game_present = start;
         BbOverlay::NoteGameFrame();
+        BbPerfMon::GameFrame(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(start.time_since_epoch()).count());
     }
     const auto step = std::chrono::duration_cast<std::chrono::steady_clock::duration>(
         std::chrono::duration<double, std::milli>(game_frame_ms / (generated + 1)));
@@ -1587,6 +1591,7 @@ bool Presenter::PresentImage(Frame* frame, vk::Image image, bool last, u64 laten
         }
         // bbport: the settings menu / FPS counter over the frame, at display resolution.
         BbOverlay::NotePresent();
+        BbPerfMon::Present(); // the performance display: follows its setting, counts the pictures
         if (own_hdr) {
             BbHdr::PollTuneFile(); // the HDR tune file, at most a stat every 250 ms
         }

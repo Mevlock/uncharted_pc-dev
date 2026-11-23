@@ -137,7 +137,8 @@ public:
             }
         }
         const u64 waited = __rdtsc() - start;
-        drain_cycles += waited;
+        // Only this thread writes it (the performance display reads it): no locked add.
+        drain_cycles.store(drain_cycles.load(std::memory_order_relaxed) + waited, std::memory_order_relaxed);
         cycles_by_reason[slot] += waited;
     }
 
@@ -163,7 +164,8 @@ public:
     /// read are on separate cache lines (before, stage A's packet count shared a line with
     /// stage B's busy cycles, and stage A's write position one with the ring pointer and handler
     /// stage B reads for every packet: each packet moved those lines between the cores).
-    alignas(64) u64 packets = 0, drains = 0, drain_cycles = 0;
+    alignas(64) u64 packets = 0, drains = 0;
+    std::atomic<u64> drain_cycles{0}; ///< with stage A's counters; read by the performance display
     alignas(64) std::atomic<u64> busy_cycles{0};
 
 private:

@@ -8,6 +8,7 @@
 #include <array>
 #include <cstdio>
 #include "bbport_hdr.h"
+#include "bbport_perfmon.h"
 #include "bbport_settings.h"
 #include "common/assert.h"
 #include "common/logging/log.h"
@@ -42,6 +43,11 @@ Swapchain::Swapchain(const Instance& instance_, const Frontend::WindowSDL& windo
     }
     FindPresentFormat();
     FindPresentMode();
+    // bbport: the performance display names the mode in use.
+    BbPerfMon::SetPresentMode(present_mode == vk::PresentModeKHR::eMailbox        ? "Mailbox"
+                              : present_mode == vk::PresentModeKHR::eFifoRelaxed ? "FIFO Relaxed"
+                              : present_mode == vk::PresentModeKHR::eImmediate   ? "Immediate"
+                                                                                 : "FIFO");
 
     Create(window.GetWidth(), window.GetHeight());
     ImGui::Core::Initialize(instance, window, image_count, surface_format.format);

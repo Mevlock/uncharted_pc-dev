@@ -232,6 +232,8 @@ void Load() {
         {"BB_HDR_SCENE_MODE", "hdr_scene_mode"},  {"BB_HDR_KNEE", "hdr_knee"},
         {"BB_HDR_SPLIT", "hdr_split"},
         {"BB_HDR_STRENGTH", "hdr_strength"},      {"BB_HDR_HUD_VIVID", "hdr_hud_vivid"},
+        // the performance display (test runs): BB_PERF_DISPLAY=off|fps|full, BB_PERF_CORNER=top_left|...|bottom_right
+        {"BB_PERF_DISPLAY", "perf_display"},      {"BB_PERF_CORNER", "perf_corner"},
     };
     for (const auto& [env, key] : env_keys) {
         if (const char* value = std::getenv(env)) {

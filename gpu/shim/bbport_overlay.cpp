@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "bbport_overlay.h"
+#include "bbport_perfhud.h"
+#include "bbport_perfmon.h"
 
 #include <algorithm>
 #include <atomic>
@@ -43,15 +45,7 @@ extern "C" void runtime_freeze_guest(int on);
 #include "imgui_internal.h"
 #include "imgui_impl_vulkan.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
-#include "video_core/renderer_vulkan/vk_low_latency.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
-
-namespace Vulkan {
-// Shader and pipeline compiles since the start (vk_pipeline_cache.cpp): on the GPU thread (the ones a frame waits
-// for) and on the draw-preparation workers.
-extern std::atomic<u32> g_bb_compiles_total, g_bb_worker_compiles_total;
-extern std::atomic<u64> g_bb_compile_ns_total;
-} // namespace Vulkan
 
 // DejaVu Sans (Cyrillic), embedded (third_party/fonts, Bitstream Vera license).
 #ifdef _WIN32
@@ -110,7 +104,6 @@ extern "C" void runtime_mouse_get(float* look, float* aim, float* vertical); // 
 extern "C" void runtime_mouse_set(float look, float aim, float vertical);
 extern "C" float runtime_mouse_camera_vertical(void);
 extern "C" void runtime_mouse_camera_vertical_set(float v);
-extern "C" int runtime_dev_text_shown(void);  // runtime_pad.c: developer text 1 shown, 0 hidden, -1 no developer mode
 
 namespace BbOverlay {
 
@@ -148,70 +141,18 @@ bool text_entry_active = false;
 std::string text_entry_prompt, text_entry_text;
 float base_scale = 1.0f;
 
-// Present rate for the FPS counter.
+// The last present's interval (ImGui's frame time, BB_FPS_LOG).
 std::chrono::steady_clock::time_point last_present{};
-float frame_ms_avg = 0.0f, last_present_ms = 0.0f;
+float last_present_ms = 0.0f;
 
 // The game's own frames (present thread, like Render): their intervals, newest last, for the
 // counter's game frame rate, 1% low, slowest frame and graph over the last few seconds.
 constexpr int GameFrameHistory = 1024;
 constexpr float GameStatsWindowMs = 5000.0f;
-constexpr int GraphFrames = 240;
 float game_frame_ms[GameFrameHistory]{};
 int game_frame_next = 0, game_frame_count = 0;
 std::chrono::steady_clock::time_point last_game_frame{}, game_stats_at{};
 float game_fps = 0.0f, game_low_fps = 0.0f, game_worst_ms = 0.0f;
-
-// Memory for the counter's third line, once a second: the game's RAM (its working set, what Task
-// Manager shows) and the video memory the driver counts for it (VK_EXT_memory_budget heap
-// usage of the device-local heaps; on a simulated small card it includes the ballast).
-vk::PhysicalDevice memory_gpu{};
-bool memory_budget = false;
-std::chrono::steady_clock::time_point memory_at{};
-double ram_gib = 0.0, ram_total_gib = 0.0, vram_gib = 0.0, vram_total_gib = 0.0;
-
-void UpdateMemory() {
-    const auto now = std::chrono::steady_clock::now();
-    if (now - memory_at < std::chrono::seconds(1) && memory_at.time_since_epoch().count() != 0) {
-        return;
-    }
-    memory_at = now;
-    constexpr double GiB = 1024.0 * 1024.0 * 1024.0;
-#ifdef _WIN32
-    struct Counters {
-        DWORD cb, page_faults;
-        SIZE_T peak_working_set, working_set, quota_peak_paged, quota_paged, quota_peak_nonpaged,
-            quota_nonpaged, pagefile, peak_pagefile;
-    };
-    using GetInfo = BOOL(WINAPI*)(HANDLE, Counters*, DWORD);
-    static const auto get_info = reinterpret_cast<GetInfo>(reinterpret_cast<void*>(
-        GetProcAddress(GetModuleHandleA("kernel32.dll"), "K32GetProcessMemoryInfo")));
-    Counters counters{};
-    counters.cb = sizeof(counters);
-    if (get_info && get_info(GetCurrentProcess(), &counters, sizeof(counters))) {
-        ram_gib = double(counters.working_set) / GiB;
-    }
-    MEMORYSTATUSEX status{};
-    status.dwLength = sizeof(status);
-    if (GlobalMemoryStatusEx(&status)) {
-        ram_total_gib = double(status.ullTotalPhys) / GiB;
-    }
-#endif
-    if (memory_gpu) {
-        vk::PhysicalDeviceMemoryBudgetPropertiesEXT budget{};
-        vk::PhysicalDeviceMemoryProperties2 props{.pNext = memory_budget ? &budget : nullptr};
-        memory_gpu.getMemoryProperties2(&props);
-        u64 used = 0, total = 0;
-        for (u32 i = 0; i < props.memoryProperties.memoryHeapCount; ++i) {
-            if (props.memoryProperties.memoryHeaps[i].flags & vk::MemoryHeapFlagBits::eDeviceLocal) {
-                total += props.memoryProperties.memoryHeaps[i].size;
-                used += memory_budget ? budget.heapUsage[i] : 0;
-            }
-        }
-        vram_gib = double(used) / GiB;
-        vram_total_gib = double(total) / GiB;
-    }
-}
 
 /// The game frame `back` frames ago (0 = newest).
 float GameFrameMs(int back) {
@@ -286,55 +227,6 @@ const char* RenderSizeText() {
         return text;
     }();
     return text.c_str();
-}
-
-/// The counter's render size: "2288x960 Q" (Balanced B, Performance P), "3440x1440"; "1712x704 P
-/// pre" when the scaled mode upscales before the game's post effects.
-const char* ShortRenderText() {
-    static const std::string text = [] {
-        const char* render = SceneRenderRes();
-        const char* output = std::getenv("BB_OUTPUT_RES");
-        if (!render || !render[0]) {
-            return std::string("1920x1080");
-        }
-        if (!output || !output[0] || std::strcmp(render, output) == 0) {
-            return std::string(render);
-        }
-        const float render_w = float(std::atoi(render)), output_w = float(std::atoi(output));
-        const float scale = render_w > 0.0f ? output_w / render_w : 1.0f;
-        return std::string(render) + (scale < 1.6f ? " Q" : scale < 1.85f ? " B" : " P") +
-               (ScaledBeforePost() ? " pre" : "");
-    }();
-    return text.c_str();
-}
-
-const char* UpscalerShortName(int upscaler) {
-    return upscaler == BbSettings::UpscalerFsr3     ? "FSR3"
-           : upscaler == BbSettings::UpscalerFsr4   ? "FSR4"
-           : upscaler == BbSettings::UpscalerFsr411 ? "FSR4.1"
-           : upscaler == BbSettings::UpscalerTaa    ? "TAA"
-           : upscaler == BbSettings::UpscalerDlss   ? "DLSS"
-           : upscaler == BbSettings::UpscalerXess   ? "XeSS"
-                                                    : "NoAA";
-}
-
-/// The counter's anti-aliasing name: DLSS at the output size is "DLAA", with the DLSS model after it: the letter
-/// BB_DLSS_PRESET asks for (J, K, L, M), or "auto" when the driver chooses (vk_dlss.cpp DlssPreset; an override in
-/// the NVIDIA app is not reported to the game). "DLAA K", "DLSS auto", "FSR4".
-static const char* CounterUpscalerName(int upscaler) {
-    if (upscaler != BbSettings::UpscalerDlss) {
-        return UpscalerShortName(upscaler);
-    }
-    static const std::string dlaa = std::string("DLAA ") + [] {
-        const char* env = std::getenv("BB_DLSS_PRESET");
-        return std::string(env && env[0] ? std::string(1, char(std::toupper(static_cast<unsigned char>(env[0]))))
-                                         : std::string("auto"));
-    }();
-    static const std::string dlss = "DLSS" + dlaa.substr(4);
-    const char* render = SceneRenderRes();
-    const char* output = std::getenv("BB_OUTPUT_RES");
-    const bool native = !render || !render[0] || !output || !output[0] || std::strcmp(render, output) == 0;
-    return native ? dlaa.c_str() : dlss.c_str();
 }
 
 extern bool menu_focus_first; // (the menu, below)
@@ -1752,113 +1644,6 @@ void TextEntryBox() {
     ImGui::End();
 }
 
-void FpsCounter() {
-    const ImGuiViewport* viewport = ImGui::GetMainViewport();
-    const float pad = 12.0f * base_scale;
-    // (the menu's Corner: 0 top left, 1 top right, 2 bottom left, 3 bottom right)
-    const int corner = BbSettings::Get().perf_corner;
-    const bool right = corner & 1, low = corner & 2;
-    ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + (right ? viewport->WorkSize.x - pad : pad),
-                                   viewport->WorkPos.y + (low ? viewport->WorkSize.y - pad : pad)),
-                            ImGuiCond_Always, ImVec2(right ? 1.0f : 0.0f, low ? 1.0f : 0.0f));
-    ImGui::SetNextWindowBgAlpha(0.5f);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(6.0f * base_scale, 4.0f * base_scale));
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.0f * base_scale, 1.0f * base_scale));
-    ImGui::Begin("##fps", nullptr,
-                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
-                     ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoNav |
-                     ImGuiWindowFlags_NoFocusOnAppearing);
-    ImGui::SetWindowFontScale(0.8f);
-    const auto& s = BbSettings::Get();
-    UpdateGameStats();
-    // "60 FPS 16.7ms 1%L 52 MAX 24ms": the game's own frames; 1%L the average of the slowest
-    // 1%, MAX the slowest frame (5 seconds).
-    ImGui::Text("%.0f FPS %.1fms  1%%L %.0f  MAX %.0fms", game_fps,
-                game_fps > 0.0f ? 1000.0f / game_fps : 0.0f, game_low_fps, game_worst_ms);
-    // Developer mode with Naughty Dog's debug text hidden (launcher, or F7 in play): "DEV MODE" on the top line,
-    // green like the game's own text, so it is still plain that the mode is on.
-    if (runtime_dev_text_shown() == 0) {
-        ImGui::SameLine();
-        ImGui::TextColored(ImVec4(0.35f, 1.0f, 0.35f, 1.0f), " DEV MODE");
-    }
-    // "DLSS 2288x960 Q  FG 2x 120": anti-aliasing, render size (Quality, Balanced,
-    // Performance), and with frame generation adding frames (none in menus and movies) the
-    // frames on screen.
-    // Lighter than TextDisabled, which is hard to read over the game.
-    const ImVec4 second_line(0.8f, 0.8f, 0.8f, 1.0f);
-    // bbport: low latency mode: "Reflex" or "Anti-Lag 2" at the end while it is on.
-    const char* latency = Vulkan::LowLatency::Name();
-    const float shown_fps = frame_ms_avg > 0.0f ? 1000.0f / frame_ms_avg : 0.0f;
-    if (s.frame_gen != BbSettings::FrameGenOff && shown_fps > game_fps * 1.2f) {
-        ImGui::TextColored(second_line, "%s %s  FG %dx %.0f%s%s", CounterUpscalerName(s.upscaler),
-                            ShortRenderText(),
-                            s.frame_gen == BbSettings::FrameGenDlss ? s.frame_gen_multiplier.load()
-                                                                    : 2,
-                            shown_fps, latency ? "  " : "", latency ? latency : "");
-    } else {
-        ImGui::TextColored(second_line, "%s %s%s%s", CounterUpscalerName(s.upscaler), ShortRenderText(),
-                           latency ? "  " : "", latency ? latency : "");
-    }
-    // "RAM 6.1/32 GB  VRAM 7.4/16 GB": the game's memory and video memory, once a second.
-    UpdateMemory();
-    if (ram_total_gib > 0.0 && vram_total_gib > 0.0 && memory_budget) {
-        ImGui::TextColored(second_line, "RAM %.1f/%.0f GB  VRAM %.1f/%.0f GB", ram_gib, ram_total_gib,
-                           vram_gib, vram_total_gib);
-    } else if (ram_total_gib > 0.0) {
-        ImGui::TextColored(second_line, "RAM %.1f/%.0f GB", ram_gib, ram_total_gib);
-    }
-    // "Compiles in play 3 (12 ms)  10 s: 1  bg 40": the shader and pipeline compiles since the shader preparation
-    // finished, the ones the drawing thread did (each can hitch a frame; the 10 s figure counts the recent ones),
-    // and bg those the draw-preparation workers did off it. Orange for 2 s after a new one on the drawing thread.
-    if (PreparationFinished()) {
-        using Clock = std::chrono::steady_clock;
-        static bool based = false;
-        static u32 base_compiles = 0, base_worker = 0, seen = 0;
-        static u64 base_ns = 0;
-        static Clock::time_point last_new{};
-        static std::deque<std::pair<Clock::time_point, u32>> recent; // (time seen, count then)
-        const u32 total = Vulkan::g_bb_compiles_total.load(std::memory_order_relaxed);
-        const u32 worker_total = Vulkan::g_bb_worker_compiles_total.load(std::memory_order_relaxed);
-        const u64 ns_total = Vulkan::g_bb_compile_ns_total.load(std::memory_order_relaxed);
-        if (!based) {
-            based = true;
-            base_compiles = seen = total;
-            base_worker = worker_total;
-            base_ns = ns_total;
-        }
-        const auto now = Clock::now();
-        if (total != seen) {
-            seen = total;
-            last_new = now;
-        }
-        recent.emplace_back(now, total);
-        while (recent.size() > 1 && now - recent.front().first > std::chrono::seconds(10)) {
-            recent.pop_front();
-        }
-        const u32 in_play = total - base_compiles;
-        const u32 last_10s = total - recent.front().second;
-        const bool fresh = in_play && now - last_new < std::chrono::seconds(2);
-        ImGui::TextColored(fresh ? ImVec4(1.0f, 0.6f, 0.2f, 1.0f) : second_line,
-                           "Compiles in play %u (%.0f ms)  10 s: %u  bg %u", in_play,
-                           double(ns_total - base_ns) / 1e6, last_10s, worker_total - base_worker);
-    }
-    if (s.show_fps_graph && game_frame_count > 1) {
-        static float graph[GraphFrames];
-        const int n = std::min(game_frame_count, GraphFrames);
-        float top = 0.0f;
-        for (int i = 0; i < n; ++i) {
-            graph[i] = GameFrameMs(n - 1 - i);
-            top = std::max(top, graph[i]);
-        }
-        // At least 33 ms high, so a steady 60 or 120 sits low and a hitch stands out.
-        ImGui::PlotLines("##frametimes", graph, n, 0, nullptr, 0.0f, std::max(top, 33.3f),
-                         ImVec2(ImGui::GetContentRegionAvail().x, 28.0f * base_scale));
-    }
-    ImGui::End();
-    ImGui::PopStyleVar(2);
-}
-
-
 // ---- Trophy notices (NotifyTrophy): the console's "trophy earned" box, one at a time ----------
 struct Toast {
     int grade = 4;
@@ -2488,8 +2273,6 @@ void Init(const Vulkan::Instance& instance, vk::Format format, u32 image_count) 
     if (initialized) {
         return;
     }
-    memory_gpu = instance.GetPhysicalDevice();
-    memory_budget = instance.CanReportMemoryUsage();
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
@@ -2807,6 +2590,7 @@ static std::atomic<bool> prep_finished{false};
 
 void SetPreparationFinished() {
     prep_finished.store(true, std::memory_order_release);
+    BbPerfMon::PlayStarts(); // the performance display counts "compiles in play" from here
 }
 
 bool PreparationFinished() {
@@ -3080,7 +2864,7 @@ void ShaderPreparation() {
 }
 
 bool Visible() {
-    return initialized && (menu_open || text_entry_active || choice_active || BbSettings::Get().show_fps ||
+    return initialized && (menu_open || text_entry_active || choice_active || BbPerfHud::Shown() ||
                            toast_busy || prep_phase.load(std::memory_order_relaxed) != 0 ||
                            scan_total.load(std::memory_order_relaxed) != 0 ||
                            prep_screen.load(std::memory_order_relaxed));
@@ -3196,9 +2980,6 @@ void NotePresent() {
     const float ms = std::chrono::duration<float, std::milli>(now - last_present).count();
     last_present = now;
     last_present_ms = ms;
-    if (ms > 0.0f && ms < 1000.0f) {
-        frame_ms_avg = frame_ms_avg == 0.0f ? ms : frame_ms_avg * 0.95f + ms * 0.05f;
-    }
     // BB_FPS_LOG=1: presents per second and the slowest frame, every 5 seconds (test runs).
     static const bool fps_log = [] {
         const char* env = std::getenv("BB_FPS_LOG");
@@ -3245,8 +3026,8 @@ void Render(vk::CommandBuffer cmdbuf, vk::ImageView view, vk::Extent2D extent) {
         Menu();
         BbMenuStyle::Pop();
     }
-    if (BbSettings::Get().show_fps && !menu_open) {
-        FpsCounter();
+    if (BbPerfHud::Shown() && !menu_open) {
+        BbPerfHud::Draw(base_scale); // the performance display (bbport_perfhud.h)
     }
     if (text_entry_active) {
         TextEntryBox();
