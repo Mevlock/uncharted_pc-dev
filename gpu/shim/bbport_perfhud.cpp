@@ -433,7 +433,12 @@ void DrawGraph(const Canvas& c, const Style& style, const BbPerfMon::Stats& s, i
     static float top = 0.0f; // the present thread's
     top = wanted > top || top <= 0.0f ? wanted : top + (wanted - top) * 0.03f;
     const float width = max.x - min.x, height = max.y - min.y;
-    c.list->AddRectFilled(min, max, IM_COL32(0, 0, 0, int(90.0f * backing + 0.5f)), 2.0f * c.scale);
+    // (Journal: ink on a light field; the dark styles: a darker field under a light line)
+    const bool paper = BbMenuStyle::Current() == BbMenuStyle::Journal;
+    c.list->AddRectFilled(min, max,
+                          paper ? IM_COL32(250, 240, 214, int(150.0f * backing + 0.5f))
+                                : IM_COL32(0, 0, 0, int(90.0f * backing + 0.5f)),
+                          2.0f * c.scale);
     const int n = frames - first;
     if (n >= 2) {
         ImVec2 points[BbPerfMon::GraphFrames];
@@ -443,7 +448,8 @@ void DrawGraph(const Canvas& c, const Style& style, const BbPerfMon::Stats& s, i
             points[i] = ImVec2(x, y);
             if (i) { // the area under the line, one quad per step
                 c.list->AddQuadFilled(points[i - 1], points[i], ImVec2(points[i].x, max.y),
-                                      ImVec2(points[i - 1].x, max.y), style.graph_fill);
+                                      ImVec2(points[i - 1].x, max.y),
+                                      paper ? BbMenuStyle::U32(BbMenuStyle::Accent, 0.16f) : style.graph_fill);
             }
         }
         c.list->AddPolyline(points, n, style.text, ImDrawFlags_None, std::max(1.5f, 1.6f * c.scale));

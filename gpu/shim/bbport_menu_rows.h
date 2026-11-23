@@ -25,6 +25,9 @@ namespace BbMenuStyle {
 ///              chosen one, plain rows with the same bar, the game's own font (bbport_gamefont.h).
 ///   Journal    Drake's journal: a sheet of aged paper (the port's picture, else drawn), ink for the text, ruled rows.
 enum Style : int { Classic = 0, Uncharted = 1, Journal = 2, StyleCount };
+/// The Journal style's contrast variant (0 A, 1 B, 2 C: bbport_menu_rows.cpp), for comparing them; in use from the
+/// next Select.
+void SetJournalVariant(int variant);
 
 // The palette of the style in use, set by Select once per frame (the overlay's thread): what is selected
 // (TextColor), the rest (Sand), what is faint (Dim), the one accent, the window's ground and the panels on it.

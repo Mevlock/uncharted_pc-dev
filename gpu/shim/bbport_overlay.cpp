@@ -3393,7 +3393,101 @@ void NotePresent() {
     }
 }
 
+// Scripted checks of the menu (tests, the screenshots of the styles): BB_MENU_SCRIPT=<file>. When the file exists
+// its lines are carried out, one per presented frame, and the file is removed; each is logged ("Menu script: ...").
+//   open | close            the menu
+//   page <n>                the n-th page (0 the first), as L1 / R1 do
+//   set <key> <value>       an option of the table, as its row does (BbOptions::Set)
+//   key <name>              one press of up, down, left, right, enter, escape, q, e, cross, circle: through ImGui's
+//                           own input, so the rows, lists and questions answer as to a player
+//   journal <a|b|c>         the Journal style's contrast variant (BbMenuStyle::SetJournalVariant)
+//   wait <frames>           nothing for that many frames
+void MenuScript() {
+    static const char* path = std::getenv("BB_MENU_SCRIPT");
+    if (!path || !path[0] || !initialized) {
+        return;
+    }
+    static std::deque<std::string> lines;
+    static int wait = 0, poll = 0;
+    static ImGuiKey release = ImGuiKey_None;
+    std::scoped_lock lock{imgui_mutex};
+    if (release != ImGuiKey_None) { // (the press of the frame before)
+        ImGui::GetIO().AddKeyEvent(release, false);
+        release = ImGuiKey_None;
+        return;
+    }
+    if (wait > 0) {
+        --wait;
+        return;
+    }
+    if (lines.empty()) {
+        if (++poll % 20 != 0) {
+            return;
+        }
+        FILE* f = std::fopen(path, "rb");
+        if (!f) {
+            return;
+        }
+        char buffer[256];
+        while (std::fgets(buffer, sizeof(buffer), f)) {
+            std::string line(buffer);
+            while (!line.empty() && (line.back() == '\n' || line.back() == '\r' || line.back() == ' ')) {
+                line.pop_back();
+            }
+            if (!line.empty() && line[0] != '#') {
+                lines.push_back(line);
+            }
+        }
+        std::fclose(f);
+        std::remove(path);
+        return;
+    }
+    const std::string line = lines.front();
+    lines.pop_front();
+    const size_t space = line.find(' ');
+    const std::string command = line.substr(0, space), rest = space == std::string::npos ? "" : line.substr(space + 1);
+    bool ok = true;
+    if (command == "open" || command == "close") {
+        SetOpen(command == "open");
+    } else if (command == "page") {
+        menu_tab_request = std::atoi(rest.c_str());
+    } else if (command == "set") {
+        const size_t cut = rest.find(' ');
+        const BbOptions::Option* option = BbOptions::Find(rest.substr(0, cut).c_str());
+        ok = option && cut != std::string::npos && BbOptions::Set(*option, rest.substr(cut + 1));
+        if (ok) {
+            std::printf("Menu script: %s is now '%s'%s\n", option->key, BbOptions::Value(*option).c_str(),
+                        BbOptions::Pending(*option) ? " (waits for a restart)" : "");
+        }
+    } else if (command == "key") {
+        static constexpr struct {
+            const char* name;
+            ImGuiKey key;
+        } keys[] = {{"up", ImGuiKey_UpArrow},     {"down", ImGuiKey_DownArrow},      {"left", ImGuiKey_LeftArrow},
+                    {"right", ImGuiKey_RightArrow}, {"enter", ImGuiKey_Enter},        {"escape", ImGuiKey_Escape},
+                    {"q", ImGuiKey_Q},             {"e", ImGuiKey_E},                 {"cross", ImGuiKey_GamepadFaceDown},
+                    {"circle", ImGuiKey_GamepadFaceRight}};
+        ok = false;
+        for (const auto& k : keys) {
+            if (rest == k.name) {
+                ImGui::GetIO().AddKeyEvent(k.key, true);
+                release = k.key;
+                ok = true;
+            }
+        }
+    } else if (command == "journal") {
+        BbMenuStyle::SetJournalVariant(rest == "b" ? 1 : rest == "c" ? 2 : 0);
+    } else if (command == "wait") {
+        wait = std::max(0, std::atoi(rest.c_str()));
+    } else {
+        ok = false;
+    }
+    std::printf("Menu script: %s%s\n", line.c_str(), ok ? "" : " (NOT done)");
+    std::fflush(stdout);
+}
+
 void Render(vk::CommandBuffer cmdbuf, vk::ImageView view, vk::Extent2D extent) {
+    MenuScript();
     const float ms = last_present_ms;
     if (!Visible()) {
         return;

@@ -31,6 +31,7 @@
 
 #include <algorithm>
 #include <cfloat>
+#include <cstdlib>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -47,6 +48,13 @@ int current = Classic; // the palette's initial values above are Classic's
 ImFont* body_font = nullptr;
 ImTextureRef paper;         // the Journal style's paper (SetPaper)
 float paper_aspect = 0.0f;  // its width over its height; 0: none, the paper is drawn
+// The Journal style's contrast, for comparison (BB_JOURNAL_VARIANT=a|b|c at start, SetJournalVariant): 0 = A, dark
+// ink on the paper as it is; 1 = B, the same with a light wash behind the text columns; 2 = C, stronger ink on a
+// sheet lightened as a whole.
+int journal_variant = [] {
+    const char* env = std::getenv("BB_JOURNAL_VARIANT");
+    return env && (env[0] == 'b' || env[0] == 'B') ? 1 : env && (env[0] == 'c' || env[0] == 'C') ? 2 : 0;
+}();
 
 /// A style's colours and the sizes that differ between the styles.
 struct Look {
@@ -74,9 +82,11 @@ constexpr Look Looks[StyleCount] = {
      {0.330f, 0.320f, 0.300f, 1.0f}, {1.00f, 0.97f, 0.90f, 1.0f},
      {0.045f, 0.045f, 0.050f, 0.98f}, {0.080f, 0.080f, 0.085f, 1.0f}, {0.225f, 0.220f, 0.210f, 1.0f},
      0.0f, 2.0f, 0.0f, 0.60f},
-    // Journal: paper, dark ink for what is selected, faded ink for the rest, red-brown ink as the accent.
-    {{0.56f, 0.15f, 0.10f, 1.0f}, {0.50f, 0.30f, 0.22f, 1.0f}, {0.13f, 0.09f, 0.06f, 1.0f}, {0.36f, 0.27f, 0.18f, 1.0f},
-     {0.50f, 0.41f, 0.30f, 1.0f}, {0.68f, 0.34f, 0.04f, 1.0f}, {0.72f, 0.10f, 0.08f, 1.0f},
+    // Journal: paper, dark ink for all text (what is selected the darkest; the rest a little lighter, still far
+    // above 4.5 : 1 against the paper's darkest parts), a dark red-brown ink as the accent.
+    {{0.42f, 0.10f, 0.06f, 1.0f}, {0.40f, 0.20f, 0.13f, 1.0f}, {0.085f, 0.050f, 0.028f, 1.0f},
+     {0.165f, 0.105f, 0.063f, 1.0f},
+     {0.27f, 0.19f, 0.12f, 1.0f}, {0.50f, 0.22f, 0.02f, 1.0f}, {0.58f, 0.06f, 0.05f, 1.0f},
      {0.788f, 0.651f, 0.459f, 1.0f}, {0.810f, 0.730f, 0.580f, 1.0f}, {0.745f, 0.655f, 0.495f, 1.0f},
      {0.670f, 0.570f, 0.410f, 1.0f}, {0.42f, 0.27f, 0.13f, 1.0f},
      {0.905f, 0.845f, 0.715f, 0.99f}, {0.800f, 0.720f, 0.570f, 1.0f}, {0.700f, 0.610f, 0.450f, 1.0f},
@@ -109,6 +119,16 @@ void Select(int style) {
     PanelHover = look.panel_hover;
     PanelActive = look.panel_active;
     Bar = look.bar;
+    if (current == Journal && journal_variant == 2) { // C: the strongest ink (on a lightened sheet, Ground)
+        TextColor = ImVec4(0.035f, 0.022f, 0.012f, 1.0f);
+        Sand = ImVec4(0.095f, 0.058f, 0.035f, 1.0f);
+        Dim = ImVec4(0.20f, 0.135f, 0.085f, 1.0f);
+        Accent = ImVec4(0.36f, 0.07f, 0.04f, 1.0f);
+    }
+}
+
+void SetJournalVariant(int variant) {
+    journal_variant = variant >= 0 && variant <= 2 ? variant : 0;
 }
 
 int Current() {
@@ -221,6 +241,23 @@ void Ground(float scale) {
             }
         }
     }
+    }
+    if (journal_variant == 2) { // C: the whole sheet a little lighter
+        list->AddRectFilled(ImVec2(min.x + 1.0f, min.y + 1.0f), ImVec2(max.x - 1.0f, max.y - 1.0f),
+                            IM_COL32(244, 230, 198, 78), ImGui::GetStyle().WindowRounding);
+    } else if (journal_variant == 1) { // B: a light wash behind the text, fading out towards the sheet's edges
+        const float mx = size.x * 0.045f, my = size.y * 0.075f, fade = 60.0f * scale;
+        const ImVec2 a(min.x + mx, min.y + my), b(max.x - mx, max.y - my);
+        const ImU32 wash = IM_COL32(244, 230, 198, 84), none = IM_COL32(244, 230, 198, 0);
+        list->AddRectFilled(ImVec2(a.x + fade, a.y + fade), ImVec2(b.x - fade, b.y - fade), wash);
+        list->AddRectFilledMultiColor(ImVec2(a.x + fade, a.y), ImVec2(b.x - fade, a.y + fade), none, none, wash, wash);
+        list->AddRectFilledMultiColor(ImVec2(a.x + fade, b.y - fade), ImVec2(b.x - fade, b.y), wash, wash, none, none);
+        list->AddRectFilledMultiColor(ImVec2(a.x, a.y + fade), ImVec2(a.x + fade, b.y - fade), none, wash, wash, none);
+        list->AddRectFilledMultiColor(ImVec2(b.x - fade, a.y + fade), ImVec2(b.x, b.y - fade), wash, none, none, wash);
+        list->AddRectFilledMultiColor(ImVec2(a.x, a.y), ImVec2(a.x + fade, a.y + fade), none, none, wash, none);
+        list->AddRectFilledMultiColor(ImVec2(b.x - fade, a.y), ImVec2(b.x, a.y + fade), none, none, none, wash);
+        list->AddRectFilledMultiColor(ImVec2(a.x, b.y - fade), ImVec2(a.x + fade, b.y), none, wash, none, none);
+        list->AddRectFilledMultiColor(ImVec2(b.x - fade, b.y - fade), ImVec2(b.x, b.y), wash, none, none, none);
     }
     // the grain: very small, faint specks, darker and lighter than the paper (the picture is enlarged several
     // times on a large screen: the grain keeps it from looking smooth); the same every frame (Grain)
