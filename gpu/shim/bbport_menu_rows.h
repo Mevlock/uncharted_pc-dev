@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// bbport: the in-game menu's look (one palette and one set of sizes for every page) and its option rows in two
-// panes: rows on the left, the selected (controller, keys) or hovered (mouse) row's description on the right.
+// bbport: the in-game menu's look (per menu style one palette, one set of sizes and its decorations, for every page)
+// and its option rows in two panes: rows on the left, the selected (controller, keys) or hovered (mouse) row's
+// description on the right (under the rows where the page is narrow).
 //
 //   BbRows::Begin("##display", scale, bottom);
 //   BbRows::Group(T("Window"));
@@ -18,28 +19,58 @@
 
 namespace BbMenuStyle {
 
-// Uncharted's own menus: dark leather-brown panels, warm white for what is selected, sand for the rest, the
-// logo's orange-red as the one accent.
-inline constexpr ImVec4 Accent{0.89f, 0.40f, 0.20f, 1.0f};
-inline constexpr ImVec4 AccentDim{0.62f, 0.29f, 0.16f, 1.0f};
-inline constexpr ImVec4 TextColor{0.97f, 0.94f, 0.88f, 1.0f};
-inline constexpr ImVec4 Sand{0.78f, 0.66f, 0.50f, 1.0f};
-inline constexpr ImVec4 Dim{0.60f, 0.53f, 0.44f, 1.0f};
-inline constexpr ImVec4 Warn{0.98f, 0.72f, 0.36f, 1.0f};
-inline constexpr ImVec4 Bad{0.97f, 0.46f, 0.36f, 1.0f};
-inline constexpr ImVec4 Window{0.070f, 0.052f, 0.038f, 0.94f};
-inline constexpr ImVec4 Panel{0.165f, 0.110f, 0.070f, 1.0f};
-inline constexpr ImVec4 PanelHover{0.285f, 0.180f, 0.105f, 1.0f};
-inline constexpr ImVec4 PanelActive{0.400f, 0.235f, 0.125f, 1.0f};
+/// The menu styles (the menu's Menu style, BbSettings menu_style), the same pages and rows in each:
+///   Classic    the first look: a rounded leather-brown window, the pages as tabs along the top, boxed rows.
+///   Uncharted  as the games' own menus: a dark sheet, the pages as a list on the left with a soft light bar on the
+///              chosen one, plain rows with the same bar, the game's own font (bbport_gamefont.h).
+///   Journal    Drake's journal: a sheet of paper (drawn, not a picture), ink for the text, ruled rows.
+enum Style : int { Classic = 0, Uncharted = 1, Journal = 2, StyleCount };
+
+// The palette of the style in use, set by Select once per frame (the overlay's thread): what is selected
+// (TextColor), the rest (Sand), what is faint (Dim), the one accent, the window's ground and the panels on it.
+// Everything that draws the menu or the performance display takes its colours from here.
+inline ImVec4 Accent{0.89f, 0.40f, 0.20f, 1.0f};
+inline ImVec4 AccentDim{0.62f, 0.29f, 0.16f, 1.0f};
+inline ImVec4 TextColor{0.97f, 0.94f, 0.88f, 1.0f};
+inline ImVec4 Sand{0.78f, 0.66f, 0.50f, 1.0f};
+inline ImVec4 Dim{0.60f, 0.53f, 0.44f, 1.0f};
+inline ImVec4 Warn{0.98f, 0.72f, 0.36f, 1.0f};
+inline ImVec4 Bad{0.97f, 0.46f, 0.36f, 1.0f};
+inline ImVec4 Window{0.070f, 0.052f, 0.038f, 0.94f};
+inline ImVec4 Panel{0.165f, 0.110f, 0.070f, 1.0f};
+inline ImVec4 PanelHover{0.285f, 0.180f, 0.105f, 1.0f};
+inline ImVec4 PanelActive{0.400f, 0.235f, 0.125f, 1.0f};
+/// The soft bar on the chosen page and row (Uncharted), the wash under them (Journal).
+inline ImVec4 Bar{0.89f, 0.40f, 0.20f, 1.0f};
 
 inline ImU32 U32(const ImVec4& colour, float alpha = 1.0f) {
     return ImGui::ColorConvertFloat4ToU32(ImVec4(colour.x, colour.y, colour.z, colour.w * alpha));
 }
 
+/// The style from here on (a Style; anything else: Uncharted): its palette. Once per frame, before anything draws.
+void Select(int style);
+/// The style in use.
+int Current();
+/// The pages are a list on the left (Uncharted, Journal), not tabs along the top (Classic).
+bool PageList();
+/// The font of running text (the description pane) where the menu's own font is a display face (the game's font,
+/// bbport_gamefont.h): null, the font in use.
+void SetBodyFont(ImFont* font);
+ImFont* BodyFont();
+
 /// The menu's colours and sizes at `scale` (1 at 1080 lines) for everything drawn until Pop(): windows, popups,
 /// buttons, tabs, sliders, check boxes. Every menu window of the overlay goes between Push and Pop.
 void Push(float scale);
 void Pop();
+
+/// The menu window's ground, right after its Begin: the sheet's edge lines (Uncharted), the paper with its grain,
+/// stains and darker edges (Journal); nothing for Classic.
+void Ground(float scale);
+/// One page of the page list (PageList), as wide as the room: its name with the style's mark on the chosen one.
+/// True when clicked. Not a stop of the controller's cursor (the pages change with L1 / R1 and Q / E).
+bool Page(const char* id, const char* label, bool selected, float scale);
+/// The bar of a lit row or page: from `min` to `max`, strongest on the left. `strength`: 1 selected, less hovered.
+void LitBar(ImDrawList* list, ImVec2 min, ImVec2 max, float strength, float scale);
 
 } // namespace BbMenuStyle
 

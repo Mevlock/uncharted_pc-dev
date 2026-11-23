@@ -53,9 +53,9 @@ struct Style {
     float graph_height = 54.0f;
 };
 
-const Style& Theme() {
-    static const Style style;
-    return style;
+/// The look in the menu style's palette of the moment (BbMenuStyle::Select, once per frame before the draw).
+Style Theme() {
+    return Style{};
 }
 
 // ---- the lines -------------------------------------------------------------------------------------------------------

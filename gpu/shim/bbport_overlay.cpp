@@ -31,6 +31,7 @@
 #endif
 #include <windows.h>
 #endif
+#include "bbport_gamefont.h"
 #include "bbport_hdr.h"
 #include "bbport_i18n.h"
 #include "bbport_menu_rows.h"
@@ -141,6 +142,11 @@ bool text_entry_active = false;
 std::string text_entry_prompt, text_entry_text;
 float base_scale = 1.0f;
 ImGuiStyle unscaled_style; // the style at scale 1, as Init set it up (Render scales a copy)
+// The games' own menu font (bbport_gamefont.h), for the menu styles that use it (BbMenuStyle::PageList): read from
+// the game files the first time the menu opens in such a style (TakeMenuStyle); null: not found, those styles keep
+// the bundled font.
+ImFont* game_font = nullptr;
+bool game_font_tried = false;
 
 // The last present's interval (ImGui's frame time, BB_FPS_LOG).
 std::chrono::steady_clock::time_point last_present{};
@@ -1731,7 +1737,10 @@ void Menu() {
     ImGui::SetNextWindowSize(ImVec2(width, height), ImGuiCond_Always);
     ImGui::Begin("##menu", nullptr,
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
-    ImGui::PushFont(nullptr, 22.0f);
+    BbMenuStyle::Ground(scale);
+    // The styles with the page list are in the game's own font where the game files gave it (TakeMenuStyle).
+    const bool page_list = BbMenuStyle::PageList();
+    ImGui::PushFont(page_list ? game_font : nullptr, 22.0f);
     // A popup (a row's list, a question) takes Circle, Esc and the tab keys while it is open.
     const bool popup = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
     const bool typing = ImGui::GetIO().WantTextInput || controls.capture_action >= 0;
@@ -1790,7 +1799,50 @@ void Menu() {
 
     const ImGuiStyle& style = ImGui::GetStyle();
     const float bottom = ImGui::GetFrameHeight() + style.ItemSpacing.y * 2.0f;
-    if (ImGui::BeginTabBar("##pages", ImGuiTabBarFlags_NoTabListScrollingButtons)) {
+    const auto page = [&](int k) {
+        if (menu_focus_first && menu_tab_request < 0) {
+            BbRows::FocusFirst();
+            menu_focus_first = false;
+        }
+        if (tabs[k].options_page >= 0) {
+            OptionsPage(tabs[k].options_page, bottom);
+        } else {
+            tabs[k].draw(bottom);
+        }
+    };
+    if (page_list) {
+        // Uncharted, Journal: the pages as a list on the left (as the games' own menus), the page beside it: its rows
+        // and their description (three columns; in a narrow window the description goes under the rows,
+        // BbRows::Begin). The list is no stop of the controller's cursor: L1 / R1 and Q / E change the page, a click
+        // too (taken over on the next frame, like a request from the keys).
+        if (menu_tab_request >= 0) {
+            menu_tab = menu_tab_request;
+            menu_tab_request = -1;
+        }
+        menu_tab = std::min(menu_tab, count - 1);
+        ImVec2 room = ImGui::GetContentRegionAvail();
+        room.y -= bottom;
+        const float list_width = std::floor(std::clamp(room.x * 0.22f, 150.0f * scale, 290.0f * scale));
+        ImGui::BeginChild("##pagelist", ImVec2(list_width, room.y), ImGuiChildFlags_None, ImGuiWindowFlags_NoNav);
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, 2.0f * scale));
+        ImGui::PushFont(nullptr, 24.0f);
+        for (int k = 0; k < count; ++k) {
+            const std::string id = fmt::format("##page{}", k);
+            if (BbMenuStyle::Page(id.c_str(), T(tabs[k].name), k == menu_tab, scale) && k != menu_tab) {
+                menu_tab_request = k;
+            }
+        }
+        ImGui::PopFont();
+        ImGui::PopStyleVar();
+        ImGui::EndChild();
+        ImGui::SameLine(0.0f, 22.0f * scale);
+        ImGui::BeginGroup();
+        ImGui::PushID(menu_tab);
+        page(menu_tab);
+        ImGui::PopID();
+        ImGui::EndGroup();
+    } else if (ImGui::BeginTabBar("##pages", ImGuiTabBarFlags_NoTabListScrollingButtons)) {
+        // Classic: the pages as tabs along the top.
         for (int k = 0; k < count; ++k) {
             const std::string label = fmt::format("  {}  ###tab{}", T(tabs[k].name), k);
             if (!ImGui::BeginTabItem(label.c_str(), nullptr,
@@ -1802,15 +1854,7 @@ void Menu() {
                 menu_focus_first = true; // (a tab clicked)
             }
             ImGui::Spacing();
-            if (menu_focus_first && menu_tab_request < 0) {
-                BbRows::FocusFirst();
-                menu_focus_first = false;
-            }
-            if (tabs[k].options_page >= 0) {
-                OptionsPage(tabs[k].options_page, bottom);
-            } else {
-                tabs[k].draw(bottom);
-            }
+            page(k);
             ImGui::EndTabItem();
         }
         menu_tab_request = -1;
@@ -2524,6 +2568,39 @@ bool HandleChoiceEvent(const SDL_Event& event) {
 
 } // namespace
 
+/// The bundled fonts: DejaVu Sans, and for Japanese the Noto Sans JP subset merged into it (the kana and kanji
+/// DejaVu lacks; ImGui 1.92 renders glyphs as they are first drawn, so the atlas holds only what the menu shows).
+/// `merge`: into the font added last (the game's font: what it lacks comes from these), else as a font of their own.
+static void AddBundledFonts(ImFontAtlas* atlas, bool merge) {
+    ImFontConfig font_config;
+    font_config.FontDataOwnedByAtlas = false;
+    font_config.MergeMode = merge;
+    atlas->AddFontFromMemoryTTF(const_cast<unsigned char*>(bb_font_ttf), int(bb_font_ttf_end - bb_font_ttf), 18.0f,
+                                &font_config);
+    if (std::strcmp(BbI18n::Language(), "ja") == 0) {
+        ImFontConfig ja_config;
+        ja_config.FontDataOwnedByAtlas = false;
+        ja_config.MergeMode = true;
+        atlas->AddFontFromMemoryTTF(const_cast<unsigned char*>(bb_font_ja_ttf),
+                                    int(bb_font_ja_ttf_end - bb_font_ja_ttf), 18.0f, &ja_config);
+    }
+}
+
+/// Before the ImGui frame (the atlas takes no new font inside one): the menu style's palette, and its font.
+static void TakeMenuStyle() {
+    BbMenuStyle::Select(BbSettings::Get().menu_style.load(std::memory_order_relaxed));
+    if (menu_open && BbMenuStyle::PageList() && !game_font_tried) {
+        game_font_tried = true;
+        ImFontAtlas* atlas = ImGui::GetIO().Fonts;
+        game_font = BbGameFont::Add(atlas, BbSaves::Game(), BbI18n::Language(), 18.0f);
+        if (game_font) {
+            AddBundledFonts(atlas, true);
+        }
+    }
+    // Running text (the description pane) stays in the bundled font where the menu is in the game's display face.
+    BbMenuStyle::SetBodyFont(BbMenuStyle::PageList() && game_font ? ImGui::GetIO().Fonts->Fonts[0] : nullptr);
+}
+
 void Init(const Vulkan::Instance& instance, vk::Format format, u32 image_count) {
     std::scoped_lock lock{imgui_mutex};
     if (initialized) {
@@ -2545,19 +2622,7 @@ void Init(const Vulkan::Instance& instance, vk::Format format, u32 image_count) 
     style.Colors[ImGuiCol_WindowBg].w = 0.92f;
     unscaled_style = style;
 
-    ImFontConfig font_config;
-    font_config.FontDataOwnedByAtlas = false;
-    io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(bb_font_ttf),
-                                   int(bb_font_ttf_end - bb_font_ttf), 18.0f, &font_config);
-    // Japanese: the kana and kanji DejaVu lacks come from the Noto Sans JP subset (ImGui 1.92 renders glyphs as they
-    // are first drawn, so the atlas holds only what the menu shows).
-    if (std::strcmp(BbI18n::Language(), "ja") == 0) {
-        ImFontConfig ja_config;
-        ja_config.FontDataOwnedByAtlas = false;
-        ja_config.MergeMode = true;
-        io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(bb_font_ja_ttf),
-                                       int(bb_font_ja_ttf_end - bb_font_ja_ttf), 18.0f, &ja_config);
-    }
+    AddBundledFonts(io.Fonts, false);
 
     const vk::Instance vk_instance = instance.GetInstance();
     ImGui_ImplVulkan_LoadFunctions(
@@ -3291,6 +3356,7 @@ void Render(vk::CommandBuffer cmdbuf, vk::ImageView view, vk::Extent2D extent) {
                     menu_open ? "the menu is open" : choice_active ? "the save list is open" : "menu and save list closed");
     }
 
+    TakeMenuStyle();
     ImGui_ImplVulkan_NewFrame();
     ImGui::NewFrame();
     if (menu_open) {
