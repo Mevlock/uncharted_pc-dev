@@ -5,8 +5,9 @@
 // are ported from the TOTK PC recomp's runtime/ui/option_rows.cpp (https://github.com/valentderah/totk-pc-recomp @ 3c5ae12, MIT),
 // which adapted them from SavageWindRecomp's runtime/ui/option_rows.mm (MIT). Changed here: the rows take their text
 // and state from the caller (bbport_options.h) instead of a settings table, the colours are this port's
-// (BbMenuStyle), a row is one line high (two with a note), the default is a dot and a restart option a round arrow.
-// The notices of that code:
+// (BbMenuStyle), a row is one line high (two with a note), the default is a dot and a restart option a round arrow;
+// the Classic style keeps that look, the Uncharted and Journal styles (their palettes, the plain and the ruled rows,
+// the page list, the paper) are this port's own. The notices of that code:
 //
 //   MIT License
 //   Copyright (c) 2026 Valiantsin Dzerakh
@@ -28,8 +29,10 @@
 //   IN THE SOFTWARE.
 #include "bbport_menu_rows.h"
 
+#include <algorithm>
 #include <cfloat>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <string>
 
@@ -39,9 +42,156 @@ namespace BbMenuStyle {
 
 namespace {
 int pushed_colors = 0, pushed_vars = 0;
+int current = Classic; // the palette's initial values above are Classic's
+
+/// A style's colours and the sizes that differ between the styles.
+struct Look {
+    ImVec4 accent, accent_dim, text, sand, dim, warn, bad, window, panel, panel_hover, panel_active, bar;
+    ImVec4 popup, tab, tab_selected;
+    float window_rounding, frame_rounding; ///< at 1080 lines
+    float window_border;
+    float dimming;                         ///< of what is behind a question (ModalWindowDimBg)
+};
+
+constexpr Look Looks[StyleCount] = {
+    // Classic: dark leather-brown panels, warm white for what is selected, sand for the rest, the logo's orange-red
+    // as the one accent.
+    {{0.89f, 0.40f, 0.20f, 1.0f}, {0.62f, 0.29f, 0.16f, 1.0f}, {0.97f, 0.94f, 0.88f, 1.0f}, {0.78f, 0.66f, 0.50f, 1.0f},
+     {0.60f, 0.53f, 0.44f, 1.0f}, {0.98f, 0.72f, 0.36f, 1.0f}, {0.97f, 0.46f, 0.36f, 1.0f},
+     {0.070f, 0.052f, 0.038f, 0.94f}, {0.165f, 0.110f, 0.070f, 1.0f}, {0.285f, 0.180f, 0.105f, 1.0f},
+     {0.400f, 0.235f, 0.125f, 1.0f}, {0.89f, 0.40f, 0.20f, 1.0f},
+     {0.085f, 0.062f, 0.045f, 0.98f}, {0.120f, 0.082f, 0.055f, 1.0f}, {0.330f, 0.200f, 0.110f, 1.0f},
+     12.0f, 7.0f, 1.0f, 0.55f},
+    // Uncharted: the games' own menus. A nearly black sheet, white for what is selected, a warm light grey for the
+    // rest, old gold for the headings, a soft light bar on what is chosen.
+    {{0.90f, 0.74f, 0.42f, 1.0f}, {0.62f, 0.50f, 0.30f, 1.0f}, {0.99f, 0.98f, 0.95f, 1.0f}, {0.76f, 0.74f, 0.69f, 1.0f},
+     {0.52f, 0.50f, 0.46f, 1.0f}, {0.98f, 0.72f, 0.36f, 1.0f}, {0.97f, 0.46f, 0.36f, 1.0f},
+     {0.018f, 0.018f, 0.022f, 0.90f}, {0.115f, 0.112f, 0.108f, 1.0f}, {0.225f, 0.220f, 0.210f, 1.0f},
+     {0.330f, 0.320f, 0.300f, 1.0f}, {1.00f, 0.97f, 0.90f, 1.0f},
+     {0.045f, 0.045f, 0.050f, 0.98f}, {0.080f, 0.080f, 0.085f, 1.0f}, {0.225f, 0.220f, 0.210f, 1.0f},
+     0.0f, 2.0f, 0.0f, 0.60f},
+    // Journal: paper, dark ink for what is selected, faded ink for the rest, red-brown ink as the accent.
+    {{0.56f, 0.15f, 0.10f, 1.0f}, {0.50f, 0.30f, 0.22f, 1.0f}, {0.13f, 0.09f, 0.06f, 1.0f}, {0.36f, 0.27f, 0.18f, 1.0f},
+     {0.50f, 0.41f, 0.30f, 1.0f}, {0.68f, 0.34f, 0.04f, 1.0f}, {0.72f, 0.10f, 0.08f, 1.0f},
+     {0.875f, 0.805f, 0.665f, 0.98f}, {0.810f, 0.730f, 0.580f, 1.0f}, {0.745f, 0.655f, 0.495f, 1.0f},
+     {0.670f, 0.570f, 0.410f, 1.0f}, {0.42f, 0.27f, 0.13f, 1.0f},
+     {0.905f, 0.845f, 0.715f, 0.99f}, {0.800f, 0.720f, 0.570f, 1.0f}, {0.700f, 0.610f, 0.450f, 1.0f},
+     3.0f, 3.0f, 1.0f, 0.35f},
+};
+
+/// A number in [0, 1) from a counter: the same paper every frame.
+float Grain(uint32_t n) {
+    n = (n ^ 61u) ^ (n >> 16);
+    n *= 9u;
+    n ^= n >> 4;
+    n *= 0x27d4eb2du;
+    n ^= n >> 15;
+    return float(n & 0xffffu) / 65536.0f;
+}
+} // namespace
+
+void Select(int style) {
+    current = style >= 0 && style < StyleCount ? style : Uncharted;
+    const Look& look = Looks[current];
+    Accent = look.accent;
+    AccentDim = look.accent_dim;
+    TextColor = look.text;
+    Sand = look.sand;
+    Dim = look.dim;
+    Warn = look.warn;
+    Bad = look.bad;
+    Window = look.window;
+    Panel = look.panel;
+    PanelHover = look.panel_hover;
+    PanelActive = look.panel_active;
+    Bar = look.bar;
+}
+
+int Current() {
+    return current;
+}
+
+bool PageList() {
+    return current != Classic;
+}
+
+void LitBar(ImDrawList* list, ImVec2 min, ImVec2 max, float strength, float scale) {
+    if (current == Journal) {
+        // a wash of ink that thins out to the right, and a line under it as drawn with a pen
+        const ImU32 left = U32(Bar, 0.20f * strength), right = U32(Bar, 0.0f);
+        list->AddRectFilledMultiColor(min, max, left, right, right, left);
+        list->AddLine(ImVec2(min.x, max.y - 1.0f), ImVec2(min.x + (max.x - min.x) * 0.92f, max.y - 1.0f),
+                      U32(Accent, 0.75f * strength), std::max(1.0f, 1.5f * scale));
+        return;
+    }
+    // the games' soft light bar: brightest at the left edge, gone before the right one
+    const ImU32 left = U32(Bar, 0.30f * strength), right = U32(Bar, 0.0f);
+    const float mid = min.x + (max.x - min.x) * 0.75f;
+    list->AddRectFilledMultiColor(min, ImVec2(mid, max.y), left, right, right, left);
+    list->AddRectFilled(min, ImVec2(min.x + std::max(2.0f, 3.0f * scale), max.y), U32(Bar, 0.85f * strength));
+}
+
+void Ground(float scale) {
+    if (current == Classic) {
+        return;
+    }
+    ImDrawList* list = ImGui::GetWindowDrawList();
+    const ImVec2 min = ImGui::GetWindowPos(), size = ImGui::GetWindowSize(), max(min.x + size.x, min.y + size.y);
+    if (current == Uncharted) {
+        // the sheet's upper and lower edge: a thin light line each, fading towards the right
+        const ImU32 line = U32(Bar, 0.55f), none = U32(Bar, 0.0f);
+        const float thick = std::max(1.0f, 2.0f * scale);
+        list->AddRectFilledMultiColor(min, ImVec2(max.x, min.y + thick), line, none, none, line);
+        list->AddRectFilledMultiColor(ImVec2(min.x, max.y - thick), max, line, none, none, line);
+        return;
+    }
+    // Journal: the paper. Darker towards the edges, a few faint stains, the grain as short fibres, a pen line
+    // around the sheet. All drawn; the same every frame (Grain).
+    const ImU32 edge = IM_COL32(92, 62, 30, 46), none = IM_COL32(92, 62, 30, 0);
+    const float band = 110.0f * scale;
+    list->AddRectFilledMultiColor(min, ImVec2(min.x + band, max.y), edge, none, none, edge);
+    list->AddRectFilledMultiColor(ImVec2(max.x - band, min.y), max, none, edge, edge, none);
+    list->AddRectFilledMultiColor(min, ImVec2(max.x, min.y + band), edge, edge, none, none);
+    list->AddRectFilledMultiColor(ImVec2(min.x, max.y - band), max, none, none, edge, edge);
+    uint32_t n = 1;
+    for (int stain = 0; stain < 5; ++stain) {
+        const ImVec2 centre(min.x + size.x * Grain(n++), min.y + size.y * Grain(n++));
+        const float radius = (50.0f + 110.0f * Grain(n++)) * scale;
+        for (int ring = 0; ring < 4; ++ring) { // (soft: four rings on top of each other)
+            list->AddCircleFilled(centre, radius * (1.0f - 0.2f * float(ring)), IM_COL32(120, 84, 40, 7), 32);
+        }
+    }
+    for (int fibre = 0; fibre < 260; ++fibre) {
+        const ImVec2 from(min.x + size.x * Grain(n++), min.y + size.y * Grain(n++));
+        const float length = (2.0f + 7.0f * Grain(n++)) * scale, angle = 6.2832f * Grain(n++);
+        const int alpha = 10 + int(22.0f * Grain(n++));
+        list->AddLine(from, ImVec2(from.x + std::cos(angle) * length, from.y + std::sin(angle) * length * 0.35f),
+                      Grain(n++) < 0.7f ? IM_COL32(96, 66, 34, alpha) : IM_COL32(255, 246, 222, alpha * 2), 1.0f);
+    }
+    const float inset = 7.0f * scale;
+    list->AddRect(ImVec2(min.x + inset, min.y + inset), ImVec2(max.x - inset, max.y - inset), U32(Sand, 0.45f),
+                  2.0f * scale, ImDrawFlags_None, std::max(1.0f, scale));
+}
+
+bool Page(const char* id, const char* label, bool selected, float scale) {
+    const float fs = ImGui::GetFontSize(), w = ImGui::GetContentRegionAvail().x, h = std::floor(fs * 1.8f);
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
+    const bool clicked = ImGui::InvisibleButton(id, ImVec2(w, h));
+    ImGui::PopItemFlag();
+    const bool hovered = ImGui::IsItemHovered();
+    ImDrawList* list = ImGui::GetWindowDrawList();
+    if (selected || hovered) {
+        LitBar(list, p, ImVec2(p.x + w, p.y + h), selected ? 1.0f : 0.4f, scale);
+    }
+    const ImVec4 clip(p.x, p.y, p.x + w, p.y + h);
+    list->AddText(ImGui::GetFont(), fs, ImVec2(p.x + 16.0f * scale, p.y + (h - fs) * 0.5f),
+                  selected ? U32(TextColor) : hovered ? U32(TextColor, 0.9f) : U32(Sand), label, nullptr, 0.0f, &clip);
+    return clicked;
 }
 
 void Push(float scale) {
+    const Look& look = Looks[current];
     const auto color = [](ImGuiCol index, const ImVec4& value) {
         ImGui::PushStyleColor(index, value);
         ++pushed_colors;
@@ -55,7 +205,7 @@ void Push(float scale) {
         ++pushed_vars;
     };
     color(ImGuiCol_WindowBg, Window);
-    color(ImGuiCol_PopupBg, ImVec4(0.085f, 0.062f, 0.045f, 0.98f));
+    color(ImGuiCol_PopupBg, look.popup);
     color(ImGuiCol_ChildBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
     color(ImGuiCol_Border, ImVec4(Sand.x, Sand.y, Sand.z, 0.35f));
     color(ImGuiCol_Text, TextColor);
@@ -69,27 +219,27 @@ void Push(float scale) {
     color(ImGuiCol_Header, PanelHover);
     color(ImGuiCol_HeaderHovered, PanelHover);
     color(ImGuiCol_HeaderActive, PanelActive);
-    color(ImGuiCol_Tab, ImVec4(0.120f, 0.082f, 0.055f, 1.0f));
+    color(ImGuiCol_Tab, look.tab);
     color(ImGuiCol_TabHovered, PanelHover);
-    color(ImGuiCol_TabSelected, ImVec4(0.330f, 0.200f, 0.110f, 1.0f));
+    color(ImGuiCol_TabSelected, look.tab_selected);
     color(ImGuiCol_TabSelectedOverline, Accent);
     color(ImGuiCol_NavCursor, Accent);
     color(ImGuiCol_CheckMark, Accent);
     color(ImGuiCol_SliderGrab, AccentDim);
     color(ImGuiCol_SliderGrabActive, Accent);
     color(ImGuiCol_Separator, ImVec4(Sand.x, Sand.y, Sand.z, 0.30f));
-    color(ImGuiCol_ScrollbarBg, ImVec4(0.0f, 0.0f, 0.0f, 0.20f));
+    color(ImGuiCol_ScrollbarBg, ImVec4(0.0f, 0.0f, 0.0f, current == Journal ? 0.08f : 0.20f));
     color(ImGuiCol_ScrollbarGrab, ImVec4(Sand.x, Sand.y, Sand.z, 0.35f));
     color(ImGuiCol_ScrollbarGrabHovered, ImVec4(Sand.x, Sand.y, Sand.z, 0.55f));
     color(ImGuiCol_ScrollbarGrabActive, AccentDim);
-    color(ImGuiCol_ModalWindowDimBg, ImVec4(0.0f, 0.0f, 0.0f, 0.55f));
-    var(ImGuiStyleVar_WindowRounding, 12.0f * scale);
-    var(ImGuiStyleVar_ChildRounding, 8.0f * scale);
-    var(ImGuiStyleVar_PopupRounding, 10.0f * scale);
-    var(ImGuiStyleVar_FrameRounding, 7.0f * scale);
-    var(ImGuiStyleVar_GrabRounding, 7.0f * scale);
-    var(ImGuiStyleVar_TabRounding, 7.0f * scale);
-    var(ImGuiStyleVar_WindowBorderSize, 1.0f);
+    color(ImGuiCol_ModalWindowDimBg, ImVec4(0.0f, 0.0f, 0.0f, look.dimming));
+    var(ImGuiStyleVar_WindowRounding, look.window_rounding * scale);
+    var(ImGuiStyleVar_ChildRounding, std::min(8.0f, look.window_rounding) * scale);
+    var(ImGuiStyleVar_PopupRounding, std::min(10.0f, look.window_rounding + look.frame_rounding) * scale);
+    var(ImGuiStyleVar_FrameRounding, look.frame_rounding * scale);
+    var(ImGuiStyleVar_GrabRounding, look.frame_rounding * scale);
+    var(ImGuiStyleVar_TabRounding, look.frame_rounding * scale);
+    var(ImGuiStyleVar_WindowBorderSize, look.window_border);
     var(ImGuiStyleVar_PopupBorderSize, 1.0f);
     var(ImGuiStyleVar_ScrollbarSize, 16.0f * scale);
     var2(ImGuiStyleVar_WindowPadding, ImVec2(26.0f * scale, 20.0f * scale));
@@ -115,6 +265,7 @@ float g_scale = 1.0f;
 bool g_focus_req = false, g_take_first = false; // FocusFirst: requested / this page's first row takes it
 bool g_held = false;   // the last row's left / right has been held a while
 float g_bottom = 0.0f; // kept free under the panes
+bool g_stacked = false; // the description under the rows (a narrow page), not beside them
 
 // The description pane: this frame's hovered and selected rows, the page's first row, and the last one shown.
 std::string g_hover, g_focus, g_first, g_shown;
@@ -152,8 +303,13 @@ void Begin(const char* id, float scale, float bottom) {
     ImVec2 avail = ImGui::GetContentRegionAvail();
     avail.y -= g_bottom;
     ImGui::PushID(id);
+    // Beside the page list (BbMenuStyle::PageList) a small window leaves too little for two panes: the description
+    // then goes under the rows, in the lower third.
+    g_stacked = PageList() && avail.x < 760.0f * scale;
+    const ImVec2 size = g_stacked ? ImVec2(avail.x, std::floor(avail.y * 0.66f))
+                                  : ImVec2(std::floor(avail.x * 0.58f), avail.y);
     // The rows are a NavFlattened child of the menu window itself: ImGui clips the items of a direct child only.
-    ImGui::BeginChild("##rows", ImVec2(std::floor(avail.x * 0.58f), avail.y), ImGuiChildFlags_NavFlattened);
+    ImGui::BeginChild("##rows", size, ImGuiChildFlags_NavFlattened);
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, 5.0f * scale));
 }
 
@@ -168,19 +324,29 @@ void End() {
     } else if (g_shown.empty() || g_take_first) {
         g_shown = g_first;
     }
-    ImGui::SameLine(0.0f, 0.0f);
-    const ImVec2 p = ImGui::GetCursorScreenPos();
-    ImVec2 avail = ImGui::GetContentRegionAvail();
-    avail.y -= g_bottom;
     const float gap = 24.0f * g_scale;
-    ImGui::GetWindowDrawList()->AddLine(ImVec2(p.x + gap * 0.5f, p.y), ImVec2(p.x + gap * 0.5f, p.y + avail.y),
-                                        U32(Accent, 0.45f), 1.0f);
-    ImGui::SetCursorScreenPos(ImVec2(p.x + gap, p.y));
+    ImVec2 avail;
+    if (g_stacked) { // under the rows: a line across, then the description
+        const ImVec2 p = ImGui::GetCursorScreenPos();
+        avail = ImGui::GetContentRegionAvail();
+        avail.y -= g_bottom + gap * 0.5f;
+        ImGui::GetWindowDrawList()->AddLine(ImVec2(p.x, p.y + gap * 0.25f), ImVec2(p.x + avail.x, p.y + gap * 0.25f),
+                                            U32(Accent, 0.45f), 1.0f);
+        ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + gap * 0.5f));
+    } else {
+        ImGui::SameLine(0.0f, 0.0f);
+        const ImVec2 p = ImGui::GetCursorScreenPos();
+        avail = ImGui::GetContentRegionAvail();
+        avail.y -= g_bottom;
+        ImGui::GetWindowDrawList()->AddLine(ImVec2(p.x + gap * 0.5f, p.y), ImVec2(p.x + gap * 0.5f, p.y + avail.y),
+                                            U32(Accent, 0.45f), 1.0f);
+        ImGui::SetCursorScreenPos(ImVec2(p.x + gap, p.y));
+    }
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14.0f * g_scale, 6.0f * g_scale));
     ImGui::BeginChild("##desc", ImVec2(0.0f, avail.y), ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoNav);
     ImGui::PopStyleVar();
     ImGui::PushTextWrapPos(0.0f);
-    ImGui::TextUnformatted(g_shown.c_str());
+    ImGui::TextColored(Current() == Classic ? TextColor : Sand, "%s", g_shown.c_str());
     ImGui::PopTextWrapPos();
     ImGui::EndChild();
     ImGui::PopID();
@@ -191,6 +357,18 @@ void Group(const char* title) {
     ImGui::PushTextWrapPos(0.0f);
     ImGui::TextColored(Accent, "%s", title);
     ImGui::PopTextWrapPos();
+    if (Current() != Classic) { // a rule from the heading to the pane's edge (Journal: as underlined with a pen)
+        const ImVec2 min = ImGui::GetItemRectMin(), max = ImGui::GetItemRectMax();
+        const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+        ImDrawList* list = ImGui::GetWindowDrawList();
+        if (Current() == Journal) {
+            list->AddLine(ImVec2(min.x, max.y + 1.0f), ImVec2(max.x + 10.0f * g_scale, max.y), U32(Accent, 0.8f),
+                          std::max(1.0f, 1.5f * g_scale));
+        } else {
+            const float y = std::floor((min.y + max.y) * 0.5f) + 0.5f;
+            list->AddLine(ImVec2(max.x + 10.0f * g_scale, y), ImVec2(right, y), U32(Accent, 0.30f), 1.0f);
+        }
+    }
 }
 
 void Text(const char* text, bool warn) {
@@ -260,9 +438,18 @@ int Row(const char* id, const char* label, const char* desc, const View& v, cons
     ImFont* font = ImGui::GetFont();
     const float r = 8.0f * g_scale, pad = 16.0f * g_scale, small = fs * 0.72f;
     const bool lit = hov || foc;
-    dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), lit ? U32(PanelHover, 0.85f) : U32(Panel, 0.55f), r);
-    dl->AddRect(p, ImVec2(p.x + w, p.y + h), lit ? U32(off ? AccentDim : Accent) : U32(Sand, off ? 0.10f : 0.22f), r, 0,
-                lit ? 2.0f * g_scale : 1.0f);
+    if (Current() == Classic) { // a box, its border in the accent when lit
+        dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), lit ? U32(PanelHover, 0.85f) : U32(Panel, 0.55f), r);
+        dl->AddRect(p, ImVec2(p.x + w, p.y + h), lit ? U32(off ? AccentDim : Accent) : U32(Sand, off ? 0.10f : 0.22f), r,
+                    0, lit ? 2.0f * g_scale : 1.0f);
+    } else { // a plain line of text (Journal: on a ruled line), the style's bar under the lit one
+        if (lit) {
+            LitBar(dl, p, ImVec2(p.x + w, p.y + h), off ? 0.5f : foc ? 1.0f : 0.6f, g_scale);
+        }
+        if (Current() == Journal) {
+            dl->AddLine(ImVec2(p.x, p.y + h - 0.5f), ImVec2(p.x + w, p.y + h - 0.5f), U32(Sand, 0.28f), 1.0f);
+        }
+    }
     const float ty = p.y + fs * (two_lines ? 0.25f : 0.35f), ny = p.y + fs * 1.3f; // the label line, the note line
     float right = p.x + w - pad;                             // the value's right edge
     float value_left = right;
