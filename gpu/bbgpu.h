@@ -97,6 +97,9 @@ int bbgpu_window_foreground(void);
 /* The controller is also read while another window is in front (the launcher's and the in-game menu's "Keep the
  * controller working in the background", BB_PAD_BACKGROUND=1 at start; bbport_live.h). */
 int bbgpu_pad_background(void);
+/* The game gets a local player name instead of 'signed out' (the launcher's and the in-game menu's "Skip the friends'
+ * stats notice", BB_OFFLINE_NPID=1 at start; bbport_live.h). */
+int bbgpu_offline_npid(void);
 /* The mouse in the game menus (src/runtime_menumouse.c, by antikmewzik): open=1 while a menu is on screen (the cursor is
  * given back and shown, mouse look's capture waits); the cursor's look: 0 the arrow, 1 over something that answers a
  * click (the hand), 2 the left button held. */

@@ -37,6 +37,9 @@ struct State {
     /// The engine's own depth of field switch is kept off for the session (run.py: BB_DOF=0 without
     /// BB_DOF_ENGINE=0; scripts/cheats.py nodof), or not used at all (BB_DOF_ENGINE=0).
     bool dof_engine_off = false, dof_engine_used = true;
+    /// The game's own button pictures from the start (BB_BUTTON_PROMPTS=0): the texture cache did not note where the
+    /// games' button pictures are, so another style cannot be drawn over them in this session.
+    bool prompts_started_off = false;
 };
 
 bool Number(std::string_view text, long& out) {
@@ -111,12 +114,29 @@ bool Parse(Values& v, std::string_view key, std::string_view value) {
             return false;
         }
         v.present_mode = mode;
-    } else if (key == "fullscreen" || key == "pause_in_background" || key == "pad_background") {
+    } else if (key == "fullscreen" || key == "pause_in_background" || key == "pad_background" ||
+               key == "skip_friends_notice") {
         if (value != "0" && value != "1") {
             return false;
         }
-        (key == "fullscreen" ? v.fullscreen : key == "pause_in_background" ? v.pause_in_background
-                                                                           : v.pad_background) = value == "1";
+        (key == "fullscreen"            ? v.fullscreen
+         : key == "pause_in_background" ? v.pause_in_background
+         : key == "pad_background"      ? v.pad_background
+                                        : v.offline_npid) = value == "1";
+    } else if (key == "button_prompts") {
+        if (value == "auto") {
+            v.button_prompts = PromptsAuto;
+        } else if (value == "0") {
+            v.button_prompts = PromptsOff;
+        } else if (value == "keyboard") {
+            v.button_prompts = PromptsKeyboard;
+        } else if (value == "xbox") {
+            v.button_prompts = PromptsXbox;
+        } else if (value == "nintendo") {
+            v.button_prompts = PromptsNintendo;
+        } else {
+            return false;
+        }
     } else {
         return false;
     }
@@ -168,6 +188,16 @@ State& Get() {
         flag("fullscreen", "BB_FULLSCREEN");
         flag("pause_in_background", "BB_PAUSE_ON_FOCUS_LOST");
         flag("pad_background", "BB_PAD_BACKGROUND");
+        flag("skip_friends_notice", "BB_OFFLINE_NPID");
+        // BB_BUTTON_PROMPTS: unset or auto follows the device used last; 0 (or off, playstation) keeps the game's own
+        // pictures; keyboard, xbox or nintendo shows that style always; anything else is auto.
+        const char* prompts = env("BB_BUTTON_PROMPTS");
+        const bool prompts_off = prompts && (!std::strcmp(prompts, "0") || !std::strcmp(prompts, "off") ||
+                                             !std::strcmp(prompts, "playstation"));
+        const bool prompts_style = prompts && (!std::strcmp(prompts, "keyboard") || !std::strcmp(prompts, "xbox") ||
+                                               !std::strcmp(prompts, "nintendo"));
+        start("button_prompts", "BB_BUTTON_PROMPTS", prompts_off ? "0" : prompts_style ? prompts : "auto");
+        state.prompts_started_off = prompts_off;
         if (v.dlss_model) {
             std::printf("DLSS: model preset %u (BB_DLSS_PRESET)\n", v.dlss_model);
         }
@@ -199,7 +229,8 @@ void Take(State& state, View& view) {
 bool Handles(std::string_view key) {
     static constexpr std::string_view keys[] = {"fov", "depth_of_field", "bloom", "dlss_model", "scaler", "sharpening",
                                               "anisotropy", "fps_limit", "present_mode", "fullscreen",
-                                              "pause_in_background", "pad_background"};
+                                              "pause_in_background", "pad_background", "button_prompts",
+                                              "skip_friends_notice"};
     for (const std::string_view known : keys) {
         if (key == known) {
             return true;
@@ -228,6 +259,9 @@ bool Request(std::string_view key, std::string_view value) {
         // "Off everywhere" is the engine's own switch too, kept by bb-probe from the start (BB_KEEP_BYTES): without
         // it the composite still mixes in the half-size picture (soft, shimmering distance); with it kept off the
         // game has no depth of field to turn on.
+        return false;
+    }
+    if (key == "button_prompts" && state.prompts_started_off) {
         return false;
     }
     if (key == "fullscreen" && !BbWindowCanSwitchFullscreen(next.fullscreen)) {
@@ -297,6 +331,11 @@ unsigned GameFrameLimit(unsigned vblank_hz, unsigned without) {
 // runtime_pad.c: the game takes the controller also while another window is in front.
 extern "C" int bbgpu_pad_background(void) {
     return Window().pad_background ? 1 : 0;
+}
+
+// runtime_services.c: the game is given a local player id when it asks (Skip the friends' stats notice).
+extern "C" int bbgpu_offline_npid(void) {
+    return Window().offline_npid ? 1 : 0;
 }
 
 } // namespace BbLive

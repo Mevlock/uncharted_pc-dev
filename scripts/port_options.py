@@ -338,7 +338,7 @@ def _options():
         o('skip_intro', TOGGLE, '0', RESTART, 'game', 'Start', 'Skip intro logos',
           'Starts at the title screen without the Sony, Naughty Dog and Bluepoint logos '
           'and their music (they cannot be skipped with a button). All three games.', env='BB_SKIP_INTRO'),
-        o('skip_friends_notice', TOGGLE, '1', RESTART, 'game', 'Start', "Skip the friends' stats notice",
+        o('skip_friends_notice', TOGGLE, '1', LIVE, 'game', 'Start', "Skip the friends' stats notice",
           'Continue and New Game go straight into the game: the game gets a local player name '
           "instead of 'signed out' and does not stop on the notice that friends' stats are not "
           'available. Nothing goes online.', env='BB_OFFLINE_NPID'),
@@ -353,7 +353,7 @@ def _options():
           'save: turned off, the menus show your own progress again. Treasures, medals and trophies are '
           'not touched. By BilalReloaded.', env='BB_UNLOCK_REWARDS'),
         # ---- Game: button pictures (the Controls page itself is the overlay's own: input.ini) ---------------
-        o('button_prompts', CHOICE, 'auto', RESTART, 'game', 'Button pictures', 'Show in the game',
+        o('button_prompts', CHOICE, 'auto', LIVE, 'game', 'Button pictures', 'Show in the game',
           'The pictures of buttons in menus and hints. Automatic shows your keys while you use '
           'the keyboard or mouse, Xbox buttons after an Xbox (or other) controller, and the '
           'PlayStation buttons after a PlayStation controller.', values=BUTTON_PROMPTS, env='BB_BUTTON_PROMPTS'),

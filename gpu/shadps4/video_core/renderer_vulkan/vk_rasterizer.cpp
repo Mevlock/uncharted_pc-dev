@@ -46,6 +46,7 @@
 #include "video_core/renderer_vulkan/vk_scheduler.h"
 #include "video_core/renderer_vulkan/vk_vram.h"
 #include "video_core/renderer_vulkan/vk_shader_hle.h"
+#include "video_core/texture_cache/button_prompts.h"
 #include "video_core/texture_cache/image_view.h"
 #include "video_core/texture_cache/texture_cache.h"
 #include <vk_mem_alloc.h>
@@ -9440,6 +9441,7 @@ bool Rasterizer::TakeSceneFrame() noexcept {
     // asked for since the last frame is in use from here, for everything recorded for the next frame.
     BbLive::TakeRender();
     runtime_fov_take(static_cast<unsigned>(BbLive::Render().fov_percent));
+    VideoCore::ButtonPrompts::TakeSetting();
     const u32 scene_draws = g_frame_scene_draws.exchange(0, std::memory_order_relaxed);
     const u32 menu_draws = g_frame_menu_draws.exchange(0, std::memory_order_relaxed);
     const u32 movie_reads = g_frame_movie_reads.exchange(0, std::memory_order_relaxed);

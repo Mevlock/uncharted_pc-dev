@@ -206,9 +206,8 @@ NP_SIGNED_OUT_STUB(sceNpGetGamePresenceStatus)
  * (found with BB_NP_TRACE, 2026-10-29). Sign-in state stays signed out: nothing goes online. SceNpOnlineId: 16
  * characters, terminator, 3 pad bytes; SceNpId: the online ID then 16 opaque bytes (36 bytes). */
 static int offline_npid(void) {
-    static int on=-1;
-    if (on<0) { const char *e=getenv("BB_OFFLINE_NPID"); on=e && e[0]=='1'; }
-    return on;
+    /* (the option's value when the game asks: it can change in the in-game menu, gpu/shim/bbport_live.h) */
+    return bbgpu_offline_npid();
 }
 static ABI int32_t np_get_npid(int32_t user,void *npid) {
     NP_TRACE("sceNpGetNpId");

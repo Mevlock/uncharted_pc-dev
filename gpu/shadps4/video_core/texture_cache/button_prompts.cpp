@@ -21,6 +21,7 @@
 #include <miniz.h>
 #include <SDL3/SDL_keyboard.h>
 
+#include "bbport_live.h"
 #include "bbport_threads.h"
 #include "common/thread.h"
 
@@ -1083,27 +1084,24 @@ enum class Force : u8 { Auto, Off, Keyboard, Xbox, Nintendo };
 /// BB_BUTTON_PROMPTS: unset or auto follows the device used last; 0 (or off, playstation) keeps the
 /// game's own pictures; keyboard, xbox or nintendo shows that style always.
 Force Forced() {
-    static const Force forced = [] {
-        const char* env = std::getenv("BB_BUTTON_PROMPTS");
-        if (!env || !*env || !std::strcmp(env, "auto")) {
-            return Force::Auto;
-        }
-        if (!std::strcmp(env, "keyboard")) {
-            return Force::Keyboard;
-        }
-        if (!std::strcmp(env, "xbox")) {
-            return Force::Xbox;
-        }
-        if (!std::strcmp(env, "nintendo")) {
-            return Force::Nintendo;
-        }
-        return !std::strcmp(env, "0") || !std::strcmp(env, "off") || !std::strcmp(env, "playstation")
-                   ? Force::Off
-                   : Force::Auto;
-    }();
-    return forced;
+    // The frame's value (BbLive, which reads the variable at start): "Show in the game" of the in-game menu changes
+    // it between frames (TakeSetting).
+    static_assert(int(Force::Auto) == BbLive::PromptsAuto && int(Force::Off) == BbLive::PromptsOff &&
+                  int(Force::Keyboard) == BbLive::PromptsKeyboard && int(Force::Xbox) == BbLive::PromptsXbox &&
+                  int(Force::Nintendo) == BbLive::PromptsNintendo);
+    return static_cast<Force>(BbLive::Render().button_prompts);
 }
 } // namespace
+
+void TakeSetting() {
+    static int seen = BbLive::Render().button_prompts;
+    if (const int now = BbLive::Render().button_prompts; now != seen) {
+        seen = now;
+        // as a change of the device used: the pictures are uploaded again at their next use, in the style now shown
+        switches.fetch_add(1, std::memory_order_release);
+        std::printf("Button prompts: the setting changed in the menu\n");
+    }
+}
 
 void SetDevice(int device) {
     device = std::clamp(device, 0, 3);

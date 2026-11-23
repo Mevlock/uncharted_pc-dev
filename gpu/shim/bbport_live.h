@@ -28,7 +28,9 @@
 // values through BbSettings::Apply as a change in the menu does. One parser, one set of fields, one reader each.
 //
 // Game code (constants and switches the game's threads read) is changed from the Render boundary by the option's
-// own hook, as single aligned stores (runtime_ultrawide.c runtime_fov_take).
+// own hook, as single aligned stores (runtime_ultrawide.c runtime_fov_take). What the runtime's own services answer
+// the game with (the controller in the background, the local player id) is one flag each, read from a view when
+// the game asks.
 #pragma once
 
 #include <string_view>
@@ -37,6 +39,8 @@ namespace BbLive {
 
 enum DepthOfField : int { DofGame = 0, DofOff = 1, DofOffAiming = 2 };
 enum PresentMode : int { PresentMailbox = 0, PresentFifo = 1, PresentFifoRelaxed = 2, PresentImmediate = 3 };
+/// (the order of VideoCore::ButtonPrompts' Force)
+enum Prompts : int { PromptsAuto = 0, PromptsOff = 1, PromptsKeyboard = 2, PromptsXbox = 3, PromptsNintendo = 4 };
 
 struct Values {
     int fov_percent = 100;         ///< fov: the game's field of view in percent (60-150)
@@ -52,6 +56,8 @@ struct Values {
     bool fullscreen = false;       ///< fullscreen
     bool pause_in_background = false; ///< pause_in_background
     bool pad_background = false;   ///< pad_background: the controller also while another window is in front
+    int button_prompts = PromptsAuto; ///< button_prompts: auto, 0 (the game's own), keyboard, xbox, nintendo
+    bool offline_npid = false;     ///< skip_friends_notice: the game is given a local player id (runtime_services.c)
 
     bool operator==(const Values&) const = default;
 };
