@@ -4,30 +4,29 @@
  *
  * run.py writes the table of the game's cheats (scripts/cheats.py, out/<game>/cheats.txt: every cheat this build has,
  * with the ones that are on) and bb-probe reads it while it loads the image (--cheats). A cheat is made of
- *   code sites   bytes of the game's code in two forms, off and on;
+ *   code sites   a few whole instructions of the game that the cheat changes. At load, on or off alike, they are
+ *                replaced by a jump to a stub near the image. The stub is `jmp [slot]`, and the slot points at one of
+ *                two pieces of code in the stub: the original instructions, moved there, or the cheat's. Both end
+ *                with a jump back into the game (or leave by the jumps the code has). Nothing of this touches a
+ *                register, the flags or the stack;
+ *   calls        a call the cheat drops stays a call (its return address stays in the game's code): it is aimed at a
+ *                stub `jmp [slot]` whose slot points at the function or at a `ret`;
  *   kept bytes   Naughty Dog's debug-menu switches, bytes in the game's data the game may set back: a thread writes
  *                them every 100 ms while the cheat is on, and their value from the file once when it goes off;
- *   a flag       of one of the runtime's own hooks (One Hit Kills in Uncharted 1 and 2, runtime_onehit.c).
+ *   a flag       of one of the runtime's own hooks (One Hit Kills in Uncharted 1 and 2, runtime_onehit.c);
+ *   boot sites   code that is only set at start (developer mode), written while the image loads.
  *
- * At start the image is still writable and no game thread runs: the sites of the cheats that are on are written
- * before the load-time rewrites of the code (the red zone thunks, the ISA rewrite, the hooks), as the patch file of
- * earlier releases was, so those passes read the code the game will run.
+ * Switching a cheat is a write of its slots (pointers, data): the game's code is never written while it runs, and a
+ * thread that is inside one piece of a stub finishes it. While the game runs a change is only asked for
+ * (runtime_cheat_set, any thread); the game's main thread takes it over at its next frame start
+ * (runtime_cheats_frame), the kept bytes follow within 100 ms.
  *
- * While the game runs (runtime_cheat_set, any thread) a change is only asked for; the game's main thread takes it over
- * at its next frame start (runtime_cheats_frame). Its other threads run on meanwhile, so a site changes in a way no
- * thread can see half of:
- *   - the changed bytes lie in one aligned unit of 1, 2, 4 or 8 bytes: one locked compare-and-swap of that unit;
- *   - else through a gate: the site's first two bytes become a jump to itself (one locked write; a thread that
- *     arrives spins there), every core is made to drop what it had fetched, the rest of the site is written, and one
- *     more locked write puts the new first two bytes in place.
- * Both need what scripts/cheats.py's forms are made for (tools/check_cheat_sites.py checks it against the game
- * files): a thread stands at a site's first byte or past its end, never at a boundary inside it unless both forms
- * have the same instruction there.
- *
- * A site is switched only while its bytes are one of its two forms and the code its forms jump to is where the table
- * says: the load-time rewrites move instructions into thunks, and they keep a jump's target in place only for the
- * jumps they saw (the form the site had at start). Otherwise the cheat applies after a restart, and
- * runtime_cheat_live says so. */
+ * Order at load (probe.c): the table is read and the boot sites written right after the image's relocations, as the
+ * patch file of earlier releases was. The stubs are installed after every other load-time pass that reads the game's
+ * code by its bytes (the hooks, the patches, the ISA rewrite, the TCB loads), each only where the site still holds
+ * the table's instructions, and before the red zone pass, which is told the addresses the stubs jump to
+ * (runtime_cheats_targets) so it leaves an instruction boundary there. What the stubs hold is made and checked
+ * against the game files by tools/make_cheat_stubs.py and tools/check_cheat_sites.py. */
 #define _GNU_SOURCE
 #include "runtime_cheats.h"
 #include "runtime.h"
@@ -38,33 +37,29 @@
 #ifdef _WIN32
 #include <windows.h>
 #else
-#include <sys/mman.h>
 #include <time.h>
-#include <unistd.h>
-#ifdef __linux__
-#include <sys/syscall.h>
-#endif
 #endif
 
 #define MAX_CHEATS 20
 #define MAX_SITES 40
 #define MAX_KEEPS 24
-#define MAX_TARGETS 2
+#define MAX_TARGETS 128
 #define SITE_BYTES 40
-#define THUNK_BYTES 24
+#define STUB_AREA 8192
 
-typedef struct { uint64_t at; unsigned char bytes[8]; } Target;
+enum { SITE_STUB, SITE_CALL, SITE_BOOT };
 typedef struct {
+    int kind;
     uint64_t at;
     unsigned len;
-    unsigned char off[SITE_BYTES], on[SITE_BYTES];
+    unsigned char original[SITE_BYTES];
+    unsigned char now[SITE_BYTES];   /* SITE_BOOT: its bytes when on; else what the site holds once installed */
+    char *off_code, *on_code;        /* SITE_STUB: the table's code (hex with [address] distances) */
     unsigned owners;                 /* the cheats it belongs to (bit n: cheats[n]): on while any of them is */
-    int boot;                        /* set at start only */
-    int state;                       /* the form in the image: 0 off, 1 on */
-    int live;                        /* can change while the game runs (runtime_cheats_start) */
+    uintptr_t *slot;                 /* where the stub goes on: off_path or on_path */
+    uintptr_t off_path, on_path;
+    int installed;
     const char *why;                 /* why not */
-    Target targets[MAX_TARGETS];
-    unsigned ntargets;
 } Site;
 typedef struct {
     uint64_t at;
@@ -88,8 +83,10 @@ static Cheat cheats[MAX_CHEATS];
 static Site sites[MAX_SITES];
 static Keep keeps[MAX_KEEPS];
 static unsigned ncheats, nsites, nkeeps;
-static unsigned char *thunks;        /* the detours' code, near the image */
-static size_t thunks_used;
+static unsigned char *stubs;         /* near the image */
+static size_t stubs_used;
+static uint64_t targets[MAX_TARGETS]; /* image addresses the stubs jump to or read */
+static unsigned ntargets;
 static int started, frame_hook;
 static int pending;                  /* a cheat's `wanted` changed */
 static int dev_text_wanted=-1;       /* developer mode's text: 1 shown, 0 hidden, -1 nothing asked */
@@ -109,185 +106,159 @@ static Cheat *cheat_named(const char *name) {
     return c;
 }
 static unsigned bit_of(const Cheat *c) { return 1u<<(unsigned)(c-cheats); }
+static int owner_on(unsigned owners) {
+    for (unsigned i=0;i<ncheats;++i) if ((owners>>i&1) && __atomic_load_n(&cheats[i].applied,__ATOMIC_RELAXED)) return 1;
+    return 0;
+}
+static int in_image(uint64_t at, uint64_t bytes) { return at<image_size && bytes<=image_size-at; }
 
+static int hex_digit(char c) {
+    return c>='0' && c<='9' ? c-'0' : c>='a' && c<='f' ? c-'a'+10 : c>='A' && c<='F' ? c-'A'+10 : -1;
+}
 /* Hex text to bytes; the count, 0 when it is not hex or too long. */
 static unsigned hex_bytes(const char *text, unsigned char *out, unsigned room) {
     const size_t digits=strlen(text);
     if (!digits || digits%2 || digits/2>room) return 0;
     for (size_t i=0;i<digits/2;++i) {
-        unsigned value;
-        if (sscanf(text+2*i,"%2x",&value)!=1) return 0;
-        out[i]=(unsigned char)value;
+        const int high=hex_digit(text[2*i]), low=hex_digit(text[2*i+1]);
+        if (high<0 || low<0) return 0;
+        out[i]=(unsigned char)(high<<4|low);
     }
     return (unsigned)(digits/2);
 }
-static int in_image(uint64_t at, uint64_t bytes) { return at<image_size && bytes<=image_size-at; }
 
-/* "address:bytes" (the 8 bytes the table found there). */
-static int parse_target(const char *text, Target *out) {
-    char *colon;
-    out->at=strtoull(text,&colon,16);
-    return *colon==':' && hex_bytes(colon+1,out->bytes,8)==8 && in_image(out->at,8);
-}
+/* ---- The stubs ---- */
 
-/* ---- Changing code under running threads ---- */
-
-typedef uint16_t __attribute__((may_alias)) code16;
-typedef uint32_t __attribute__((may_alias)) code32;
-typedef uint64_t __attribute__((may_alias)) code64;
-
-/* The aligned unit of 1, 2, 4 or 8 bytes that holds every byte in which the two forms differ: its start and size
- * (0: none). a, b: the first changed byte and the one past the last. */
-static unsigned change_unit(const unsigned char *at, unsigned a, unsigned b, unsigned char **start) {
-    for (unsigned size=1; size<=8; size*=2) {
-        unsigned char *unit=(unsigned char *)((uintptr_t)(at+a)&~(uintptr_t)(size-1));
-        if (at+b<=unit+size) { *start=unit; return size; }
-    }
-    return 0;
-}
-static int changed_span(const unsigned char *from, const unsigned char *to, unsigned len, unsigned *a, unsigned *b) {
-    *a=0; *b=len;
-    while (*a<len && from[*a]==to[*a]) ++*a;
-    if (*a==len) return 0;
-    while (from[*b-1]==to[*b-1]) --*b;
-    return 1;
-}
-/* Whether a site at `at` can change between these forms while the game runs: in one unit, or through the gate (its
- * two bytes in one cache line: a locked write across two is not one write). */
-static int switchable(const unsigned char *at, const unsigned char *from, const unsigned char *to, unsigned len) {
-    unsigned a, b;
-    unsigned char *unit;
-    if (!changed_span(from,to,len,&a,&b) || change_unit(at,a,b,&unit)) return 1;
-    return len>=2 && ((uintptr_t)at&63)!=63;
-}
-/* Every core drops what it has fetched and decoded of the code (an interrupt on each): after the gate is in place,
- * none still holds the site's old first bytes while its other bytes change. */
-static void serialize_cores(void) {
-#ifdef _WIN32
-    FlushProcessWriteBuffers();
-#elif defined(__linux__) && defined(SYS_membarrier)
-    syscall(SYS_membarrier,1 /* MEMBARRIER_CMD_GLOBAL */,0,0);
-#endif
-}
-/* The pages of [lo, hi) writable and still executable (the game's threads run in them), then as they were. */
-#ifdef _WIN32
-typedef DWORD Protection;
-static int code_writable(unsigned char *lo, unsigned char *hi, Protection *old) {
-    return VirtualProtect(lo,(size_t)(hi-lo),PAGE_EXECUTE_READWRITE,old)!=0;
-}
-static void code_protected(unsigned char *lo, unsigned char *hi, Protection old) {
-    DWORD ignored;
-    VirtualProtect(lo,(size_t)(hi-lo),old,&ignored);
-    FlushInstructionCache(GetCurrentProcess(),lo,(size_t)(hi-lo));
-}
-#else
-typedef int Protection;
-static int code_pages(unsigned char *lo, unsigned char *hi, int protection) {
-    const uintptr_t page=(uintptr_t)sysconf(_SC_PAGESIZE), start=(uintptr_t)lo&~(page-1);
-    return mprotect((void *)start,(size_t)((uintptr_t)hi-start),protection)==0;
-}
-static int code_writable(unsigned char *lo, unsigned char *hi, Protection *old) {
-    *old=PROT_READ|PROT_EXEC;   /* the image's code */
-    return code_pages(lo,hi,PROT_READ|PROT_WRITE|PROT_EXEC);
-}
-static void code_protected(unsigned char *lo, unsigned char *hi, Protection old) { code_pages(lo,hi,old); }
-#endif
-
-/* The site at `at` from one form to the other while the game's threads run. 0 done; -1 the site holds neither form,
- * or cannot be changed safely (nothing written). */
-static int code_switch(unsigned char *at, const unsigned char *from, const unsigned char *to, unsigned len) {
-    unsigned a, b;
-    if (memcmp(at,from,len)) return -1;
-    if (!changed_span(from,to,len,&a,&b)) return 0;
-    unsigned char *unit=NULL;
-    const unsigned size=change_unit(at,a,b,&unit);
-    if (!size && (len<2 || ((uintptr_t)at&63)==63)) return -1;
-    unsigned char *lo=at, *hi=at+len;
-    if (size) { lo=unit; hi=unit+size; }
-    Protection old;
-    if (!code_writable(lo,hi,&old)) return -1;
-    int done=0;
-    if (size) {
-        /* the unit as it is (it may reach past the site: those bytes stay), with the changed bytes replaced */
-        unsigned char now[8], next[8];
-        memcpy(now,unit,size);
-        memcpy(next,now,size);
-        memcpy(next+(at+a-unit),to+a,b-a);
-        if (size==1) { __atomic_store_n(unit,next[0],__ATOMIC_SEQ_CST); done=1; }
-        else if (size==2) {
-            uint16_t e, n; memcpy(&e,now,2); memcpy(&n,next,2);
-            done=__atomic_compare_exchange_n((code16 *)unit,&e,n,0,__ATOMIC_SEQ_CST,__ATOMIC_SEQ_CST);
-        } else if (size==4) {
-            uint32_t e, n; memcpy(&e,now,4); memcpy(&n,next,4);
-            done=__atomic_compare_exchange_n((code32 *)unit,&e,n,0,__ATOMIC_SEQ_CST,__ATOMIC_SEQ_CST);
-        } else {
-            uint64_t e, n; memcpy(&e,now,8); memcpy(&n,next,8);
-            done=__atomic_compare_exchange_n((code64 *)unit,&e,n,0,__ATOMIC_SEQ_CST,__ATOMIC_SEQ_CST);
+/* The table's code as it runs at `where` (at most `room` bytes): hex bytes, and "[address]" or "[address:n]" for
+ * the 4-byte distance from the end of its instruction (n more bytes of it follow the distance) to that image
+ * address. The length, or -1 (not understood, no room, an address out of the image or out of a distance's reach).
+ * `write` 0: only measured and checked. Written: the addresses are noted for the red zone pass. */
+static int put_code(const char *text, unsigned char *where, int room, int write) {
+    int n=0;
+    while (*text) {
+        if (*text=='[') {
+            char *end;
+            const uint64_t address=strtoull(text+1,&end,16);
+            unsigned long rest=0;
+            if (*end==':') rest=strtoul(end+1,&end,10);
+            if (*end!=']' || rest>8 || !in_image(address,1) || n+4>room) return -1;
+            const int64_t distance=(int64_t)(uintptr_t)(image+address)-(int64_t)(uintptr_t)(where+n+4+rest);
+            if (distance!=(int32_t)distance) return -1;
+            if (write) {
+                const int32_t d=(int32_t)distance;
+                memcpy(where+n,&d,4);
+                if (ntargets<MAX_TARGETS) targets[ntargets++]=address;
+            }
+            n+=4;
+            text=end+1;
+            continue;
         }
-        serialize_cores();
+        const int high=hex_digit(text[0]), low=high<0 ? -1 : hex_digit(text[1]);
+        if (low<0 || n>=room) return -1;
+        if (write) where[n]=(unsigned char)(high<<4|low);
+        ++n;
+        text+=2;
+    }
+    return n;
+}
+
+/* One site's stub, and the site itself rewritten to go there. The image is writable, no game thread runs yet. */
+static void install_site(Site *s) {
+    unsigned char *at=image+s->at;
+    if (memcmp(at,s->original,s->len)) { s->why="another load-time patch changed its code"; return; }
+    if (!stubs) stubs=runtime_near_image_alloc(STUB_AREA);
+    if (!stubs) { s->why="no memory near the game's code for its stub"; return; }
+    /* the slot, then the entry (jmp [rip+slot]), then the code */
+    const size_t used=(stubs_used+7)&~(size_t)7;
+    if (used+8+6+1>STUB_AREA) { s->why="no room for its stub"; return; }
+    uintptr_t *slot=(uintptr_t *)(void *)(stubs+used);
+    unsigned char *entry=stubs+used+8, *code=entry+6;
+    const int room=(int)(STUB_AREA-(size_t)(code-stubs));
+    uintptr_t off_path, on_path;
+    int length;
+    if (s->kind==SITE_CALL) {
+        /* off: the function the call went to; on: a ret */
+        int32_t rel;
+        memcpy(&rel,s->original+1,4);
+        const uint64_t function=s->at+5+(uint64_t)(int64_t)rel;
+        if (!in_image(function,1)) { s->why="its call does not go into the game's code"; return; }
+        code[0]=0xc3;
+        off_path=(uintptr_t)(image+function);
+        on_path=(uintptr_t)code;
+        length=1;
     } else {
-        /* the gate: jmp to itself (eb fe), each time in one locked write (runtime_code_swap16: the two bytes may
-         * sit at an odd address) */
-        uint16_t first, last;
-        const uint16_t gate=0xfeeb;
-        memcpy(&first,from,2); memcpy(&last,to,2);
-        if (!runtime_code_swap16(at,first,gate)) {
-            serialize_cores();
-            memcpy(at+2,to+2,len-2);
-            serialize_cores();
-            done=!runtime_code_swap16(at,gate,last);
-            serialize_cores();
-        }
+        const int off=put_code(s->off_code,code,room,0);
+        const int on=off<=0 ? -1 : put_code(s->on_code,code+off,room-off,0);
+        if (off<=0 || on<=0) { s->why="its stub's code does not fit or reach"; return; }
+        put_code(s->off_code,code,room,1);
+        put_code(s->on_code,code+off,room-off,1);
+        off_path=(uintptr_t)code;
+        on_path=(uintptr_t)(code+off);
+        length=off+on;
     }
-    code_protected(lo,hi,old);
-    return done ? 0 : -1;
+    const int64_t distance=(int64_t)(uintptr_t)entry-(int64_t)(uintptr_t)(at+5);
+    if (distance!=(int32_t)distance) { s->why="its stub is out of reach of the game's code"; return; }
+    if (s->kind==SITE_STUB && ntargets<MAX_TARGETS) targets[ntargets++]=s->at+s->len;   /* where the stub comes back */
+    entry[0]=0xff; entry[1]=0x25;
+    const int32_t to_slot=(int32_t)((unsigned char *)slot-code);     /* (rip after the entry is `code`) */
+    memcpy(entry+2,&to_slot,4);
+    *slot=owner_on(s->owners) ? on_path : off_path;
+    /* the site: a call or a jump to the entry; the rest of the replaced instructions never runs (int3) */
+    const int32_t to_entry=(int32_t)distance;
+    memset(s->now,0xcc,s->len);
+    s->now[0]=s->kind==SITE_CALL ? 0xe8 : 0xe9;
+    memcpy(s->now+1,&to_entry,4);
+    memcpy(at,s->now,s->len);
+    s->slot=slot; s->off_path=off_path; s->on_path=on_path;
+    s->installed=1;
+    stubs_used=(size_t)(code-stubs)+(size_t)length;
+}
+
+void runtime_cheats_install(void) {
+    for (unsigned i=0;i<nsites;++i) {
+        Site *s=&sites[i];
+        if (s->kind==SITE_BOOT) continue;
+        install_site(s);
+        if (!s->installed)
+            printf("Cheats: the code site at %#llx is left as it is (%s)\n",(unsigned long long)s->at,s->why);
+    }
+}
+
+unsigned runtime_cheats_targets(uint64_t *out, unsigned room) {
+    unsigned n=0;
+    for (;n<ntargets && n<room;++n) out[n]=targets[n];
+    return n;
 }
 
 /* ---- The table ---- */
 
-static Site *add_site(Cheat *c, uint64_t at, const unsigned char *off, const unsigned char *on, unsigned len, int boot) {
+static Site *add_site(Cheat *c, int kind, uint64_t at, const unsigned char *original, unsigned len) {
     for (unsigned i=0;i<nsites;++i) {
         Site *s=&sites[i];
         if (at>=s->at+s->len || s->at>=at+len) continue;
-        /* two cheats with the same site (Uncharted 1: the clip is the ammo): it is on while either is */
-        if (s->at==at && s->len==len && s->boot==boot && !memcmp(s->off,off,len) && !memcmp(s->on,on,len)) {
+        /* two cheats with the same call (Uncharted 1: the clip is the ammo): it is dropped while either is on */
+        if (kind==SITE_CALL && s->kind==kind && s->at==at && !memcmp(s->original,original,len)) {
             s->owners|=bit_of(c);
             return s;
         }
         printf("Cheats: %s: its code at %#llx overlaps another cheat's; left out\n",c->name,(unsigned long long)at);
         return NULL;
     }
-    if (nsites==MAX_SITES) return NULL;
-    if (!in_image(at,len) || memcmp(image+at,off,len)) {
+    if (nsites==MAX_SITES) { printf("Cheats: %s: the table is full; a part is left out\n",c->name); return NULL; }
+    if (!in_image(at,len) || memcmp(image+at,original,len)) {
         printf("Cheats: %s: unexpected code at %#llx; that part is left out\n",c->name,(unsigned long long)at);
         return NULL;
     }
     Site *s=&sites[nsites++];
     memset(s,0,sizeof(*s));
-    s->at=at; s->len=len; s->boot=boot; s->owners=bit_of(c);
-    memcpy(s->off,off,len); memcpy(s->on,on,len);
+    s->kind=kind; s->at=at; s->len=len; s->owners=bit_of(c);
+    memcpy(s->original,original,len);
     return s;
 }
-/* A detour's thunk: `code`, then a jump on to the image's `target`. NULL: no memory near the image. */
-static unsigned char *add_thunk(const unsigned char *code, unsigned len, uint64_t target) {
-    if (!thunks) thunks=runtime_near_image_alloc(4096);
-    if (!thunks || thunks_used+THUNK_BYTES>4096 || len+5>THUNK_BYTES) return NULL;
-    unsigned char *t=thunks+thunks_used;
-    const int64_t rel=(int64_t)(uintptr_t)(image+target)-(int64_t)(uintptr_t)(t+len+5);
-    if (rel!=(int32_t)rel) return NULL;
-    const int32_t rel32=(int32_t)rel;
-    memcpy(t,code,len);
-    t[len]=0xe9; memcpy(t+len+1,&rel32,4);
-    thunks_used+=THUNK_BYTES;
-    return t;
-}
-static void set_site(Site *s, int on) {
-    memcpy(image+s->at,on ? s->on : s->off,s->len);
-    s->state=on;
-}
-static int owner_on(unsigned owners) {
-    for (unsigned i=0;i<ncheats;++i) if ((owners>>i&1) && __atomic_load_n(&cheats[i].applied,__ATOMIC_RELAXED)) return 1;
-    return 0;
+static char *copy_text(const char *text) {
+    char *copy=malloc(strlen(text)+1);
+    if (copy) strcpy(copy,text);
+    return copy;
 }
 
 void runtime_cheats_load(const char *path, unsigned char *base, uint64_t size) {
@@ -297,7 +268,7 @@ void runtime_cheats_load(const char *path, unsigned char *base, uint64_t size) {
         if (path) printf("Cheats: the table %s could not be read: no cheats\n",path);
         return;
     }
-    char line[512];
+    char line[1024];
     while (fgets(line,sizeof(line),f)) {
         char *word[8];
         int words=0;
@@ -322,50 +293,32 @@ void runtime_cheats_load(const char *path, unsigned char *base, uint64_t size) {
             ++c->keeps;
             continue;
         }
-        unsigned char off[SITE_BYTES], on[SITE_BYTES];
-        const unsigned len=words>=(!strcmp(kind,"detour") ? 7 : 5) ? hex_bytes(word[3],off,sizeof(off)) : 0;
-        const int boot=!strcmp(kind,"boot"), detour=!strcmp(kind,"detour");
-        if (!len || hex_bytes(word[4],on,sizeof(on))!=len || (!boot && !detour && strcmp(kind,"code"))) {
+        unsigned char original[SITE_BYTES], on[SITE_BYTES];
+        const unsigned len=words>=4 ? hex_bytes(word[3],original,sizeof(original)) : 0;
+        Site *s;
+        if (!strcmp(kind,"stub") && words==6 && len>=5) {
+            if (!(s=add_site(c,SITE_STUB,at,original,len))) continue;
+            s->off_code=copy_text(word[4]); s->on_code=copy_text(word[5]);
+            if (!s->off_code || !s->on_code) { --nsites; continue; }
+            ++c->code;
+        } else if (!strcmp(kind,"call") && words==4 && len==5 && original[0]==0xe8) {
+            if ((s=add_site(c,SITE_CALL,at,original,len))) ++c->code;   /* (a call two cheats share counts for each) */
+        } else if (!strcmp(kind,"boot") && words==5 && len && hex_bytes(word[4],on,sizeof(on))==len) {
+            if (!(s=add_site(c,SITE_BOOT,at,original,len))) continue;
+            memcpy(s->now,on,len);
+            ++c->boot;
+        } else {
             printf("Cheats: a line of the table is not understood (%s %s)\n",kind,c->name);
-            continue;
         }
-        Target targets[MAX_TARGETS];
-        unsigned ntargets=0;
-        int ok=1;
-        for (int w=detour ? 6 : 5; w<words; ++w) {   /* (a detour's sixth word: its thunk's code) */
-            if (ntargets==MAX_TARGETS || !parse_target(word[w],&targets[ntargets])) { ok=0; break; }
-            ++ntargets;
-        }
-        if (detour && ok) {
-            /* on: jmp thunk (the table's form has the jump's distance left open) */
-            unsigned char code[THUNK_BYTES];
-            const unsigned code_len=hex_bytes(word[5],code,sizeof(code)-5);
-            unsigned char *thunk=code_len && ntargets==1 && len>=5 && on[0]==0xe9 && in_image(at,len)
-                                     ? add_thunk(code,code_len,targets[0].at) : NULL;
-            const int64_t rel=thunk ? (int64_t)(uintptr_t)thunk-(int64_t)(uintptr_t)(image+at+5) : 0;
-            if (!thunk || rel!=(int32_t)rel) {
-                printf("Cheats: %s: no thunk within reach of %#llx; left out\n",c->name,(unsigned long long)at);
-                continue;
-            }
-            const int32_t rel32=(int32_t)rel;
-            memcpy(on+1,&rel32,4);
-        }
-        if (!ok) { printf("Cheats: a line of the table is not understood (%s %s)\n",kind,c->name); continue; }
-        Site *s=add_site(c,at,off,on,len,boot);
-        if (!s) continue;
-        memcpy(s->targets,targets,sizeof(targets[0])*ntargets);
-        s->ntargets=ntargets;
-        if (boot) ++c->boot; else ++c->code;
     }
     fclose(f);
-    /* The ones on at start, into the image as it is loaded. */
-    for (unsigned i=0;i<nsites;++i) if (owner_on(sites[i].owners)) set_site(&sites[i],1);
-    for (unsigned i=0;i<ncheats;++i) {
-        const Cheat *c=&cheats[i];
-        if (c->flag && !strcmp(c->name,"onehit")) runtime_cheat_onehit=c->applied;
-        if (c->applied) printf("Cheats: %s on (at start: %d code sites, %d kept switches%s)\n",c->name,c->code+c->boot,
-                               c->keeps,c->flag ? ", the runtime's hook" : "");
+    /* The boot sites of the cheats on at start, into the image as it is loaded. */
+    for (unsigned i=0;i<nsites;++i) {
+        Site *s=&sites[i];
+        if (s->kind==SITE_BOOT && owner_on(s->owners)) { memcpy(image+s->at,s->now,s->len); s->installed=1; }
     }
+    for (unsigned i=0;i<ncheats;++i)
+        if (cheats[i].flag && !strcmp(cheats[i].name,"onehit")) runtime_cheat_onehit=cheats[i].applied;
 }
 
 int runtime_cheats_want_frame(void) {
@@ -389,22 +342,15 @@ static void take_over(void) {
         changed|=1u<<i;
         if (c->flag && !strcmp(c->name,"onehit")) __atomic_store_n(&runtime_cheat_onehit,wanted,__ATOMIC_SEQ_CST);
     }
-    unsigned failed=0;
+    /* the code sites: where their stubs go on (a pointer; the game's code is not written) */
     for (unsigned i=0;i<nsites && changed;++i) {
         Site *s=&sites[i];
-        const int on=owner_on(s->owners);
-        if (s->boot || on==s->state) continue;
-        unsigned char *at=image+s->at;
-        if (s->live && !code_switch(at,on ? s->off : s->on,on ? s->on : s->off,s->len)) s->state=on;
-        else failed|=s->owners;
+        if (s->kind==SITE_BOOT || !s->installed) continue;
+        __atomic_store_n(s->slot,owner_on(s->owners) ? s->on_path : s->off_path,__ATOMIC_SEQ_CST);
     }
     for (unsigned i=0;i<ncheats;++i) {
         const Cheat *c=&cheats[i];
-        if (!(changed>>i&1)) continue;
-        if (failed>>i&1)
-            printf("Cheats: %s %s: a code site could not be changed while the game runs; it applies after a restart\n",
-                   c->name,c->applied ? "on" : "off");
-        else
+        if (changed>>i&1)
             printf("Cheats: %s %s (live, %d code sites, %d kept switches%s)\n",c->name,c->applied ? "on" : "off",c->code,
                    c->keeps,c->flag ? ", the runtime's hook" : "");
     }
@@ -447,34 +393,30 @@ static void *keep_thread(void *argument) {
 void runtime_cheats_start(int frame_hooked) {
     if (!image || started) return;
     frame_hook=frame_hooked;
-    /* What the load-time rewrites left of each site: its bytes and where its forms jump to. */
+    /* (a site whose jump a later pass changed would run that pass's code, not its stub: none does) */
     for (unsigned i=0;i<nsites;++i) {
         Site *s=&sites[i];
-        const unsigned char *at=image+s->at;
-        s->why=NULL;
-        if (s->boot) s->why="it is set when the game starts";
-        else if (memcmp(at,s->state ? s->on : s->off,s->len)) s->why="the runtime moved its code when the game was loaded";
-        else if (!switchable(at,s->off,s->on,s->len)) s->why="its code lies across two cache lines";
-        for (unsigned t=0;t<s->ntargets && !s->why;++t) {
-            const unsigned char *target=image+s->targets[t].at;
-            /* as in the file, or the start of a run of instructions the runtime moved (a jump to its thunk) */
-            if (memcmp(target,s->targets[t].bytes,8) && target[0]!=0xe9)
-                s->why="the runtime moved the code it jumps to when the game was loaded";
+        if (s->kind!=SITE_BOOT && s->installed && memcmp(image+s->at,s->now,s->len)) {
+            s->installed=0;
+            s->why="a load-time pass changed its jump";
         }
-        s->live=!s->why;
     }
-    char live[256]="", later[512]="";
+    char live[256]="", later[640]="";
     for (unsigned i=0;i<ncheats;++i) {
         Cheat *c=&cheats[i];
         c->why=NULL;
         if (!c->code && !c->boot && !c->keeps && !c->flag) c->why="no part of it is in this version of the game";
+        else if (c->boot) c->why="it is set when the game starts";
         else if ((c->code || c->flag) && !frame_hook) c->why="the game's frame start was not found";
-        for (unsigned k=0;k<nsites && !c->why;++k) if (sites[k].owners>>i&1) c->why=sites[k].why;
+        for (unsigned k=0;k<nsites && !c->why;++k)
+            if ((sites[k].owners>>i&1) && !sites[k].installed) c->why=sites[k].why;
         c->live=!c->why;
         if (c->live) snprintf(live+strlen(live),sizeof(live)-strlen(live),"%s%s",*live ? ", " : "",c->name);
         else snprintf(later+strlen(later),sizeof(later)-strlen(later),"%s%s (%s)",*later ? "; " : "",c->name,c->why);
+        if (c->applied) printf("Cheats: %s on (at start: %d code sites, %d kept switches%s)\n",c->name,c->code+c->boot,
+                               c->keeps,c->flag ? ", the runtime's hook" : "");
     }
-    if (ncheats) printf("Cheats: switched while playing: %s; after a restart: %s\n",*live ? live : "none",*later ? later : "none");
+    if (ncheats) printf("Cheats: switched while playing: %s; not in this session: %s\n",*live ? live : "none",*later ? later : "none");
     __atomic_store_n(&started,1,__ATOMIC_RELEASE);
     if (nkeeps) {
         pthread_t thread;

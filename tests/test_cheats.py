@@ -4,6 +4,7 @@ from paths import ROOT
 import hashlib
 import importlib.util
 import os
+import re
 from pathlib import Path
 import struct
 import sys
@@ -87,7 +88,9 @@ def tiny_self(code):
 
 class CheatTableTests(unittest.TestCase):
     """scripts/cheats.py: the table of one executable's cheats for bb-probe --cheats (src/runtime_cheats.c)."""
-    ORIGINAL, PATCHED, ADDRESS = '7535', 'eb35', 0x110
+    # jne +0x35; mov eax, 1 -- as a site with its code off (the instructions, moved) and on (the cheat's)
+    SITE = ('stub', 0x110, '7535b801000000', '0f85[147]b801000000e9[117]', 'e9[147]')
+    LINE = 'stub health 110 7535b801000000 0f85[147]b801000000e9[117] e9[147]'
 
     @classmethod
     def setUpClass(cls):
@@ -100,46 +103,43 @@ class CheatTableTests(unittest.TestCase):
             exe = Path(directory) / 'game.elf'
             exe.write_bytes(tiny_self(code))
             sha = self.cheats.code_hash(exe.read_bytes())
-            table = {sha: {'health': (self.ADDRESS, self.ORIGINAL, self.PATCHED), **(extra or {})}}
-            self.cheats.PATCHES, saved = table, self.cheats.PATCHES
+            stubs = self.cheats.cheat_stubs
+            saved = self.cheats.PATCHES, stubs.STUBS
+            self.cheats.PATCHES, stubs.STUBS = {sha: {}}, {sha: {'health': [self.SITE], **(extra or {})}}
             try:
                 out = self.cheats.build(exe, directory, [n for n in names.split(',') if n])
             finally:
-                self.cheats.PATCHES = saved
+                self.cheats.PATCHES, stubs.STUBS = saved
             self.assertEqual(out is not None, (Path(directory) / 'cheats.txt').exists())
             return [line for line in out.read_text().splitlines() if not line.startswith('#')] if out else None
 
-    def code(self, at, data):
+    def code(self, at=0x110, data=bytes.fromhex('7535b801000000')):
         code = bytearray(0x40)
         code[at - 0x100:at - 0x100 + len(data)] = data
         return bytes(code)
 
-    def test_a_cheat_is_listed_with_both_forms_and_marked_on(self):
-        lines = self.run_cheats(self.code(self.ADDRESS, bytes.fromhex(self.ORIGINAL)))
-        self.assertEqual(lines, ['code health 110 7535 eb35', 'on health'])
+    def test_a_cheat_is_listed_with_its_stub_and_marked_on(self):
+        self.assertEqual(self.run_cheats(self.code()), [self.LINE, 'on health'])
 
     def test_a_cheat_that_is_off_is_still_listed(self):
         # (the running game can switch it on: the in-game menu)
-        lines = self.run_cheats(self.code(self.ADDRESS, bytes.fromhex(self.ORIGINAL)), '')
-        self.assertEqual(lines, ['code health 110 7535 eb35'])
+        self.assertEqual(self.run_cheats(self.code(), ''), [self.LINE])
 
-    def test_jump_targets_come_with_the_bytes_found_there(self):
-        code = bytearray(self.code(self.ADDRESS, bytes.fromhex(self.ORIGINAL)))
-        code[0x30:0x38] = bytes.fromhex('1122334455667788')
-        lines = self.run_cheats(bytes(code), '', {'health': (self.ADDRESS, self.ORIGINAL, self.PATCHED, 0x130)})
-        self.assertEqual(lines, ['code health 110 7535 eb35 130:1122334455667788'])
+    def test_a_dropped_call_is_listed_as_a_call(self):
+        code = bytearray(self.code())
+        code[0x20:0x25] = bytes.fromhex('e811223344')
+        lines = self.run_cheats(bytes(code), 'ammo', {'ammo': [('call', 0x120, 'e811223344', '', '')]})
+        self.assertEqual(lines, [self.LINE, 'call ammo 120 e811223344', 'on ammo'])
 
     def test_unexpected_bytes_leave_the_cheat_out(self):
-        self.assertEqual(self.run_cheats(self.code(self.ADDRESS, b't5')), [])
+        self.assertEqual(self.run_cheats(self.code(data=b't5')), [])
 
     def test_mismatched_cheat_does_not_drop_the_other(self):
-        lines = self.run_cheats(self.code(self.ADDRESS, bytes.fromhex(self.ORIGINAL)), 'health,ammo',
-                                {'ammo': (0x120, 'e800000000', '0f1f440000')})
-        self.assertEqual(lines, ['code health 110 7535 eb35', 'on health'])
+        lines = self.run_cheats(self.code(), 'health,ammo', {'ammo': [('call', 0x120, 'e800000000', '', '')]})
+        self.assertEqual(lines, [self.LINE, 'on health'])
 
     def test_unknown_cheat_is_not_marked_on(self):
-        code = self.code(self.ADDRESS, bytes.fromhex(self.ORIGINAL))
-        self.assertEqual(self.run_cheats(code, 'ammo'), ['code health 110 7535 eb35'])
+        self.assertEqual(self.run_cheats(self.code(), 'ammo'), [self.LINE])
 
     def test_unknown_executable_has_no_table(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -168,12 +168,10 @@ class CheatTableTests(unittest.TestCase):
     def test_real_table_is_consistent(self):
         for sha, table in self.cheats.PATCHES.items():
             spans = {}
-            for name, (address, original, replacement, *_jumps) in table.items():
+            for name, (address, original, replacement) in table.items():
                 self.assertIn(name, ('health', 'ammo', 'noreload', 'grenades'))
                 self.assertEqual(len(bytes.fromhex(original)), len(bytes.fromhex(replacement)))
                 self.assertNotEqual(original, replacement)
-                # a call goes to ONE instruction (a thread is never between two nops when it comes back)
-                self.assertNotIn('9090', replacement if original.startswith('e8') else '')
                 # (Uncharted 1's ammo and noreload are one site: the same bytes)
                 self.assertEqual(spans.setdefault((address, address + len(bytes.fromhex(original))),
                                                   (original, replacement)), (original, replacement))
@@ -182,11 +180,35 @@ class CheatTableTests(unittest.TestCase):
         self.assertEqual(len(self.cheats.PATCHES), 6)
         self.assertEqual(set(self.cheats.BOOT), set(self.cheats.PATCHES))
 
-    def test_detours_keep_the_code_after_the_replaced_instruction(self):
-        self.assertEqual(self.cheats.detour_form('4c8d3dc0660501', 7), 'e9000000009090')
-        self.assertEqual(self.cheats.detour_form('4c8d257d92aa0066418b442462', 7), 'e900000000909066418b442462')
-        for codes in (self.cheats.EU, self.cheats.US):
-            self.assertEqual(set(self.cheats.DETOURS[codes['big3-ps4_Shipping.elf']]), {'ammo'})
+    def test_every_edit_has_its_stub(self):
+        # scripts/cheat_stubs.py (tools/make_cheat_stubs.py, checked against the game files by
+        # tools/check_cheat_sites.py): here only that it goes with the edits of cheats.py.
+        stubs = self.cheats.cheat_stubs.STUBS
+        self.assertEqual(set(stubs), set(self.cheats.PATCHES))
+        code_text = re.compile(r'(?:[0-9a-f]{2}|\[[0-9a-f]+(?::\d)?\])+')
+        for sha, table in self.cheats.PATCHES.items():
+            edits = [(name, *edit) for name, edit in table.items()]
+            edits += [('unlock_rewards', address, a, b) for _label, address, a, b in self.cheats.REWARD_PATCHES[sha]]
+            self.assertEqual(len(edits), sum(len(sites) for sites in stubs[sha].values()))
+            for name, address, original, replacement in edits:
+                original, replacement = bytes.fromhex(original), bytes.fromhex(replacement)
+                changed = [address + i for i in range(len(original)) if original[i] != replacement[i]]
+                sites = [site for site in stubs[sha][name] if site[1] <= changed[0] < site[1] + len(site[2]) // 2]
+                self.assertEqual(len(sites), 1, (sha, name, hex(address)))
+                kind, start, site, off, on = sites[0]
+                site = bytes.fromhex(site)
+                # the site's bytes are the edit's where they overlap
+                for i, value in enumerate(original):
+                    if start <= address + i < start + len(site):
+                        self.assertEqual(site[address + i - start], value)
+                if kind == 'call':
+                    self.assertEqual((start, site, site[0], off, on), (address, original, 0xe8, '', ''))
+                    continue
+                self.assertEqual(kind, 'stub')
+                self.assertGreaterEqual(len(site), 5)
+                self.assertTrue(all(start <= c < start + len(site) for c in changed))
+                self.assertTrue(code_text.fullmatch(off) and code_text.fullmatch(on), (off, on))
+                self.assertNotEqual(off, on)
 
     def test_hook_flags_are_uncharted_1_and_2(self):
         for codes in (self.cheats.EU, self.cheats.US):
@@ -208,11 +230,10 @@ class CheatTableTests(unittest.TestCase):
             for exe in ('eboot.bin', 'big2-ps4_Shipping.elf', 'big3-ps4_Shipping.elf'):
                 patches = self.cheats.REWARD_PATCHES[codes[exe]]
                 self.assertEqual(len(patches), 7 if exe == 'eboot.bin' else 1)
-                for _label, address, original, replacement, *jumps in patches:
+                for _label, _address, original, replacement in patches:
                     a, b = bytes.fromhex(original), bytes.fromhex(replacement)
                     self.assertEqual(len(a), len(b))
                     self.assertEqual(sum(x != y for x, y in zip(a, b)), 1)
-                    self.assertTrue(all(jump > address for jump in jumps))
             for exe in ('big2-ps4_Shipping.elf', 'big3-ps4_Shipping.elf'):
                 switches = self.cheats.REWARD_SWITCHES[codes[exe]]
                 # "Give all Store Items", then "Give All Movies" in the next byte; each lea points at its switch.

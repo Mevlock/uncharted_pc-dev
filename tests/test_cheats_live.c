@@ -1,6 +1,6 @@
-/* The cheats' table and their switching in a running image (src/runtime_cheats.c) on a stand-in image: sites at
- * aligned and unaligned addresses (one locked write, the gate), two cheats on one site, a detour, kept bytes, a
- * hook's flag, a site the load-time rewrites moved, a jump target they moved.
+/* The cheats' table, their stubs and their switching (src/runtime_cheats.c) on a stand-in image of real code that
+ * the test runs: a site of plain instructions, one with a rip-relative operand and a conditional jump, a call two
+ * cheats share, a site another load-time patch changed, kept bytes, a hook's flag, a boot site.
  *   cc -std=c11 -O1 -g -Wall -Wextra -Werror -pthread -I. -Isrc tests/test_cheats_live.c src/runtime_cheats.c */
 #include "runtime_cheats.h"
 #include "runtime.h"
@@ -15,18 +15,11 @@
 #include <time.h>
 #endif
 
-#define IMAGE_SIZE 0x4000
-static unsigned char *image;
+#define IMAGE_SIZE 0x3000
+static unsigned char *image;   /* the image, then (as the runtime's memory near it) room for the stubs */
 
 /* What the runtime gives runtime_cheats.c. */
-void *runtime_near_image_alloc(size_t size) { (void)size; return image+0x3000; }
-int runtime_code_swap16(void *at, uint16_t expect, uint16_t value) {
-    if (((uintptr_t)at&63)==63) return -1;
-    uint16_t now; memcpy(&now,at,2);
-    if (now!=expect) return -1;
-    memcpy(at,&value,2);
-    return 0;
-}
+void *runtime_near_image_alloc(size_t size) { assert(size<=0x2000); return image+IMAGE_SIZE; }
 static int dev_text=1;
 int runtime_dev_text_shown(void) { return dev_text; }
 int runtime_dev_text_set(int shown) { dev_text=shown; return 0; }
@@ -41,104 +34,122 @@ static void wait_ms(unsigned ms) {
 static void put(unsigned at, const char *hex) {
     for (unsigned i=0; hex[2*i]; ++i) { unsigned v; sscanf(hex+2*i,"%2x",&v); image[at+i]=(unsigned char)v; }
 }
+static void put_rel(unsigned at, unsigned from_end, unsigned to) {
+    const int32_t rel=(int32_t)to-(int32_t)from_end;
+    memcpy(image+at,&rel,4);
+}
 static int is(unsigned at, const char *hex) {
     for (unsigned i=0; hex[2*i]; ++i) { unsigned v; sscanf(hex+2*i,"%2x",&v); if (image[at+i]!=v) return 0; }
     return 1;
 }
+static int run(unsigned at) { return ((int (*)(void))(void *)(image+at))(); }
 static void set(const char *name, int on) { assert(runtime_cheat_set(name,on)==1); runtime_cheats_frame(); }
 
 int main(void) {
 #ifdef _WIN32
-    image=VirtualAlloc(NULL,IMAGE_SIZE,MEM_RESERVE|MEM_COMMIT,PAGE_EXECUTE_READWRITE);
+    image=VirtualAlloc(NULL,IMAGE_SIZE+0x2000,MEM_RESERVE|MEM_COMMIT,PAGE_EXECUTE_READWRITE);
 #else
-    image=mmap(NULL,IMAGE_SIZE,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
+    image=mmap(NULL,IMAGE_SIZE+0x2000,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
 #endif
     assert(image && image!=(unsigned char *)-1);
-    memset(image,0x90,IMAGE_SIZE);
-    put(0x103,"7535");                         /* health: one byte changes */
-    put(0x203,"e8c8acc2ff");                   /* ammo + noreload: a call inside one 8-byte unit (0x200) */
-    put(0x30d,"e87e8aa6ff");                   /* grenades: a call across two units: the gate */
-    put(0x473,"0f84bc010000"); put(0x500,"80bbca000000000f"); put(0x540,"488bbdc858ffff48");   /* a jump, two targets */
-    put(0x601,"4c8d3dc0660501"); put(0x680,"e82b28e4ff4188c7");   /* a detour and where it goes on */
-    put(0x73f,"e811223344");                   /* a site across two cache lines: not switched while running */
-    put(0x800,"e811223344");                   /* a site the load-time rewrites then move */
-    put(0x900,"7410"); put(0x912,"1122334455667788");   /* a site whose target they move */
+    memset(image,0xcc,IMAGE_SIZE+0x2000);
+    /* a: mov eax, 7; ret -- the cheat: mov eax, 9 */
+    put(0x100,"b807000000c3");
+    /* b: cmp dword [rip+data], 1; je two; mov eax, 1; ret; two: mov eax, 2; ret -- the cheat: always two */
+    put(0x200,"833d0000000001" "7406" "b801000000c3" "b802000000c3");
+    put_rel(0x202,0x207,0x2000);
+    /* c: xor eax, eax; call five; ret -- the cheat: the call dropped. five: mov eax, 5; ret */
+    put(0x300,"31c0e800000000c3");
+    put_rel(0x303,0x307,0x380);
+    put(0x380,"b805000000c3");
+    /* d: mov eax, 3; ret -- a site another load-time patch changes before the stubs go in */
+    put(0x400,"b803000000c3");
     put(0xa00,"c6050000000001");               /* set at start only */
-    image[0x2000]=0; image[0x2001]=1; image[0x2002]=7;
+    memset(image+0x2000,0,0x20);
+    image[0x2011]=1; image[0x2012]=7;
+    char call[16], rel[16];
+    snprintf(call,sizeof(call),"%02x%02x%02x%02x%02x",image[0x302],image[0x303],image[0x304],image[0x305],image[0x306]);
+    snprintf(rel,sizeof(rel),"%02x%02x%02x%02x",image[0x202],image[0x203],image[0x204],image[0x205]);
     const char *path="cheats-live-test.txt";
     FILE *f=fopen(path,"wb");
     assert(f);
-    fputs("# test\n"
-          "code health 103 7535 eb35 13a:9090909090909090\n"
-          "code ammo 203 e8c8acc2ff 0f1f440000\n"
-          "code noreload 203 e8c8acc2ff 0f1f440000\n"
-          "code grenades 30d e87e8aa6ff 0f1f440000\n"
-          "code jump 473 0f84bc010000 e9cf02000090 500:80bbca000000000f 540:488bbdc858ffff48\n"
-          "detour detoured 601 4c8d3dc0660501 e9000000009090 41b401 680:e82b28e4ff4188c7\n"
-          "code split 73f e811223344 0f1f440000\n"
-          "code moved 800 e811223344 0f1f440000\n"
-          "code target 900 7410 eb10 912:1122334455667788\n"
-          "code wrong b00 e800000000 0f1f440000\n"
-          "boot devmode a00 c6050000000001 c6050000000000\n"
-          "keep noreload 2000 1\n"
-          "keep nodof 2001 0\n"
-          "keep unlock_rewards 2002 1\n"
-          "flag onehit\n"
-          "on ammo\n"
-          "on devmode\n"
-          "on nodof\n"
-          "on nothing\n",f);
+    fprintf(f,"# test\n"
+              "stub a 100 b807000000 b807000000e9[105] b809000000e9[105]\n"
+              "stub b 200 833d%s017406 833d[2000:1]010f84[20f]e9[209] e9[20f]\n"
+              "call c 302 %s\n"
+              "call c2 302 %s\n"
+              "stub d 400 b803000000 b803000000e9[405] b804000000e9[405]\n"
+              "stub wrong 500 b801000000 b801000000e9[505] b802000000e9[505]\n"
+              "stub far 100 b807000000 b807000000e9[105] b809000000e9[105]\n"
+              "boot devmode a00 c6050000000001 c6050000000000\n"
+              "keep c2 2010 1\n"
+              "keep nodof 2011 0\n"
+              "keep unlock_rewards 2012 1\n"
+              "flag onehit\n"
+              "on b\n"
+              "on devmode\n"
+              "on nodof\n"
+              "on nothing\n",rel,call,call);
     fclose(f);
     runtime_cheats_load(path,image,IMAGE_SIZE);
     remove(path);
     assert(runtime_cheats_want_frame());
-    /* on at start: written before the load-time rewrites; nothing is live before the start */
-    assert(is(0x203,"0f1f440000") && is(0x103,"7535") && is(0xa00,"c6050000000000"));
-    assert(!runtime_cheat_live("health") && !runtime_cheat_set("health",1));
-    /* the load-time rewrites: a site and a target moved into thunks (jmp + int3) */
-    put(0x800,"e900010000"); put(0x910,"e900010000cccccc");
+    /* the boot site is written at once; the code sites are still the game's */
+    assert(is(0xa00,"c6050000000000") && is(0x100,"b807000000") && image[0x302]==0xe8);
+    assert(run(0x100)==7 && run(0x200)==1 && run(0x300)==5);
+    assert(!runtime_cheat_live("a") && !runtime_cheat_set("a",1));
+    put(0x400,"b806000000");                   /* another load-time patch */
+    runtime_cheats_install();
+    /* installed: a jump (int3 behind it) or the call, to the stubs; on at start is already in effect */
+    assert(image[0x100]==0xe9 && image[0x200]==0xe9 && is(0x205,"cccccccc") && image[0x302]==0xe8 && image[0x307]==0xc3);
+    assert(is(0x400,"b806000000") && run(0x400)==6);
+    assert(run(0x100)==7 && run(0x200)==2 && run(0x300)==5);
+    uint64_t targets[32];
+    const unsigned count=runtime_cheats_targets(targets,32);
+    int back_a=0, back_b=0, two=0, data=0;
+    for (unsigned i=0;i<count;++i) {
+        back_a|=targets[i]==0x105; back_b|=targets[i]==0x209; two|=targets[i]==0x20f; data|=targets[i]==0x2000;
+    }
+    assert(back_a && back_b && two && data);
     runtime_cheats_start(1);
-    assert(runtime_cheat_live("health") && runtime_cheat_live("ammo") && runtime_cheat_live("noreload"));
-    assert(runtime_cheat_live("grenades") && runtime_cheat_live("jump") && runtime_cheat_live("detoured"));
+    assert(runtime_cheat_live("a") && runtime_cheat_live("b") && runtime_cheat_live("c") && runtime_cheat_live("c2"));
     assert(runtime_cheat_live("onehit") && runtime_cheat_live("nodof") && runtime_cheat_live("unlock_rewards"));
-    assert(!runtime_cheat_live("split") && !runtime_cheat_live("moved") && !runtime_cheat_live("target"));
-    assert(!runtime_cheat_live("wrong") && !runtime_cheat_live("devmode") && !runtime_cheat_live("unlock_chapters"));
-    assert(!runtime_cheat_set("moved",1) && is(0x800,"e900010000"));
-    /* asked for, then taken over at the frame start */
-    assert(runtime_cheat_set("health",1)==1 && is(0x103,"7535"));
+    assert(!runtime_cheat_live("d") && !runtime_cheat_live("wrong") && !runtime_cheat_live("far"));
+    assert(!runtime_cheat_live("devmode") && !runtime_cheat_live("unlock_chapters"));
+    assert(!runtime_cheat_set("d",1) && run(0x400)==6);
+    /* asked for, then taken over at the frame start; the game's code is not written */
+    unsigned char before[IMAGE_SIZE];
+    memcpy(before,image,IMAGE_SIZE);
+    assert(runtime_cheat_set("a",1)==1 && run(0x100)==7);
     runtime_cheats_frame();
-    assert(is(0x103,"eb35"));
-    set("health",0); assert(is(0x103,"7535"));
-    /* one site, two cheats: on while either is */
-    set("noreload",1); set("ammo",0); assert(is(0x203,"0f1f440000") && is(0x200,"909090"));
-    set("noreload",0); assert(is(0x203,"e8c8acc2ff") && is(0x200,"909090") && image[0x208]==0x90);
-    set("ammo",1); assert(is(0x203,"0f1f440000"));
-    /* the gate */
-    set("grenades",1); assert(is(0x30d,"0f1f440000"));
-    set("grenades",0); assert(is(0x30d,"e87e8aa6ff"));
-    set("jump",1); assert(is(0x473,"e9cf02000090"));
-    set("jump",0); assert(is(0x473,"0f84bc010000"));
-    /* the detour: jmp thunk; nop nop -- the thunk: its code, then a jump on to the target */
-    set("detoured",1);
-    assert(image[0x601]==0xe9 && is(0x606,"9090"));
-    int32_t rel; memcpy(&rel,image+0x602,4);
-    const unsigned char *thunk=image+0x606+rel;
-    assert(thunk==image+0x3000 && !memcmp(thunk,"\x41\xb4\x01\xe9",4));
-    memcpy(&rel,thunk+4,4);
-    assert(thunk+8+rel==image+0x680);
-    set("detoured",0); assert(is(0x601,"4c8d3dc0660501"));
+    assert(run(0x100)==9);
+    set("a",0); assert(run(0x100)==7);
+    /* the moved instructions: the rip-relative compare and the conditional jump */
+    set("b",0);
+    assert(run(0x200)==1);
+    image[0x2000]=1; assert(run(0x200)==2);
+    image[0x2000]=0; assert(run(0x200)==1);
+    set("b",1); assert(run(0x200)==2);
+    /* one call, two cheats: dropped while either is on */
+    set("c",1); assert(run(0x300)==0);
+    set("c2",1); set("c",0); assert(run(0x300)==0);
+    set("c2",0); assert(run(0x300)==5);
+    image[0x2010]=0; image[0x2000]=0;
+    wait_ms(250);
+    assert(!memcmp(before,image,0x2000));      /* the code as it was after the install */
     /* the hook's flag */
     assert(!runtime_cheat_onehit);
     set("onehit",1); assert(runtime_cheat_onehit==1);
     set("onehit",0); assert(!runtime_cheat_onehit);
     /* kept bytes: held while on (also against the game), the file's value once when off */
-    wait_ms(250);
-    assert(image[0x2001]==0 && image[0x2000]==0 && image[0x2002]==7);
-    image[0x2001]=1; wait_ms(250); assert(image[0x2001]==0);
-    set("nodof",0); wait_ms(250); assert(image[0x2001]==1);
-    image[0x2001]=5; wait_ms(250); assert(image[0x2001]==5);
-    set("unlock_rewards",1); wait_ms(250); assert(image[0x2002]==1);
-    set("unlock_rewards",0); wait_ms(250); assert(image[0x2002]==7);
+    assert(image[0x2011]==0 && image[0x2010]==0 && image[0x2012]==7);
+    image[0x2011]=1; wait_ms(250); assert(image[0x2011]==0);
+    set("nodof",0); wait_ms(250); assert(image[0x2011]==1);
+    image[0x2011]=5; wait_ms(250); assert(image[0x2011]==5);
+    set("unlock_rewards",1); wait_ms(250); assert(image[0x2012]==1);
+    set("unlock_rewards",0); wait_ms(250); assert(image[0x2012]==7);
+    set("c2",1); wait_ms(250); assert(image[0x2010]==1 && run(0x300)==0);
+    set("c2",0); wait_ms(250); assert(image[0x2010]==0 && run(0x300)==5);
     /* developer mode's text: its own switch while developer mode runs */
     assert(runtime_cheat_live("devmode_text"));
     set("devmode_text",0); assert(dev_text==0);

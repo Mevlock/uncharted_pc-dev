@@ -1,26 +1,31 @@
 #!/usr/bin/env python3
-"""Checks every cheat code site of scripts/cheats.py against the game files: that it can be switched while the game's
-threads run (src/runtime_cheats.c).
+"""Checks the stubs of the cheats' code sites (scripts/cheat_stubs.py) against the game files and against the cheats'
+edits (scripts/cheats.py PATCHES, REWARD_PATCHES).
 
     python tools/check_cheat_sites.py <game folder> [<game folder> ...]
 
-A game folder holds eboot.bin, big2-ps4_Shipping.elf and big3-ps4_Shipping.elf (one per game code: the 1.00 and the
-1.02 builds). Needs the capstone disassembler (pip install capstone); a developer's tool, not used when playing.
+A game folder holds eboot.bin, big2-ps4_Shipping.elf and big3-ps4_Shipping.elf (one per game code: a 1.00 and a 1.02
+dump cover all six). Needs capstone (pip install capstone); a developer's tool, not used when playing.
 
-For each `code` and `detour` line of the table the game gets (cheats.table_lines):
-  bytes       the file holds the off form at the address (the table is only written then);
-  decode      both forms decode in a line from the site's first byte to the same instruction boundary past the changed
-              bytes, and are the same from there on (the load-time passes read the code in a line; a site's last bytes
-              may be the start of an instruction, there to tell the place apart);
-  one entry   in the bytes that differ, with the instructions around them (the changed span): the off form has no
-              instruction boundary inside the span, and the on form none that is reached by running into it (only
-              behind a jump). A thread is then at the span's start or past its end in either form, never inside;
-  targets     the addresses the changed instructions jump to (not calls: a function's start always stays in place)
-              are the table's TARGET entries, so the runtime can see whether its rewrites kept them in place;
-  one write   how the runtime will change it: one aligned unit, or the gate (then the site's first two bytes lie in
-              one cache line).
-Exit code 1 when a site fails.
+The runtime replaces each site (whole instructions of the game) by a jump to a stub that goes on to one of two pieces
+of code: off, the original instructions moved into the stub, or on, the cheat's (src/runtime_cheats.c). Checked here,
+apart from tools/make_cheat_stubs.py, which made them:
+  the site    the game file holds its bytes; they are whole instructions, at least the 5 bytes of the jump; none is a
+              call, a return or a trap; none uses the thread's segment (the runtime rewrites such loads in place) or
+              memory below the stack pointer (the red zone pass moves such code itself); no jump from the code around
+              goes into the site's middle (a byte scan for jumps, confirmed by a sweep of the instructions);
+  off         the stub's code, put at an address of its own, is the original instructions one for one: the same
+              bytes, a rip-relative operand at the same address, a jump to the same target (to the moved copy when the
+              target is in the site); nops and a conditional jump to the next instruction left out; then a jump to
+              the first instruction after the site, unless the code left by a jump;
+  on          the same against the site's bytes with the cheat's edit in them;
+  a call      (a cheat that drops a call): a call into the game's code, and the edit is nops;
+  the edits   every edit of cheats.py has its site, and the table the game gets lists it;
+  up to date  scripts/cheat_stubs.py is what tools/make_cheat_stubs.py makes from these game files.
+Exit code 1 when anything fails.
 """
+import importlib.util
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -30,110 +35,236 @@ from capstone import x86_const as x86
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'scripts'))
+import cheat_stubs  # noqa: E402
 import cheats  # noqa: E402
+import prepare  # noqa: E402
 
 EXECUTABLES = ('eboot.bin', 'big2-ps4_Shipping.elf', 'big3-ps4_Shipping.elf')
+STUB_AT = 0x40000000          # where the stub's code is put for the comparison (the image at 0)
+SCAN = 0x10000
 DECODER = Cs(CS_ARCH_X86, CS_MODE_64)
 DECODER.detail = True
+REFUSED = ('call', 'ret', 'int3', 'ud2', 'syscall', 'loop', 'loope', 'loopne', 'jrcxz', 'jecxz', 'iretq', 'hlt')
 
 
-def decode(data, address):
-    """([(offset, length, mnemonic, jump target or None, ends the flow)], the offset the instructions end at)."""
-    out, at = [], 0
-    for ins in DECODER.disasm(data, address):
-        target = None
-        jump = ins.group(x86.X86_GRP_JUMP)
-        if jump and ins.operands and ins.operands[0].type == x86.X86_OP_IMM:
-            target = ins.operands[0].imm
-        ends = ins.id in (x86.X86_INS_JMP, x86.X86_INS_RET, x86.X86_INS_INT3, x86.X86_INS_UD2)
-        out.append((ins.address - address, ins.size, f'{ins.mnemonic} {ins.op_str}'.strip(), target, ends))
-        at = ins.address - address + ins.size
-    return out, at
+def jump_target(ins):
+    if ins.group(x86.X86_GRP_JUMP) and ins.operands and ins.operands[0].type == x86.X86_OP_IMM:
+        return ins.operands[0].imm
+    return None
 
 
-def check_site(kind, name, address, off, on, declared):
-    """Problems of one site ([] none) and a description of it."""
+def rip_address(ins):
+    """The address of the instruction's rip-relative operand, else None."""
+    for op in ins.operands:
+        if op.type == x86.X86_OP_MEM and op.mem.base == x86.X86_REG_RIP:
+            return ins.address + ins.size + op.mem.disp
+    return None
+
+
+def assemble(code, at):
+    """The table's code as bytes at address `at` (the image at 0)."""
+    out = bytearray()
+    for part in re.findall(r'\[[0-9a-f]+(?::\d+)?\]|[0-9a-f]{2}', code):
+        if part[0] != '[':
+            out.append(int(part, 16))
+            continue
+        address, _colon, rest = part[1:-1].partition(':')
+        distance = int(address, 16) - (at + len(out) + 4 + int(rest or 0))
+        out += distance.to_bytes(4, 'little', signed=True)
+    if ''.join(re.findall(r'\[[0-9a-f]+(?::\d+)?\]|[0-9a-f]{2}', code)) != code:
+        raise ValueError('not the table\'s code syntax')
+    return bytes(out)
+
+
+def same_code(form, address, end, code):
+    """Problems ([] none) of `code` (a stub's off or on) as a copy of the instructions `form` at `address` (the site
+    ends at `end`)."""
+    stub = list(DECODER.disasm(assemble(code, STUB_AT), STUB_AT))
+    if sum(i.size for i in stub) != len(assemble(code, STUB_AT)):
+        return ['the stub\'s code does not decode to its end']
+    moved, jumps, problems, at, left = {}, [], [], 0, False
+    for ins in DECODER.disasm(form, address):
+        if left:
+            break
+        moved[ins.address] = stub[at].address if at < len(stub) else None
+        target = jump_target(ins)
+        if ins.id == x86.X86_INS_NOP or (target == ins.address + ins.size and ins.id != x86.X86_INS_JMP):
+            continue
+        if at == len(stub):
+            return [f'the stub ends before {ins.mnemonic} {ins.op_str}']
+        copy = stub[at]
+        at += 1
+        what = f'{ins.mnemonic} {ins.op_str} at {ins.address:#x}'
+        if target is not None:
+            if copy.mnemonic != ins.mnemonic or jump_target(copy) is None:
+                problems.append(f'{what}: the stub has {copy.mnemonic} {copy.op_str}')
+            jumps.append((what, target, jump_target(copy)))
+            left = ins.id == x86.X86_INS_JMP
+        elif rip_address(ins) is not None:
+            a, b = bytes(ins.bytes), bytes(copy.bytes)
+            d = ins.disp_offset
+            if rip_address(copy) != rip_address(ins) or copy.disp_offset != d or a[:d] != b[:d] or a[d + 4:] != b[d + 4:]:
+                problems.append(f'{what}: the stub has {copy.mnemonic} {copy.op_str}')
+        elif bytes(ins.bytes) != bytes(copy.bytes):
+            problems.append(f'{what}: the stub has {copy.mnemonic} {copy.op_str}')
+    for what, target, copied in jumps:
+        expected = moved.get(target) if address <= target < end else target
+        if expected is None or copied != expected:
+            problems.append(f'{what}: the stub jumps to {copied:#x}, not {expected if expected is None else hex(expected)}')
+    if not left:
+        if at == len(stub) or stub[at].id != x86.X86_INS_JMP or jump_target(stub[at]) != end:
+            problems.append(f'the stub does not come back to {end:#x}')
+        at += 1
+    if at != len(stub):
+        problems.append('the stub has code the site does not')
+    return problems
+
+
+def jumps_into(image, address, end):
+    """Sources of jumps from outside [address, end) to an instruction inside it other than its first: a scan of
+    every byte for a jump's encoding, kept when a sweep of the instructions has an instruction there."""
+    start = max(0, address - SCAN)
+    data = image.at(start, end - start + SCAN) or b''
+    candidates = set()
+    for i in range(len(data) - 6):
+        op, here = data[i], start + i
+        if op == 0xe9:
+            target = here + 5 + int.from_bytes(data[i + 1:i + 5], 'little', signed=True)
+        elif op == 0xeb or 0x70 <= op <= 0x7f or op == 0xe3:
+            target = here + 2 + int.from_bytes(data[i + 1:i + 2], 'little', signed=True)
+        elif op == 0x0f and 0x80 <= data[i + 1] <= 0x8f:
+            target = here + 6 + int.from_bytes(data[i + 2:i + 6], 'little', signed=True)
+        else:
+            continue
+        if address < target < end and not address <= here < end:
+            candidates.add(here)
+    if not candidates:
+        return []
+    boundaries, at = set(), 0
+    while at < len(data):
+        ins = next(DECODER.disasm(data[at:at + 16], start + at, 1), None)
+        if ins is None:
+            at += 1
+            continue
+        boundaries.add(ins.address)
+        at += ins.size
+    if address not in boundaries:
+        return sorted(candidates)     # the sweep is out of step here: every candidate counts
+    return sorted(candidates & boundaries)
+
+
+class Image:
+    def __init__(self, path):
+        self.data = Path(path).read_bytes()
+        self.code = cheats.code_hash(self.data)
+        self.elf, _header, self.headers, _segments, _missing = prepare.parse_self(self.data)
+
+    def at(self, address, size):
+        return cheats.image_bytes(self.elf, self.headers, address, size)
+
+
+def edits(code):
+    """[(name, address, original, replacement)] of cheats.py for one game code."""
+    out = [(name, address, bytes.fromhex(a), bytes.fromhex(b)) for name, (address, a, b) in cheats.PATCHES[code].items()]
+    out += [('unlock_rewards', address, bytes.fromhex(a), bytes.fromhex(b))
+            for _label, address, a, b in cheats.REWARD_PATCHES.get(code, [])]
+    return out
+
+
+def check_site(image, name, kind, address, original, off, on, edit):
     problems = []
-    (a, a_end), (b, b_end) = decode(off, address), decode(on, address)
-    changed = [i for i in range(len(off)) if off[i] != on[i]]
-    if a_end != b_end or a_end <= changed[-1] or off[a_end:] != on[a_end:]:
-        return [f'the forms do not decode to one boundary past the changed bytes (off +{a_end}, on +{b_end})'], ''
-    low, high = changed[0], changed[-1] + 1
-    # The changed span: the instructions of either form that hold a changed byte.
-    for form in (a, b):
-        for start, size, *_rest in form:
-            if start < high and start + size > low:
-                low, high = min(low, start), max(high, start + size)
-    for label, form in (('off', a), ('on', b)):
-        starts = {start for start, *_rest in form} | {a_end}
-        if low not in starts or high not in starts:
-            problems.append(f'the changed bytes {low}..{high} do not start and end at an instruction of the {label} form')
-    inside_off = [start for start, *_rest in a if low < start < high]
-    if inside_off:
-        problems.append(f'the original code has an instruction boundary inside the changed bytes (+{inside_off[0]}): a '
-                        'thread can stand there')
-    reached = True
-    for start, size, text, _target, ends in b:
-        if low < start < high and reached:
-            problems.append(f'the on form runs into +{start} ({text}): a thread can stand there when it goes off')
-        if start >= low:
-            reached = reached and not ends
-    jumps = set()
-    for form in (a, b):
-        for start, size, text, target, _ends in form:
-            if target is not None and not text.startswith('call') and start < high and start + size > low \
-                    and not address + low <= target <= address + high:
-                jumps.add(target)
-    if jumps != set(declared):
-        problems.append('jump targets ' + ', '.join(f'{t:#x}' for t in sorted(jumps)) + ' but the table has ' +
-                        (', '.join(f'{t:#x}' for t in sorted(declared)) or 'none'))
-    first, last = address + changed[0], address + changed[-1]
-    unit = next((size for size in (1, 2, 4, 8) if first // size == last // size), 0)
-    if not unit and (len(off) < 2 or address % 64 == 63):
-        problems.append('neither one aligned unit nor a gate in one cache line')
-    how = f'one {unit}-byte write' if unit else 'gate'
-    text = (f'{kind} {name} {address:#x}: ' + '; '.join(t for _s, _z, t, _t, _e in a if True)[:60] + '  ->  ' +
-            '; '.join(t for _s, _z, t, _t, _e in b)[:60] + f'  [{how}]')
-    return problems, text
+    end = address + len(original)
+    if image.at(address, len(original)) != original:
+        return [f'the game file does not hold the site\'s bytes at {address:#x}']
+    instructions = list(DECODER.disasm(original, address))
+    if sum(i.size for i in instructions) != len(original):
+        return ['the site is not whole instructions']
+    _name, edit_at, edit_off, edit_on = edit
+    changed = [edit_at + i for i in range(len(edit_off)) if edit_off[i] != edit_on[i]]
+    if kind == 'call':
+        target = instructions[0].operands[0].imm if instructions[0].id == x86.X86_INS_CALL else None
+        if len(instructions) != 1 or len(original) != 5 or target is None or not image.at(target, 1):
+            problems.append('not one call into the game\'s code')
+        if (edit_at, edit_off) != (address, original) or any(i.id != x86.X86_INS_NOP for i in DECODER.disasm(edit_on, address)):
+            problems.append('the cheat\'s edit is not this call turned into nops')
+        return problems
+    if len(original) < 5:
+        problems.append('shorter than a jump')
+    if not all(address <= c < end for c in changed):
+        problems.append('a changed byte of the edit lies outside the site')
+    for ins in instructions:
+        text = f'{ins.mnemonic} {ins.op_str}'
+        if ins.mnemonic in REFUSED:
+            problems.append(f'{text}: cannot be moved')
+        for op in ins.operands:
+            if op.type != x86.X86_OP_MEM:
+                continue
+            if op.mem.segment in (x86.X86_REG_FS, x86.X86_REG_GS):
+                problems.append(f'{text}: uses the thread\'s segment')
+            if op.mem.base == x86.X86_REG_RSP and op.mem.disp < 0:
+                problems.append(f'{text}: memory below the stack pointer')
+    into = jumps_into(image, address, end)
+    if into:
+        problems.append('jumped into from ' + ', '.join(f'{source:#x}' for source in into))
+    edited = bytearray(original)
+    for i, value in enumerate(edit_on):
+        if address <= edit_at + i < end:
+            edited[edit_at + i - address] = value
+    try:
+        problems += [f'off: {p}' for p in same_code(original, address, end, off)]
+        problems += [f'on: {p}' for p in same_code(bytes(edited), address, end, on)]
+    except (ValueError, IndexError) as error:
+        problems.append(f'the stub\'s code: {error}')
+    return problems
 
 
-def check(folder):
+def listing(code, at):
+    return '; '.join(f'{i.mnemonic} {i.op_str}'.strip() for i in DECODER.disasm(code, at))
+
+
+def check(folder, seen):
     failed = 0
     for exe in EXECUTABLES:
         path = Path(folder) / exe
         if not path.is_file():
             print(f'{path}: not there, skipped')
             continue
-        data = path.read_bytes()
-        with tempfile.TemporaryDirectory() as out:
-            lines = cheats.table_lines(data, [], out)
-        if lines is None:
+        image = Image(path)
+        if image.code not in cheats.PATCHES:
             print(f'{path}: not a supported version')
             failed += 1
             continue
-        print(f'{path} ({cheats.code_hash(data)[:8]}):')
-        for line in lines:
-            kind, name, *rest = line.split()
-            if kind not in ('code', 'detour'):
-                continue
-            address, off, on = int(rest[0], 16), bytes.fromhex(rest[1]), bytes.fromhex(rest[2])
-            declared = [int(item.split(':')[0], 16) for item in rest[4 if kind == 'detour' else 3:]]
-            if kind == 'detour':
-                # on: jmp to the thunk (outside the image: no target of the site's own); the thunk's code jumps on to
-                # the declared target
-                code = bytes.fromhex(rest[3])
-                problems, text = check_site(kind, name, address, off, on, [])
-                if decode(code, 0)[1] != len(code):
-                    problems.append('the thunk\'s code does not decode')
-                if len(declared) != 1:
-                    problems.append('a detour has one target')
-                # (the jump's distance is the runtime's: e9 00000000 here decodes as a jump to the next instruction)
-            else:
-                problems, text = check_site(kind, name, address, off, on, declared)
-            print(f'  {"ok  " if not problems else "FAIL"} {text}')
-            for problem in problems:
-                print(f'       {problem}')
-            failed += bool(problems)
+        seen.add(image.code)
+        print(f'{path} ({image.code[:8]}):')
+        with tempfile.TemporaryDirectory() as out:
+            table = cheats.table_lines(image.data, [], out)
+        todo = edits(image.code)
+        for name, sites in cheat_stubs.STUBS.get(image.code, {}).items():
+            for kind, address, original, off, on in sites:
+                original = bytes.fromhex(original)
+                edit = next((e for e in todo if e[0] == name and address <= e[1] + next(
+                    i for i in range(len(e[2])) if e[2][i] != e[3][i]) < address + len(original)), None)
+                if edit is None:
+                    problems = ['no edit of cheats.py belongs to this site']
+                else:
+                    todo.remove(edit)
+                    problems = check_site(image, name, kind, address, original, off, on, edit)
+                line = (f'call {name} {address:x} {original.hex()}' if kind == 'call' else
+                        f'stub {name} {address:x} {original.hex()} {off} {on}')
+                if line not in table:
+                    problems.append('the game\'s table does not list it')
+                if kind == 'call':
+                    text = f'{listing(original, address)}  ->  aimed at a stub: the function, or a ret'
+                else:
+                    text = (f'{listing(original, address)}  ->  off: {listing(assemble(off, STUB_AT), STUB_AT)}'
+                            f'  |  on: {listing(assemble(on, STUB_AT), STUB_AT)}')
+                print(f'  {"ok  " if not problems else "FAIL"} {kind} {name} {address:#x}: {text}')
+                for problem in problems:
+                    print(f'       {problem}')
+                failed += bool(problems)
+        for name, address, _a, _b in todo:
+            print(f'  FAIL {name}: the edit at {address:#x} has no site in cheat_stubs.py')
+            failed += 1
     return failed
 
 
@@ -142,8 +273,18 @@ def main():
     if not folders:
         print(__doc__)
         return 2
-    failed = sum(check(folder) for folder in folders)
-    print('all sites can be switched while the game runs' if not failed else f'{failed} failed')
+    seen = set()
+    failed = sum(check(folder, seen) for folder in folders)
+    if seen == set(cheats.PATCHES):
+        spec = importlib.util.spec_from_file_location('make_cheat_stubs', ROOT / 'tools' / 'make_cheat_stubs.py')
+        maker = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(maker)
+        if maker.generate(folders) != maker.OUTPUT.read_text(encoding='utf-8'):
+            print('FAIL scripts/cheat_stubs.py is not what tools/make_cheat_stubs.py makes from these game files')
+            failed += 1
+    else:
+        print('(not all six game codes here: whether scripts/cheat_stubs.py is up to date is not checked)')
+    print('all sites are as they should be' if not failed else f'{failed} failed')
     return 1 if failed else 0
 
 

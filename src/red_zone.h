@@ -11,6 +11,9 @@ typedef struct { uint64_t address, size, flags; } RedZoneSegment;
  * accesses of functions that keep data below rsp run from thunks with rsp 128 bytes lower.
  * BB_RED_ZONE=0 turns it off, BB_RED_ZONE=list prints each function and access. */
 void red_zone_patch(unsigned char *image, uint64_t image_size, const RedZoneSegment *segments, size_t count);
+/* Before red_zone_patch: the instruction at this image offset stays where it is, as the target of a branch does
+ * (code outside the image jumps there: the cheats' stubs, runtime_cheats.c). */
+void red_zone_keep_target(uint64_t offset);
 /* Right after the image is mapped, before the GPU driver starts: address space for the thunks
  * as near the image as possible (the driver can take what is free near it). */
 void red_zone_reserve(unsigned char *image, uint64_t image_size);

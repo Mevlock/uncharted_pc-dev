@@ -445,6 +445,13 @@ static int by_thunk(const void *a, const void *b) {
     const uint64_t x=((const Region *)a)->thunk, y=((const Region *)b)->thunk;
     return x<y ? -1 : x>y;
 }
+/* Branch targets the code itself does not show (red_zone_keep_target). */
+static uint64_t kept_targets[256];
+static size_t kept_target_count;
+void red_zone_keep_target(uint64_t offset) {
+    if (kept_target_count<sizeof(kept_targets)/sizeof(kept_targets[0])) kept_targets[kept_target_count++]=offset;
+}
+
 void red_zone_patch(unsigned char *base, uint64_t size, const RedZoneSegment *segs, size_t count) {
     const char *mode=getenv("BB_RED_ZONE");
     if (mode && !strcmp(mode,"0")) { printf("Red zone: BB_RED_ZONE=0, guest functions left as they are\n"); return; }
@@ -460,6 +467,7 @@ void red_zone_patch(unsigned char *base, uint64_t size, const RedZoneSegment *se
     for (size_t s=0;s<count;++s)
         if (segs[s].flags&1) branch_targets(segs[s].address,segs[s].address+segs[s].size,0,targets);
     for (size_t i=0;i<function_count;++i) branch_targets(functions[i].start,functions[i].end,1,targets);
+    for (size_t i=0;i<kept_target_count;++i) mark(targets,kept_targets[i]);
     Stats st={0};
     st.functions=(unsigned)function_count;
     Item *items=NULL;

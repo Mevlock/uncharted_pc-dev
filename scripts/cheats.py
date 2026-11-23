@@ -1,39 +1,38 @@
 """The cheats of one executable as a table for bb-probe --cheats (src/runtime_cheats.c).
 
 The table (out/<game>/cheats.txt) lists every cheat this build of the game has, on or off, so the running game can
-switch each one (the in-game menu): the code sites with their bytes off and on, the debug switches the runtime keeps
-set, the cheats that are a flag of one of the runtime's own hooks, and which ones are on at start. An entry is
-written only when the executable's game code is listed and the bytes at its address are the expected ones; anything
-else is reported and left out, never an error.
+switch each one (the in-game menu). An entry is written only when the executable's game code is listed and the bytes
+at its address are the expected ones; anything else is reported and left out, never an error.
 Addresses are image offsets (virtual addresses of the SELF's load segments).
 
-    code NAME ADDRESS OFF ON [TARGET:BYTES ...]    a code site: its bytes with the cheat off and on (hex, same length)
-    detour NAME ADDRESS OFF ON CODE TARGET:BYTES   on: a jump (ON, its distance left open) to CODE in a thunk the
-                                                   runtime makes, which jumps on to TARGET
-    boot NAME ADDRESS OFF ON                       a code site that is only set at start
-    keep NAME ADDRESS VALUE                        a byte the runtime keeps at VALUE while the cheat is on
-    flag NAME                                      a switch of one of the runtime's hooks
-    on NAME                                        on at start
-TARGET:BYTES: an address the site's code jumps to in either form and the 8 bytes there. The runtime switches a site in
-the running game only while the site and its targets are as this table has them (its own load-time rewrites move
-code, and they know a jump's target only from the form the site had at start).
+    stub NAME ADDRESS ORIGINAL OFF ON    a code site: whole instructions (ORIGINAL, at least 5 bytes) that the runtime
+                                         replaces at load by a jump to a stub. The stub goes on through a pointer to
+                                         one of two pieces of code: OFF, the original instructions moved there, or ON,
+                                         the cheat's. Switching the cheat writes the pointer; the game's code is never
+                                         written while it runs.
+    call NAME ADDRESS ORIGINAL           a call the cheat drops: the call stays, aimed at a stub that goes on through
+                                         a pointer to the function (off) or to a ret (on)
+    boot NAME ADDRESS OFF ON             a code site that is only set at start
+    keep NAME ADDRESS VALUE              a byte the runtime keeps at VALUE while the cheat is on
+    flag NAME                            a switch of one of the runtime's hooks
+    on NAME                              on at start
+OFF and ON are code as hex, with [ADDRESS] for a 4-byte distance to an image address (a jump's or call's target, a
+rip-relative operand; [ADDRESS:N] when N more bytes of the instruction follow it): the runtime fills them in where it
+puts the stub.
 
-What a site must be like to be switched while the game's threads run (tools/check_cheat_sites.py checks every site
-against the game files): a thread stands at the site's first byte or past its end, never at an instruction boundary
-inside it unless both forms have the same instruction there. So a call becomes ONE 5-byte nop, a jump leaves the
-instruction after it in place (or nops, for the load-time passes that read the code in a line), and an edit of
-one instruction into two goes through a thunk (detour): the site itself is one jump.
+The cheats' edits are the tables below, as bytes off and on (PATCHES, REWARD_PATCHES). What the stubs hold is made from
+them and the game files by tools/make_cheat_stubs.py (it needs a disassembler) and kept in scripts/cheat_stubs.py;
+tools/check_cheat_sites.py checks every stub against the game files.
 """
 import hashlib
 import re
 from pathlib import Path
 import struct
 
+import cheat_stubs
 import prepare
 
-# A call's replacement: one instruction, not five (a thread is before or after it, never between two of them, so the
-# site can go back to the call while the game runs).
-NOP5 = '0f1f440000'
+NOP = '90'
 # SHA-1 of the game code: the segments a SELF loads, not its signature header or the metadata a dumper adds at the
 # end (launcher GAME_CODE). EU: the original 1.00 build (EU CUSA02343 dumps, US 1.00); US: the 1.02 build (US 1.02
 # CUSA02320, EU/Russian CUSA02344).
@@ -44,40 +43,30 @@ US = {'eboot.bin': 'fd024eaeb58c4b778613b54a9e69f6fbc8615a68',
       'big2-ps4_Shipping.elf': 'de8ce6e778f39b3c2914fd71f1df7117282f62e2',
       'big3-ps4_Shipping.elf': 'fed1f511d51613df108101b8a09397beebc70f0c'}
 
-# game code -> cheat -> (address, original bytes, replacement, the addresses either form jumps to...)
+# game code -> cheat -> (address, original bytes, replacement)
 PATCHES = {
     # health: jump to the engine's own no-damage path. ammo: the clip decrement is shared with NPC weapons, so U1/U2
-    # drop the player Fire's call to it and U3 forces its player-held branch (DETOURS; in U1 the clip then never goes down: no
+    # drop the player Fire's call to it and U3 forces its player-held branch (in U1 the clip then never goes down: no
     # reload either). grenades (U1/U2; U3 keeps its debug switch): the same call where the player's throw takes its
     # grenade, U1 WeaponController::PostJointUpdate (after the kGrenade handle), U2 player-fast-grenade.cpp.
-    EU['eboot.bin']: {'health': (0x261edb, '7535', 'eb35', 0x261f12),
-                      'ammo': (0x71b003, 'e8c8acc2ff', NOP5),
-                      'noreload': (0x71b003, 'e8c8acc2ff', NOP5),  # U1: the clip is the ammo (as 'ammo')
-                      'grenades': (0x71eb08, 'e8c371c2ff', NOP5)},
-    US['eboot.bin']: {'health': (0x26244b, '7535', 'eb35', 0x262482),
-                      'ammo': (0x730f73, 'e8c854c1ff', NOP5),
-                      'noreload': (0x730f73, 'e8c854c1ff', NOP5),  # U1: the clip is the ammo (as 'ammo')
-                      'grenades': (0x734a78, 'e8c319c1ff', NOP5)},
-    EU['big2-ps4_Shipping.elf']: {'health': (0x35de73, '0f84bc010000', 'e9cf02000090', 0x35e035, 0x35e147),
-                                  'ammo': (0xa4fd8d, 'e87e8aa6ff', NOP5),
-                                  'grenades': (0x9bc28c, 'e87fc5afff', NOP5)},
-    EU['big3-ps4_Shipping.elf']: {'health': (0x33f87b, '0f84ca020000', 'e96a0b000090', 0x33fb4b, 0x3403ea)},
-    US['big2-ps4_Shipping.elf']: {'health': (0x7f0143, '0f843c050000', 'e95f06000090', 0x7f0685, 0x7f07a7),
-                                  'ammo': (0x961ac8, 'e853851800', NOP5),
-                                  'grenades': (0x802273, 'e8a87d2e00', NOP5)},
-    # cmp byte [r15+0xa7], 0; je: the je stays where it is, behind the jump and a 3-byte nop, for a thread that stood
-    # between the two when the site changed
-    US['big3-ps4_Shipping.elf']: {'health': (0x9f9295, '4180bfa7000000007436', 'e9320300000f1f007436', 0x9f95cc)},
-}
-# Uncharted 3's Infinite Ammo: the clip decrement's "is this weapon held by the player" is forced (the flag register
-# set to 1, then on to the branch's player side). Two instructions for the one at the site, so they sit in a thunk and
-# the site is one jump: game code -> cheat -> (address, original bytes, the length of the instruction the jump
-# takes the place of, the thunk's code, where it goes on).
-# EU: lea r15, [rip+..] -> mov r12b, 1; jmp 0x46a270. US: lea r12, [rip+..]; mov ax, [r12+0x62] -> mov dil, 1;
-# jmp 0xd518c5 (the mov ax stays in place behind the jump).
-DETOURS = {
-    EU['big3-ps4_Shipping.elf']: {'ammo': (0x46a1f9, '4c8d3dc0660501', 7, '41b401', 0x46a270)},
-    US['big3-ps4_Shipping.elf']: {'ammo': (0xd517ac, '4c8d257d92aa0066418b442462', 7, '40b701', 0xd518c5)},
+    EU['eboot.bin']: {'health': (0x261edb, '7535', 'eb35'),
+                      'ammo': (0x71b003, 'e8c8acc2ff', NOP * 5),
+                      'noreload': (0x71b003, 'e8c8acc2ff', NOP * 5),  # U1: the clip is the ammo (as 'ammo')
+                      'grenades': (0x71eb08, 'e8c371c2ff', NOP * 5)},
+    US['eboot.bin']: {'health': (0x26244b, '7535', 'eb35'),
+                      'ammo': (0x730f73, 'e8c854c1ff', NOP * 5),
+                      'noreload': (0x730f73, 'e8c854c1ff', NOP * 5),  # U1: the clip is the ammo (as 'ammo')
+                      'grenades': (0x734a78, 'e8c319c1ff', NOP * 5)},
+    EU['big2-ps4_Shipping.elf']: {'health': (0x35de73, '0f84bc010000', 'e9cf02000090'),
+                                  'ammo': (0xa4fd8d, 'e87e8aa6ff', NOP * 5),
+                                  'grenades': (0x9bc28c, 'e87fc5afff', NOP * 5)},
+    EU['big3-ps4_Shipping.elf']: {'health': (0x33f87b, '0f84ca020000', 'e96a0b000090'),
+                                  'ammo': (0x46a1f9, '4c8d3dc0660501', '41b401eb729090')},
+    US['big2-ps4_Shipping.elf']: {'health': (0x7f0143, '0f843c050000', 'e95f06000090'),
+                                  'ammo': (0x961ac8, 'e853851800', NOP * 5),
+                                  'grenades': (0x802273, 'e8a87d2e00', NOP * 5)},
+    US['big3-ps4_Shipping.elf']: {'health': (0x9f9295, '4180bfa7000000007436', 'e9320300009090909090'),
+                                  'ammo': (0xd517ac, '4c8d257d92aa0066418b442462', '40b701e9110100009090909090')},
 }
 # One Hit Kills in Uncharted 1 and 2 is a switch of the runtime's own hooks on the NPCs' damage code
 # (src/runtime_onehit.c; Uncharted 3 has a debug switch, KEEP).
@@ -160,10 +149,7 @@ REWARD_SWITCHES = {
     US['big3-ps4_Shipping.elf']: [(0x17b2a94, 0x4bae0b, '488d05827c2f01'), (0x17b2a95, 0x4bb57b, '488d0513752f01')],
     EU['big3-ps4_Shipping.elf']: [(0x1429524, 0x100763, '488d15ba8d3201'), (0x1429525, 0x1008b1, '488d156d8c3201')],
 }
-# Code patches (address, original, replacement; one byte changes in each; for Drake's Fortune then where the changed
-# instruction jumps to when off, as an offset from the address: the runtime checks that code is still in place before
-# it switches the site in the running game).
-# Code patches: Uncharted 2 and 3 let some rewards
+# Code patches (address, original, replacement; one byte changes in each). Uncharted 2 and 3 let some rewards
 # (tweaks, render modes) be enabled only once the game was finished on that difficulty: the reward screen's item
 # info sets "needs the game finished" (+0xe) to 1 before clearing it from the save's finished-difficulty bits; it is
 # set to 0. Drake's Fortune keeps each reward's status in its own record (bit 0 unlocked) and its debug switch writes
@@ -175,22 +161,20 @@ _U1_REWARDS = (
     # IsUnlocked(category, id): the same
     ('id check', '75134d85e4740c418a8424880000002401eb02', '75134d85e4740c418a842488000000b001eb02'),
     # the "Unlocked N of 47" counter: je skip -> je +0
-    ('counter', '4c89f275154885c07422f68088000000017419', '4c89f275154885c07422f68088000000017400', 0x2c),
+    ('counter', '4c89f275154885c07422f68088000000017419', '4c89f275154885c07422f68088000000017400'),
     # usable-by-id check: je not -> je +0
-    ('usable by id', '41803e00750af684088800000001741e488d55d4', '41803e00750af6840888000000017400488d55d4', 0x2e),
+    ('usable by id', '41803e00750af684088800000001741e488d55d4', '41803e00750af6840888000000017400488d55d4'),
     # CanEnable: test [item+0x88], 1; sete dl (dl = locked) -> setb dl (test clears CF)
     ('enable check', '41f68688000000010f94c24584ff0f95c184c0', '41f68688000000010f92c24584ff0f95c184c0'),
     # CanEnable's "finish the game on this difficulty first": mov r13b, 1 -> mov r13b, 0
     ('finished first', '448bb87848000041b5014183ff067338', '448bb87848000041b5004183ff067338'),
     # Story Cutscenes list: cmp [node+0x50], 0; js skip (chapter not reached) -> js +0
-    ('story cutscenes', '488b7840837f50000f88880000004c8b4210', '488b7840837f50000f88000000004c8b4210', 0x96),
+    ('story cutscenes', '488b7840837f50000f88880000004c8b4210', '488b7840837f50000f88000000004c8b4210'),
 )
 REWARD_PATCHES = {
-    US['eboot.bin']: [(label, address, original, replacement, *(address + jump for jump in jumps))
-                      for address, (label, original, replacement, *jumps) in
+    US['eboot.bin']: [(label, address, original, replacement) for address, (label, original, replacement) in
                       zip((0x32c330, 0x32c3c8, 0x32c506, 0x32cd44, 0x32c8a8, 0x32c80f, 0x138aad), _U1_REWARDS)],
-    EU['eboot.bin']: [(label, address, original, replacement, *(address + jump for jump in jumps))
-                      for address, (label, original, replacement, *jumps) in
+    EU['eboot.bin']: [(label, address, original, replacement) for address, (label, original, replacement) in
                       zip((0x32bbb0, 0x32bc48, 0x32bd86, 0x32c5c4, 0x32c128, 0x32c08f, 0x13882d), _U1_REWARDS)],
     US['big2-ps4_Shipping.elf']: [('finished first', 0xa4ca2f, '7441c6430e01833d401fa800', '7441c6430e00833d401fa800')],
     EU['big2-ps4_Shipping.elf']: [('finished first', 0x430484, '753641c6450e01e8304bd9ff', '753641c6450e00e8304bd9ff')],
@@ -370,12 +354,6 @@ def quality_offsets(data, code, out_dir):
     return found
 
 
-def detour_form(original, first):
-    """A detour site's bytes while on: jmp rel32 (the distance is the runtime's: zeros here), nops to the end of the
-    instruction it replaces, the instructions after it as they are."""
-    return 'e900000000' + '90' * (first - 5) + original[2 * first:]
-
-
 def table_lines(data, cheats, out_dir):
     """The table's lines for one executable and the cheats that are on (run.py's names), or None when the executable
     is not a supported version. Reasons go to stdout."""
@@ -384,28 +362,21 @@ def table_lines(data, cheats, out_dir):
         return None
     elf, _header, program_headers, _segments, _missing = prepare.parse_self(data)
 
-    def at(address, size):
-        return image_bytes(elf, program_headers, address, size)
-
     def expected(address, original):
-        return at(address, len(bytes.fromhex(original))) == bytes.fromhex(original)
+        return image_bytes(elf, program_headers, address, len(bytes.fromhex(original))) == bytes.fromhex(original)
 
-    def targets(addresses):
-        return ''.join(f' {address:x}:{at(address, 8).hex()}' for address in addresses)
-
-    lines, known = [], set()
-    for name, (address, original, replacement, *jumps) in PATCHES[code].items():
-        if not expected(address, original) or not all(at(jump, 8) for jump in jumps):
-            print(f'Cheats: {name} left out, unexpected code at {address:#x}')
-            continue
-        lines.append(f'code {name} {address:x} {original} {replacement}{targets(jumps)}')
-        known.add(name)
-    for name, (address, original, first, thunk, target) in DETOURS.get(code, {}).items():
-        if not expected(address, original) or not at(target, 8):
-            print(f'Cheats: {name} left out, unexpected code at {address:#x}')
-            continue
-        lines.append(f'detour {name} {address:x} {original} {detour_form(original, first)} {thunk}{targets([target])}')
-        known.add(name)
+    lines, known, rewards = [], set(), 0
+    # The code sites (scripts/cheat_stubs.py: made from PATCHES and REWARD_PATCHES).
+    for name, sites in cheat_stubs.STUBS.get(code, {}).items():
+        for kind, address, original, off, on in sites:
+            if not expected(address, original):
+                print(f'{"Unlock all rewards" if name == "unlock_rewards" else "Cheats"}: a part of {name} left out, '
+                      f'unexpected code at {address:#x}')
+                continue
+            lines.append(f'call {name} {address:x} {original}' if kind == 'call' else
+                         f'stub {name} {address:x} {original} {off} {on}')
+            known.add(name)
+            rewards += name == 'unlock_rewards'
     if code in BOOT:
         address, original, replacement = BOOT[code]['devmode_quiet' if 'devmode_quiet' in cheats else 'devmode']
         if expected(address, original):
@@ -419,17 +390,10 @@ def table_lines(data, cheats, out_dir):
     for name in HOOK_FLAGS.get(code, ()):
         lines.append(f'flag {name}')
         known.add(name)
-    # Unlock all rewards: its code sites and (Uncharted 2 and 3) the two give-all switches.
-    rewards = []
-    for label, address, original, replacement, *jumps in REWARD_PATCHES.get(code, []):
-        if not expected(address, original) or not all(at(jump, 8) for jump in jumps):
-            print(f'Unlock all rewards: {label} left out, unexpected code at {address:#x}')
-            continue
-        lines.append(f'code unlock_rewards {address:x} {original} {replacement}{targets(jumps)}')
-        rewards.append(label)
+    # Unlock all rewards: besides its code sites, Uncharted 2 and 3's two give-all switches.
     switches = reward_switches(data, code)
     lines += [f'keep unlock_rewards {offset:x} 1' for offset in switches]
-    if rewards or switches:
+    if switches:
         known.add('unlock_rewards')
     quality = quality_offsets(data, code, out_dir)
     for name, offset in quality.items():
@@ -450,7 +414,7 @@ def table_lines(data, cheats, out_dir):
             continue
         on.append(name)
         if cheat == 'rewards':
-            parts = rewards + ([f'{len(switches)} give-all switches'] if switches else [])
+            parts = ([f'{rewards} code sites'] if rewards else []) + ([f'{len(switches)} give-all switches'] if switches else [])
             print(f'Unlock all rewards: {", ".join(parts)} on')
         elif cheat in QUALITY_NAMES:
             print(f'Extra quality: {what[cheat]} ({quality[cheat]:#x})')

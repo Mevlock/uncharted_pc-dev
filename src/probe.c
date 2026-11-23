@@ -3447,8 +3447,8 @@ int main(int argc, char **argv) {
         memcpy(image + relocs[i].target, &value, 8);
     }
     if (patch_file) apply_patches(patch_file, segments, ns, relocs, nr);
-    /* The game's cheats (run.py: scripts/cheats.py's table): the ones on at start are set here, before the code is
-     * read by the passes below; every one of them can be asked for later (runtime_cheats.c). */
+    /* The game's cheats (run.py: scripts/cheats.py's table): read here, with the code as the game's file has it;
+     * their stubs go in after the passes below (runtime_cheats_install). */
     runtime_cheats_load(cheats_file, image, size);
     install_guest_hooks(segments, ns);
     {
@@ -3501,8 +3501,17 @@ int main(int argc, char **argv) {
     }
 #ifdef _WIN32
     printf("Guest TCB loads redirected to the TEB TLS slot: %" PRIu64 "\n", patch_tcb_loads(segments, ns));
-    /* Last code patch: Windows exception frames and the red zone of leaf functions (red_zone.c). */
+#endif
+    /* The cheats' code sites get their stubs (runtime_cheats.c): after every pass above, which read the game's code
+     * by its bytes, and only where a site still holds the instructions the table has. */
+    runtime_cheats_install();
+#ifdef _WIN32
+    /* Last code patch: Windows exception frames and the red zone of leaf functions (red_zone.c). It keeps an
+     * instruction boundary where the cheats' stubs jump back into the code. */
     {
+        uint64_t stub_targets[128];
+        const unsigned stub_target_count=runtime_cheats_targets(stub_targets,128);
+        for (unsigned t=0;t<stub_target_count;++t) red_zone_keep_target(stub_targets[t]);
         RedZoneSegment *loaded=calloc(ns ? ns : 1,sizeof(*loaded));
         if (!loaded) fail("allocation failed");
         for (uint64_t s=0;s<ns;++s) loaded[s]=(RedZoneSegment){segments[s].address,segments[s].size,segments[s].flags};
