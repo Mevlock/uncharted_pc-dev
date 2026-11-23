@@ -26,10 +26,11 @@ PUNCTUATION = '、。「」『』・ー～？！：（）［］【】〜…％�
 
 
 def characters():
-    spec = importlib.util.spec_from_file_location('overlay_i18n', DATA)
+    # the overlay's table plus the launcher's translations used as the fallback (tools/make_overlay_i18n.py)
+    spec = importlib.util.spec_from_file_location('make_overlay_i18n', ROOT / 'tools' / 'make_overlay_i18n.py')
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    used = {ch for row in module.TRANSLATIONS.values() for ch in row.get('ja', '')}
+    used = {ch for row in module.load_data().values() for ch in row.get('ja', '')}
     return sorted({ch for ch in used | set(KANA) | set(PUNCTUATION) if ord(ch) > 0x7F})
 
 

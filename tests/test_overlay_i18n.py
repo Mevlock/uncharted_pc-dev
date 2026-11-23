@@ -29,7 +29,7 @@ class OverlayTranslationTests(unittest.TestCase):
 
     def test_texts_are_found(self):
         # a sample from each file, so a broken scan does not pass as "nothing to check"
-        for text in ('Save slots', 'Now: %s', 'Saved in slot {}.', 'Chapter {}', 'Platinum trophy earned'):
+        for text in ('Saves', 'Now: %s', 'Saved in slot {}.', 'Chapter {}', 'Platinum trophy earned'):
             self.assertIn(text, self.found)
         self.assertGreater(len(self.found), 100)
 
