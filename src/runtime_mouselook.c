@@ -500,6 +500,7 @@ void runtime_mouselook_prepare(unsigned char *base, uint64_t size) {
         u2g.aim_hi=(const float *)hi;
         u2=c;
         printf("Mouse look: Uncharted 2 (game code %s): follow, cover and aim cameras\n",c->version);
+        if (aim_frame_on()) puts("Mouse look: Uncharted 2 aim camera turns about the axis the game gives its aim function (+0x1f40; BB_MOUSELOOK_AIM_FRAME=0: about the vertical)");
         if (aim_release_on()) puts("Mouse look: Uncharted 2 aim release: the fading aim camera shares the follow cameras' turn for 1.2 s (BB_MOUSELOOK_AIM_RELEASE=0: it keeps still)");
     }
     for (size_t i=0;i<sizeof(u3_codes)/sizeof(*u3_codes) && !u3;++i) {
@@ -1495,11 +1496,14 @@ static void u3_aim_camera_input(unsigned char *camera) {
               &u3_frame,u3_clock_ticks(),u3_follow_invert_flags(player));
     u3_hold_aim_call((const float *)(camera+0x11e0),aiming());
 }
+/* (read 2026-11-22, 1.02 0x45124b and 1.00 0x18cc5a) U2's aim camera calls its aim function (1.02 0x71a1b0, 1.00 0x334220)
+ * as U3's does: rcx its aim direction + 0x1f30, r9 + 0x1f40, the vector the function crosses the aim with (U3: the up
+ * axis, + 0x11f0 = direction + 0x10 there too), so the U2 aim turns in that frame as well (aim_frame; level: +Y). */
 static void u2_aim_camera_input(unsigned char *camera) {
     if (!camera) return;
     float lo, hi;
     aim_limits(-*u2g.aim_lo,*u2g.aim_hi,&lo,&hi);
-    aim_input("u2a",&u2_aim,u2_aim_on(),camera,(float *)(camera+0x1f30),u2g.aim_invert,lo,hi,NULL,
+    aim_input("u2a",&u2_aim,u2_aim_on(),camera,(float *)(camera+0x1f30),u2g.aim_invert,lo,hi,(const float *)(camera+0x1f40),
               &u2_frame,u2_clock_ticks(),u2g.invert);
 }
 /* A cover camera: flat direction dir (x, 0, z, 0) and pitch in degrees inside lo..hi; follow-camera input
