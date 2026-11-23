@@ -1,0 +1,314 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// bbport: the in-game menu's look and its two-pane option rows (bbport_menu_rows.h).
+//
+// The rows (their look, the two panes, the left / right stepping, the hold speed-up, the first row taking the cursor)
+// are ported from the TOTK PC recomp's runtime/ui/option_rows.cpp (https://github.com/valentderah/totk-pc-recomp @ 3c5ae12, MIT),
+// which adapted them from SavageWindRecomp's runtime/ui/option_rows.mm (MIT). Changed here: the rows take their text
+// and state from the caller (bbport_options.h) instead of a settings table, and the colours are this port's
+// (BbMenuStyle). The notices of that code:
+//
+//   MIT License
+//   Copyright (c) 2026 Valiantsin Dzerakh
+//   Copyright (c) 2026 Revivedx and the Savage Wind Recomp contributors
+//   Copyright (c) 2026 Peiikai
+//
+//   Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+//   documentation files (the "Software"), to deal in the Software without restriction, including without limitation
+//   the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and
+//   to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+//
+//   The above copyright notice and this permission notice shall be included in all copies or substantial portions of
+//   the Software.
+//
+//   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO
+//   THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+//   AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF
+//   CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+//   IN THE SOFTWARE.
+#include "bbport_menu_rows.h"
+
+#include <cfloat>
+#include <cmath>
+#include <cstdio>
+#include <string>
+
+#include "imgui_internal.h" // SetKeyOwner, SetFocusID, NavCursorVisible
+
+namespace BbMenuStyle {
+
+namespace {
+int pushed_colors = 0, pushed_vars = 0;
+}
+
+void Push(float scale) {
+    const auto color = [](ImGuiCol index, const ImVec4& value) {
+        ImGui::PushStyleColor(index, value);
+        ++pushed_colors;
+    };
+    const auto var = [](ImGuiStyleVar index, float value) {
+        ImGui::PushStyleVar(index, value);
+        ++pushed_vars;
+    };
+    const auto var2 = [](ImGuiStyleVar index, ImVec2 value) {
+        ImGui::PushStyleVar(index, value);
+        ++pushed_vars;
+    };
+    color(ImGuiCol_WindowBg, Window);
+    color(ImGuiCol_PopupBg, ImVec4(0.085f, 0.062f, 0.045f, 0.98f));
+    color(ImGuiCol_ChildBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+    color(ImGuiCol_Border, ImVec4(Sand.x, Sand.y, Sand.z, 0.35f));
+    color(ImGuiCol_Text, TextColor);
+    color(ImGuiCol_TextDisabled, Dim);
+    color(ImGuiCol_Button, Panel);
+    color(ImGuiCol_ButtonHovered, PanelHover);
+    color(ImGuiCol_ButtonActive, PanelActive);
+    color(ImGuiCol_FrameBg, Panel);
+    color(ImGuiCol_FrameBgHovered, PanelHover);
+    color(ImGuiCol_FrameBgActive, PanelActive);
+    color(ImGuiCol_Header, PanelHover);
+    color(ImGuiCol_HeaderHovered, PanelHover);
+    color(ImGuiCol_HeaderActive, PanelActive);
+    color(ImGuiCol_Tab, ImVec4(0.120f, 0.082f, 0.055f, 1.0f));
+    color(ImGuiCol_TabHovered, PanelHover);
+    color(ImGuiCol_TabSelected, ImVec4(0.330f, 0.200f, 0.110f, 1.0f));
+    color(ImGuiCol_TabSelectedOverline, Accent);
+    color(ImGuiCol_NavCursor, Accent);
+    color(ImGuiCol_CheckMark, Accent);
+    color(ImGuiCol_SliderGrab, AccentDim);
+    color(ImGuiCol_SliderGrabActive, Accent);
+    color(ImGuiCol_Separator, ImVec4(Sand.x, Sand.y, Sand.z, 0.30f));
+    color(ImGuiCol_ScrollbarBg, ImVec4(0.0f, 0.0f, 0.0f, 0.20f));
+    color(ImGuiCol_ScrollbarGrab, ImVec4(Sand.x, Sand.y, Sand.z, 0.35f));
+    color(ImGuiCol_ScrollbarGrabHovered, ImVec4(Sand.x, Sand.y, Sand.z, 0.55f));
+    color(ImGuiCol_ScrollbarGrabActive, AccentDim);
+    color(ImGuiCol_ModalWindowDimBg, ImVec4(0.0f, 0.0f, 0.0f, 0.55f));
+    var(ImGuiStyleVar_WindowRounding, 12.0f * scale);
+    var(ImGuiStyleVar_ChildRounding, 8.0f * scale);
+    var(ImGuiStyleVar_PopupRounding, 10.0f * scale);
+    var(ImGuiStyleVar_FrameRounding, 7.0f * scale);
+    var(ImGuiStyleVar_GrabRounding, 7.0f * scale);
+    var(ImGuiStyleVar_TabRounding, 7.0f * scale);
+    var(ImGuiStyleVar_WindowBorderSize, 1.0f);
+    var(ImGuiStyleVar_PopupBorderSize, 1.0f);
+    var(ImGuiStyleVar_ScrollbarSize, 16.0f * scale);
+    var2(ImGuiStyleVar_WindowPadding, ImVec2(26.0f * scale, 20.0f * scale));
+    var2(ImGuiStyleVar_FramePadding, ImVec2(12.0f * scale, 7.0f * scale));
+    var2(ImGuiStyleVar_ItemSpacing, ImVec2(12.0f * scale, 10.0f * scale));
+}
+
+void Pop() {
+    ImGui::PopStyleVar(pushed_vars);
+    ImGui::PopStyleColor(pushed_colors);
+    pushed_vars = pushed_colors = 0;
+}
+
+} // namespace BbMenuStyle
+
+namespace BbRows {
+
+namespace {
+
+using namespace BbMenuStyle;
+
+float g_scale = 1.0f;
+bool g_focus_req = false, g_take_first = false; // FocusFirst: requested / this page's first row takes it
+bool g_held = false;   // the last row's left / right has been held a while
+float g_bottom = 0.0f; // kept free under the panes
+const char* g_default_mark = "default";
+
+// The description pane: this frame's hovered and selected rows, the page's first row, and the last one shown.
+std::string g_hover, g_focus, g_first, g_shown;
+
+std::string Describe(const char* desc, const char* left_note, const char* disabled_note) {
+    std::string text = desc ? desc : "";
+    if (const char* note = disabled_note ? disabled_note : left_note) {
+        text += text.empty() ? "" : "\n\n";
+        text += note;
+    }
+    return text;
+}
+
+} // namespace
+
+void FocusFirst() {
+    g_focus_req = true;
+}
+
+bool Held() {
+    return g_held;
+}
+
+void SetDefaultMark(const char* text) {
+    g_default_mark = text;
+}
+
+void Begin(const char* id, float scale, float bottom) {
+    g_scale = scale;
+    g_bottom = bottom;
+    g_take_first = g_focus_req;
+    g_focus_req = false;
+    if (g_take_first) {
+        ImGui::NavMoveRequestCancel(); // this frame's move goes to the first row instead
+    }
+    g_hover.clear();
+    g_focus.clear();
+    g_first.clear();
+    ImVec2 avail = ImGui::GetContentRegionAvail();
+    avail.y -= g_bottom;
+    ImGui::PushID(id);
+    // The rows are a NavFlattened child of the menu window itself: ImGui clips the items of a direct child only.
+    ImGui::BeginChild("##rows", ImVec2(std::floor(avail.x * 0.58f), avail.y), ImGuiChildFlags_NavFlattened);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, 5.0f * scale));
+}
+
+void End() {
+    ImGui::PopStyleVar();
+    ImGui::EndChild();
+    // the hovered row (mouse) wins, else the selected one (controller), else the last shown, else the first row
+    if (!g_hover.empty()) {
+        g_shown = g_hover;
+    } else if (!g_focus.empty()) {
+        g_shown = g_focus;
+    } else if (g_shown.empty() || g_take_first) {
+        g_shown = g_first;
+    }
+    ImGui::SameLine(0.0f, 0.0f);
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    ImVec2 avail = ImGui::GetContentRegionAvail();
+    avail.y -= g_bottom;
+    const float gap = 24.0f * g_scale;
+    ImGui::GetWindowDrawList()->AddLine(ImVec2(p.x + gap * 0.5f, p.y), ImVec2(p.x + gap * 0.5f, p.y + avail.y),
+                                        U32(Accent, 0.45f), 1.0f);
+    ImGui::SetCursorScreenPos(ImVec2(p.x + gap, p.y));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14.0f * g_scale, 6.0f * g_scale));
+    ImGui::BeginChild("##desc", ImVec2(0.0f, avail.y), ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoNav);
+    ImGui::PopStyleVar();
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::TextUnformatted(g_shown.c_str());
+    ImGui::PopTextWrapPos();
+    ImGui::EndChild();
+    ImGui::PopID();
+}
+
+void Group(const char* title) {
+    ImGui::Dummy(ImVec2(0.0f, 6.0f * g_scale));
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::TextColored(Accent, "%s", title);
+    ImGui::PopTextWrapPos();
+}
+
+void Text(const char* text, bool warn) {
+    ImGui::PushTextWrapPos(0.0f);
+    if (warn) {
+        ImGui::TextColored(Warn, "%s", text);
+    } else {
+        ImGui::TextColored(Sand, "%s", text);
+    }
+    ImGui::PopTextWrapPos();
+}
+
+int Row(const char* id, const char* label, const char* desc, const View& v, const char* left_note,
+        const char* disabled_note) {
+    const bool off = disabled_note != nullptr;
+    ImGui::PushID(id);
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    // h whole pixels: ImGui truncates cursor positions, which rounds a fractional height the other way above the
+    // window's top (negative y), so the page grew a pixel per row scrolled out
+    const float fs = ImGui::GetFontSize(), w = ImGui::GetContentRegionAvail().x, h = std::floor(fs * 2.2f);
+    ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4(0, 0, 0, 0)); // the row's own border shows the selection
+    const bool clicked = ImGui::InvisibleButton("##row", ImVec2(w, h), ImGuiButtonFlags_EnableNav);
+    ImGui::PopStyleColor();
+    if (g_take_first) {
+        ImGui::SetFocusID(ImGui::GetItemID(), ImGui::GetCurrentWindow());
+        ImGui::SetNavCursorVisible(true);
+        ImGui::SetScrollY(0.0f); // the page's top: a heading above the first row shows
+        g_take_first = false;
+    }
+    const bool hov = ImGui::IsItemHovered();
+    const bool foc = ImGui::IsItemFocused() && ImGui::GetCurrentContext()->NavCursorVisible;
+    int step = clicked && !off ? 2 : 0;
+    g_held = false;
+    if (foc && !off) {
+        // the left stick arrives as the D-pad (the overlay's event handler)
+        if (ImGui::IsKeyPressed(ImGuiKey_GamepadDpadLeft) || ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) {
+            step = -1;
+        }
+        if (ImGui::IsKeyPressed(ImGuiKey_GamepadDpadRight) || ImGui::IsKeyPressed(ImGuiKey_RightArrow)) {
+            step = 1;
+        }
+    }
+    if (foc) {
+        // left and right belong to the row (navigation would otherwise move sideways into the description pane)
+        static const ImGuiKey steps[] = {ImGuiKey_GamepadDpadLeft, ImGuiKey_GamepadDpadRight, ImGuiKey_LeftArrow,
+                                         ImGuiKey_RightArrow};
+        for (const ImGuiKey key : steps) {
+            if (ImGui::GetKeyData(key)->DownDuration > 1.0f) {
+                g_held = true;
+            }
+            ImGui::SetKeyOwner(key, ImGui::GetItemID());
+        }
+    }
+    if (foc) {
+        g_focus = Describe(desc, left_note, disabled_note);
+    }
+    if (hov) {
+        g_hover = Describe(desc, left_note, disabled_note);
+    }
+    if (g_first.empty()) {
+        g_first = Describe(desc, left_note, disabled_note);
+    }
+
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImFont* font = ImGui::GetFont();
+    const float r = 8.0f * g_scale, pad = 16.0f * g_scale, small = fs * 0.72f;
+    const bool lit = hov || foc;
+    dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), lit ? U32(PanelHover, 0.85f) : U32(Panel, 0.55f), r);
+    dl->AddRect(p, ImVec2(p.x + w, p.y + h), lit ? U32(off ? AccentDim : Accent) : U32(Sand, off ? 0.10f : 0.22f), r, 0,
+                lit ? 2.0f * g_scale : 1.0f);
+    const float ty = p.y + fs * 0.25f, ny = p.y + fs * 1.3f; // the label line and the note line under it
+    float right = p.x + w - pad;                             // the value's right edge
+    float value_left = right;
+    const char* value = v.value ? v.value : "";
+    if (v.arrows && value[0]) { // < value >, drawn; a click on one steps
+        const float aw = fs * 0.42f, gap = fs * 0.55f, cy = ty + fs * 0.52f;
+        const float rx = right - aw, lx = rx - gap - ImGui::CalcTextSize(value).x - gap - aw;
+        const ImU32 ac = off ? U32(Dim, 0.6f) : lit ? U32(Accent) : U32(Sand);
+        dl->AddTriangleFilled(ImVec2(lx, cy), ImVec2(lx + aw, cy - aw * 0.75f), ImVec2(lx + aw, cy + aw * 0.75f), ac);
+        dl->AddTriangleFilled(ImVec2(rx + aw, cy), ImVec2(rx, cy - aw * 0.75f), ImVec2(rx, cy + aw * 0.75f), ac);
+        if (clicked && !off) {
+            const float mx = ImGui::GetIO().MousePos.x;
+            if (mx >= lx - gap && mx <= lx + aw + gap) {
+                step = -1;
+            } else if (mx >= rx - gap && mx <= rx + aw + gap) {
+                step = 1;
+            }
+        }
+        right = rx - gap;
+        value_left = lx;
+    }
+    if (value[0]) {
+        const float vx = right - ImGui::CalcTextSize(value).x;
+        dl->AddText(ImVec2(vx, ty), off ? U32(Dim, 0.8f) : v.is_default ? U32(Sand) : U32(TextColor), value);
+        if (!v.arrows) {
+            value_left = vx;
+        }
+    }
+    if (v.note || v.is_default) { // under the value, right-aligned with it
+        const char* t = v.note ? v.note : g_default_mark;
+        const float tw = font->CalcTextSizeA(small, FLT_MAX, 0.0f, t).x;
+        dl->AddText(font, small, ImVec2(right - tw, ny), v.note ? U32(Warn) : U32(Dim), t);
+    }
+    // the label and its note, clipped before the value
+    const ImVec4 clip(p.x, p.y, value_left - fs * 0.6f, p.y + h);
+    dl->AddText(font, fs, ImVec2(p.x + pad, ty), off ? U32(Dim, 0.8f) : lit ? U32(TextColor) : U32(Sand), label, nullptr,
+                0.0f, &clip);
+    if (const char* note = off ? disabled_note : left_note) {
+        const ImVec4 note_clip(p.x, p.y, p.x + w - pad, p.y + h);
+        dl->AddText(font, small, ImVec2(p.x + pad, ny), off || v.note_warn ? U32(Warn, off ? 0.75f : 1.0f) : U32(Dim),
+                    note, nullptr, 0.0f, &note_clip);
+    }
+    ImGui::PopID();
+    return off ? 0 : step;
+}
+
+} // namespace BbRows

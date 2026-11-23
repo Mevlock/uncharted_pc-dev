@@ -3095,29 +3095,17 @@ static void patch_package_load_slice(uint64_t image_size) {
     memcpy(image+site+4,&disp,4);
     printf("Package loads: blocking-load time slice 1 s -> %.1f ms (%#" PRIx64 ")\n",slice*1000.0f,(uint64_t)site);
 }
-/* Restarts the game through run.sh (the settings menu: a new render resolution is a patch
- * applied at start). Descriptors are closed first so the old GPU device and its memory are
- * released before the new process opens its own. */
+/* Restarts the game (the in-game menu's "Apply and restart", loading another save): the process ends with
+ * RUNTIME_RESTART_EXIT and run.py, which waits for it, starts the game again with the options as bbport.ini has them
+ * now. The launcher's pipe and job stay those of run.py. */
+#define RUNTIME_RESTART_EXIT 102
 void runtime_restart(void) {
     fflush(NULL);
 #ifdef _WIN32
-    /* run.py sets BB_RESTART_COMMAND: the launch command line, started again (new patches). */
-    const char *command=getenv("BB_RESTART_COMMAND");
     puts("Runtime: restarting through run.py");
-    if (!command || !*command) { fputs("runtime_restart: BB_RESTART_COMMAND is not set\n",stderr); _exit(1); }
-    char *line=_strdup(command);
-    /* Same output handles: a launcher reading the game's log keeps reading the new launch. */
-    STARTUPINFOA startup={.cb=sizeof(startup),.dwFlags=STARTF_USESTDHANDLES,
-                          .hStdInput=GetStdHandle(STD_INPUT_HANDLE),.hStdOutput=GetStdHandle(STD_OUTPUT_HANDLE),
-                          .hStdError=GetStdHandle(STD_ERROR_HANDLE)};
-    PROCESS_INFORMATION process;
-    if (!line || !CreateProcessA(NULL,line,NULL,NULL,TRUE,0,NULL,NULL,&startup,&process)) {
-        fprintf(stderr,"runtime_restart: CreateProcess failed (%lu)\n",GetLastError()); _exit(1);
-    }
-    CloseHandle(process.hThread); CloseHandle(process.hProcess);
-    /* The new launch waits for this process's GPU device to go away (run.py --after). */
-    if (gpu_enabled) bbgpu_release_presents(); /* even presents: else that never happens */
-    TerminateProcess(GetCurrentProcess(),0);
+    fflush(NULL);
+    if (gpu_enabled) bbgpu_release_presents(); /* even presents: else the process never ends */
+    TerminateProcess(GetCurrentProcess(),RUNTIME_RESTART_EXIT);
 #else
     puts("Runtime: restarting through run.sh");
     syscall(SYS_close_range, 3u, ~0u, 0u);

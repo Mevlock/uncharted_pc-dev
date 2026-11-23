@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// bbport: the in-game menu's look (one palette and one set of sizes for every page) and its option rows in two
+// panes: rows on the left, the selected (controller, keys) or hovered (mouse) row's description on the right.
+//
+//   BbRows::Begin("##display", scale, bottom);
+//   BbRows::Group(T("Window"));
+//   if (int step = BbRows::Row("fullscreen", label, desc, view, note, nullptr)) { ... }
+//   BbRows::End();
+//
+// A row returns what was done to it: 2 for Cross (A), Enter or a click, -1 / +1 for left / right (the drawn arrows
+// click too), 0 for nothing. The caller holds the setting (bbport_options.h) and changes it.
+//
+// The rows are ported from the TOTK PC recomp (see bbport_menu_rows.cpp for the notices). ImGui only: the overlay's
+// thread.
+#pragma once
+
+#include "imgui.h"
+
+namespace BbMenuStyle {
+
+// Uncharted's own menus: dark leather-brown panels, warm white for what is selected, sand for the rest, the
+// logo's orange-red as the one accent.
+inline constexpr ImVec4 Accent{0.89f, 0.40f, 0.20f, 1.0f};
+inline constexpr ImVec4 AccentDim{0.62f, 0.29f, 0.16f, 1.0f};
+inline constexpr ImVec4 TextColor{0.97f, 0.94f, 0.88f, 1.0f};
+inline constexpr ImVec4 Sand{0.78f, 0.66f, 0.50f, 1.0f};
+inline constexpr ImVec4 Dim{0.60f, 0.53f, 0.44f, 1.0f};
+inline constexpr ImVec4 Warn{0.98f, 0.72f, 0.36f, 1.0f};
+inline constexpr ImVec4 Bad{0.97f, 0.46f, 0.36f, 1.0f};
+inline constexpr ImVec4 Window{0.070f, 0.052f, 0.038f, 0.94f};
+inline constexpr ImVec4 Panel{0.165f, 0.110f, 0.070f, 1.0f};
+inline constexpr ImVec4 PanelHover{0.285f, 0.180f, 0.105f, 1.0f};
+inline constexpr ImVec4 PanelActive{0.400f, 0.235f, 0.125f, 1.0f};
+
+inline ImU32 U32(const ImVec4& colour, float alpha = 1.0f) {
+    return ImGui::ColorConvertFloat4ToU32(ImVec4(colour.x, colour.y, colour.z, colour.w * alpha));
+}
+
+/// The menu's colours and sizes at `scale` (1 at 1080 lines) for everything drawn until Pop(): windows, popups,
+/// buttons, tabs, sliders, check boxes. Every menu window of the overlay goes between Push and Pop.
+void Push(float scale);
+void Pop();
+
+} // namespace BbMenuStyle
+
+namespace BbRows {
+
+/// What a row shows besides its label.
+struct View {
+    const char* value = "";   ///< on the right; "" none
+    bool is_default = false;  ///< the "default" mark under the value, the value not highlighted
+    bool arrows = false;      ///< a stepper: < value >, the arrows click too
+    const char* note = nullptr; ///< under the value instead of the "default" mark
+    bool note_warn = false;   ///< the left note (under the label) in the warning colour
+};
+
+/// The rows pane of a page; `bottom`: the height kept free under the panes (the menu's bottom row).
+void Begin(const char* id, float scale, float bottom);
+/// Closes the rows pane and draws the description pane.
+void End();
+/// The next page's first row takes the cursor (opening the menu, switching tabs).
+void FocusFirst();
+/// A group heading in the accent colour; a wrapped paragraph (warn: the warning colour).
+void Group(const char* title);
+void Text(const char* text, bool warn = false);
+/// One row. id: unique on the page. left_note: a short line under the label (null none). disabled_note: the row is
+/// greyed out with this note, takes no change (returns 0) but can still be selected so its description shows.
+int Row(const char* id, const char* label, const char* desc, const View& view, const char* left_note,
+        const char* disabled_note);
+/// The last row's left / right has been held a while (sliders go faster).
+bool Held();
+/// The text for the "default" mark (translated by the caller once per frame).
+void SetDefaultMark(const char* text);
+
+} // namespace BbRows

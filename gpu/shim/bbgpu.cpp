@@ -2,6 +2,7 @@
 // bbport: glue between the C loader and the vendored shadPS4 video core.
 #include "bbport_overlay.h"
 #include "bbport_thumbnail.h"
+#include "bbport_options.h"
 #include "bbport_settings.h"
 #include "bbport_copy.h"
 #ifndef _WIN32
@@ -269,6 +270,7 @@ extern "C" void runtime_freeze_reason(unsigned reason, int on, const char* why);
 
 extern "C" int bbgpu_init(const BbGpuConfig* config) {
     BbSettings::Load();
+    BbOptions::Load();
     BbSamplerStart();
 #ifdef BB_PGO_GENERATE
     StartProfileWriter();

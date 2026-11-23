@@ -7,6 +7,8 @@
 
 #include <atomic>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace BbSettings {
 
@@ -76,6 +78,10 @@ struct Values {
     std::atomic<bool> show_fps{false};
     /// The FPS counter also draws the game's frame times of the last few seconds.
     std::atomic<bool> show_fps_graph{false};
+    /// The corner the performance display sits in (the menu's Corner): 0 top left, 1 top right, 2 bottom left,
+    /// 3 bottom right. The display itself is `perf_display` in bbport.ini: off, fps (show_fps) or full (show_fps and
+    /// show_fps_graph); the two older keys are still written, in step with it.
+    std::atomic<int> perf_corner{1};
     // FSR 4 checks (menu): the provider's auto exposure, the jitter sign it is given.
     std::atomic<bool> fsr4_auto_exposure{true};
     std::atomic<bool> fsr4_invert_jitter{false};
@@ -169,6 +175,16 @@ int RenderPreset();
 bool ResolutionNeedsRestart();
 /// Writes the file (menu changes).
 void Save();
+/// The file's `key=value` lines, in order (empty without a file).
+std::vector<std::pair<std::string, std::string>> ReadFile();
+/// One of this file's keys set as Load() sets it from the file (clamped to its range): a live option of the menu
+/// (bbport_options.h).
+bool Apply(const std::string& key, const std::string& value);
+/// The settings as the file's keys and values.
+std::vector<std::pair<std::string, std::string>> Snapshot();
+/// Sets these keys in the file: a key's line is rewritten in place, new keys go to the end, every other line stays
+/// (the launcher writes the same file). Through a temporary file and a rename. False when it could not be written.
+bool WriteFile(const std::vector<std::pair<std::string, std::string>>& pairs);
 /// The HDR section's defaults (the menu's Reset); paper white and peak as at start.
 void ResetHdr();
 /// One of the HDR section's bbport.ini keys (hdr_*), set as the menu's slider would (clamped to

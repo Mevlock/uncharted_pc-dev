@@ -10,8 +10,10 @@ BB_USER_DIR   saves and shader caches (default user/ beside this script)
 BB_SKIP_COLLECTION_MENU=1  u1 starts at Drake's Fortune's title, not the collection menu
 Extra arguments go to bb-probe. When the game starts another executable of the collection
 (sceSystemServiceLoadExec), that one is prepared and started in its place.
-The in-game "Apply and restart" runs this script again through BB_RESTART_COMMAND;
-`--after PID` waits for the previous game process to end first (its GPU device and memory).
+The player's options come from bbport.ini (BB_CONFIG; scripts/port_options.py): each start of the game they
+are turned into the BB_* variables the game reads. A variable that is already set when this script starts wins
+(tests, the launcher's Environment field). The in-game menu's "Apply and restart" ends the game with
+RESTART_EXIT: the game is started again here, with the options as bbport.ini has them now.
 """
 import ctypes
 import os
@@ -54,23 +56,16 @@ sys.stderr = _QuietStream(sys.stderr) if sys.stderr else sys.stderr
 PORT = Path(__file__).resolve().parent
 sys.path.insert(0, str(PORT / 'scripts'))
 import cheats
+import port_options
 from prepare import collection_folder
 EXECUTABLES = {'u1': 'eboot.bin', 'u2': 'big2-ps4_Shipping.elf', 'u3': 'big3-ps4_Shipping.elf'}
 LOADEXEC_EXIT = 101  # runtime_services.c: the game asked for another executable
+RESTART_EXIT = 102   # probe.c runtime_restart: the in-game menu's "Apply and restart" (and loading another save)
 
 
 def fail(message):
     print(message, file=sys.stderr)
     sys.exit(1)
-
-
-def wait_for(pid):
-    kernel32 = ctypes.windll.kernel32
-    SYNCHRONIZE = 0x00100000
-    handle = kernel32.OpenProcess(SYNCHRONIZE, False, pid)
-    if handle:
-        kernel32.WaitForSingleObject(handle, 30000)
-        kernel32.CloseHandle(handle)
 
 
 def no_console():
@@ -199,9 +194,6 @@ def adopt_saves_cache(old, new):
 
 def main():
     args = sys.argv[1:]
-    if len(args) >= 2 and args[0] == '--after':
-        wait_for(int(args[1]))
-        args = args[2:]
     os.chdir(PORT)
     # Paths and titles can hold characters the console code page (GBK, ...) lacks: never fail on a print.
     # Pipes (the launcher reads them as UTF-8) get UTF-8; a real console keeps its own encoding.
@@ -251,12 +243,19 @@ def main():
     if 'BB_GPU_CACHE_DIR' not in env:
         env['BB_GPU_CACHE_DIR'] = str((data / 'user' / 'cache').resolve())
         adopt_saves_cache(user_dir / 'cache', Path(env['BB_GPU_CACHE_DIR']))
-    env.setdefault('BB_VBLANK_HZ', '60')
     loadexec = out_root / 'loadexec.txt'
     env['BB_LOADEXEC_FILE'] = str(loadexec)
     guest_argv = None
-    all_cheats = env.setdefault('BB_CHEATS_ALL', env.get('BB_CHEATS', ''))
+    # The graphics card's memory when the launcher knows it (Render resolution: Automatic).
+    vram = int(env['BB_GPU_VRAM_MIB']) if env.get('BB_GPU_VRAM_MIB', '').isdigit() else None
     while True:
+        # The options as the store has them now (changed in the in-game menu since the last start), as the
+        # variables the game reads. `env` itself never takes an option's variable: what is set there came from
+        # outside and wins at every start.
+        options = port_options.load(env['BB_CONFIG'])
+        child, fixed = port_options.environment(env, options, PORT, vram)
+        if fixed:
+            print('Options fixed by the environment: ' + ', '.join(fixed), flush=True)
         game, file = locate(env, exe)
         if not game:
             fail('Set BB_GAME_DIR to the game folder (the one with eboot.bin).')
@@ -270,24 +269,26 @@ def main():
         trophy_dir = out / 'trophy'
         key = next((k for k, v in EXECUTABLES.items() if v == exe), '')
         if key:
-            language = env.get('BB_LANGUAGE', '1')
+            language = child.get('BB_LANGUAGE', '1')
             run_script('trophies.py', game, '--out', trophy_dir, '--exe', key,
                        '--lang', language if language.isdigit() else '1',
                        *(['--own'] if env.get(f'BB_GAME_DIR_{key.upper()}') else []))
-        this = ['--run'] if getattr(sys, 'frozen', False) else [str(Path(__file__).resolve())]
-        env['BB_EXE'] = exe
-        env['BB_CHEATS'] = game_cheats(all_cheats, exe)
+        child['BB_EXE'] = exe
+        # (BB_CHEATS: every game's, "u1:health,u2:ammo"; the game gets its own)
+        child['BB_CHEATS'] = game_cheats(child.get('BB_CHEATS', ''), exe)
         # Unlock all rewards (launcher Game page, BB_UNLOCK_REWARDS=1): every game, code patches + kept switches.
-        enabled = [c for c in env['BB_CHEATS'].split(',') if c] + (['rewards'] if env.get('BB_UNLOCK_REWARDS') == '1'
-                                                                     else [])
+        enabled = [c for c in child['BB_CHEATS'].split(',') if c] + (['rewards'] if child.get('BB_UNLOCK_REWARDS') == '1'
+                                                                       else [])
         # Extra quality (launcher Display): Uncharted 2 and 3's full-resolution textures and hi-res local shadow switches
-        enabled += (['fullres'] if env.get('BB_FULL_RES_TEXTURES') == '1' else []) +                    (['hiresshadow'] if env.get('BB_HIRES_SHADOWS') == '1' else []) +                    (['nodof'] if env.get('BB_DOF') == '0' and env.get('BB_DOF_ENGINE', '1') != '0' else [])   # Depth of field: Off everywhere
+        enabled += ((['fullres'] if child.get('BB_FULL_RES_TEXTURES') == '1' else []) +
+                    (['hiresshadow'] if child.get('BB_HIRES_SHADOWS') == '1' else []) +
+                    # Depth of field: Off everywhere
+                    (['nodof'] if child.get('BB_DOF') == '0' and child.get('BB_DOF_ENGINE', '1') != '0' else []))
         patches = cheats.build(game / exe, out, enabled)
-        env['BB_KEEP_BYTES'] = cheats.keep_bytes(game / exe, enabled)
+        child['BB_KEEP_BYTES'] = cheats.keep_bytes(game / exe, enabled)
         # Developer mode: where its debug text switch is (F7 turns the text on and off, runtime_pad.c).
-        env['BB_DEV_TEXT_SWITCH'] = (cheats.dev_text_switch(game / exe)
-                                     if {'devmode', 'devmode_quiet'} & set(enabled) else '')
-        env['BB_RESTART_COMMAND'] = subprocess.list2cmdline([sys.executable, *this, '--after', str(os.getpid()), *args])
+        child['BB_DEV_TEXT_SWITCH'] = (cheats.dev_text_switch(game / exe)
+                                       if {'devmode', 'devmode_quiet'} & set(enabled) else '')
         command = [str(probe), str(out / 'boot-linked.bin'), '--content-profile', str(out / 'content.bin'),
                    '--app0', str(game), '--user', str(user_dir), '--timeout', env.get('BB_TIMEOUT', '0')]
         command += isa_rewrite_args(probe, out)
@@ -299,7 +300,13 @@ def main():
             command += ['--trophies', str(trophy_dir)]
         loadexec.unlink(missing_ok=True)
         # No stdin: an inherited pipe (shells such as Git Bash) cost the game its console output.
-        code = subprocess.run([*command, *args], stdin=subprocess.DEVNULL, creationflags=no_console()).returncode
+        code = subprocess.run([*command, *args], stdin=subprocess.DEVNULL, env=child,
+                              creationflags=no_console()).returncode
+        if code == RESTART_EXIT:
+            # The same game again (the process has ended: its GPU device and memory are free), with the options
+            # read again at the top of the loop.
+            print('Restarting the game', flush=True)
+            continue
         if code != LOADEXEC_EXIT or not loadexec.is_file():
             return code
         lines = loadexec.read_text(encoding='utf-8', errors='replace').splitlines()
