@@ -47,6 +47,10 @@ public:
         u32 input_width, input_height, output_width, output_height;
         int quality;
         bool hdr;
+        /// The model (NVSDK_NGX_DLSS_Hint_Render_Preset: J 10, K 11, L 12, M 13) chosen in the launcher or the
+        /// in-game menu (BbLive: dlss_model), 0 for the automatic choice per quality mode. Part of the feature: a
+        /// new model is a new feature.
+        u32 model = 0;
         bool operator==(const FeatureDesc&) const = default;
     };
     struct Frame {

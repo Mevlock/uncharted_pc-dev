@@ -245,7 +245,7 @@ def _options():
           'is stretched for now. Always fill never switches to 16:9 (if the switching '
           'misfires for you): menus, loading screens and videos are then stretched.',
           values=ULTRAWIDE, env='BB_ULTRAWIDE'),
-        o('fov', CHOICE, '100', RESTART, 'graphics', 'Resolution', 'Field of view',
+        o('fov', CHOICE, '100', LIVE, 'graphics', 'Resolution', 'Field of view',
           'Shows more of the scene in every direction, also when aiming and in cutscenes.',
           values=FIELDS_OF_VIEW, env='BB_FOV'),
         o('anisotropy', CHOICE, '0', RESTART, 'graphics', 'Quality', 'Texture filtering',
@@ -261,18 +261,18 @@ def _options():
           'Uncharted 2 and 3: a bigger shadow map for lamps and the flashlight, sharper shadow '
           'edges (the developers’ debug switch). From BilalReloaded’s port.',
           env='BB_HIRES_SHADOWS', games=('u2', 'u3')),
-        o('bloom', TOGGLE, '1', RESTART, 'graphics', 'Effects', 'Bloom',
+        o('bloom', TOGGLE, '1', LIVE, 'graphics', 'Effects', 'Bloom',
           'The soft glow around bright lights and glints (all three games share the effect); '
           'turn it off for a crisper, flatter picture.', env='BB_BLOOM'),
-        o('depth_of_field', CHOICE, '1', RESTART, 'graphics', 'Effects', 'Depth of field',
+        o('depth_of_field', CHOICE, '1', LIVE, 'graphics', 'Effects', 'Depth of field',
           'The blur of what is out of focus. Uncharted 2 and 3 blur the background while aiming and '
           'in some scenes and cutscenes. "Off only while aiming" keeps the picture sharp while aiming, '
           'the rest as the games have it; "Off everywhere" removes it in cutscenes too. '
           'Uncharted 2 and 3 only.', values=DEPTH_OF_FIELD, env='BB_DOF', games=('u2', 'u3')),
-        o('scaler', CHOICE, 'fsr1', RESTART, 'graphics', 'Final picture', 'Upscaling',
+        o('scaler', CHOICE, 'fsr1', LIVE, 'graphics', 'Final picture', 'Upscaling',
           'FSR 1 keeps edges sharp when the image is enlarged; bilinear is softer.',
           values=SCALERS, env='BB_FSR1'),
-        o('sharpening', CHOICE, '500', RESTART, 'graphics', 'Final picture', 'Sharpening',
+        o('sharpening', CHOICE, '500', LIVE, 'graphics', 'Final picture', 'Sharpening',
           'AMD RCAS on the final picture (after FSR 1 when the image is enlarged, also at native size).',
           values=SHARPENING, env=('BB_RCAS', 'BB_RCAS_ATTENUATION')),
         # ---- Anti-aliasing ---------------------------------------------------------------------------------
@@ -284,7 +284,7 @@ def _options():
           'first time FSR 4 starts (and after a graphics driver update) the game can pause for '
           'about 10 seconds while the driver prepares it. Intel XeSS runs on any GPU (best on '
           'Intel Arc).', launcher='anti_aliasing', values=ANTI_ALIASING, env='BB_UPSCALER'),
-        o('dlss_model', CHOICE, 'default', RESTART, 'antialiasing', 'Anti-aliasing', 'DLSS model',
+        o('dlss_model', CHOICE, 'default', LIVE, 'antialiasing', 'Anti-aliasing', 'DLSS model',
           "With NVIDIA DLSS: the AI model it uses. K is NVIDIA's choice for this (DLAA) mode; "
           'L and M are the newer DLSS 4.5 models, made for heavier upscaling. Compare them '
           'in motion.', values=DLSS_MODELS, env='BB_DLSS_PRESET'),

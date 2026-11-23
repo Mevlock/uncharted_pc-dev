@@ -200,7 +200,8 @@ void Save();
 /// The file's `key=value` lines, in order (empty without a file).
 std::vector<std::pair<std::string, std::string>> ReadFile();
 /// One of this file's keys set as Load() sets it from the file (clamped to its range): a live option of the menu
-/// (bbport_options.h).
+/// (bbport_options.h). The options of bbport_live.h (field of view, depth of field, bloom, ...) go there: in use
+/// from the next frame boundary. False: the running game cannot take this value over (it waits for a restart).
 bool Apply(const std::string& key, const std::string& value);
 /// The settings as the file's keys and values.
 std::vector<std::pair<std::string, std::string>> Snapshot();

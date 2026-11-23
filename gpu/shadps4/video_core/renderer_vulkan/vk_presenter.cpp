@@ -14,6 +14,7 @@
 #include "video_core/renderdoc.h"
 #include "video_core/renderer_vulkan/vk_platform.h"
 #include "bbport_hdr.h"
+#include "bbport_live.h"
 #include "bbport_overlay.h"
 #include "bbport_perfmon.h"
 #include "bbport_thumbnail.h"
@@ -207,10 +208,7 @@ Presenter::Presenter(Frontend::WindowSDL& window_, AmdGpu::Liverpool* liverpool_
         free_queue.push(&frame);
     }
 
-    fsr_settings.enable = EmulatorSettings.IsFsrEnabled();
-    fsr_settings.use_rcas = EmulatorSettings.IsRcasEnabled();
-    fsr_settings.rcas_attenuation =
-        static_cast<float>(EmulatorSettings.GetRcasAttenuation() / 1000.f);
+    // (the final scaling and sharpening, fsr_settings: each frame's values, set in PrepareFrame)
 
     fsr_pass.Create(device, instance.GetAllocator(), num_images);
     // bbport: frames are composed in RGBA8 (what frame generation reads and writes) and
@@ -781,6 +779,14 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
 
     // bbport: a widened gameplay frame fills the window (runtime_ultrawide.c).
     const bool scene = rasterizer->TakeSceneFrame();
+    {
+        // bbport: the final picture's scaling and sharpening (the launcher's and the in-game menu's Upscaling and
+        // Sharpening), the frame's values (BbLive, taken over in TakeSceneFrame just above).
+        const BbLive::Values& live = BbLive::Render();
+        fsr_settings.enable = live.fsr1;
+        fsr_settings.use_rcas = live.rcas;
+        fsr_settings.rcas_attenuation = static_cast<float>(live.rcas_attenuation) / 1000.f;
+    }
     // (BB_FRAME_DUMP_AT / BB_FRAME_PAD_AT: gameplay frames since the first one; checked at the next frame.)
     if (scene || frame_scene_count) {
         ++frame_scene_count;
