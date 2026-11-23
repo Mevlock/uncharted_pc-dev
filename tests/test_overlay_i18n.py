@@ -9,6 +9,8 @@ import sys
 import tempfile
 import unittest
 
+import port_options
+
 
 def load(name, path):
     spec = importlib.util.spec_from_file_location(name, ROOT / path)
@@ -69,8 +71,9 @@ class LauncherLanguageTests(unittest.TestCase):
     def test_game_gets_the_launcher_language(self):
         for choice in ('es', 'pt', 'fr', 'de', 'it', 'ja', 'en'):
             with self.subTest(choice=choice):
-                env = self.launcher.game_environment({**self.launcher.APP_DEFAULTS, 'ui_language': choice})
-                self.assertEqual(env['BB_UI_LANGUAGE'], choice)
+                settings = {**self.launcher.APP_DEFAULTS, 'ui_language': choice}
+                values = {**port_options.defaults(), **port_options.from_launcher(settings)}
+                self.assertEqual(port_options.derived(values, ROOT, 0)['BB_UI_LANGUAGE'], choice)
 
 
 if __name__ == '__main__':

@@ -1,4 +1,5 @@
-"""Cheat toggles: launcher settings to environment, and the per-game filter in run.py."""
+"""Cheat toggles: launcher settings to the options store to the environment (port_options), and the per-game
+filter in run.py."""
 from paths import ROOT
 import hashlib
 import importlib.util
@@ -8,6 +9,8 @@ import struct
 import sys
 import tempfile
 import unittest
+
+import port_options
 
 
 def load(name, path):
@@ -35,27 +38,31 @@ class CheatTests(unittest.TestCase):
     def settings(self, **on):
         return {**self.launcher.APP_DEFAULTS, **on}
 
+    def environment(self, settings):
+        """What the game gets for the launcher's settings: through the store's values (run.py)."""
+        return port_options.derived({**port_options.defaults(), **port_options.from_launcher(settings)}, ROOT, 0)
+
     def test_all_six_default_to_off(self):
         keys = [k for k in self.launcher.APP_DEFAULTS if '_infinite_' in k]
         self.assertEqual(len(keys), 6)
         self.assertFalse(any(self.launcher.APP_DEFAULTS[k] for k in keys))
-        self.assertEqual(self.launcher.game_environment(self.settings())['BB_CHEATS'], '')
+        self.assertEqual(self.environment(self.settings())['BB_CHEATS'], '')
 
     def test_environment_lists_enabled_cheats_by_game(self):
-        env = self.launcher.game_environment(self.settings(u2_infinite_ammo=True, u1_infinite_health=True))
+        env = self.environment(self.settings(u2_infinite_ammo=True, u1_infinite_health=True))
         self.assertEqual(env['BB_CHEATS'], 'u1:health,u2:ammo')
 
     def test_switch_cheats_default_off_and_reach_the_environment(self):
         keys = [f'{g}_{c}' for g, cs in self.launcher.SWITCH_CHEATS.items() for c in cs]
         self.assertEqual(sorted(keys), ['u2_noreload', 'u3_noreload', 'u3_onehit'])
         self.assertFalse(any(self.launcher.APP_DEFAULTS[k] for k in keys))
-        env = self.launcher.game_environment(self.settings(u2_noreload=True, u3_onehit=True))
+        env = self.environment(self.settings(u2_noreload=True, u3_onehit=True))
         self.assertEqual(env['BB_CHEATS'], 'u2:noreload,u3:onehit')
 
     def test_rewards_reach_the_environment_only_when_on(self):
-        self.assertNotIn('BB_UNLOCK_REWARDS', self.launcher.game_environment(self.settings()))
+        self.assertNotIn('BB_UNLOCK_REWARDS', self.environment(self.settings()))
         self.assertFalse(self.launcher.APP_DEFAULTS['unlock_rewards'])
-        self.assertEqual(self.launcher.game_environment(self.settings(unlock_rewards=True))['BB_UNLOCK_REWARDS'], '1')
+        self.assertEqual(self.environment(self.settings(unlock_rewards=True))['BB_UNLOCK_REWARDS'], '1')
 
     def test_run_keeps_only_the_running_games_cheats(self):
         cheats = 'u1:health,u2:ammo,u3:health,u3:ammo'

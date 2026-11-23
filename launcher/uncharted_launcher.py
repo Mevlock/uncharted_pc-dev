@@ -3,8 +3,10 @@
 """Launcher for the Windows port of Uncharted: The Nathan Drake Collection (Tkinter).
 
 Chooses the game folder, which of the three games to start, the display and console options,
-and runs run.py with them as environment variables. Launcher options live in
-%APPDATA%/uncharted-launcher/settings.json.
+and runs run.py. The options of the game (display, graphics, cheats, ...: scripts/port_options.py) live in
+bbport.ini, which the in-game menu edits too and run.py turns into the game's environment at every start; what
+is the launcher's own (folders, the game chosen, cover art, updates) lives in
+%APPDATA%/uncharted-launcher/settings.json, which also keeps a copy of the options for older versions of the port.
 
 Frozen with PyInstaller the same Uncharted.exe also runs the game without the window
 (`--play`), run.py (`--run`) and the preparation scripts (`--script`), so a packaged port
@@ -41,6 +43,9 @@ import uncharted_i18n
 import fsr4_opt  # noqa: E402  (the opt-in FSR 4 download)
 
 DATA_DIR = Path(os.environ.get('BB_DATA_DIR', PORT_DIR))
+if not FROZEN:
+    sys.path.insert(0, str(PORT_DIR / 'scripts'))
+import port_options  # noqa: E402  the options table and their store, bbport.ini
 # expanduser, not Path.home(): started without USERPROFILE or HOME, the launcher still opens.
 CONFIG_DIR = Path(os.environ.get('APPDATA') or os.path.expanduser('~')) / 'uncharted-launcher'
 CONFIG_FILE = CONFIG_DIR / 'settings.json'
@@ -102,99 +107,28 @@ GAMES = [
     ('u3', "Drake's Deception", 'Uncharted 3 · 2011', 'big3-ps4_Shipping.elf'),
 ]
 PORTABLE_HINT = "The launcher's own settings are kept in launcher_settings.json next to the launcher instead of your Windows user profile (%APPDATA%), so the folder can be moved or copied to another PC with them. Saves and shaders are kept here already, unless you chose another Saves folder above."
-# Console language (system parameter 1), as the PS4 numbers them.
-LANGUAGES = [('1', 'English (United States)'), ('18', 'English (United Kingdom)'), ('2', 'French'),
-             ('22', 'French (Canada)'), ('4', 'German'), ('5', 'Italian'), ('3', 'Spanish'),
-             ('20', 'Spanish (Latin America)'), ('7', 'Portuguese'), ('17', 'Portuguese (Brazil)'),
-             ('6', 'Dutch'), ('8', 'Russian'), ('16', 'Polish'), ('19', 'Turkish'), ('21', 'Arabic'),
-             ('0', 'Japanese'), ('9', 'Korean'), ('11', 'Chinese (Simplified)'), ('10', 'Chinese (Traditional)'),
-             ('12', 'Finnish'), ('13', 'Swedish'), ('14', 'Danish'), ('15', 'Norwegian')]
-PRESENT_MODES = [('Mailbox', 'Mailbox (low latency, no tearing)'), ('Fifo', 'FIFO (VSync)'),
-                 ('FifoRelaxed', 'FIFO Relaxed'), ('Immediate', 'Immediate (tearing)')]
-# The display rate the games run at (BB_VBLANK_HZ): they time gameplay with the real clock, and
-# the prerecorded cutscenes keep 60 frames per second at every setting.
-FRAME_RATES = [('60', '60 FPS (as on PS4)'), ('120', '120 FPS'), ('144', '144 FPS (experimental)'),
-               ('165', '165 FPS (experimental)'), ('240', '240 FPS (experimental)')]
-# A cap on the frames shown per second (BB_FPS_LIMIT), apart from the rate the games run at:
-# 30 or 45 for a slower PC or a laptop on battery, 90 for a 90 Hz screen.
-# The game's idle job threads (BB_JOB_SLEEP): spinning keeps the camera smooth; sleeping saves CPU.
-# Even presents (vk_low_latency.cpp): each frame shown at an even moment, the world stepped by the same
-# steps. Off (the default setting): BB_EVEN_PRESENT=0, each frame shown as soon as it is ready; Balanced:
-# BB_EVEN_PRESENT=1 with the game's short GPU holds (BB_EVEN_RELEASE=4 when unset); Smoothest: also the full GPU
-# hold (BB_EVEN_RELEASE=1). Every choice sets BB_EVEN_PRESENT; the Environment field still wins over it.
-FRAME_PACING = [('balanced', 'Balanced'), ('smoothest', 'Smoothest (uses more GPU)'), ('off', 'Off')]
-# Even presents are off in the game unless BB_EVEN_PRESENT=1 (opt-in); Smoothest adds the full GPU hold.
-FRAME_PACING_ENV = {'balanced': (('BB_EVEN_PRESENT', '1'),),
-                    'smoothest': (('BB_EVEN_PRESENT', '1'), ('BB_EVEN_RELEASE', '1')),
-                    'off': (('BB_EVEN_PRESENT', '0'),)}
-JOB_THREADS = [('auto', 'Automatic (spin on CPUs with more than 8 threads)'), ('spin', 'Spin (smoothest camera)'),
-               ('sleep', 'Sleep (saves CPU)')]
-FPS_LIMITS = [('0', 'Off (the frame rate above)'), ('30', '30 FPS'), ('45', '45 FPS'),
-              ('60', '60 FPS'), ('90', '90 FPS'), ('120', '120 FPS'), ('144', '144 FPS')]
-# The games render 1920x1080; the window (or the screen in fullscreen) gets that image scaled
-# to its size: FSR 1 (EASU) or bilinear, then RCAS sharpening (BB_RCAS_ATTENUATION, lower
-# is sharper).
-WINDOW_SIZES = [('1280x720', '1280 × 720'), ('1600x900', '1600 × 900'),
-                ('1920x1080', "1920 × 1080 (the games' own)"), ('2560x1440', '2560 × 1440'),
-                ('1680x1050', '1680 × 1050 (16:10)'), ('1920x1200', '1920 × 1200 (16:10)'), ('2560x1600', '2560 × 1600 (16:10)'),
-                ('3840x2160', '3840 × 2160 (4K)'), ('2560x1080', '2560 × 1080 (21:9)'),
-                ('3440x1440', '3440 × 1440 (21:9)'), ('3840x1600', '3840 × 1600 (21:9)'),
-                ('5120x1440', '5120 × 1440 (32:9)')]
-# The size the games render at (BB_RENDER_RES): the game's display
-# mode, memory budget, camera and movies are patched in memory. Its GPU memory stays under 4 GiB,
-# which allows about 3440 x 1440 (RENDER_PIXELS_MAX); above that the largest render target heap
-# moves to the CPU area (Uncharted 1: its tail) and the games go up to 3840 x 2160
-# (RENDER_PIXELS_MAX_BIG; runtime_ultrawide.c). A larger size is scaled down to the limit.
-# Native renders at the output size (the window, or the screen in fullscreen); the scaled modes
-# render below it and the anti-aliasing (DLSS, FSR) upscales the frame to it before the HUD
-# (BB_OUTPUT_RES), like DLSS's own modes.
-RENDER_RESOLUTIONS = [('1080', "1920 × 1080 (the game's own)"),
-                      ('auto', 'Automatic (native; 1920 × 1080 on cards with 6 GB or less)'),
-                      ('native', 'Native (the window, or the screen in fullscreen)'),
-                      ('quality', 'Quality: upscaled from 67%'),
-                      ('balanced', 'Balanced: upscaled from 58%'),
-                      ('performance', 'Performance: upscaled from 50%'),
-                      ('3840x2160', '3840 × 2160 (4K, experimental)'),
-                      ('3840x1600', '3840 × 1600 (21:9 4K, experimental)'),
-                      ('4k-quality', '4K output, Quality: from 67% (experimental)'),
-                      ('4k-balanced', '4K output, Balanced: from 58% (experimental)'),
-                      ('4k-performance', '4K output, Performance: from 50% (experimental)'),
-                      ('ss-quality', 'Supersampled 2.25x: from native (experimental)'),
-                      ('ss-performance', 'Supersampled 2.25x, faster: from 75% (experimental)')]
-# The 4K choices draw at that size whatever the window (scaled to it when presented); only they
-# go above RENDER_PIXELS_MAX, which Native and the scaled modes keep.
-RENDER_4K = {'3840x2160', '3840x1600'}
-# The 4K output choices: the scaled modes with a 4K output instead of the window's size (3840 x 1600 on
-# screens wider than 2:1, else 3840 x 2160), which the presenter then scales to the window: the upscaler's
-# 4K picture supersampled to the screen, like NVIDIA's DLDSR. The render size stays that fraction of 4K.
-RENDER_4K_UPSCALED = {'4k-quality': 1.5, '4k-balanced': 1.7, '4k-performance': 2.0}
-# The supersampled choices (like NVIDIA's DLDSR 2.25x): rendered at the output size (or 75% of it), upscaled by the
-# anti-aliasing to 1.5 times it per axis and filtered back down by the presenter (post_process.frag, Lanczos).
-# The upscaled size stays within SUPERSAMPLED_PIXELS_MAX (a 3440 x 1440 screen's 1.5x); larger screens get less.
-SUPERSAMPLED = {'ss-quality': 1.0, 'ss-performance': 0.75}
-SUPERSAMPLED_PIXELS_MAX = 5160 * 2160
-RENDER_SCALES = {'native': 1.0, 'quality': 1.5, 'balanced': 1.7, 'performance': 2.0}
-RENDER_PIXELS_MAX = 3440 * 1440
-RENDER_PIXELS_MAX_BIG = 3840 * 2160  # the 4K choices
-# Wider than 16:9 (BB_ULTRAWIDE): the games' view is widened to the window, or the screen in
-# fullscreen, and the picture fills it; in memory, the game files are not changed.
-ULTRAWIDE = [('auto', 'Fill wide screens (wider view)'),
-             ('always', 'Always fill (menus stretched)'),
-             ('0', "16:9 with black bars (the games' own)")]
-# The games' field of view in percent (BB_FOV), on every screen.
-FIELDS_OF_VIEW = [('100', "100% (the games' own)"), ('110', '110%'), ('120', '120%'), ('130', '130%')]
-SCALERS = [('fsr1', 'FSR 1 (AMD FidelityFX, sharp)'), ('bilinear', 'Smooth (bilinear)')]
-# The games' depth of field (BB_DOF): Uncharted 2 and 3 blur the background while aiming and in some scenes.
-DEPTH_OF_FIELD = [('1', "On (the games' own)"), ('aim', 'Off only while aiming'), ('0', 'Off everywhere')]
-# Anisotropic filtering of scene textures (BB_ANISO; 0 = the game's own).
-ANISOTROPY = [('0', "Off (the game's own)"), ('4', '4x'), ('8', '8x'), ('16', '16x')]
-SHARPENING = [('off', 'Off'), ('1000', 'Low'), ('500', 'Medium'), ('250', 'High'), ('0', 'Maximum')]
+# The options' lists are the table's (scripts/port_options.py: one definition for the launcher, run.py and the
+# in-game menu); what each option does to the game is there too (derived(): the BB_* variables).
+LANGUAGES = port_options.LANGUAGES            # console language (system parameter 1), as the PS4 numbers them
+PRESENT_MODES = port_options.PRESENT_MODES
+FRAME_RATES = port_options.FRAME_RATES        # the display rate the games run at (BB_VBLANK_HZ)
+FRAME_PACING = port_options.FRAME_PACING      # even presents (vk_low_latency.cpp)
+JOB_THREADS = port_options.JOB_THREADS        # the game's idle job threads (BB_JOB_SLEEP)
+FPS_LIMITS = port_options.FPS_LIMITS          # a cap on the frames shown per second (BB_FPS_LIMIT)
+WINDOW_SIZES = port_options.WINDOW_SIZES
+RENDER_RESOLUTIONS = port_options.RENDER_RESOLUTIONS   # the size the games render at (port_options.render_sizes)
+ULTRAWIDE = port_options.ULTRAWIDE            # wider than 16:9 (BB_ULTRAWIDE)
+FIELDS_OF_VIEW = port_options.FIELDS_OF_VIEW  # the games' field of view in percent (BB_FOV)
+SCALERS = port_options.SCALERS                # the image scaled to the window: FSR 1 (EASU) or bilinear
+DEPTH_OF_FIELD = port_options.DEPTH_OF_FIELD  # the games' depth of field (BB_DOF)
+ANISOTROPY = port_options.ANISOTROPY          # anisotropic filtering of scene textures (BB_ANISO)
+SHARPENING = port_options.SHARPENING          # RCAS sharpening (BB_RCAS_ATTENUATION, lower is sharper)
 # HDR10 output (BB_HDR, BB_HDR_PEAK_NITS, BB_HDR_PAPER_WHITE; off by default).
 HDR_MODES = [('off', 'Off'), ('on', 'On')]
 # Scene HDR tone mapping (BB_HDR_SCENE_MODE; the in-game menu's Tone mapping starts from this choice).
-HDR_TONE_MODES = [('2', 'SDR + highlights'), ('1', 'Game curve extended'), ('0', 'RenoDX tone mapping')]
-HDR_PEAK_NITS = [('auto', 'Auto (as Windows reports)'), ('400', '400'), ('600', '600'), ('800', '800'), ('1000', '1000'), ('1500', '1500'), ('2000', '2000'), ('4000', '4000'), ('10000', '10000')]
-HDR_PAPER_WHITE = [('80', '80'), ('100', '100'), ('150', '150'), ('203', '203'), ('250', '250'), ('300', '300'), ('400', '400'), ('500', '500')]
+HDR_TONE_MODES = port_options.HDR_TONE_MODES
+HDR_PEAK_NITS = port_options.HDR_PEAK_NITS
+HDR_PAPER_WHITE = port_options.HDR_PAPER_WHITE
 # Temporal anti-aliasing at the render resolution (BB_UPSCALER): it takes the scene before the
 # games' post-processing with their own motion vectors, so it replaces their edge smoothing. At a
 # reduced render resolution (Uncharted 3: Quality, Balanced, Performance) it also upscales.
@@ -204,23 +138,16 @@ FSR411 = ('fsr411', 'AMD FSR 4.1.1 (Native AA)')
 XESS = ('xess', 'Intel XeSS (Native AA, any GPU)')
 # The DLSS model (BB_DLSS_PRESET): the driver's default for DLAA is preset K (DLSS 4);
 # L and M are the DLSS 4.5 models.
-DLSS_MODELS = [('default', "Driver default (K, DLSS 4)"), ('K', 'K (DLSS 4)'),
-               ('L', 'L (DLSS 4.5)'), ('M', 'M (DLSS 4.5)')]
-AA_SHARPNESS = [('0', 'Off'), ('0.2', 'Low'), ('0.4', 'Medium'), ('0.7', 'High'), ('1.0', 'Very high'),
-                ('1.5', 'Maximum')]
+DLSS_MODELS = port_options.DLSS_MODELS
+AA_SHARPNESS = port_options.AA_SHARPNESS
 # Frames generated between two of the game's (BB_FRAME_GEN, BB_FRAME_GEN_MULTIPLIER).
-FRAME_GENERATION = [('off', 'Off'), ('fsr3', 'AMD FSR 3 Frame Generation (any GPU)'),
-                    ('dlss', 'NVIDIA DLSS Frame Generation (GeForce RTX 40/50)')]
-LOW_LATENCY = [('0', 'Off'), ('1', 'On'), ('2', 'On + boost (NVIDIA: GPU clocks stay up)')]
+FRAME_GENERATION = port_options.FRAME_GENERATION
+LOW_LATENCY = port_options.LOW_LATENCY
 # The speaker layout the games are told (BB_SPEAKERS; from drakolordx7's upstream change, PR #392).
-SPEAKERS = [('auto', 'Automatic (the Windows speaker setup)'), ('2', 'Stereo'), ('6', '5.1 surround'),
-            ('8', '7.1 surround')]
-XBOX_STYLES = [('antik', 'antikmewzik (hand-drawn, coloured halos)'), ('bilal', 'BilalReloaded (dark buttons, coloured letters)')]
-BUTTON_PROMPTS = [('auto', 'Automatic (follows the device you used last)'),
-                  ('keyboard', 'Keyboard and mouse keys'), ('xbox', 'Xbox buttons'), ('nintendo', 'Nintendo buttons (B A Y X)'),
-                  ('0', "PlayStation buttons (the game's own)")]
-FRAME_GEN_MULTIPLIERS = [('2', '2× (one generated frame)'), ('3', '3× (DLSS on GeForce RTX 50)'),
-                         ('4', '4× (DLSS on GeForce RTX 50)')]
+SPEAKERS = port_options.SPEAKERS
+XBOX_STYLES = port_options.XBOX_STYLES
+BUTTON_PROMPTS = port_options.BUTTON_PROMPTS
+FRAME_GEN_MULTIPLIERS = port_options.FRAME_GEN_MULTIPLIERS
 # Controls (input.ini, read by the game: src/runtime_pad.c). Actions with their PS4 names, the
 # default keys ("A|B": two bindings) and the default controller buttons (SDL names).
 BUTTON_ACTIONS = [
@@ -285,6 +212,7 @@ MOUSE_RATIO_MIN, MOUSE_RATIO_MAX = 0.25, 4.0
 CAMERA_VERTICAL_MAX = 8.0   # the normal camera's up / down (its arc is 1.3-5x slower than sideways)
 # Insert opens the in-game settings menu; Left Alt frees the mouse cursor.
 RESERVED_KEYS = {'Insert': 'Insert opens the in-game settings menu.',
+                 'F1': 'F1 opens the in-game settings menu.',
                  'Alt_L': 'Left Alt frees the mouse cursor while held.'}
 
 APP_DEFAULTS = {'game_dir': '', 'game_dir_u1': '', 'game_dir_u2': '', 'game_dir_u3': '', 'user_dir': '', 'portable': False, 'start': 'u1', 'language': '1', 'ui_language': '', 'player_name': '',
@@ -799,48 +727,7 @@ def small_card():
 def render_sizes(s, start=None):
     """('WxH', 'WxH'): the render size (BB_RENDER_RES) and the output size it is
     upscaled to (BB_OUTPUT_RES), or None for the game's own 1920 x 1080."""
-    choice = str(s.get('render_resolution') or '1080')
-    if choice == 'auto':
-        # Automatic: native, but the game's own 1920 x 1080 on a small card.
-        choice = '1080' if small_card() else 'native'
-        if choice == '1080':
-            return None
-    limit = RENDER_PIXELS_MAX_BIG if choice in RENDER_4K or choice in RENDER_4K_UPSCALED else RENDER_PIXELS_MAX
-    out_w, out_h = output_size(s)
-    if choice in RENDER_4K:
-        # Drawn at that size and output at it too: the presenter scales the frame to the window
-        # (above the window's size, supersampling). Exactly the sizes tested (2160 is not a
-        # multiple of 32, but its bloom chain was fine).
-        return choice, choice
-    if choice in RENDER_4K_UPSCALED:
-        out_w, out_h = (3840, 1600) if out_w / max(1, out_h) > 2.0 else (3840, 2160)
-        scale = RENDER_4K_UPSCALED[choice]
-        width, height = out_w / scale, out_h / scale
-    elif choice in SUPERSAMPLED:
-        screen_w, screen_h = out_w, out_h
-        factor = min(1.5, (SUPERSAMPLED_PIXELS_MAX / (screen_w * screen_h)) ** 0.5)
-        # The screen's shape kept exactly (1080p: 2880 x 1620; a rounder height letterboxed it by a few rows).
-        out_w, out_h = int(screen_w * factor) // 8 * 8, int(round(screen_h * factor / 2)) * 2
-        width, height = screen_w * SUPERSAMPLED[choice], screen_h * SUPERSAMPLED[choice]
-    elif choice in RENDER_SCALES:
-        scale = RENDER_SCALES[choice]
-        width, height = out_w / scale, out_h / scale
-    else:
-        try:
-            width, height = (int(v) for v in choice.split('x'))  # an older fixed size
-        except ValueError:
-            return None
-    if width * height > limit:
-        shrink = (limit / (width * height)) ** 0.5
-        width, height = width * shrink, height * shrink
-    # The game asserts width % 16 == 0; its bloom chain needs a height that halves cleanly
-    # (2016x848: its bloom downsample chain turned treasure glints into big white diamonds,
-    # 2016x864 was fine): nearest multiple of 32.
-    height = 1080 if abs(height - 1080) < 16 else max(32, int(round(height / 32)) * 32)  # 1080: the game's own
-    width = int(width) // 16 * 16
-    if width < 640 or height < 360 or (width, height, out_w, out_h) == (1920, 1080, 1920, 1080):
-        return None
-    return f'{width}x{height}', f'{out_w}x{out_h}'
+    return port_options.render_sizes(s.get('render_resolution'), output_size(s), small_card)
 
 
 def render_resolution(s):
@@ -953,37 +840,12 @@ def write_input_ini(s):
     return path
 
 
-def game_environment_frame_rate(s):
-    """The rate the games run at (BB_VBLANK_HZ)."""
-    try:
-        return max(1, int(s.get('frame_rate') or 60))
-    except ValueError:
-        return 60
 
 
-def game_frame_cap(s):
-    """BB_FPS_LIMIT for the Frame rate limit, or 0 to leave it unset. The port's limit counts the
-    game's own frames and lets them through as soon as they are ready, apart from the vblank: the
-    option counts the frames shown, generated ones included, and only ever lowers the rate."""
-    try:
-        limit = int(s.get('fps_limit') or 0)
-    except ValueError:
-        return 0
-    if limit <= 0:
-        return 0
-    multiplier = 1
-    if str(s.get('frame_generation') or 'off') != 'off':
-        try:
-            multiplier = max(1, int(s.get('frame_gen_multiplier') or 2))
-        except ValueError:
-            multiplier = 2
-    cap = max(1, round(limit / multiplier))
-    return cap if cap < game_environment_frame_rate(s) else 0
 
 
 # The characters' own motion vectors (bbport.ini character_motion; the in-game menu has the same checkbox).
-CHARACTER_MOTION_HINT = ('With DLSS or FSR: more accurate motion for characters, so moving characters smear less. '
-                         'A small CPU cost; applies at the next start.')
+CHARACTER_MOTION_HINT = port_options.CHARACTER_MOTION_HINT
 
 
 def game_environment(s, start=None):
@@ -1007,98 +869,15 @@ def game_environment(s, start=None):
         env['BB_SKIP_COLLECTION_MENU'] = '1'
     if s['user_dir']:
         env['BB_USER_DIR'] = s['user_dir']
-    env['BB_LANGUAGE'] = s['language']
-    if str(s['player_name']).strip():
-        env['BB_USER_NAME'] = str(s['player_name']).strip()
-    env['BB_FULLSCREEN'] = '1' if s['fullscreen'] else '0'
-    # The game stands still while its window is minimized or out of focus and opens its pause menu on return
-    # (an option, off by default).
-    env['BB_PAUSE_ON_FOCUS_LOST'] = '1' if s.get('pause_in_background') else '0'
-    env['BB_PRESENT_MODE'] = s['present_mode']
-    env['BB_VBLANK_HZ'] = str(s.get('frame_rate') or '60')
-    cap = game_frame_cap(s)
-    if cap:
-        env['BB_FPS_LIMIT'] = str(cap)
-    pacing = FRAME_PACING_ENV.get(str(s.get('frame_pacing') or 'off'))
-    for key, value in pacing or ():
-        env[key] = value
-    env['BB_WINDOW_SIZE'] = str(s.get('window_size') or '1920x1080')
-    sizes = render_sizes(s, start)
-    if sizes:
-        # The upscaling hooks (BB_OUTPUT_RES) work in all three games: Uncharted 1 and 2 draw
-        # their final composite, HUD-less frame and HUD with Uncharted 3's shaders. They are
-        # also what runs the anti-aliasing at native: without BB_OUTPUT_RES the older path
-        # only works at the games' own 1920x1080, so at any other size it never ran (U1 and U2
-        # at Native had no anti-aliasing at all, only the sub-pixel jitter).
-        env['BB_RENDER_RES'], env['BB_OUTPUT_RES'] = sizes
-    env['BB_ULTRAWIDE'] = str(s.get('ultrawide') or 'auto')
-    env['BB_FOV'] = str(s.get('fov') or '100')
-    if not s.get('bloom', True):
-        env['BB_BLOOM'] = '0'
-    # HDR10 output (the renderer falls back to SDR, and logs why, without an HDR10 display).
-    if str(s.get('hdr') or 'off') == 'on':
-        env['BB_HDR'] = '1'
-        env['BB_HDR_PEAK_NITS'] = str(s.get('hdr_peak_nits') or '1000')
-        env['BB_HDR_PAPER_WHITE'] = str(s.get('hdr_paper_white') or '203')
-        tone = str(s.get('hdr_tone') or '2')
-        env['BB_HDR_SCENE_MODE'] = tone if tone in ('0', '1', '2') else '2'
-    env['BB_DOF'] = str(s.get('depth_of_field') or '1')
-    # The logo movie (off by default). The faster boot (the vblank runs fast from the shader preparation's end until
-    # the title, paused while the logos play) is on for everyone in the port itself (BB_FAST_BOOT=0: off).
-    if s.get('skip_intro', False):
-        env['BB_SKIP_INTRO'] = '1'
-    if s.get('unlock_chapters', False):
-        env['BB_UNLOCK_CHAPTERS'] = '1'
-    if s.get('unlock_rewards', False):
-        env['BB_UNLOCK_REWARDS'] = '1'
-    if s.get('skip_friends_notice', True):
-        env['BB_OFFLINE_NPID'] = '1'
-    job_threads = str(s.get('job_threads') or 'auto')
-    if job_threads != 'auto':
-        env['BB_JOB_SLEEP'] = '0' if job_threads == 'spin' else '1'
-    env['BB_ANISO'] = str(s.get('anisotropy') or '0')
-    if s.get('full_res_textures', False):
-        env['BB_FULL_RES_TEXTURES'] = '1'
-    if s.get('hires_shadows', False):
-        env['BB_HIRES_SHADOWS'] = '1'
-    env['BB_FSR1'] = '1' if s.get('scaler', 'fsr1') == 'fsr1' else '0'
-    sharpening = str(s.get('sharpening') or 'off')
-    env['BB_RCAS'] = '0' if sharpening == 'off' else '1'
-    if sharpening != 'off':
-        env['BB_RCAS_ATTENUATION'] = sharpening
-    env['BB_UPSCALER'] = str(s.get('anti_aliasing') or 'off')
-    if str(s.get('dlss_model') or 'default') != 'default':
-        env['BB_DLSS_PRESET'] = str(s.get('dlss_model'))
-    env['BB_FSR_SHARPNESS'] = str(s.get('aa_sharpness') or '0')
-    env['BB_FRAME_GEN'] = str(s.get('frame_generation') or 'off')
-    env['BB_FRAME_GEN_MULTIPLIER'] = str(s.get('frame_gen_multiplier') or '2')
-    env['BB_LOW_LATENCY'] = str(s.get('low_latency') or '0')
-    if str(s.get('speakers') or 'auto') != 'auto':
-        env['BB_SPEAKERS'] = str(s['speakers'])
-    env['BB_BUTTON_PROMPTS'] = str(s.get('button_prompts') or 'auto')
-    env['BB_XBOX_STYLE'] = 'bilal' if s.get('xbox_style') == 'bilal' else 'antik'
-    # The controller also while another window is in front (runtime_pad.c; keyboard and mouse never).
-    if s.get('pad_background', False):
-        env['BB_PAD_BACKGROUND'] = '1'
-    # The in-game menu (Insert) speaks the launcher's language.
-    env['BB_UI_LANGUAGE'] = uncharted_i18n.language_code(str(s.get('ui_language') or ''))
-    env['BB_CHEATS'] = ','.join([f'{game}:{cheat}' for game, _t, _s, _e in GAMES for cheat in ('health', 'ammo')
-                                 if s.get(f'{game}_infinite_{cheat}')] +
-                                # without its debug text: devmode_quiet (the same flags, the text block skipped)
-                                [f'{game}:devmode' + ('' if s.get(f'{game}_devmode_text', True) else '_quiet')
-                                 for game, _t, _s, _e in GAMES if s.get(f'{game}_devmode')] +
-                                [f'{game}:{cheat}' for game, cheats in SWITCH_CHEATS.items() for cheat in cheats
-                                 if s.get(f'{game}_{cheat}')])
-    # Developer mode also opens Naughty Dog's menus, which the games build but never open: F11 the Dev Menu, F8 the
-    # Quick Menu (runtime_pad.c).
-    if any(s.get(f'{game}_devmode') for game, _t, _s, _e in GAMES):
-        env['BB_DEV_MENU'] = '1'
+    # The options (language, display, graphics, cheats, ...) are not set here: run.py reads them from bbport.ini at
+    # every start of the game, also after the in-game menu's "Apply and restart" (scripts/port_options.py).
+    if GPU_VRAM_MIB:
+        env['BB_GPU_VRAM_MIB'] = str(GPU_VRAM_MIB)   # (Render resolution: Automatic needs the card's memory)
     # Shader preparation: the game builds its shader list once, before play (a full-screen page) or behind it.
+    # The lists are passed whatever the Shader preparation options say: run.py drops them for "Off" and sets the
+    # page and speed (those are options of the store, which the in-game menu can change before a restart).
     lists = shader_list(start)
-    preparation = str(s.get('shader_preparation') or 'before')
-    if unsupported_version(s, start):
-        preparation = 'off'
-    if lists and preparation != 'off':
+    if lists and not unsupported_version(s, start):
         env['BB_VARIANT_SHIP'] = str(lists[0])
         if lists[1].is_file():
             env['BB_KEY_LIST'] = str(lists[1])
@@ -1114,10 +893,6 @@ def game_environment(s, start=None):
         compute = lists[0].with_name(f'{start}_compute_keys.txt')
         if compute.is_file():
             env['BB_COMPUTE_LIST'] = str(compute)
-        if preparation == 'background':
-            env['BB_PREP_SCREEN'] = '0'
-        elif str(s.get('preparation_speed') or 'all') == 'half':
-            env['BB_SHIP_THREADS'] = str(max(1, (os.cpu_count() or 2) // 2))
     for item in str(s['extra_env']).split():
         if '=' in item:
             key, value = item.split('=', 1)
@@ -1162,7 +937,13 @@ def load_settings():
         if (value := scaled('mouse_aim_sensitivity', 0.6, MOUSE_RATIO_MIN, MOUSE_RATIO_MAX)) is not None:
             saved['mouse_aim_sensitivity'] = value
         saved['mouse_camera_vertical'] = '2.0'
-    settings = {**APP_DEFAULTS, **saved}
+    # The options live in bbport.ini (the store): once, what settings.json held becomes the store's values
+    # (port_options.migrate); from then on the store's values are the ones shown and used.
+    try:
+        port_options.migrate(ini_path(), saved)
+    except OSError:
+        pass
+    settings = {**APP_DEFAULTS, **saved, **port_options.to_launcher(port_options.load(ini_path()), APP_DEFAULTS)}
     settings['portable'] = CONFIG_FILE == PORTABLE_FILE
     if import_game_controls(settings):   # the in-game menu's Controls page changed them in the last game
         try:
@@ -1180,6 +961,8 @@ class Launcher:
         self.tk, self.ttk, self.filedialog, self.messagebox = tk, ttk, filedialog, messagebox
         self.root = root
         self.app = load_settings()
+        # The options as the store had them when the launcher last read or wrote it (write_store, read_store).
+        self.store_seen = port_options.from_launcher(self.app)
         UI_LANGUAGE = uncharted_i18n.language_code(self.app.get('ui_language', ''))
         self.vars = {}
         self.process = self.job = None
@@ -1369,7 +1152,14 @@ class Launcher:
         values = [v for v, _t in options]
         box = self.ttk.Combobox(parent, values=[_(t) for _v, t in options], state='readonly', width=width)
         if var.get() not in values:
-            var.set(values[0])
+            if key in port_options.BY_LAUNCHER and var.get():
+                # An option's value from the store that this list does not name (set in the in-game menu: a slider's
+                # value, an anti-aliasing whose files are not here): shown as it is, not replaced.
+                options = [*options, (var.get(), var.get())]
+                values.append(var.get())
+                box.configure(values=[_(t) for _v, t in options])
+            else:
+                var.set(values[0])
 
         def show(*_args):
             box.current(values.index(var.get()) if var.get() in values else 0)
@@ -3050,11 +2840,31 @@ class Launcher:
         CONFIG_DIR.mkdir(parents=True, exist_ok=True)
         write_atomic(CONFIG_FILE, json.dumps(self.app, indent=2) + '\n')
         try:
-            set_ini('show_fps', '1' if self.app['show_fps'] else '0')
-            # Read by the game at start (bbport.ini); the in-game menu's checkbox is the same setting.
-            set_ini('character_motion', '1' if self.app.get('character_motion') else '0')
+            self.write_store()
         except OSError:
             pass
+
+    def write_store(self):
+        """The options changed here go to the store (bbport.ini). The others stay as the store has them: the
+        in-game menu may have changed them while the launcher was open."""
+        now = port_options.from_launcher(self.app)
+        changed = {key: value for key, value in now.items() if self.store_seen.get(key) != value}
+        if changed:
+            port_options.write_ini(ini_path(), changed)
+            self.store_seen.update(changed)
+
+    def read_store(self):
+        """What the in-game menu changed in the store since the launcher last looked: taken over and shown."""
+        fresh = port_options.to_launcher(port_options.load(ini_path()), APP_DEFAULTS)
+        seen = port_options.from_launcher(fresh)
+        for key, value in fresh.items():
+            option = port_options.BY_LAUNCHER[key]
+            if self.store_seen.get(option.key) == seen.get(option.key):
+                continue
+            self.store_seen[option.key] = seen[option.key]
+            self.app[key] = value
+            if key in self.vars:
+                self.vars[key].set(value)
 
     def detect_controller(self, test=False):
         """Detect or briefly rumble the first SDL gamepad without starting the game renderer."""
@@ -3315,6 +3125,7 @@ class Launcher:
                     if prepared:
                         self.prep_bar.pack_forget()
                     self.refresh()
+                    self.read_store()   # options changed in the game's menu: shown here, kept
                     if import_game_controls(self.app):   # changed in the game's menu: shown here, kept
                         self.show_imported_controls()
                         self.save_settings()
