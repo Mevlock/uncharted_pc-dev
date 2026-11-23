@@ -66,13 +66,17 @@ struct Look {
 };
 
 constexpr Look Looks[StyleCount] = {
-    // Classic: dark leather-brown panels, warm white for what is selected, sand for the rest, the logo's orange-red
-    // as the one accent.
-    {{0.89f, 0.40f, 0.20f, 1.0f}, {0.62f, 0.29f, 0.16f, 1.0f}, {0.97f, 0.94f, 0.88f, 1.0f}, {0.78f, 0.66f, 0.50f, 1.0f},
-     {0.60f, 0.53f, 0.44f, 1.0f}, {0.98f, 0.72f, 0.36f, 1.0f}, {0.97f, 0.46f, 0.36f, 1.0f},
-     {0.070f, 0.052f, 0.038f, 0.94f}, {0.165f, 0.110f, 0.070f, 1.0f}, {0.285f, 0.180f, 0.105f, 1.0f},
-     {0.400f, 0.235f, 0.125f, 1.0f}, {0.89f, 0.40f, 0.20f, 1.0f},
-     {0.085f, 0.062f, 0.045f, 0.98f}, {0.120f, 0.082f, 0.055f, 1.0f}, {0.330f, 0.200f, 0.110f, 1.0f},
+    // Classic: the colours of the port's save list (ChoiceBox, bbport_overlay.cpp), value for value: its window
+    // (0.09, 0.08, 0.07), its cards as the panels (38 34 30, lit 50 45 38, chosen 74 60 34), the gold of the chosen
+    // card's outline (255 214 120) as the accent and the bar, the window border's gold (0.55, 0.45, 0.28) as the
+    // dimmer accent, white for what is selected, the unselected cards' grey (0.72) for the rest, the picture frame's
+    // grey (110 104 96) for what is faint, its hint and warning colours. (The window stays a little translucent
+    // over the game, where the list is opaque.)
+    {{1.00f, 0.839f, 0.471f, 1.0f}, {0.55f, 0.45f, 0.28f, 1.0f}, {1.0f, 1.0f, 1.0f, 1.0f}, {0.72f, 0.72f, 0.72f, 1.0f},
+     {0.431f, 0.408f, 0.376f, 1.0f}, {0.95f, 0.75f, 0.45f, 1.0f}, {1.0f, 0.45f, 0.35f, 1.0f},
+     {0.09f, 0.08f, 0.07f, 0.96f}, {0.149f, 0.133f, 0.118f, 1.0f}, {0.196f, 0.176f, 0.149f, 1.0f},
+     {0.290f, 0.235f, 0.133f, 1.0f}, {1.00f, 0.839f, 0.471f, 1.0f},
+     {0.09f, 0.08f, 0.07f, 0.98f}, {0.071f, 0.063f, 0.055f, 1.0f}, {0.290f, 0.235f, 0.133f, 1.0f},
      12.0f, 7.0f, 1.0f, 0.55f},
     // Uncharted: the games' own menus. A nearly black sheet, white for what is selected, a warm light grey for the
     // rest, old gold for the headings, a soft light bar on what is chosen.

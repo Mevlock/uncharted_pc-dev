@@ -293,7 +293,7 @@ def _options():
         o('menu_style', CHOICE, 'uncharted', LIVE, 'display', 'Menu', 'Menu style',
           "How this menu looks. Uncharted: as the games' own menus, the pages in a list on the left, in the game's "
           "own font (read from your game files). Drake's journal: the same on a sheet of paper, in ink. Classic: "
-          'a brown window with the pages as tabs along the top.', values=MENU_STYLES),
+          'a dark window with gold accents and the pages as tabs along the top.', values=MENU_STYLES),
         o('journal_look', CHOICE, 'a', LIVE, 'display', 'Menu', 'Journal look',
           "How strongly the text of Drake's journal stands out from its paper: the paper as it is, a lighter "
           'wash behind the text, or stronger ink on a lighter sheet.', values=JOURNAL_LOOKS,

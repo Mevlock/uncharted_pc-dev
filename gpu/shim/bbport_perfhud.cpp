@@ -30,14 +30,14 @@ using BbI18n::T;
 
 // ---- the look ------------------------------------------------------------------------------------------------------
 // One place for the colours and sizes (1080p base, scaled by the display height). The colours are always those of
-// the menu's Classic style (BbMenuStyle::ClassicPalette), whatever Menu style the menu itself has: its window
-// brown, more translucent over the game, warm white for the numbers, sand for the labels, the logo's orange-red as
+// the menu's Classic style (BbMenuStyle::ClassicPalette: the save list's colours), whatever Menu style the menu
+// itself has: its dark window, more translucent over the game, white for the numbers, grey for the labels, gold as
 // the one accent. Colours are sRGB as the overlay draws them (in HDR the presenter composes the overlay at its own
 // white).
 struct Style {
     BbMenuStyle::ClassicColours classic = BbMenuStyle::ClassicPalette();
     ImU32 border = BbMenuStyle::U32(classic.sand, 0.35f);    ///< the menu's border
-    ImU32 text = BbMenuStyle::U32(classic.text);             ///< warm white
+    ImU32 text = BbMenuStyle::U32(classic.text);             ///< white
     ImU32 dim = BbMenuStyle::U32(classic.sand);              ///< labels
     ImU32 accent = BbMenuStyle::U32(classic.accent);         ///< the menu's accent
     ImU32 alert = BbMenuStyle::U32(classic.warn);            ///< a fresh compile
@@ -508,7 +508,7 @@ void DrawPanel(const Panel& panel, const BbPerfMon::Stats& s, const BbPerfMon::C
                             : viewport->WorkPos.y + margin);
     const ImVec2 max(min.x + size.x, min.y + size.y);
     if (opacity > 0.0f) {
-        const ImVec4& window = style.classic.window; // the Classic menu's window brown
+        const ImVec4& window = style.classic.window; // the Classic menu's window
         c.list->AddRectFilled(min, max, ImGui::ColorConvertFloat4ToU32(ImVec4(window.x, window.y, window.z, opacity)),
                               style.rounding * scale);
         c.list->AddRect(min, max, BbMenuStyle::U32(style.classic.sand, 0.35f * backing), style.rounding * scale,

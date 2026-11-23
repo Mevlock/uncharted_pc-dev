@@ -20,7 +20,8 @@
 namespace BbMenuStyle {
 
 /// The menu styles (the menu's Menu style, BbSettings menu_style), the same pages and rows in each:
-///   Classic    the first look: a rounded leather-brown window, the pages as tabs along the top, boxed rows.
+///   Classic    the first layout (a rounded window, the pages as tabs along the top, boxed rows) in the colours of
+///              the port's save list: dark panels, gold accent, white and grey text.
 ///   Uncharted  as the games' own menus: a dark sheet, the pages as a list on the left with a soft light bar on the
 ///              chosen one, plain rows with the same bar, the game's own font (bbport_gamefont.h).
 ///   Journal    Drake's journal: a sheet of aged paper (the port's picture, else drawn), ink for the text, ruled rows.
