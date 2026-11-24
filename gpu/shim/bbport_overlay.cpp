@@ -1785,6 +1785,7 @@ void DeveloperOptions(BbSettings::Values& s) {
 // Copyright (c) 2026 Peiikai). See bbport_menu_rows.cpp for the licence text.
 
 int menu_tab = 0;           // the page shown
+int page_list_click_frame = -10; // the frame a page's name (the list, Classic's tabs) was clicked: no sound for it
 int menu_tab_request = -1;  // a page to switch to on the next frame
 bool menu_focus_first = false; // the page's first row takes the cursor (the menu opened, the page changed)
 bool save_failed = false;
@@ -2161,8 +2162,11 @@ void Menu() {
         ImGui::PushFont(nullptr, 24.0f);
         for (int k = 0; k < count; ++k) {
             const std::string id = fmt::format("##page{}", k);
-            if (BbMenuStyle::Page(id.c_str(), T(tabs[k].name), k == menu_tab, scale) && k != menu_tab) {
-                menu_tab_request = k;
+            if (BbMenuStyle::Page(id.c_str(), T(tabs[k].name), k == menu_tab, scale)) {
+                page_list_click_frame = ImGui::GetFrameCount(); // (the list of pages is silent: the sounds, below)
+                if (k != menu_tab) {
+                    menu_tab_request = k;
+                }
             }
         }
         ImGui::PopFont();
@@ -2174,8 +2178,14 @@ void Menu() {
         page(menu_tab);
         ImGui::PopID();
         ImGui::EndGroup();
-    } else if (ImGui::BeginTabBar("##pages", ImGuiTabBarFlags_NoTabListScrollingButtons)) {
-        // Classic: the pages as tabs along the top.
+    } else if (const ImVec2 tabs_at = ImGui::GetCursorScreenPos();
+               ImGui::BeginTabBar("##pages", ImGuiTabBarFlags_NoTabListScrollingButtons)) {
+        // Classic: the pages as tabs along the top. (A click on them is silent, as on the list of pages.)
+        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
+            ImGui::IsMouseHoveringRect(tabs_at, ImVec2(tabs_at.x + ImGui::GetContentRegionAvail().x,
+                                                       tabs_at.y + ImGui::GetFrameHeight()))) {
+            page_list_click_frame = ImGui::GetFrameCount();
+        }
         for (int k = 0; k < count; ++k) {
             const std::string label = fmt::format("  {}  ###tab{}", T(tabs[k].name), k);
             if (!ImGui::BeginTabItem(label.c_str(), nullptr,
@@ -2327,7 +2337,8 @@ void Menu() {
     // page. Back is asked for where it happens: Circle or Esc from a row's buttons, list or question, from the
     // footer's question, from a text typed (PaneActions, the footer, OptionRow). A stepped value is BbRows' (it
     // knows the step); opening and closing are SetOpen's. One sound per frame: BbMenuSound prefers the more telling
-    // one.
+    // one. The list of pages is silent: no sound for a click on a page's name, none for the page changing (by a
+    // click, L1 / R1 or Q / E): the games' "l2-button" sound (BbMenuSound::Page) is not played by the menu.
     {
         const ImGuiContext& g = *ImGui::GetCurrentContext();
         static ImGuiID focus = 0;
@@ -2336,13 +2347,10 @@ void Menu() {
             BbMenuSound::Play(BbMenuSound::Move);
         }
         focus = g.NavId;
-        if (g.NavActivateId != 0 || (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && g.HoveredId != 0)) {
+        if (g.NavActivateId != 0 || (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && g.HoveredId != 0 &&
+                                     page_list_click_frame != ImGui::GetFrameCount())) {
             BbMenuSound::Play(BbMenuSound::Select);
         }
-        if (page_shown >= 0 && page_shown != menu_tab) {
-            BbMenuSound::Play(BbMenuSound::Page);
-        }
-        page_shown = menu_tab;
     }
     if (close) {
         SetOpen(false);
