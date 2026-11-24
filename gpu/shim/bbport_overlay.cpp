@@ -725,9 +725,16 @@ struct PaneActions {
             if (arriving && i == start) {
                 CursorHere();
             }
-            if (ImGui::Selectable(e.name.c_str(), i == current)) {
+            // The entry's name wraps at the pane's edge (a long value is several lines, none cut): the entry is as
+            // high as its wrapped name, which is drawn over it.
+            const float wrap = std::max(ImGui::GetContentRegionAvail().x, 1.0f);
+            const ImVec2 text_size = ImGui::CalcTextSize(e.name.c_str(), nullptr, false, wrap);
+            if (ImGui::Selectable("##entry", i == current, ImGuiSelectableFlags_None, ImVec2(0.0f, text_size.y))) {
                 picked = i;
             }
+            ImGui::GetWindowDrawList()->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImGui::GetItemRectMin(),
+                                                ImGui::GetColorU32(e.off ? ImGuiCol_TextDisabled : ImGuiCol_Text),
+                                                e.name.c_str(), nullptr, wrap);
             // (a cursor that came here by itself, from a plain widget beside the pane, is this row's too)
             if (target != tag && g.NavCursorVisible && ImGui::IsItemFocused()) {
                 target = tag;
@@ -2086,7 +2093,9 @@ void OptionPane(int index) {
             const char* name = toggle ? (i == 0 ? T("On") : T("Off")) : T(o.names[i]);
             const char* problem = toggle ? nullptr : ValueProblem(o, i);
             const ImVec2 at = ImGui::GetCursorScreenPos();
+            ImGui::PushTextWrapPos(0.0f); // (a long value wraps at the pane's edge)
             ImGui::TextColored(in_use ? BbMenuStyle::TextColor : problem ? BbMenuStyle::Dim : BbMenuStyle::Sand, "%s", name);
+            ImGui::PopTextWrapPos();
             if (in_use) {
                 ImGui::GetWindowDrawList()->AddRectFilled(
                     ImVec2(at.x - 10.0f * scale, at.y + 2.0f * scale),
