@@ -870,7 +870,31 @@ void CheckpointsPage(float bottom) {
         const std::string id = "c" + std::to_string(i);
         const std::string label = std::to_string(c.number) + "  " + c.name;
         tagged(i);
-        if (ActionRow(id.c_str(), label.c_str(), practice_note, is_current ? T("(now)") : "", is_current)) {
+        // A checkpoint's row. Cross (A) or Enter goes there at once and closes the menu, a double click too, with no
+        // question (the row is the choice); a single click selects it, and right moves the cursor to the pane's
+        // Go there, where the question is asked as before. The checkpoint the player is at is only selected: its
+        // pane says so.
+        BbRows::View view;
+        view.value = is_current ? T("(now)") : "";
+        view.marked = is_current;
+        const int pressed = BbRows::Row(id.c_str(), label.c_str(), practice_note, view, nullptr, nullptr);
+        const bool here = now.known && c.task == now.task;
+        const bool by_mouse = ImGui::IsMouseReleased(ImGuiMouseButton_Left);
+        const bool at_once = pressed == 2 && !here &&
+                             (by_mouse ? ImGui::GetIO().MouseClickedLastCount[0] >= 2 : true);
+        if (at_once) {
+            std::printf("Checkpoints page: go to checkpoint %d of chapter %d chosen (%s)\n", c.number, c.chapter,
+                        by_mouse ? "double click" : "its row");
+            std::fflush(stdout);
+            // A jump that starts closes the menu, so the game is in view at once; a refused one keeps it open with
+            // its message.
+            if (BbSaves::Jump(c, message)) {
+                actions.Leave();
+                SetOpen(false);
+            } else {
+                actions.Chosen(i);
+            }
+        } else if (pressed == 2 || pressed == 1) {
             actions.Chosen(i);
         }
     }
@@ -2326,8 +2350,12 @@ void Menu() {
             ImGui::TextColored(BbMenuStyle::Warn, "%s", waiting.c_str());
         } else {
             ImGui::SetCursorPosY(y + style.FramePadding.y);
+            // (the Checkpoints page: its rows act at once, right leads to a row's buttons)
+            const bool checkpoints = tabs[std::min(menu_tab, count - 1)].draw == CheckpointsPage;
             ImGui::TextColored(edge_colour, "%s",
-                               T("L1 / R1 or Q / E: page    Left / Right: change    Circle (B) or Esc: close"));
+                               checkpoints
+                                   ? T("L1 / R1 or Q / E: page    Cross (A) or Enter: go there    Right: more    Circle (B) or Esc: close")
+                                   : T("L1 / R1 or Q / E: page    Left / Right: change    Circle (B) or Esc: close"));
         }
         const char* resume = TI("Continue");
         const char* quit = TI("Quit game");
