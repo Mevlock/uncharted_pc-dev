@@ -70,13 +70,13 @@ Style MakeStyle(const BbPerfMon::Config& config) {
     if (config.look == BbSettings::PerfLookClassic) {
         return style;
     }
-    const ImVec4 ink = config.look == BbSettings::PerfLookUncharted && config.sepia ? ImVec4(0.94f, 0.83f, 0.63f, 1.0f)
+    const ImVec4 ink = config.look == BbSettings::PerfLookUncharted && config.sepia ? ImVec4(0.98f, 0.90f, 0.74f, 1.0f)
                                                                                     : ImVec4(1.0f, 1.0f, 1.0f, 1.0f);
     style.text = BbMenuStyle::U32(ink);
-    style.dim = BbMenuStyle::U32(ink, 0.72f);
+    style.dim = BbMenuStyle::U32(ink, 0.90f);
     style.accent = BbMenuStyle::U32(ink);
-    style.border = BbMenuStyle::U32(ink, 0.30f);
-    style.guide = BbMenuStyle::U32(ink, 0.45f);
+    style.border = BbMenuStyle::U32(ink, 0.40f);
+    style.guide = BbMenuStyle::U32(ink, 0.60f);
     style.graph_fill = 0;
     if (config.look == BbSettings::PerfLookMinimal) {
         style.font = 13.0f;
@@ -398,8 +398,9 @@ struct Canvas {
     ImFont* font;
     float scale;
     ImU32 shadow; ///< under every text (0: none): the numbers stay readable over the picture with a faint background
-    /// How the shadow is drawn: one copy down and right; Soft, a second fainter one further out (the Uncharted
-    /// look, as the game's HUD); Outline, a pixel on every side (the Minimal look, readable on bright scenes).
+    /// How the shadow is drawn: one copy down and right; Soft (the Uncharted look, as the game's HUD), a faint
+    /// outline of one pixel and a blurred shadow two pixels down and right; Outline (the Minimal look), a dark
+    /// outline two pixels thick at 1440 lines, growing with the display's size. Both stay readable on a bright scene.
     enum Effect { Drop, Soft, Outline } effect = Drop;
 
     float Width(const char* text, float size) const {
@@ -415,18 +416,29 @@ struct Canvas {
         }
         if (shadow) {
             const float offset = std::max(1.0f, scale);
+            static constexpr float Around[8][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1},
+                                                   {-0.7f, -0.7f}, {0.7f, -0.7f}, {-0.7f, 0.7f}, {0.7f, 0.7f}};
+            const auto faded = [&](int divisor) {
+                return (shadow & ~IM_COL32_A_MASK) | (((shadow >> IM_COL32_A_SHIFT) & 0xFF) / divisor) << IM_COL32_A_SHIFT;
+            };
             if (effect == Outline) {
-                static constexpr float Around[8][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}, {-1, -1}, {1, -1}, {-1, 1}, {1, 1}};
-                for (const auto& d : Around) {
-                    list->AddText(font, size * scale, ImVec2(x + d[0], y + d[1]), shadow, text);
+                const float thick = std::max(1.0f, 1.5f * scale); // (2 px at 1440 lines and size 100 %)
+                for (const float radius : {thick, thick * 0.5f}) {
+                    for (const auto& d : Around) {
+                        list->AddText(font, size * scale, ImVec2(x + d[0] * radius, y + d[1] * radius), shadow, text);
+                    }
+                }
+            } else if (effect == Soft) {
+                for (const auto& d : Around) { // the faint outline
+                    list->AddText(font, size * scale, ImVec2(x + d[0], y + d[1]), faded(3), text);
+                }
+                const float far = 2.0f * offset; // the shadow, blurred: five copies around its place
+                list->AddText(font, size * scale, ImVec2(x + far, y + far), faded(2), text);
+                for (int k = 0; k < 4; ++k) {
+                    list->AddText(font, size * scale, ImVec2(x + far + Around[k][0] * offset, y + far + Around[k][1] * offset),
+                                  faded(5), text);
                 }
             } else {
-                if (effect == Soft) {
-                    const ImU32 faint = (shadow & ~IM_COL32_A_MASK) | (((shadow >> IM_COL32_A_SHIFT) & 0xFF) / 3)
-                                                                          << IM_COL32_A_SHIFT;
-                    list->AddText(font, size * scale, ImVec2(x + offset * 2.0f, y + offset * 2.5f), faint, text);
-                    list->AddText(font, size * scale, ImVec2(x, y + offset * 2.0f), faint, text);
-                }
                 list->AddText(font, size * scale, ImVec2(x + offset, y + offset), shadow, text);
             }
         }
@@ -492,15 +504,11 @@ void DrawGraph(const Canvas& c, const Style& style, const BbPerfMon::Stats& s, i
         }
         // (the looks without a card: a thin line with its shadow, nothing under it)
         const bool bare = (style.graph_fill & IM_COL32_A_MASK) == 0;
-        if (bare && c.shadow) {
-            ImVec2 under[BbPerfMon::GraphFrames];
-            for (int i = 0; i < n; ++i) {
-                under[i] = ImVec2(points[i].x + c.scale, points[i].y + c.scale);
-            }
-            c.list->AddPolyline(under, n, c.shadow, ImDrawFlags_None, std::max(1.0f, 1.1f * c.scale));
+        const float line = bare ? std::max(1.2f, 1.3f * c.scale) : std::max(1.5f, 1.6f * c.scale);
+        if (bare && c.shadow) { // (a dark outline: the line stays readable on a bright scene)
+            c.list->AddPolyline(points, n, c.shadow, ImDrawFlags_None, line + 2.0f * std::max(1.0f, c.scale));
         }
-        c.list->AddPolyline(points, n, style.text, ImDrawFlags_None,
-                            bare ? std::max(1.0f, 1.1f * c.scale) : std::max(1.5f, 1.6f * c.scale));
+        c.list->AddPolyline(points, n, style.text, ImDrawFlags_None, line);
     }
     const float small = style.font_small * 0.9f;
     char label[24];
@@ -519,6 +527,26 @@ void DrawGraph(const Canvas& c, const Style& style, const BbPerfMon::Stats& s, i
     c.Text(max.x - 3.0f * c.scale, min.y + 1.0f * c.scale, 1, style.dim, label, small);
 }
 
+/// A soft dark ground without an edge (the looks without a card, over a bright scene): black at `alpha` inside,
+/// fading to nothing across `feather` on every side, the corners fading both ways.
+void Scrim(ImDrawList* list, ImVec2 min, ImVec2 max, float feather, int alpha) {
+    const ImU32 dark = IM_COL32(0, 0, 0, alpha), none = IM_COL32(0, 0, 0, 0);
+    const ImVec2 a(min.x - feather * 0.5f, min.y - feather * 0.5f), b(max.x + feather * 0.5f, max.y + feather * 0.5f);
+    const ImVec2 ia(a.x + feather, a.y + feather), ib(b.x - feather, b.y - feather);
+    if (ib.x <= ia.x || ib.y <= ia.y) {
+        return;
+    }
+    list->AddRectFilled(ia, ib, dark);
+    list->AddRectFilledMultiColor(ImVec2(ia.x, a.y), ImVec2(ib.x, ia.y), none, none, dark, dark);   // top
+    list->AddRectFilledMultiColor(ImVec2(ia.x, ib.y), ImVec2(ib.x, b.y), dark, dark, none, none);   // bottom
+    list->AddRectFilledMultiColor(ImVec2(a.x, ia.y), ImVec2(ia.x, ib.y), none, dark, dark, none);   // left
+    list->AddRectFilledMultiColor(ImVec2(ib.x, ia.y), ImVec2(b.x, ib.y), dark, none, none, dark);   // right
+    list->AddRectFilledMultiColor(a, ia, none, none, dark, none);                                   // corners
+    list->AddRectFilledMultiColor(ImVec2(ib.x, a.y), ImVec2(b.x, ia.y), none, none, none, dark);
+    list->AddRectFilledMultiColor(ImVec2(a.x, ib.y), ImVec2(ia.x, b.y), none, dark, none, none);
+    list->AddRectFilledMultiColor(ib, b, dark, none, none, none);
+}
+
 void DrawPanel(const Panel& panel, const BbPerfMon::Stats& s, const BbPerfMon::Config& config, float scale,
                ImFont* game_font) {
     const Style& style = Theme();
@@ -528,7 +556,7 @@ void DrawPanel(const Panel& panel, const BbPerfMon::Stats& s, const BbPerfMon::C
     // opacity, its border fading with it; under half, a shadow under the text that grows as the background goes.
     const float opacity = classic ? std::clamp(config.opacity, 0.0f, 1.0f) : 0.0f;
     const float backing = std::min(opacity / 0.8f, 1.0f); // 1 at the normal background and above
-    const ImU32 shadow = !classic        ? IM_COL32(0, 0, 0, config.look == BbSettings::PerfLookMinimal ? 220 : 175)
+    const ImU32 shadow = !classic        ? IM_COL32(0, 0, 0, config.look == BbSettings::PerfLookMinimal ? 225 : 235)
                          : opacity < 0.5f ? IM_COL32(0, 0, 0, int(200.0f * (1.0f - opacity * 2.0f) + 0.5f))
                                           : 0;
     // (the Uncharted look: the game's own font where the overlay has it, else the overlay's)
@@ -568,6 +596,11 @@ void DrawPanel(const Panel& panel, const BbPerfMon::Stats& s, const BbPerfMon::C
                      bottom ? viewport->WorkPos.y + viewport->WorkSize.y - margin - size.y
                             : viewport->WorkPos.y + margin);
     const ImVec2 max(min.x + size.x, min.y + size.y);
+    if (config.look == BbSettings::PerfLookUncharted) {
+        Scrim(c.list, min, max, 44.0f * scale, 104); // (about 40 % in the middle; still no card)
+    } else if (config.look == BbSettings::PerfLookMinimal) {
+        Scrim(c.list, min, max, 22.0f * scale, 46);  // (very faint, behind the number alone)
+    }
     if (opacity > 0.0f) {
         const ImVec4& window = style.classic.window; // the Classic menu's window
         c.list->AddRectFilled(min, max, ImGui::ColorConvertFloat4ToU32(ImVec4(window.x, window.y, window.z, opacity)),
