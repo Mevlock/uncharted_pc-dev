@@ -15,6 +15,7 @@
 // thread.
 #pragma once
 
+#include <cstddef>
 #include <functional>
 
 #include "imgui.h"
@@ -106,8 +107,9 @@ struct View {
 /// The rows pane of a page; `bottom`: the height kept free under the panes (the menu's bottom row).
 void Begin(const char* id, float scale, float bottom);
 /// Closes the rows pane and draws the description pane.
-/// `below`: drawn in the description pane under the text (a row's own buttons); the pane then takes the
-/// controller's cursor like a window of its own (the caller moves the cursor there and back).
+/// `below`: drawn in the description pane under the text (the described row's own buttons, the list of its
+/// values); the pane then takes the controller's cursor like a window of its own (the caller moves the cursor there
+/// and back).
 void End(const std::function<void()>& below = {});
 /// The next page's first row takes the cursor (opening the menu, switching tabs).
 void FocusFirst();
@@ -124,6 +126,12 @@ int Row(const char* id, const char* label, const char* desc, const View& view, c
         const char* disabled_note);
 /// The last row's left / right has been held a while (sliders go faster).
 bool Held();
+/// The last Row's value is typed in place: a text box where the value stands (the caller gives the row an empty
+/// value while it is edited). Call it right after that Row on every frame of the edit; start: the first of them
+/// (the box takes the keyboard, its text selected). Returns 1 when Enter saved (`text` is the new value), -1 when
+/// the edit ended without (Esc, Circle, a click elsewhere), 0 while it goes on. Ended from the keys, the row has
+/// the cursor again.
+int EditValue(char* text, std::size_t size, bool start);
 
 /// A picture for the description pane, shown above the text while its row is the one described (a save's picture on
 /// the Saves page): in the frame of the port's save list (a dark box with a thin border, in every menu style; in the

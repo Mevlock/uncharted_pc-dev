@@ -390,6 +390,10 @@ void TakeFocus() {
     }
 }
 bool g_held = false;   // the last row's left / right has been held a while
+// The last Row: its box and its ImGui id (EditValue puts the text box there and gives the row the cursor back).
+ImVec2 g_row_min, g_row_max;
+ImGuiID g_row_id = 0;
+int g_edit_frames = 0; // EditValue: the frames since the edit started
 float g_bottom = 0.0f; // kept free under the panes
 bool g_stacked = false; // the description under the rows (a narrow page), not beside them
 
@@ -597,6 +601,9 @@ int Row(const char* id, const char* label, const char* desc, const View& v, cons
     const bool clicked = ImGui::InvisibleButton("##row", ImVec2(w, h), ImGuiButtonFlags_EnableNav);
     ImGui::PopStyleColor();
     TakeFocus();
+    g_row_min = p;
+    g_row_max = ImVec2(p.x + w, p.y + h);
+    g_row_id = ImGui::GetItemID();
     const bool hov = ImGui::IsItemHovered();
     const bool foc = ImGui::IsItemFocused() && ImGui::GetCurrentContext()->NavCursorVisible;
     int step = clicked && !off ? 2 : 0;
@@ -724,6 +731,41 @@ int Row(const char* id, const char* label, const char* desc, const View& v, cons
         BbMenuSound::Play(BbMenuSound::Change); // (an activation's sound is the menu's own: every item's)
     }
     return off ? 0 : step;
+}
+
+int EditValue(char* text, std::size_t size, bool start) {
+    if (start) {
+        g_edit_frames = 0;
+    }
+    ++g_edit_frames;
+    // The box: at the row's right edge where the value stands, at most half the row wide, as high as fits the row.
+    const float fs = ImGui::GetFontSize(), pad = 16.0f * g_scale;
+    const float w = g_row_max.x - g_row_min.x, h = g_row_max.y - g_row_min.y;
+    const float box_w = std::floor(std::min(w * 0.5f, fs * 14.0f));
+    const float pad_y = std::max(1.0f, std::floor((h - fs) * 0.5f - 2.0f * g_scale));
+    ImGui::PushID(g_row_id);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(8.0f * g_scale, pad_y));
+    ImGui::SetCursorScreenPos(ImVec2(g_row_max.x - pad * 0.5f - box_w, g_row_min.y + (h - fs - 2.0f * pad_y) * 0.5f));
+    if (start) {
+        ImGui::SetKeyboardFocusHere(); // (a text box takes the keyboard with the cursor)
+    }
+    ImGui::SetNextItemWidth(box_w);
+    const bool entered = ImGui::InputText("##edit", text, size,
+                                          ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+    const bool active = ImGui::IsItemActive(), ended = ImGui::IsItemDeactivated();
+    ImGui::PopStyleVar();
+    ImGui::PopID();
+    // The layout goes on under the row, as after the row alone.
+    ImGui::SetCursorScreenPos(ImVec2(g_row_min.x, g_row_max.y));
+    ImGui::Dummy(ImVec2(0.0f, 0.0f));
+    // Over when Enter was pressed, when the box was let go, or when it never took the keyboard (a row scrolled out
+    // of view is not laid out).
+    const int result = entered ? 1 : ended || (!active && g_edit_frames > 3) ? -1 : 0;
+    if (result != 0 && !ImGui::IsMouseClicked(ImGuiMouseButton_Left)) { // (a click elsewhere keeps what it chose)
+        ImGui::SetFocusID(g_row_id, ImGui::GetCurrentWindow());
+        ImGui::SetNavCursorVisible(true);
+    }
+    return result;
 }
 
 // ---- A row with two value boxes (this port's own, for the Controls page's bindings) ----------------------------------

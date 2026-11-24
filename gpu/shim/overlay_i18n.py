@@ -1357,6 +1357,10 @@ TRANSLATIONS = {
         '¿Reiniciar el juego ahora? Empieza de nuevo con los ajustes nuevos; Continuar sigue desde tu último punto de control.', 'Reiniciar o jogo agora? Ele começa de novo com as novas configurações; Continuar segue do seu último checkpoint.', 'Redémarrer le jeu maintenant ? Il repart avec les nouveaux réglages ; Continuer reprend à votre dernier point de contrôle.', 'Spiel jetzt neu starten? Es startet mit den neuen Einstellungen erneut; Weiter macht ab deinem letzten Checkpoint weiter.', 'Riavviare il gioco ora? Riparte con le nuove impostazioni; Continua riprende dal tuo ultimo checkpoint.', 'ゲームを今すぐ再起動しますか？新しい設定で再び起動し、「続ける」で最後のチェックポイントから再開します。'),
     'Restart': L(
         'Reiniciar', 'Reiniciar', 'Redémarrer', 'Neu starten', 'Riavvia', '再起動'),
+    'Restart now? Continue goes on from your last checkpoint.': L(
+        '¿Reiniciar ahora? Continuar sigue desde tu último punto de control.', 'Reiniciar agora? Continuar segue do seu último checkpoint.', 'Redémarrer maintenant ? Continuer reprend à votre dernier point de contrôle.', 'Jetzt neu starten? Weiter macht ab deinem letzten Checkpoint weiter.', 'Riavviare ora? Continua riprende dal tuo ultimo checkpoint.', '今すぐ再起動しますか？「続ける」で最後のチェックポイントから再開します。'),
+    'Type on the keyboard: Enter saves, Esc cancels.': L(
+        'Escribe con el teclado: Intro guarda, Esc cancela.', 'Digite no teclado: Enter salva, Esc cancela.', 'Saisissez au clavier : Entrée enregistre, Échap annule.', 'Mit der Tastatur eingeben: Eingabe speichert, Esc bricht ab.', 'Scrivi con la tastiera: Invio salva, Esc annulla.', 'キーボードで入力します。Enter で保存、Esc でキャンセルします。'),
     'Quit the game? Progress since the last checkpoint is lost.': L(
         '¿Salir del juego? Se pierde el progreso desde el último punto de control.', 'Sair do jogo? O progresso desde o último checkpoint será perdido.', 'Quitter le jeu ? La progression depuis le dernier point de contrôle sera perdue.', 'Spiel beenden? Der Fortschritt seit dem letzten Checkpoint geht verloren.', 'Uscire dal gioco? Il progresso dall’ultimo checkpoint andrà perso.', 'ゲームを終了しますか？最後のチェックポイント以降の進行状況は失われます。'),
     'FPS counter': L(
@@ -1869,6 +1873,8 @@ RUSSIAN = {
     'Restart the game now? It starts again with the new settings; Continue goes on from your last checkpoint.': 'Перезапустить игру сейчас? Она запустится снова с новыми настройками; «Продолжить» начнётся с вашей последней контрольной точки.',
     'Restart': 'Перезапустить',
     'Quit the game? Progress since the last checkpoint is lost.': 'Выйти из игры? Прогресс с последней контрольной точки будет потерян.',
+    'Restart now? Continue goes on from your last checkpoint.': 'Перезапустить сейчас? «Продолжить» начнётся с вашей последней контрольной точки.',
+    'Type on the keyboard: Enter saves, Esc cancels.': 'Введите с клавиатуры: Enter сохраняет, Esc отменяет.',
     'FPS counter': 'Счётчик FPS',
     'Full panel': 'Полная панель',
     'Minimal': 'Минимум',
