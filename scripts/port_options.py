@@ -184,8 +184,6 @@ MENU_STYLES = [('uncharted', 'Uncharted'), ('journal', "Drake's journal"), ('cla
 JOURNAL_LOOKS = [('a', 'A: ink on the paper'), ('b', 'B: lighter behind the text'),
                  ('c', 'C: stronger ink, lighter paper')]
 # The font names are the fonts' own and are not translated.
-BODY_FONTS = [('auto', 'Auto'), ('source_sans', 'Source Sans 3'), ('fira_sans', 'Fira Sans'),
-              ('eb_garamond', 'EB Garamond'), ('crimson_pro', 'Crimson Pro'), ('bundled', 'Bundled')]
 PERF_DISPLAY = [('off', 'Off'), ('fps', 'FPS counter'), ('full', 'Full panel')]
 PERF_LOOKS = [('classic', 'Classic'), ('uncharted', 'Uncharted'), ('minimal', 'Minimal')]
 PERF_TINTS = [('white', 'White'), ('sepia', 'Sepia')]
@@ -308,12 +306,6 @@ def _options():
         o('journal_look', CHOICE, 'c', LIVE, 'display', 'Menu', 'Journal look',
           "How strongly the text of Drake's journal stands out from its paper: the paper as it is, a lighter "
           'wash behind the text, or stronger ink on a lighter sheet.', values=JOURNAL_LOOKS),
-        # The fonts are subsets embedded in the game's program (tools/make_menu_body_fonts.py; bbport_overlay.cpp).
-        o('body_font', CHOICE, 'auto', LIVE, 'display', 'Menu', 'Text font',
-          "The font of this menu's running text, such as this description. Auto: Source Sans 3 in the Uncharted "
-          "and Classic menu styles, EB Garamond in Drake's journal. Bundled: DejaVu Sans, the port's plain "
-          'font. Characters a font does not have (Japanese, and Cyrillic in Crimson Pro) come from the bundled '
-          'fonts.', values=BODY_FONTS),
         o('menu_size', SLIDER, '100', LIVE, 'display', 'Menu', 'Menu size',
           'The size of this menu and of the performance display, in percent of their normal size (which follows '
           'the height of the picture).', slider=(70.0, 160.0, 5.0, '%.0f%%')),

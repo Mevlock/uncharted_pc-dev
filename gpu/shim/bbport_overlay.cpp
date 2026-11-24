@@ -3978,6 +3978,7 @@ void NotePresent() {
 // A value from a row's list: `key enter` on the row (the cursor goes to the value in use, in the pane), `key up` /
 // `key down`, `key enter` (chooses; the cursor is on the row again) or `key escape` (back, nothing changed).
 //   journal <a|b|c>         the Journal style's contrast (the option journal_look)
+//   bodyfont <name>         the font of the running text: auto, source, fira, garamond, crimson, bundled
 //   wait <frames>           nothing for that many frames
 void MenuScript() {
     static const char* path = std::getenv("BB_MENU_SCRIPT");
@@ -4059,6 +4060,8 @@ void MenuScript() {
             footer_cursor = quit ? 2 : 1;
             footer_cursor_shown = true;
         }
+    } else if (command == "bodyfont") { // (the text font: no option of the menu, BbSettings body_font)
+        ok = BbSettings::Apply("body_font", rest);
     } else if (command == "journal") { // (the menu's Journal look, as its row sets it)
         const BbOptions::Option* option = BbOptions::Find("journal_look");
         ok = option != nullptr;

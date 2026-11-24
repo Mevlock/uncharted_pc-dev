@@ -134,11 +134,13 @@ void Set(Values& v, const std::string& key, const std::string& value) {
     } else if (key == "journal_look") {
         v.journal_look = value == "a" ? 0 : value == "b" ? 1 : 2;
     } else if (key == "body_font") {
-        static constexpr const char* fonts[] = {"auto", "source_sans", "fira_sans", "eb_garamond", "crimson_pro",
-                                                "bundled"};
+        // (no option of the menu: the faces are compared through BB_BODY_FONT and the menu script's `bodyfont`)
+        static constexpr const char* fonts[] = {"auto", "source", "fira", "garamond", "crimson", "bundled"};
+        static constexpr const char* long_names[] = {"auto", "source_sans", "fira_sans", "eb_garamond", "crimson_pro",
+                                                     "bundled"};
         v.body_font = 0;
         for (int font = 0; font < 6; ++font) {
-            if (value == fonts[font]) {
+            if (value == fonts[font] || value == long_names[font]) {
                 v.body_font = font;
             }
         }
@@ -277,6 +279,8 @@ void Load() {
         {"BB_HDR_STRENGTH", "hdr_strength"},      {"BB_HDR_HUD_VIVID", "hdr_hud_vivid"},
         // the performance display (test runs): BB_PERF_DISPLAY=off|fps|full, BB_PERF_CORNER=top_left|...|bottom_right
         {"BB_PERF_DISPLAY", "perf_display"},      {"BB_PERF_CORNER", "perf_corner"},
+        // the menu's text font, for comparing the faces: BB_BODY_FONT=source|fira|garamond|crimson|bundled|auto
+        {"BB_BODY_FONT", "body_font"},
     };
     for (const auto& [env, key] : env_keys) {
         if (const char* value = std::getenv(env)) {
