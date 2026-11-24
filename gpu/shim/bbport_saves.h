@@ -71,9 +71,11 @@ bool KeepPractice(std::string& message);
 // New save: the game in play (its last autosave: your last checkpoint) copied as a new game of its own, the next
 // free one, with its picture; the game in play stays the one played. The same copy Keep this progress makes of the
 // practice save, made at once (the game is not writing the save at that moment). False with the reason in `message`.
-bool NewSave(std::string& message);
-// Why New save cannot be made now (practice mode, no save yet, the game is saving, no room): empty when it can.
-std::string NewSaveProblem();
+// `digit`: the game it becomes (0-9, which must be empty: the Saves page's Save here); -1: the next free one.
+bool NewSave(std::string& message, int digit = -1);
+// Why New save cannot be made now (practice mode, no save yet, the game is saving, no room, the game `digit` is
+// not empty): empty when it can.
+std::string NewSaveProblem(int digit = -1);
 // The outcome of the last jump once the game ran it: 1 done, -1 no such task, -2 not supported, 0 nothing new.
 int JumpResult();
 // "Checkpoint 57 · valve-room-entrance · Chapter 4 Run to Ground", in the menu's language (the task name and the

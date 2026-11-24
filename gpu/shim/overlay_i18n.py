@@ -1497,6 +1497,7 @@ TRANSLATIONS = {
         'No en el modo práctica: el juego guarda en una copia de práctica. «Conservar este progreso», en la página Puntos de control, la convierte en una partida.', 'Não no modo de prática: o jogo salva em uma cópia de prática. "Manter este progresso", na página Checkpoints, faz dela um jogo.', 'Pas en mode entraînement : le jeu sauvegarde dans une copie d’entraînement. « Conserver cette progression », sur la page Points de contrôle, en fait une partie.', 'Nicht im Übungsmodus: Das Spiel speichert in eine Übungskopie. „Diesen Fortschritt behalten“ auf der Seite Kontrollpunkte macht daraus ein Spiel.', 'Non in modalità pratica: il gioco salva in una copia di pratica. «Mantieni questi progressi», nella pagina Checkpoint, ne fa una partita.', '練習モード中は使えません。ゲームは練習用コピーにセーブしています。チェックポイントのページの「この進行状況を残す」でゲームにできます。'),
     'Nothing to save yet: the game has not saved.': L(
         'Aún no hay nada que guardar: el juego no ha guardado.', 'Ainda não há o que salvar: o jogo não salvou.', 'Rien à sauvegarder pour l’instant : le jeu n’a pas encore sauvegardé.', 'Noch nichts zu speichern: Das Spiel hat noch nicht gespeichert.', 'Ancora niente da salvare: il gioco non ha salvato.', 'まだセーブするものがありません。ゲームがまだセーブしていません。'),
+    'Empty': L('Vacío', 'Vazio', 'Vide', 'Leer', 'Vuoto', '空き'),
     'Menu style': L(
         'Estilo del menú', 'Estilo do menu', 'Style du menu', 'Menüstil', 'Stile del menu', 'メニューのスタイル'),
     "How this menu looks. Uncharted: as the games' own menus, the pages in a list on the left, in the game's own font (read from your game files). Drake's journal: the same on a sheet of paper, in ink. Classic: a dark window with gold accents and the pages as tabs along the top.": L(
@@ -1930,6 +1931,7 @@ RUSSIAN = {
     'A new game from where you are now: your last checkpoint, as the game last saved it. The game you are playing stays the one in play; the new one is a copy you can load later.': 'Новая игра с того места, где вы сейчас: последняя контрольная точка, как игра сохранила её в последний раз. Текущая игра остаётся той, в которую вы играете; новая — копия, которую можно загрузить позже.',
     'Not in practice mode: the game is saving to a practice copy. Keep this progress on the Checkpoints page makes a game of it.': 'Не в режиме тренировки: игра сохраняется в тренировочную копию. «Сохранить этот прогресс» на странице контрольных точек сделает из неё игру.',
     'Nothing to save yet: the game has not saved.': 'Пока нечего сохранять: игра ещё не сохранялась.',
+    'Empty': 'Пусто',
     'Menu style': 'Стиль меню',
     'Journal look': 'Вид дневника',
     "How strongly the text of Drake's journal stands out from its paper: the paper as it is, a lighter wash behind the text, or stronger ink on a lighter sheet.": 'Насколько текст дневника Дрейка выделяется на бумаге: бумага как есть, более светлый фон за текстом или более тёмные чернила на более светлом листе.',

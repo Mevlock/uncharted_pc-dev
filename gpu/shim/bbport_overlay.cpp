@@ -990,8 +990,8 @@ BbRows::Picture SavePictureOf(int digit, bool undo, const std::string& stamp) {
 
 void SavesPage(float bottom) {
     constexpr int UndoTag = 10; // (your games are their digits, 0-9)
-    constexpr int NewTag = 20;  // the New save row
-    static PaneActions actions; // a save's Load and Delete, New save
+    constexpr int Slots = 10;   // the games the port keeps: Game 1 to Game 10, each always in its place
+    static PaneActions actions; // a save's Load and Delete, an empty one's Save here
     static std::string message;
     static std::vector<BbSaves::GameSave> games;
     static BbSaves::GameSave undo;
@@ -1029,26 +1029,38 @@ void SavesPage(float bottom) {
             actions.Chosen(tag);
         }
     };
-    // New save: where you are now as a new game (BbSaves::NewSave); its pane has the button, or says why not now.
-    {
-        actions.Row(NewTag);
-        BbRows::Picture none;
-        none.tag = NewTag;
-        BbRows::NextPicture(none);
-        if (ActionRow("new", T("New save"),
-                      T("A new game from where you are now: your last checkpoint, as the game last saved it. The game you are playing stays the one in play; the new one is a copy you can load later."))) {
-            actions.Chosen(NewTag);
-        }
-    }
+    // Your games as fixed places, as on the console's save screen: Game 1 to Game 10 each stay where they are, and
+    // one that is not there (never used, deleted) reads Empty: its pane offers Save here, which makes where you
+    // are now a game in exactly that place (BbSaves::NewSave).
     BbRows::Group(T("Your games"));
-    if (games.empty()) {
-        BbRows::Text(T("No games yet: they appear once the game has saved."));
-    }
-    for (const BbSaves::GameSave& g : games) {
-        const std::string id = "g" + std::to_string(g.digit);
-        row(g.digit, id.c_str(),
-            fmt::format(fmt::runtime(g.playing ? T("Game {} - the one you are playing") : T("Game {}")), g.digit + 1), g,
-            g.date, g.playing);
+    for (int digit = 0; digit < Slots; ++digit) {
+        const BbSaves::GameSave* save = nullptr;
+        for (const BbSaves::GameSave& g : games) {
+            if (g.digit == digit) {
+                save = &g;
+            }
+        }
+        const std::string id = "g" + std::to_string(digit);
+        if (save) {
+            row(digit, id.c_str(),
+                fmt::format(fmt::runtime(save->playing ? T("Game {} - the one you are playing") : T("Game {}")),
+                            digit + 1),
+                *save, save->date, save->playing);
+            continue;
+        }
+        BbRows::Picture frame; // the save list's frame in its empty state
+        frame.frame = true;
+        frame.frame_aspect = float(SavePictureW) / float(SavePictureH);
+        frame.empty = T("Empty");
+        frame.tag = digit;
+        actions.Row(digit);
+        BbRows::NextPicture(frame);
+        if (ActionRow(id.c_str(), fmt::format(fmt::runtime(T("Game {}")), digit + 1).c_str(),
+                      T("A new game from where you are now: your last checkpoint, as the game last saved it. The game "
+                        "you are playing stays the one in play; the new one is a copy you can load later."),
+                      T("Empty"))) {
+            actions.Chosen(digit);
+        }
     }
     if (has_undo) {
         BbRows::Group(T("Undo"));
@@ -1062,13 +1074,18 @@ void SavesPage(float bottom) {
     // chosen and what comes of it goes to the log.
     BbRows::End([&] {
         const int tag = actions.Shown();
-        if (tag == NewTag) {
-            // (asked twice a second, not every frame: it looks at the save folders)
+        const bool empty = tag >= 0 && tag < Slots &&
+                           std::none_of(games.begin(), games.end(),
+                                        [&](const BbSaves::GameSave& g) { return g.digit == tag; });
+        if (empty) {
+            // Save here, or why not now (asked twice a second, not every frame: it looks at the save folders)
             static std::string problem;
             static double asked_at = -10.0;
-            if (ImGui::GetTime() - asked_at > 0.5) {
+            static int asked_for = -1;
+            if (ImGui::GetTime() - asked_at > 0.5 || asked_for != tag) {
                 asked_at = ImGui::GetTime();
-                problem = BbSaves::NewSaveProblem();
+                asked_for = tag;
+                problem = BbSaves::NewSaveProblem(tag);
             }
             if (!problem.empty()) {
                 ImGui::Dummy(ImVec2(0.0f, 8.0f * base_scale));
@@ -1077,11 +1094,11 @@ void SavesPage(float bottom) {
                 ImGui::PopTextWrapPos();
                 return;
             }
-            const PaneActions::Action create[] = {{TI("New save"), TI("New save"), std::string()}};
-            if (actions.Buttons(tag, create, 1, false) == 0) {
-                std::printf("Saves page: new save chosen\n");
+            const PaneActions::Action here[] = {{TI("Save here"), TI("Save here"), std::string()}};
+            if (actions.Buttons(tag, here, 1, false) == 0) {
+                std::printf("Saves page: save here, game %d, chosen\n", tag + 1);
                 message.clear();
-                const bool done = BbSaves::NewSave(message);
+                const bool done = BbSaves::NewSave(message, tag);
                 std::printf("Saves page: %s: %s\n", done ? "done" : "not done", message.c_str());
                 std::fflush(stdout);
                 refreshed = asked_at = -10.0;
@@ -1129,9 +1146,8 @@ void SavesPage(float bottom) {
         std::printf("Saves page: %s: %s\n", done ? "done" : "not done", message.c_str());
         std::fflush(stdout);
         refreshed = -10.0;
-        if (done && !load) { // the save is gone: the cursor goes back to the rows
-            actions.Leave();
-            BbRows::FocusFirst();
+        if (done && !load) { // the save is gone: the cursor goes back to its row (now Empty; the Undo row: gone)
+            actions.to_row = true;
         }
     });
 }

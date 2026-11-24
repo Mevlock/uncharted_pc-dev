@@ -700,7 +700,7 @@ bool KeepPractice(std::string& message) {
 
 namespace {
 // (lock held) The next free game's name, the reason New save cannot be made ("" none).
-std::string NewSaveCheck(int game, std::string& to_name) {
+std::string NewSaveCheck(int game, int digit, std::string& to_name) {
     std::error_code ec;
     if (!game) {
         return T("Nothing to save yet: the game has not saved.");
@@ -714,7 +714,7 @@ std::string NewSaveCheck(int game, std::string& to_name) {
     if (runtime_savedata_mounted()) {
         return T("The game is saving: try again in a moment.");
     }
-    for (int d = 0; d <= 9; ++d) {
+    for (int d = digit >= 0 ? digit : 0; d <= (digit >= 0 ? digit : 9); ++d) {
         const std::string name = CampaignName(game, d);
         if (!fs::exists(SavesDir() / name, ec) && !fs::exists(SavesDir() / (name + ".sce_sys"), ec)) {
             to_name = name;
@@ -725,20 +725,20 @@ std::string NewSaveCheck(int game, std::string& to_name) {
 }
 } // namespace
 
-std::string NewSaveProblem() {
+std::string NewSaveProblem(int digit) {
     std::unique_lock guard(lock, std::try_to_lock);
     if (!guard.owns_lock()) {
         return T("The game is saving: try again in a moment.");
     }
     std::string to_name;
-    return NewSaveCheck(Game(), to_name);
+    return NewSaveCheck(Game(), digit, to_name);
 }
 
-bool NewSave(std::string& message) {
+bool NewSave(std::string& message, int wanted) {
     std::lock_guard guard(lock);
     const int game = Game();
     std::string to_name;
-    message = NewSaveCheck(game, to_name);
+    message = NewSaveCheck(game, wanted, to_name);
     if (!message.empty()) {
         return false;
     }
