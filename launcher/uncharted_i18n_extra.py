@@ -153,11 +153,11 @@ EXTRA_TRANSLATIONS = {
         'Starts at the title screen without the Sony, Naughty Dog and Bluepoint logos and their music (they cannot be skipped with a button). All three games.':
         'Startet im Titelbildschirm ohne die Logos von Sony, Naughty Dog und Bluepoint und ihre Musik (sie lassen sich nicht per Taste überspringen). Alle drei Spiele.',
         'Unlock all chapters': 'Alle Kapitel freischalten',
-        'Every chapter in Chapter Select and the Brutal difficulty from the start, in all three games. Saves and progress are not changed; turned off, the menus show your own progress. By BilalReloaded.':
-        'Alle Kapitel in der Kapitelauswahl und der Schwierigkeitsgrad Brutal von Anfang an, in allen drei Spielen. Spielstände und Fortschritt bleiben unverändert; ausgeschaltet zeigen die Menüs deinen eigenen Fortschritt. Von BilalReloaded.',
+        'Every chapter in Chapter Select and the Brutal difficulty from the start, in all three games. Saves and progress are not changed; turned off, the menus show your own progress.':
+        'Alle Kapitel in der Kapitelauswahl und der Schwierigkeitsgrad Brutal von Anfang an, in allen drei Spielen. Spielstände und Fortschritt bleiben unverändert; ausgeschaltet zeigen die Menüs deinen eigenen Fortschritt.',
         'Unlock all rewards': 'Alle Belohnungen freischalten',
-        'Every reward in Bonuses (skins, weapons, render modes, art galleries, gameplay tweaks such as Slow Motion or Mirror World) and every story cutscene, in all three games; rewards that normally need the game finished first can be turned on right away. Nothing is written to the save: turned off, the menus show your own progress again. Treasures, medals and trophies are not touched. By BilalReloaded.':
-        'Alle Belohnungen unter Boni (Skins, Waffen, Grafikmodi, Kunstgalerien, Spielvarianten wie Zeitlupe oder Spiegelwelt) und alle Story-Zwischensequenzen, in allen drei Spielen; Belohnungen, die sonst erst nach dem Durchspielen gehen, lassen sich sofort einschalten. In den Spielstand wird nichts geschrieben: ausgeschaltet zeigen die Menüs wieder deinen eigenen Fortschritt. Schätze, Medaillen und Trophäen bleiben unberührt. Von BilalReloaded.',
+        'Every reward in Bonuses (skins, weapons, render modes, art galleries, gameplay tweaks such as Slow Motion or Mirror World) and every story cutscene, in all three games; rewards that normally need the game finished first can be turned on right away. Nothing is written to the save: turned off, the menus show your own progress again. Treasures, medals and trophies are not touched.':
+        'Alle Belohnungen unter Boni (Skins, Waffen, Grafikmodi, Kunstgalerien, Spielvarianten wie Zeitlupe oder Spiegelwelt) und alle Story-Zwischensequenzen, in allen drei Spielen; Belohnungen, die sonst erst nach dem Durchspielen gehen, lassen sich sofort einschalten. In den Spielstand wird nichts geschrieben: ausgeschaltet zeigen die Menüs wieder deinen eigenen Fortschritt. Schätze, Medaillen und Trophäen bleiben unberührt.',
         "Skip the friends' stats notice": 'Hinweis zu Freundesstatistiken überspringen',
         "Continue and New Game go straight into the game: the game gets a local player name instead of 'signed out' and does not stop on the notice that friends' stats are not available. Nothing goes online.":
         "Fortsetzen und Neues Spiel führen direkt ins Spiel: Das Spiel erhält einen lokalen Spielernamen statt 'abgemeldet' und hält nicht beim Hinweis an, dass Freundesstatistiken nicht verfügbar sind. Es wird nichts online übertragen.",
@@ -657,11 +657,11 @@ EXTRA_TRANSLATIONS = {
         'Starts at the title screen without the Sony, Naughty Dog and Bluepoint logos and their music (they cannot be skipped with a button). All three games.':
         'Parte dalla schermata del titolo senza i loghi di Sony, Naughty Dog e Bluepoint e la loro musica (non si possono saltare con un pulsante). In tutti e tre i giochi.',
         'Unlock all chapters': 'Sblocca tutti i capitoli',
-        'Every chapter in Chapter Select and the Brutal difficulty from the start, in all three games. Saves and progress are not changed; turned off, the menus show your own progress. By BilalReloaded.':
-        "Tutti i capitoli in Selezione capitolo e la difficoltà Brutale fin dall'inizio, in tutti e tre i giochi. Salvataggi e progressi non cambiano; se disattivato, i menu mostrano i tuoi progressi. Di BilalReloaded.",
+        'Every chapter in Chapter Select and the Brutal difficulty from the start, in all three games. Saves and progress are not changed; turned off, the menus show your own progress.':
+        "Tutti i capitoli in Selezione capitolo e la difficoltà Brutale fin dall'inizio, in tutti e tre i giochi. Salvataggi e progressi non cambiano; se disattivato, i menu mostrano i tuoi progressi.",
         'Unlock all rewards': 'Sblocca tutte le ricompense',
-        'Every reward in Bonuses (skins, weapons, render modes, art galleries, gameplay tweaks such as Slow Motion or Mirror World) and every story cutscene, in all three games; rewards that normally need the game finished first can be turned on right away. Nothing is written to the save: turned off, the menus show your own progress again. Treasures, medals and trophies are not touched. By BilalReloaded.':
-        'Tutte le ricompense in Bonus (skin, armi, modalità grafiche, gallerie, varianti di gioco come Rallentatore o Mondo specchio) e tutti i filmati della storia, in tutti e tre i giochi; le ricompense che di solito richiedono di finire il gioco si possono attivare subito. Nel salvataggio non viene scritto nulla: se disattivato, i menu mostrano di nuovo i tuoi progressi. Tesori, medaglie e trofei non vengono toccati. Di BilalReloaded.',
+        'Every reward in Bonuses (skins, weapons, render modes, art galleries, gameplay tweaks such as Slow Motion or Mirror World) and every story cutscene, in all three games; rewards that normally need the game finished first can be turned on right away. Nothing is written to the save: turned off, the menus show your own progress again. Treasures, medals and trophies are not touched.':
+        'Tutte le ricompense in Bonus (skin, armi, modalità grafiche, gallerie, varianti di gioco come Rallentatore o Mondo specchio) e tutti i filmati della storia, in tutti e tre i giochi; le ricompense che di solito richiedono di finire il gioco si possono attivare subito. Nel salvataggio non viene scritto nulla: se disattivato, i menu mostrano di nuovo i tuoi progressi. Tesori, medaglie e trofei non vengono toccati.',
         "Skip the friends' stats notice": "Salta l'avviso sulle statistiche degli amici",
         "Continue and New Game go straight into the game: the game gets a local player name instead of 'signed out' and does not stop on the notice that friends' stats are not available. Nothing goes online.":
         "Continua e Nuova partita entrano subito nel gioco: il gioco riceve un nome giocatore locale invece di 'disconnesso' e non si ferma sull'avviso che le statistiche degli amici non sono disponibili. Nulla viene inviato online.",
@@ -1160,11 +1160,11 @@ EXTRA_TRANSLATIONS = {
         'Starts at the title screen without the Sony, Naughty Dog and Bluepoint logos and their music (they cannot be skipped with a button). All three games.':
         'Sony、Naughty Dog、Bluepoint のロゴとその音楽(ボタンではスキップできません)を飛ばしてタイトル画面から始めます。3作品すべてに適用されます。',
         'Unlock all chapters': 'すべてのチャプターを解放',
-        'Every chapter in Chapter Select and the Brutal difficulty from the start, in all three games. Saves and progress are not changed; turned off, the menus show your own progress. By BilalReloaded.':
-        '3作品すべてで、最初からチャプターセレクトの全チャプターと難易度「BRUTAL」を選べます。セーブデータと進行状況は変更されません。オフにするとメニューには自分の進行状況が表示されます。作成: BilalReloaded。',
+        'Every chapter in Chapter Select and the Brutal difficulty from the start, in all three games. Saves and progress are not changed; turned off, the menus show your own progress.':
+        '3作品すべてで、最初からチャプターセレクトの全チャプターと難易度「BRUTAL」を選べます。セーブデータと進行状況は変更されません。オフにするとメニューには自分の進行状況が表示されます。',
         'Unlock all rewards': 'すべての報酬を解放',
-        'Every reward in Bonuses (skins, weapons, render modes, art galleries, gameplay tweaks such as Slow Motion or Mirror World) and every story cutscene, in all three games; rewards that normally need the game finished first can be turned on right away. Nothing is written to the save: turned off, the menus show your own progress again. Treasures, medals and trophies are not touched. By BilalReloaded.':
-        '3作品すべてで、ボーナスの全報酬（スキン、武器、描画モード、アートギャラリー、スローモーションやミラーワールドなどのゲーム調整）とストーリーのムービーをすべて解放します。通常はクリア後にしか有効にできない報酬もすぐに有効にできます。セーブデータには何も書き込まれません。オフにするとメニューには再び自分の進行状況が表示されます。お宝、メダル、トロフィーは変更されません。作成: BilalReloaded。',
+        'Every reward in Bonuses (skins, weapons, render modes, art galleries, gameplay tweaks such as Slow Motion or Mirror World) and every story cutscene, in all three games; rewards that normally need the game finished first can be turned on right away. Nothing is written to the save: turned off, the menus show your own progress again. Treasures, medals and trophies are not touched.':
+        '3作品すべてで、ボーナスの全報酬（スキン、武器、描画モード、アートギャラリー、スローモーションやミラーワールドなどのゲーム調整）とストーリーのムービーをすべて解放します。通常はクリア後にしか有効にできない報酬もすぐに有効にできます。セーブデータには何も書き込まれません。オフにするとメニューには再び自分の進行状況が表示されます。お宝、メダル、トロフィーは変更されません。',
         "Skip the friends' stats notice": 'フレンドの統計に関するお知らせをスキップ',
         "Continue and New Game go straight into the game: the game gets a local player name instead of 'signed out' and does not stop on the notice that friends' stats are not available. Nothing goes online.":
         '「つづきから」と「ニューゲーム」ですぐにゲームが始まります。ゲームには「サインアウト中」の代わりにローカルのプレイヤー名が渡され、フレンドの統計が利用できないというお知らせで止まりません。オンライン通信は行いません。',
@@ -1557,11 +1557,11 @@ EXTRA_TRANSLATIONS = {
         'Starts at the title screen without the Sony, Naughty Dog and Bluepoint logos and their music (they cannot be skipped with a button). All three games.':
         'Empieza en la pantalla de título sin los logotipos de Sony, Naughty Dog y Bluepoint ni su música (no se pueden saltar con un botón). En los tres juegos.',
         'Unlock all chapters': 'Desbloquear todos los capítulos',
-        'Every chapter in Chapter Select and the Brutal difficulty from the start, in all three games. Saves and progress are not changed; turned off, the menus show your own progress. By BilalReloaded.':
-        'Todos los capítulos en Selección de capítulo y la dificultad Brutal desde el principio, en los tres juegos. Las partidas y el progreso no cambian; al desactivarlo, los menús muestran tu propio progreso. Por BilalReloaded.',
+        'Every chapter in Chapter Select and the Brutal difficulty from the start, in all three games. Saves and progress are not changed; turned off, the menus show your own progress.':
+        'Todos los capítulos en Selección de capítulo y la dificultad Brutal desde el principio, en los tres juegos. Las partidas y el progreso no cambian; al desactivarlo, los menús muestran tu propio progreso.',
         'Unlock all rewards': 'Desbloquear todas las recompensas',
-        'Every reward in Bonuses (skins, weapons, render modes, art galleries, gameplay tweaks such as Slow Motion or Mirror World) and every story cutscene, in all three games; rewards that normally need the game finished first can be turned on right away. Nothing is written to the save: turned off, the menus show your own progress again. Treasures, medals and trophies are not touched. By BilalReloaded.':
-        'Todas las recompensas de Extras (aspectos, armas, modos de imagen, galerías de arte, ajustes de juego como Cámara lenta o Mundo espejo) y todas las cinemáticas de la historia, en los tres juegos; las recompensas que normalmente exigen terminar el juego se pueden activar enseguida. No se escribe nada en la partida guardada: al desactivarlo, los menús vuelven a mostrar tu propio progreso. Tesoros, medallas y trofeos no se tocan. Por BilalReloaded.',
+        'Every reward in Bonuses (skins, weapons, render modes, art galleries, gameplay tweaks such as Slow Motion or Mirror World) and every story cutscene, in all three games; rewards that normally need the game finished first can be turned on right away. Nothing is written to the save: turned off, the menus show your own progress again. Treasures, medals and trophies are not touched.':
+        'Todas las recompensas de Extras (aspectos, armas, modos de imagen, galerías de arte, ajustes de juego como Cámara lenta o Mundo espejo) y todas las cinemáticas de la historia, en los tres juegos; las recompensas que normalmente exigen terminar el juego se pueden activar enseguida. No se escribe nada en la partida guardada: al desactivarlo, los menús vuelven a mostrar tu propio progreso. Tesoros, medallas y trofeos no se tocan.',
         "Skip the friends' stats notice": 'Saltar el aviso de estadísticas de amigos',
         "Continue and New Game go straight into the game: the game gets a local player name instead of 'signed out' and does not stop on the notice that friends' stats are not available. Nothing goes online.":
         "Continuar y Nueva partida entran directamente en el juego: el juego recibe un nombre de jugador local en lugar de 'sesión cerrada' y no se detiene en el aviso de que las estadísticas de amigos no están disponibles. No se conecta nada a internet.",
@@ -1959,11 +1959,11 @@ EXTRA_TRANSLATIONS = {
         'Starts at the title screen without the Sony, Naughty Dog and Bluepoint logos and their music (they cannot be skipped with a button). All three games.':
         'Começa na tela de título sem os logotipos da Sony, Naughty Dog e Bluepoint e sua música (eles não podem ser pulados com um botão). Nos três jogos.',
         'Unlock all chapters': 'Desbloquear todos os capítulos',
-        'Every chapter in Chapter Select and the Brutal difficulty from the start, in all three games. Saves and progress are not changed; turned off, the menus show your own progress. By BilalReloaded.':
-        'Todos os capítulos em Seleção de capítulo e a dificuldade Brutal desde o início, nos três jogos. Jogos salvos e progresso não são alterados; desativado, os menus mostram seu próprio progresso. Por BilalReloaded.',
+        'Every chapter in Chapter Select and the Brutal difficulty from the start, in all three games. Saves and progress are not changed; turned off, the menus show your own progress.':
+        'Todos os capítulos em Seleção de capítulo e a dificuldade Brutal desde o início, nos três jogos. Jogos salvos e progresso não são alterados; desativado, os menus mostram seu próprio progresso.',
         'Unlock all rewards': 'Desbloquear todas as recompensas',
-        'Every reward in Bonuses (skins, weapons, render modes, art galleries, gameplay tweaks such as Slow Motion or Mirror World) and every story cutscene, in all three games; rewards that normally need the game finished first can be turned on right away. Nothing is written to the save: turned off, the menus show your own progress again. Treasures, medals and trophies are not touched. By BilalReloaded.':
-        'Todas as recompensas em Bônus (visuais, armas, modos de imagem, galerias de arte, ajustes de jogo como Câmera lenta ou Mundo espelhado) e todas as cenas da história, nos três jogos; recompensas que normalmente exigem terminar o jogo podem ser ativadas na hora. Nada é gravado no jogo salvo: desativado, os menus voltam a mostrar seu próprio progresso. Tesouros, medalhas e troféus não são alterados. Por BilalReloaded.',
+        'Every reward in Bonuses (skins, weapons, render modes, art galleries, gameplay tweaks such as Slow Motion or Mirror World) and every story cutscene, in all three games; rewards that normally need the game finished first can be turned on right away. Nothing is written to the save: turned off, the menus show your own progress again. Treasures, medals and trophies are not touched.':
+        'Todas as recompensas em Bônus (visuais, armas, modos de imagem, galerias de arte, ajustes de jogo como Câmera lenta ou Mundo espelhado) e todas as cenas da história, nos três jogos; recompensas que normalmente exigem terminar o jogo podem ser ativadas na hora. Nada é gravado no jogo salvo: desativado, os menus voltam a mostrar seu próprio progresso. Tesouros, medalhas e troféus não são alterados.',
         "Skip the friends' stats notice": 'Pular o aviso de estatísticas de amigos',
         "Continue and New Game go straight into the game: the game gets a local player name instead of 'signed out' and does not stop on the notice that friends' stats are not available. Nothing goes online.":
         "Continuar e Novo jogo entram direto no jogo: o jogo recebe um nome de jogador local em vez de 'desconectado' e não para no aviso de que as estatísticas de amigos não estão disponíveis. Nada é enviado online.",
@@ -2362,11 +2362,11 @@ EXTRA_TRANSLATIONS = {
         'Starts at the title screen without the Sony, Naughty Dog and Bluepoint logos and their music (they cannot be skipped with a button). All three games.':
         'Démarre à l’écran titre sans les logos Sony, Naughty Dog et Bluepoint ni leur musique (ils ne peuvent pas être passés avec un bouton). Pour les trois jeux.',
         'Unlock all chapters': 'Débloquer tous les chapitres',
-        'Every chapter in Chapter Select and the Brutal difficulty from the start, in all three games. Saves and progress are not changed; turned off, the menus show your own progress. By BilalReloaded.':
-        'Tous les chapitres dans Sélection du chapitre et la difficulté Brutal dès le départ, dans les trois jeux. Les sauvegardes et la progression ne sont pas modifiées ; une fois désactivé, les menus affichent votre propre progression. Par BilalReloaded.',
+        'Every chapter in Chapter Select and the Brutal difficulty from the start, in all three games. Saves and progress are not changed; turned off, the menus show your own progress.':
+        'Tous les chapitres dans Sélection du chapitre et la difficulté Brutal dès le départ, dans les trois jeux. Les sauvegardes et la progression ne sont pas modifiées ; une fois désactivé, les menus affichent votre propre progression.',
         'Unlock all rewards': 'Débloquer toutes les récompenses',
-        'Every reward in Bonuses (skins, weapons, render modes, art galleries, gameplay tweaks such as Slow Motion or Mirror World) and every story cutscene, in all three games; rewards that normally need the game finished first can be turned on right away. Nothing is written to the save: turned off, the menus show your own progress again. Treasures, medals and trophies are not touched. By BilalReloaded.':
-        "Toutes les récompenses des Bonus (tenues, armes, modes de rendu, galeries d'art, réglages de jeu comme Ralenti ou Monde miroir) et toutes les cinématiques de l'histoire, dans les trois jeux ; les récompenses qui demandent normalement d'avoir fini le jeu peuvent être activées tout de suite. Rien n'est écrit dans la sauvegarde : une fois désactivé, les menus affichent à nouveau votre propre progression. Trésors, médailles et trophées ne sont pas modifiés. Par BilalReloaded.",
+        'Every reward in Bonuses (skins, weapons, render modes, art galleries, gameplay tweaks such as Slow Motion or Mirror World) and every story cutscene, in all three games; rewards that normally need the game finished first can be turned on right away. Nothing is written to the save: turned off, the menus show your own progress again. Treasures, medals and trophies are not touched.':
+        "Toutes les récompenses des Bonus (tenues, armes, modes de rendu, galeries d'art, réglages de jeu comme Ralenti ou Monde miroir) et toutes les cinématiques de l'histoire, dans les trois jeux ; les récompenses qui demandent normalement d'avoir fini le jeu peuvent être activées tout de suite. Rien n'est écrit dans la sauvegarde : une fois désactivé, les menus affichent à nouveau votre propre progression. Trésors, médailles et trophées ne sont pas modifiés.",
         "Skip the friends' stats notice": 'Passer l’avis sur les statistiques des amis',
         "Continue and New Game go straight into the game: the game gets a local player name instead of 'signed out' and does not stop on the notice that friends' stats are not available. Nothing goes online.":
         "Continuer et Nouvelle partie lancent directement le jeu : le jeu reçoit un nom de joueur local au lieu de 'déconnecté' et ne s’arrête pas sur l’avis indiquant que les statistiques des amis ne sont pas disponibles. Rien n’est envoyé en ligne.",
@@ -2867,7 +2867,7 @@ EXTRA_TRANSLATIONS = {
         'Mouse': 'Мышь',
         'Mouse sensitivity': 'Чувствительность мыши',
         'Unlock all rewards': 'Открыть все награды',
-        'Every reward in Bonuses (skins, weapons, render modes, art galleries, gameplay tweaks such as Slow Motion or Mirror World) and every story cutscene, in all three games; rewards that normally need the game finished first can be turned on right away. Nothing is written to the save: turned off, the menus show your own progress again. Treasures, medals and trophies are not touched. By BilalReloaded.': 'Все награды в разделе «Бонусы» (облики, оружие, режимы изображения, галереи, игровые настройки вроде замедленного движения или зеркального мира) и все сюжетные ролики во всех трёх играх; награды, для которых обычно нужно пройти игру, можно включить сразу. В сохранение ничего не записывается: если выключить, меню снова показывают ваш собственный прогресс. Сокровища, медали и трофеи не затрагиваются. Автор: BilalReloaded.',
+        'Every reward in Bonuses (skins, weapons, render modes, art galleries, gameplay tweaks such as Slow Motion or Mirror World) and every story cutscene, in all three games; rewards that normally need the game finished first can be turned on right away. Nothing is written to the save: turned off, the menus show your own progress again. Treasures, medals and trophies are not touched.': 'Все награды в разделе «Бонусы» (облики, оружие, режимы изображения, галереи, игровые настройки вроде замедленного движения или зеркального мира) и все сюжетные ролики во всех трёх играх; награды, для которых обычно нужно пройти игру, можно включить сразу. В сохранение ничего не записывается: если выключить, меню снова показывают ваш собственный прогресс. Сокровища, медали и трофеи не затрагиваются.',
         'Aiming sensitivity': 'Чувствительность при прицеливании',
         'Vertical sensitivity': 'Вертикальная чувствительность',
         'Times the mouse sensitivity while aiming (right mouse button or L2): 1.00 turns as fast as looking around, 0.50 half as fast for finer aim. The in-game menu (Insert) changes it while you play.': 'Множитель чувствительности мыши при прицеливании (правая кнопка мыши или L2): 1.00 — так же быстро, как при обзоре, 0.50 — вдвое медленнее для более точного прицеливания. Меню в игре (Insert) меняет его во время игры.',
@@ -3017,7 +3017,7 @@ EXTRA_TRANSLATIONS = {
         "Don't show this after updates": 'Не показывать после обновлений',
         'Driver default (K, DLSS 4)': 'По умолчанию драйвера (K, DLSS 4)',
         "Each game's shaders are built once for your graphics card, so play does not stutter when it meets a new one. It happens on the first start, or here ahead of time.": 'Шейдеры каждой игры один раз собираются под вашу видеокарту, чтобы игра не подтормаживала, встречая новый. Это происходит при первом запуске или заранее здесь.',
-        'Every chapter in Chapter Select and the Brutal difficulty from the start, in all three games. Saves and progress are not changed; turned off, the menus show your own progress. By BilalReloaded.': 'Все главы в «Выборе главы» и сложность «Жестокий» с самого начала, во всех трёх играх. Сохранения и прогресс не меняются; если выключить, меню показывают ваш собственный прогресс. Автор: BilalReloaded.',
+        'Every chapter in Chapter Select and the Brutal difficulty from the start, in all three games. Saves and progress are not changed; turned off, the menus show your own progress.': 'Все главы в «Выборе главы» и сложность «Жестокий» с самого начала, во всех трёх играх. Сохранения и прогресс не меняются; если выключить, меню показывают ваш собственный прогресс.',
         'Field of view': 'Поле зрения',
         'Fill wide screens (wider view)': 'Заполнять широкие экраны (шире обзор)',
         'Finishing…': 'Завершение…',
@@ -3230,16 +3230,16 @@ _ADDED = {
             'Sombras de alta resolución de lámparas y linterna',
         'Xbox button style':
             'Estilo de los botones de Xbox',
-        'antikmewzik (hand-drawn, coloured halos)':
-            'antikmewzik (dibujado a mano, halos de colores)',
-        'BilalReloaded (dark buttons, coloured letters)':
-            'BilalReloaded (botones oscuros, letras de colores)',
-        'Uncharted 2 and 3: every texture at its full size from the start, as the developers’ debug switch does, instead of the smaller versions the games stream in first: trees, leaves and far buildings stay sharp. Uses more video memory; about 1% slower. From BilalReloaded’s port.':
-            'Uncharted 2 y 3: todas las texturas a su tamaño completo desde el principio, como hace el interruptor de depuración de los desarrolladores, en vez de las versiones más pequeñas que los juegos cargan primero: árboles, hojas y edificios lejanos se mantienen nítidos. Usa más memoria de vídeo; un 1% más lento aproximadamente. Del port de BilalReloaded.',
-        'Uncharted 2 and 3: a bigger shadow map for lamps and the flashlight, sharper shadow edges (the developers’ debug switch). From BilalReloaded’s port.':
-            'Uncharted 2 y 3: un mapa de sombras más grande para lámparas y la linterna, bordes de sombra más nítidos (el interruptor de depuración de los desarrolladores). Del port de BilalReloaded.',
-        "How the Xbox buttons look: antikmewzik's hand-drawn pictures with coloured halos, or BilalReloaded's dark buttons with coloured letters and a softer glow. Takes effect at the next start.":
-            'Cómo se ven los botones de Xbox: las imágenes dibujadas a mano de antikmewzik con halos de colores, o los botones oscuros de BilalReloaded con letras de colores y un brillo más suave. Se aplica en el próximo inicio.',
+        'Hand-drawn (coloured halos)':
+            'Dibujado a mano (halos de colores)',
+        'Dark buttons (coloured letters)':
+            'Botones oscuros (letras de colores)',
+        'Uncharted 2 and 3: every texture at its full size from the start, as the developers’ debug switch does, instead of the smaller versions the games stream in first: trees, leaves and far buildings stay sharp. Uses more video memory; about 1% slower.':
+            'Uncharted 2 y 3: todas las texturas a su tamaño completo desde el principio, como hace el interruptor de depuración de los desarrolladores, en vez de las versiones más pequeñas que los juegos cargan primero: árboles, hojas y edificios lejanos se mantienen nítidos. Usa más memoria de vídeo; un 1% más lento aproximadamente.',
+        'Uncharted 2 and 3: a bigger shadow map for lamps and the flashlight, sharper shadow edges (the developers’ debug switch).':
+            'Uncharted 2 y 3: un mapa de sombras más grande para lámparas y la linterna, bordes de sombra más nítidos (el interruptor de depuración de los desarrolladores).',
+        "How the Xbox buttons look: hand-drawn pictures with coloured halos, or dark buttons with coloured letters and a softer glow. Takes effect at the next start.":
+            'Cómo se ven los botones de Xbox: las imágenes dibujadas a mano con halos de colores, o los botones oscuros con letras de colores y un brillo más suave. Se aplica en el próximo inicio.',
         'Times the up and down speed of the normal camera only (not while aiming). That camera moves up and down along the game’s own arc, as with the right stick, which is slower than turning sideways; 2 to 4 brings it close. The in-game menu (Insert) changes it while you play.':
             'Multiplica la velocidad vertical de la cámara normal solamente (no al apuntar). Esa cámara sube y baja siguiendo el arco propio del juego, como con el stick derecho, que es más lento que girar hacia los lados; de 2 a 4 se acerca. El menú del juego (Insert) lo cambia mientras juegas.',
     },
@@ -3276,16 +3276,16 @@ _ADDED = {
             'Sombras em alta resolução de lâmpadas e lanterna',
         'Xbox button style':
             'Estilo dos botões do Xbox',
-        'antikmewzik (hand-drawn, coloured halos)':
-            'antikmewzik (desenhado à mão, halos coloridos)',
-        'BilalReloaded (dark buttons, coloured letters)':
-            'BilalReloaded (botões escuros, letras coloridas)',
-        'Uncharted 2 and 3: every texture at its full size from the start, as the developers’ debug switch does, instead of the smaller versions the games stream in first: trees, leaves and far buildings stay sharp. Uses more video memory; about 1% slower. From BilalReloaded’s port.':
-            'Uncharted 2 e 3: todas as texturas no tamanho total desde o início, como faz a chave de depuração dos desenvolvedores, em vez das versões menores que os jogos carregam primeiro: árvores, folhas e prédios distantes ficam nítidos. Usa mais memória de vídeo; cerca de 1% mais lento. Do port de BilalReloaded.',
-        'Uncharted 2 and 3: a bigger shadow map for lamps and the flashlight, sharper shadow edges (the developers’ debug switch). From BilalReloaded’s port.':
-            'Uncharted 2 e 3: um mapa de sombras maior para lâmpadas e lanterna, bordas de sombra mais nítidas (a chave de depuração dos desenvolvedores). Do port de BilalReloaded.',
-        "How the Xbox buttons look: antikmewzik's hand-drawn pictures with coloured halos, or BilalReloaded's dark buttons with coloured letters and a softer glow. Takes effect at the next start.":
-            'A aparência dos botões do Xbox: as imagens desenhadas à mão de antikmewzik com halos coloridos, ou os botões escuros de BilalReloaded com letras coloridas e um brilho mais suave. Vale a partir da próxima inicialização.',
+        'Hand-drawn (coloured halos)':
+            'Desenhado à mão (halos coloridos)',
+        'Dark buttons (coloured letters)':
+            'Botões escuros (letras coloridas)',
+        'Uncharted 2 and 3: every texture at its full size from the start, as the developers’ debug switch does, instead of the smaller versions the games stream in first: trees, leaves and far buildings stay sharp. Uses more video memory; about 1% slower.':
+            'Uncharted 2 e 3: todas as texturas no tamanho total desde o início, como faz a chave de depuração dos desenvolvedores, em vez das versões menores que os jogos carregam primeiro: árvores, folhas e prédios distantes ficam nítidos. Usa mais memória de vídeo; cerca de 1% mais lento.',
+        'Uncharted 2 and 3: a bigger shadow map for lamps and the flashlight, sharper shadow edges (the developers’ debug switch).':
+            'Uncharted 2 e 3: um mapa de sombras maior para lâmpadas e lanterna, bordas de sombra mais nítidas (a chave de depuração dos desenvolvedores).',
+        "How the Xbox buttons look: hand-drawn pictures with coloured halos, or dark buttons with coloured letters and a softer glow. Takes effect at the next start.":
+            'A aparência dos botões do Xbox: as imagens desenhadas à mão com halos coloridos, ou os botões escuros com letras coloridas e um brilho mais suave. Vale a partir da próxima inicialização.',
         'Times the up and down speed of the normal camera only (not while aiming). That camera moves up and down along the game’s own arc, as with the right stick, which is slower than turning sideways; 2 to 4 brings it close. The in-game menu (Insert) changes it while you play.':
             'Multiplica a velocidade vertical apenas da câmera normal (não ao mirar). Essa câmera sobe e desce seguindo o arco do próprio jogo, como com o analógico direito, o que é mais lento do que girar para os lados; de 2 a 4 chega perto. O menu do jogo (Insert) altera isso enquanto você joga.',
     },
@@ -3322,16 +3322,16 @@ _ADDED = {
             'Ombres haute résolution des lampes et de la lampe torche',
         'Xbox button style':
             'Style des boutons Xbox',
-        'antikmewzik (hand-drawn, coloured halos)':
-            'antikmewzik (dessiné à la main, halos colorés)',
-        'BilalReloaded (dark buttons, coloured letters)':
-            'BilalReloaded (boutons sombres, lettres colorées)',
-        'Uncharted 2 and 3: every texture at its full size from the start, as the developers’ debug switch does, instead of the smaller versions the games stream in first: trees, leaves and far buildings stay sharp. Uses more video memory; about 1% slower. From BilalReloaded’s port.':
-            'Uncharted 2 et 3 : toutes les textures à leur taille maximale dès le départ, comme le fait l’option de débogage des développeurs, au lieu des versions plus petites que les jeux chargent d’abord : arbres, feuillages et bâtiments lointains restent nets. Utilise plus de mémoire vidéo ; environ 1 % plus lent. Du portage de BilalReloaded.',
-        'Uncharted 2 and 3: a bigger shadow map for lamps and the flashlight, sharper shadow edges (the developers’ debug switch). From BilalReloaded’s port.':
-            'Uncharted 2 et 3 : une carte d’ombres plus grande pour les lampes et la lampe torche, des bords d’ombre plus nets (l’option de débogage des développeurs). Du portage de BilalReloaded.',
-        "How the Xbox buttons look: antikmewzik's hand-drawn pictures with coloured halos, or BilalReloaded's dark buttons with coloured letters and a softer glow. Takes effect at the next start.":
-            'L’aspect des boutons Xbox : les images dessinées à la main d’antikmewzik avec des halos colorés, ou les boutons sombres de BilalReloaded avec des lettres colorées et une lueur plus douce. Pris en compte au prochain démarrage.',
+        'Hand-drawn (coloured halos)':
+            'Dessiné à la main (halos colorés)',
+        'Dark buttons (coloured letters)':
+            'Boutons sombres (lettres colorées)',
+        'Uncharted 2 and 3: every texture at its full size from the start, as the developers’ debug switch does, instead of the smaller versions the games stream in first: trees, leaves and far buildings stay sharp. Uses more video memory; about 1% slower.':
+            'Uncharted 2 et 3 : toutes les textures à leur taille maximale dès le départ, comme le fait l’option de débogage des développeurs, au lieu des versions plus petites que les jeux chargent d’abord : arbres, feuillages et bâtiments lointains restent nets. Utilise plus de mémoire vidéo ; environ 1 % plus lent.',
+        'Uncharted 2 and 3: a bigger shadow map for lamps and the flashlight, sharper shadow edges (the developers’ debug switch).':
+            'Uncharted 2 et 3 : une carte d’ombres plus grande pour les lampes et la lampe torche, des bords d’ombre plus nets (l’option de débogage des développeurs).',
+        "How the Xbox buttons look: hand-drawn pictures with coloured halos, or dark buttons with coloured letters and a softer glow. Takes effect at the next start.":
+            'L’aspect des boutons Xbox : les images dessinées à la main avec des halos colorés, ou les boutons sombres avec des lettres colorées et une lueur plus douce. Pris en compte au prochain démarrage.',
         'Times the up and down speed of the normal camera only (not while aiming). That camera moves up and down along the game’s own arc, as with the right stick, which is slower than turning sideways; 2 to 4 brings it close. The in-game menu (Insert) changes it while you play.':
             'Multiplie la vitesse verticale de la caméra normale uniquement (pas en visant). Cette caméra monte et descend selon l’arc propre au jeu, comme avec le stick droit, ce qui est plus lent que de tourner sur le côté ; de 2 à 4 s’en rapproche. Le menu du jeu (Insert) le modifie pendant que vous jouez.',
     },
@@ -3368,16 +3368,16 @@ _ADDED = {
             'Hochauflösende Schatten von Lampen und Taschenlampe',
         'Xbox button style':
             'Stil der Xbox-Tasten',
-        'antikmewzik (hand-drawn, coloured halos)':
-            'antikmewzik (handgezeichnet, farbige Lichthöfe)',
-        'BilalReloaded (dark buttons, coloured letters)':
-            'BilalReloaded (dunkle Tasten, farbige Buchstaben)',
-        'Uncharted 2 and 3: every texture at its full size from the start, as the developers’ debug switch does, instead of the smaller versions the games stream in first: trees, leaves and far buildings stay sharp. Uses more video memory; about 1% slower. From BilalReloaded’s port.':
-            'Uncharted 2 und 3: jede Textur von Anfang an in voller Größe, wie es der Debug-Schalter der Entwickler tut, statt der kleineren Versionen, die die Spiele zuerst nachladen: Bäume, Blätter und ferne Gebäude bleiben scharf. Braucht mehr Videospeicher; etwa 1 % langsamer. Aus BilalReloadeds Port.',
-        'Uncharted 2 and 3: a bigger shadow map for lamps and the flashlight, sharper shadow edges (the developers’ debug switch). From BilalReloaded’s port.':
-            'Uncharted 2 und 3: eine größere Shadow-Map für Lampen und die Taschenlampe, schärfere Schattenkanten (der Debug-Schalter der Entwickler). Aus BilalReloadeds Port.',
-        "How the Xbox buttons look: antikmewzik's hand-drawn pictures with coloured halos, or BilalReloaded's dark buttons with coloured letters and a softer glow. Takes effect at the next start.":
-            'Wie die Xbox-Tasten aussehen: die handgezeichneten Bilder von antikmewzik mit farbigen Lichthöfen oder die dunklen Tasten von BilalReloaded mit farbigen Buchstaben und weicherem Glühen. Gilt ab dem nächsten Start.',
+        'Hand-drawn (coloured halos)':
+            'Handgezeichnet (farbige Lichthöfe)',
+        'Dark buttons (coloured letters)':
+            'Dunkle Tasten (farbige Buchstaben)',
+        'Uncharted 2 and 3: every texture at its full size from the start, as the developers’ debug switch does, instead of the smaller versions the games stream in first: trees, leaves and far buildings stay sharp. Uses more video memory; about 1% slower.':
+            'Uncharted 2 und 3: jede Textur von Anfang an in voller Größe, wie es der Debug-Schalter der Entwickler tut, statt der kleineren Versionen, die die Spiele zuerst nachladen: Bäume, Blätter und ferne Gebäude bleiben scharf. Braucht mehr Videospeicher; etwa 1 % langsamer.',
+        'Uncharted 2 and 3: a bigger shadow map for lamps and the flashlight, sharper shadow edges (the developers’ debug switch).':
+            'Uncharted 2 und 3: eine größere Shadow-Map für Lampen und die Taschenlampe, schärfere Schattenkanten (der Debug-Schalter der Entwickler).',
+        "How the Xbox buttons look: hand-drawn pictures with coloured halos, or dark buttons with coloured letters and a softer glow. Takes effect at the next start.":
+            'Wie die Xbox-Tasten aussehen: die handgezeichneten Bilder mit farbigen Lichthöfen oder die dunklen Tasten mit farbigen Buchstaben und weicherem Glühen. Gilt ab dem nächsten Start.',
         'Times the up and down speed of the normal camera only (not while aiming). That camera moves up and down along the game’s own arc, as with the right stick, which is slower than turning sideways; 2 to 4 brings it close. The in-game menu (Insert) changes it while you play.':
             'Faktor für die Auf-und-ab-Geschwindigkeit nur der normalen Kamera (nicht beim Zielen). Diese Kamera bewegt sich entlang des eigenen Bogens des Spiels auf und ab, wie mit dem rechten Stick, und damit langsamer als seitliches Drehen; 2 bis 4 kommt dem nahe. Das Spielmenü (Insert) ändert den Wert, während du spielst.',
     },
@@ -3414,16 +3414,16 @@ _ADDED = {
             'Ombre ad alta risoluzione di lampade e torcia',
         'Xbox button style':
             'Stile dei pulsanti Xbox',
-        'antikmewzik (hand-drawn, coloured halos)':
-            'antikmewzik (disegnato a mano, aloni colorati)',
-        'BilalReloaded (dark buttons, coloured letters)':
-            'BilalReloaded (pulsanti scuri, lettere colorate)',
-        'Uncharted 2 and 3: every texture at its full size from the start, as the developers’ debug switch does, instead of the smaller versions the games stream in first: trees, leaves and far buildings stay sharp. Uses more video memory; about 1% slower. From BilalReloaded’s port.':
-            'Uncharted 2 e 3: ogni texture a dimensione piena fin dall’inizio, come fa l’interruttore di debug degli sviluppatori, invece delle versioni più piccole che i giochi caricano per prime: alberi, foglie ed edifici lontani restano nitidi. Usa più memoria video; circa l’1% più lento. Dal port di BilalReloaded.',
-        'Uncharted 2 and 3: a bigger shadow map for lamps and the flashlight, sharper shadow edges (the developers’ debug switch). From BilalReloaded’s port.':
-            'Uncharted 2 e 3: una shadow map più grande per lampade e torcia, bordi delle ombre più nitidi (l’interruttore di debug degli sviluppatori). Dal port di BilalReloaded.',
-        "How the Xbox buttons look: antikmewzik's hand-drawn pictures with coloured halos, or BilalReloaded's dark buttons with coloured letters and a softer glow. Takes effect at the next start.":
-            'L’aspetto dei pulsanti Xbox: le immagini disegnate a mano di antikmewzik con aloni colorati, oppure i pulsanti scuri di BilalReloaded con lettere colorate e un bagliore più morbido. Ha effetto al prossimo avvio.',
+        'Hand-drawn (coloured halos)':
+            'Disegnato a mano (aloni colorati)',
+        'Dark buttons (coloured letters)':
+            'Pulsanti scuri (lettere colorate)',
+        'Uncharted 2 and 3: every texture at its full size from the start, as the developers’ debug switch does, instead of the smaller versions the games stream in first: trees, leaves and far buildings stay sharp. Uses more video memory; about 1% slower.':
+            'Uncharted 2 e 3: ogni texture a dimensione piena fin dall’inizio, come fa l’interruttore di debug degli sviluppatori, invece delle versioni più piccole che i giochi caricano per prime: alberi, foglie ed edifici lontani restano nitidi. Usa più memoria video; circa l’1% più lento.',
+        'Uncharted 2 and 3: a bigger shadow map for lamps and the flashlight, sharper shadow edges (the developers’ debug switch).':
+            'Uncharted 2 e 3: una shadow map più grande per lampade e torcia, bordi delle ombre più nitidi (l’interruttore di debug degli sviluppatori).',
+        "How the Xbox buttons look: hand-drawn pictures with coloured halos, or dark buttons with coloured letters and a softer glow. Takes effect at the next start.":
+            'L’aspetto dei pulsanti Xbox: le immagini disegnate a mano con aloni colorati, oppure i pulsanti scuri con lettere colorate e un bagliore più morbido. Ha effetto al prossimo avvio.',
         'Times the up and down speed of the normal camera only (not while aiming). That camera moves up and down along the game’s own arc, as with the right stick, which is slower than turning sideways; 2 to 4 brings it close. The in-game menu (Insert) changes it while you play.':
             'Moltiplica la velocità verso l’alto e verso il basso della sola telecamera normale (non durante la mira). Questa telecamera si muove in verticale lungo l’arco del gioco, come con lo stick destro, ed è più lenta della rotazione laterale; da 2 a 4 si avvicina. Il menu di gioco (Insert) lo modifica mentre giochi.',
     },
@@ -3460,16 +3460,16 @@ _ADDED = {
             '高解像度のランプとライトの影',
         'Xbox button style':
             'Xbox ボタンのスタイル',
-        'antikmewzik (hand-drawn, coloured halos)':
-            'antikmewzik（手描き、色付きの光彩）',
-        'BilalReloaded (dark buttons, coloured letters)':
-            'BilalReloaded（ダークなボタン、色付きの文字）',
-        'Uncharted 2 and 3: every texture at its full size from the start, as the developers’ debug switch does, instead of the smaller versions the games stream in first: trees, leaves and far buildings stay sharp. Uses more video memory; about 1% slower. From BilalReloaded’s port.':
-            'Uncharted 2 と 3: 開発者のデバッグスイッチと同じく、最初から全テクスチャを最大サイズで読み込みます（通常はゲームが先に小さい版を読み込みます）。木、葉、遠くの建物もくっきり保たれます。ビデオメモリを多く使い、約1％遅くなります。BilalReloaded のポートより。',
-        'Uncharted 2 and 3: a bigger shadow map for lamps and the flashlight, sharper shadow edges (the developers’ debug switch). From BilalReloaded’s port.':
-            'Uncharted 2 と 3: ランプとライトの影のシャドウマップを大きくし、影の輪郭をくっきりさせます（開発者のデバッグスイッチ）。BilalReloaded のポートより。',
-        "How the Xbox buttons look: antikmewzik's hand-drawn pictures with coloured halos, or BilalReloaded's dark buttons with coloured letters and a softer glow. Takes effect at the next start.":
-            'Xbox ボタンの見た目です。antikmewzik の手描き画像（色付きの光彩）か、BilalReloaded のダークなボタン（色付きの文字とやわらかい光）から選びます。次回の起動から反映されます。',
+        'Hand-drawn (coloured halos)':
+            '手描き（色付きの光彩）',
+        'Dark buttons (coloured letters)':
+            'ダークなボタン（色付きの文字）',
+        'Uncharted 2 and 3: every texture at its full size from the start, as the developers’ debug switch does, instead of the smaller versions the games stream in first: trees, leaves and far buildings stay sharp. Uses more video memory; about 1% slower.':
+            'Uncharted 2 と 3: 開発者のデバッグスイッチと同じく、最初から全テクスチャを最大サイズで読み込みます（通常はゲームが先に小さい版を読み込みます）。木、葉、遠くの建物もくっきり保たれます。ビデオメモリを多く使い、約1％遅くなります。',
+        'Uncharted 2 and 3: a bigger shadow map for lamps and the flashlight, sharper shadow edges (the developers’ debug switch).':
+            'Uncharted 2 と 3: ランプとライトの影のシャドウマップを大きくし、影の輪郭をくっきりさせます（開発者のデバッグスイッチ）。',
+        "How the Xbox buttons look: hand-drawn pictures with coloured halos, or dark buttons with coloured letters and a softer glow. Takes effect at the next start.":
+            'Xbox ボタンの見た目です。手描き画像（色付きの光彩）か、ダークなボタン（色付きの文字とやわらかい光）から選びます。次回の起動から反映されます。',
         'Times the up and down speed of the normal camera only (not while aiming). That camera moves up and down along the game’s own arc, as with the right stick, which is slower than turning sideways; 2 to 4 brings it close. The in-game menu (Insert) changes it while you play.':
             '通常のカメラ（照準中を除く）の上下方向の速度の倍率です。このカメラはゲーム本来の弧に沿って上下に動き、右スティックの操作と同じで横回転より遅くなります。2〜4 で近づきます。 ゲーム内メニュー（Insert）でプレイ中に変更できます。',
     },
@@ -3506,16 +3506,16 @@ _ADDED = {
             'Тени ламп и фонаря в высоком разрешении',
         'Xbox button style':
             'Стиль кнопок Xbox',
-        'antikmewzik (hand-drawn, coloured halos)':
-            'antikmewzik (нарисованные вручную, цветные ореолы)',
-        'BilalReloaded (dark buttons, coloured letters)':
-            'BilalReloaded (тёмные кнопки, цветные буквы)',
-        'Uncharted 2 and 3: every texture at its full size from the start, as the developers’ debug switch does, instead of the smaller versions the games stream in first: trees, leaves and far buildings stay sharp. Uses more video memory; about 1% slower. From BilalReloaded’s port.':
-            'Uncharted 2 и 3: все текстуры сразу в полном размере, как это делает отладочный переключатель разработчиков, вместо уменьшенных версий, которые игры подгружают сначала: деревья, листва и дальние здания остаются чёткими. Использует больше видеопамяти; примерно на 1% медленнее. Из порта BilalReloaded.',
-        'Uncharted 2 and 3: a bigger shadow map for lamps and the flashlight, sharper shadow edges (the developers’ debug switch). From BilalReloaded’s port.':
-            'Uncharted 2 и 3: карта теней побольше для ламп и фонаря, чёткие края теней (отладочный переключатель разработчиков). Из порта BilalReloaded.',
-        "How the Xbox buttons look: antikmewzik's hand-drawn pictures with coloured halos, or BilalReloaded's dark buttons with coloured letters and a softer glow. Takes effect at the next start.":
-            'Как выглядят кнопки Xbox: нарисованные вручную картинки antikmewzik с цветными ореолами или тёмные кнопки BilalReloaded с цветными буквами и более мягким свечением. Вступает в силу при следующем запуске.',
+        'Hand-drawn (coloured halos)':
+            'Нарисованные вручную (цветные ореолы)',
+        'Dark buttons (coloured letters)':
+            'Тёмные кнопки (цветные буквы)',
+        'Uncharted 2 and 3: every texture at its full size from the start, as the developers’ debug switch does, instead of the smaller versions the games stream in first: trees, leaves and far buildings stay sharp. Uses more video memory; about 1% slower.':
+            'Uncharted 2 и 3: все текстуры сразу в полном размере, как это делает отладочный переключатель разработчиков, вместо уменьшенных версий, которые игры подгружают сначала: деревья, листва и дальние здания остаются чёткими. Использует больше видеопамяти; примерно на 1% медленнее.',
+        'Uncharted 2 and 3: a bigger shadow map for lamps and the flashlight, sharper shadow edges (the developers’ debug switch).':
+            'Uncharted 2 и 3: карта теней побольше для ламп и фонаря, чёткие края теней (отладочный переключатель разработчиков).',
+        "How the Xbox buttons look: hand-drawn pictures with coloured halos, or dark buttons with coloured letters and a softer glow. Takes effect at the next start.":
+            'Как выглядят кнопки Xbox: нарисованные вручную картинки с цветными ореолами или тёмные кнопки с цветными буквами и более мягким свечением. Вступает в силу при следующем запуске.',
         'Times the up and down speed of the normal camera only (not while aiming). That camera moves up and down along the game’s own arc, as with the right stick, which is slower than turning sideways; 2 to 4 brings it close. The in-game menu (Insert) changes it while you play.':
             'Умножает скорость вверх-вниз только обычной камеры (не при прицеливании). Эта камера движется вверх и вниз по собственной дуге игры, как при правом стике, что медленнее поворота в стороны; значения от 2 до 4 приближают её. Меню в игре (Insert) меняет это значение во время игры.',
     },

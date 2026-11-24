@@ -175,8 +175,8 @@ FRAME_GEN_MULTIPLIERS = [('2', '2× (one generated frame)'), ('3', '3× (DLSS on
 LOW_LATENCY = [('0', 'Off'), ('1', 'On'), ('2', 'On + boost (NVIDIA: GPU clocks stay up)')]
 SPEAKERS = [('auto', 'Automatic (the Windows speaker setup)'), ('2', 'Stereo'), ('6', '5.1 surround'),
             ('8', '7.1 surround')]
-XBOX_STYLES = [('antik', 'antikmewzik (hand-drawn, coloured halos)'),
-               ('bilal', 'BilalReloaded (dark buttons, coloured letters)')]
+XBOX_STYLES = [('antik', 'Hand-drawn (coloured halos)'),
+               ('bilal', 'Dark buttons (coloured letters)')]
 BUTTON_PROMPTS = [('auto', 'Automatic (follows the device you used last)'),
                   ('keyboard', 'Keyboard and mouse keys'), ('xbox', 'Xbox buttons'),
                   ('nintendo', 'Nintendo buttons (B A Y X)'), ('0', "PlayStation buttons (the game's own)")]
@@ -338,11 +338,11 @@ def _options():
         o('full_res_textures', TOGGLE, '0', LIVE, 'graphics', 'Quality', 'Full resolution textures',
           'Uncharted 2 and 3: every texture at its full size from the start, as the developers’ '
           'debug switch does, instead of the smaller versions the games stream in first: trees, leaves and far '
-          'buildings stay sharp. Uses more video memory; about 1% slower. From BilalReloaded’s port.',
+          'buildings stay sharp. Uses more video memory; about 1% slower.',
           env='BB_FULL_RES_TEXTURES', games=('u2', 'u3')),
         o('hires_shadows', TOGGLE, '0', LIVE, 'graphics', 'Quality', 'Hi-res lamp and flashlight shadows',
           'Uncharted 2 and 3: a bigger shadow map for lamps and the flashlight, sharper shadow '
-          'edges (the developers’ debug switch). From BilalReloaded’s port.',
+          'edges (the developers’ debug switch).',
           env='BB_HIRES_SHADOWS', games=('u2', 'u3')),
         o('bloom', TOGGLE, '1', LIVE, 'graphics', 'Effects', 'Bloom',
           'The soft glow around bright lights and glints (all three games share the effect); '
@@ -432,22 +432,21 @@ def _options():
           'available. Nothing goes online.', env='BB_OFFLINE_NPID'),
         o('unlock_chapters', TOGGLE, '0', RESTART, 'game', 'Unlocks', 'Unlock all chapters',
           'Every chapter in Chapter Select and the Brutal difficulty from the start, in all three '
-          'games. Saves and progress are not changed; turned off, the menus show your own progress. '
-          'By BilalReloaded.', env='BB_UNLOCK_CHAPTERS'),
+          'games. Saves and progress are not changed; turned off, the menus show your own progress.', env='BB_UNLOCK_CHAPTERS'),
         o('unlock_rewards', TOGGLE, '0', LIVE, 'game', 'Unlocks', 'Unlock all rewards',
           'Every reward in Bonuses (skins, weapons, render modes, art galleries, gameplay tweaks such as '
           'Slow Motion or Mirror World) and every story cutscene, in all three games; rewards that '
           'normally need the game finished first can be turned on right away. Nothing is written to the '
           'save: turned off, the menus show your own progress again. Treasures, medals and trophies are '
-          'not touched. By BilalReloaded.', env='BB_UNLOCK_REWARDS'),
+          'not touched.', env='BB_UNLOCK_REWARDS'),
         # ---- Controls: the table's rows on the overlay's Controls page (the rest of it: input.ini) -----------
         o('button_prompts', CHOICE, 'auto', LIVE, 'controls', 'Button pictures', 'Show in the game',
           'The pictures of buttons in menus and hints. Automatic shows your keys while you use '
           'the keyboard or mouse, Xbox buttons after an Xbox (or other) controller, and the '
           'PlayStation buttons after a PlayStation controller.', values=BUTTON_PROMPTS, env='BB_BUTTON_PROMPTS'),
         o('xbox_style', CHOICE, 'antik', RESTART, 'controls', 'Button pictures', 'Xbox button style',
-          "How the Xbox buttons look: antikmewzik's hand-drawn pictures with coloured halos, or "
-          "BilalReloaded's dark buttons with coloured letters and a softer glow. Takes effect at the next start.",
+          "How the Xbox buttons look: hand-drawn pictures with coloured halos, or "
+          "dark buttons with coloured letters and a softer glow. Takes effect at the next start.",
           values=XBOX_STYLES, env='BB_XBOX_STYLE'),
         o('pad_background', TOGGLE, '0', LIVE, 'controls', 'Controller',
           'Keep the controller working in the background',
