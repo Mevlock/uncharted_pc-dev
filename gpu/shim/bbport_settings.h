@@ -132,7 +132,7 @@ struct Values {
     /// The menu's Menu style (menu_style): a BbMenuStyle::Style (0 classic, 1 uncharted, 2 journal).
     std::atomic<int> menu_style{1};
     /// The Journal style's contrast (journal_look: a, b, c): 0, 1, 2 for BbMenuStyle::SetJournalVariant.
-    std::atomic<int> journal_look{0};
+    std::atomic<int> journal_look{2};
     // FSR 4 checks (menu): the provider's auto exposure, the jitter sign it is given.
     std::atomic<bool> fsr4_auto_exposure{true};
     std::atomic<bool> fsr4_invert_jitter{false};

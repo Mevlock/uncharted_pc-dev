@@ -50,10 +50,10 @@ ImTextureRef paper;         // the Journal style's paper (SetPaper)
 float paper_aspect = 0.0f;  // its width over its height; 0: none, the paper is drawn
 // The Journal style's contrast, for comparison (BB_JOURNAL_VARIANT=a|b|c at start, SetJournalVariant): 0 = A, dark
 // ink on the paper as it is; 1 = B, the same with a light wash behind the text columns; 2 = C, stronger ink on a
-// sheet lightened as a whole.
+// sheet lightened as a whole: the default.
 int journal_variant = [] {
     const char* env = std::getenv("BB_JOURNAL_VARIANT");
-    return env && (env[0] == 'b' || env[0] == 'B') ? 1 : env && (env[0] == 'c' || env[0] == 'C') ? 2 : 0;
+    return env && (env[0] == 'a' || env[0] == 'A') ? 0 : env && (env[0] == 'b' || env[0] == 'B') ? 1 : 2;
 }();
 
 /// A style's colours and the sizes that differ between the styles.
@@ -137,7 +137,7 @@ ClassicColours ClassicPalette() {
 }
 
 void SetJournalVariant(int variant) {
-    journal_variant = variant >= 0 && variant <= 2 ? variant : 0;
+    journal_variant = variant >= 0 && variant <= 2 ? variant : 2;
 }
 
 int Current() {
