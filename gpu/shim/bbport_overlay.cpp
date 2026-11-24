@@ -247,6 +247,7 @@ void SetOpen(bool value) {
     // (ImGui draws its own cursor while the menu is open: Render sets that from the state, every frame.)
     if (value) {
         BbMenuSound::Play(BbMenuSound::Open); // (played at the end of the menu's first frame)
+        BbRows::Opened();
         menu_focus_first = true; // the page's first row takes the cursor
         // The mouse as it is now: while the menu was closed its events went to the game, so ImGui's cursor would
         // stand where the last menu left it until the mouse moves, and a button released meanwhile would still count

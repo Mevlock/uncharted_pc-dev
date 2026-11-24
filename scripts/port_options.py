@@ -298,7 +298,7 @@ def _options():
         o('perf_graph_frames', CHOICE, '120', LIVE, 'display', 'Performance display', 'Graph length',
           'How many of the last frames the graph shows.', values=PERF_GRAPH_FRAMES,
           when='perf_display=full,perf_look!=minimal,perf_show_graph=1'),
-        o('menu_style', CHOICE, 'uncharted', LIVE, 'display', 'Menu', 'Menu style',
+        o('menu_style', CHOICE, 'journal', LIVE, 'display', 'Menu', 'Menu style',
           "How this menu looks. Uncharted: as the games' own menus, the pages in a list on the left, in the game's "
           "own font (read from your game files). Drake's journal: the same on a sheet of paper, in ink. Classic: "
           'a dark window with gold accents and the pages as tabs along the top.', values=MENU_STYLES),

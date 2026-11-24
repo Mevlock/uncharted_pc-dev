@@ -136,7 +136,7 @@ struct Values {
     /// (bbport_menusound.h), 0 off.
     std::atomic<float> menu_sounds{0.7f};
     /// The menu's Menu style (menu_style): a BbMenuStyle::Style (0 classic, 1 uncharted, 2 journal).
-    std::atomic<int> menu_style{1};
+    std::atomic<int> menu_style{2};
     /// The Journal style's contrast (journal_look: a, b, c): 0, 1, 2 for BbMenuStyle::SetJournalVariant.
     std::atomic<int> journal_look{2};
     // FSR 4 checks (menu): the provider's auto exposure, the jitter sign it is given.

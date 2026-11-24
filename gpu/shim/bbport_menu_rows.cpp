@@ -36,6 +36,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <string>
+#include <unordered_map>
 
 #include "bbport_menusound.h"
 #include "imgui_internal.h" // SetKeyOwner, SetFocusID, NavCursorVisible
@@ -109,7 +110,7 @@ float Grain(uint32_t n) {
 } // namespace
 
 void Select(int style) {
-    current = style >= 0 && style < StyleCount ? style : Uncharted;
+    current = style >= 0 && style < StyleCount ? style : Journal;
     const Look& look = Looks[current];
     Accent = look.accent;
     AccentDim = look.accent_dim;
@@ -406,10 +407,86 @@ bool g_pin_next = false, g_pinned = false;
 std::string g_pin;
 Picture g_pin_picture;
 
-std::string Describe(const char* desc, const char* left_note, const char* disabled_note) {
-    std::string text = desc ? desc : "";
+// A page's rows and those of them whose label or value does not fit (FitText), for the log (End).
+int g_rows = 0, g_clipped = 0, g_opened = 0;
+// When each lit row with text that does not fit became lit (its text then runs through).
+std::unordered_map<ImGuiID, double> g_lit_since;
+
+/// The alpha of the text drawn since vertex `from` fades to nothing across `band` at the edges asked for.
+void FadeEdges(ImDrawList* dl, int from, float left, float right, float band, bool fade_left, bool fade_right) {
+    for (int i = from; i < dl->VtxBuffer.Size; ++i) {
+        ImDrawVert& v = dl->VtxBuffer[i];
+        float keep = 1.0f;
+        if (fade_right) {
+            keep = std::min(keep, std::clamp((right - v.pos.x) / band, 0.0f, 1.0f));
+        }
+        if (fade_left) {
+            keep = std::min(keep, std::clamp((v.pos.x - left) / band, 0.0f, 1.0f));
+        }
+        if (keep < 1.0f) {
+            const ImU32 alpha = ImU32(float((v.col >> IM_COL32_A_SHIFT) & 0xFF) * keep);
+            v.col = (v.col & ~IM_COL32_A_MASK) | (alpha << IM_COL32_A_SHIFT);
+        }
+    }
+}
+
+/// One line of a row in `room` pixels from `at` (ends at at.x + room with `to_right`). Text that fits is drawn as it
+/// is. Text that does not: on a row that is not lit it ends in an ellipsis, fading a little before it; on the lit
+/// row (selected or under the mouse) it runs through: it waits a second, moves left at 40 pixels a second (at 1080
+/// lines), waits a second at its end, and starts again. True when it did not fit.
+bool FitText(ImDrawList* dl, ImFont* font, float fs, ImVec2 at, float room, bool to_right, ImU32 colour,
+             const char* text, bool lit, ImGuiID id) {
+    const float width = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, text).x;
+    if (width <= room + 0.5f) {
+        dl->AddText(font, fs, ImVec2(to_right ? at.x + room - width : at.x, at.y), colour, text);
+        return false;
+    }
+    if (room <= 1.0f) {
+        return true;
+    }
+    const int first = dl->VtxBuffer.Size;
+    const float band = fs * 0.9f;
+    if (!lit) {
+        // the longest beginning (whole characters) that fits with the ellipsis after it
+        static const char dots[] = "\xE2\x80\xA6";
+        const float dots_width = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, dots).x;
+        const char* end = text;
+        for (const char* next = text; *next;) {
+            ++next;
+            while ((static_cast<unsigned char>(*next) & 0xC0) == 0x80) {
+                ++next; // (the rest of a UTF-8 character)
+            }
+            if (font->CalcTextSizeA(fs, FLT_MAX, 0.0f, text, next).x + dots_width > room) {
+                break;
+            }
+            end = next;
+        }
+        const float shown = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, text, end).x;
+        dl->AddText(font, fs, at, colour, text, end);
+        FadeEdges(dl, first, at.x, at.x + shown + band * 0.35f, band, false, true); // (thinner towards the cut)
+        dl->AddText(font, fs, ImVec2(at.x + shown, at.y), colour, dots);
+        return true;
+    }
+    const double now = ImGui::GetTime();
+    const double since = g_lit_since.try_emplace(id, now).first->second;
+    const float over = width - room, speed = 40.0f * g_scale;
+    const float cycle = 1.0f + over / speed + 1.0f;
+    const float t = std::fmod(float(now - since), cycle);
+    const float offset = t < 1.0f ? 0.0f : std::min((t - 1.0f) * speed, over);
+    const ImVec4 clip(at.x, at.y - fs, at.x + room, at.y + fs * 2.0f);
+    dl->AddText(font, fs, ImVec2(at.x - offset, at.y), colour, text, nullptr, 0.0f, &clip);
+    FadeEdges(dl, first, at.x, at.x + room, band, offset > 0.5f, offset < over - 0.5f);
+    return true;
+}
+
+// The row's name stands before its description in what the pane is given, parted by this character (End shows it
+// as the pane's heading).
+constexpr char TitleEnd = '\x1f';
+
+std::string Describe(const char* label, const char* desc, const char* left_note, const char* disabled_note) {
+    std::string text = std::string(label ? label : "") + TitleEnd + (desc ? desc : "");
     if (const char* note = disabled_note ? disabled_note : left_note) {
-        text += text.empty() ? "" : "\n\n";
+        text += text.back() == TitleEnd ? "" : "\n\n";
         text += note;
     }
     return text;
@@ -441,7 +518,12 @@ void PinNext() {
     g_pin_next = true;
 }
 
+void Opened() {
+    ++g_opened;
+}
+
 void Begin(const char* id, float scale, float bottom) {
+    g_rows = g_clipped = 0;
     g_scale = scale;
     g_bottom = bottom;
     g_take_first = g_focus_req;
@@ -468,6 +550,21 @@ void Begin(const char* id, float scale, float bottom) {
 void End(const std::function<void()>& below) {
     ImGui::PopStyleVar();
     ImGui::EndChild();
+    {
+        // For the screenshot checks (BB_MENU_SCRIPT or BB_MENU_DEBUG set): once per page and opening of the menu,
+        // how many of the page's rows have text that does not fit.
+        static const bool debug = std::getenv("BB_MENU_SCRIPT") || std::getenv("BB_MENU_DEBUG");
+        static std::unordered_map<ImGuiID, int> logged; // the page -> the opening it was logged for
+        if (debug && g_rows > 0) {
+            int& opening = logged.try_emplace(ImGui::GetID("##page"), -1).first->second;
+            if (opening != g_opened) {
+                opening = g_opened;
+                std::printf("Menu rows: page %08x: %d of %d rows have text that does not fit\n", ImGui::GetID("##page"),
+                            g_clipped, g_rows);
+                std::fflush(stdout);
+            }
+        }
+    }
     if (g_pinned) { // (a pinned row is the one described)
         g_hover = g_pin;
         g_hover_picture = g_pin_picture;
@@ -548,7 +645,18 @@ void End(const std::function<void()>& below) {
         ImGui::Dummy(ImVec2(width + 2.0f * mount, height + 2.0f * mount + 10.0f * g_scale));
     }
     ImGui::PushTextWrapPos(0.0f);
-    ImGui::TextColored(Current() == Classic ? TextColor : Sand, "%s", g_shown.c_str());
+    // the row's name as the pane's heading (wrapped: the whole of a name its row may have had to cut), then its
+    // description
+    const size_t title_end = g_shown.find(TitleEnd);
+    const std::string title = title_end == std::string::npos ? std::string() : g_shown.substr(0, title_end);
+    const char* body = title_end == std::string::npos ? g_shown.c_str() : g_shown.c_str() + title_end + 1;
+    if (!title.empty()) {
+        ImGui::PopFont(); // (the heading in the menu's own font, the text below in the body font)
+        ImGui::TextColored(TextColor, "%s", title.c_str());
+        ImGui::Dummy(ImVec2(0.0f, 4.0f * g_scale));
+        ImGui::PushFont(BodyFont(), 0.0f);
+    }
+    ImGui::TextColored(Current() == Classic ? TextColor : Sand, "%s", body);
     ImGui::PopTextWrapPos();
     ImGui::PopFont();
     if (below) {
@@ -631,19 +739,19 @@ int Row(const char* id, const char* label, const char* desc, const View& v, cons
     if (g_pin_next) {
         g_pin_next = false;
         g_pinned = true;
-        g_pin = Describe(desc, left_note, disabled_note);
+        g_pin = Describe(label, desc, left_note, disabled_note);
         g_pin_picture = g_next_picture;
     }
     if (foc) {
-        g_focus = Describe(desc, left_note, disabled_note);
+        g_focus = Describe(label, desc, left_note, disabled_note);
         g_focus_picture = g_next_picture;
     }
     if (hov) {
-        g_hover = Describe(desc, left_note, disabled_note);
+        g_hover = Describe(label, desc, left_note, disabled_note);
         g_hover_picture = g_next_picture;
     }
     if (g_first.empty()) {
-        g_first = Describe(desc, left_note, disabled_note);
+        g_first = Describe(label, desc, left_note, disabled_note);
         g_first_picture = g_next_picture;
     }
     g_next_picture = {};
@@ -672,9 +780,24 @@ int Row(const char* id, const char* label, const char* desc, const View& v, cons
     float right = p.x + w - pad;                             // the value's right edge
     float value_left = right;
     const char* value = v.value ? v.value : "";
+    // The room the name and the value share (what else stands in the row taken off). Both fit: as they are. Else
+    // the name keeps at least 55 % of it (all it needs when the value is short), the value has the rest; what
+    // does not fit ends in an ellipsis, and runs through on the lit row (FitText).
+    const float mark = v.restart ? fs * 1.2f : 0.0f;
+    const float label_width = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, label).x;
+    const float value_width = value[0] ? font->CalcTextSizeA(fs, FLT_MAX, 0.0f, value).x : 0.0f;
+    const float shared = std::max(0.0f, w - 2.0f * pad - mark - (value[0] ? fs * 0.6f : 0.0f) -
+                                            (v.arrows && value[0] ? 2.0f * (fs * 0.42f + fs * 0.55f) : 0.0f) -
+                                            (v.is_default && value[0] && !off ? fs * 0.5f : 0.0f));
+    float label_room = label_width, value_room = value_width;
+    if (label_width + value_width > shared) {
+        label_room = std::min(label_width, std::max(shared * 0.55f, shared - value_width));
+        value_room = std::min(value_width, shared - label_room);
+    }
+    bool cut = false;
     if (v.arrows && value[0]) { // < value >, drawn; a click on one steps
         const float aw = fs * 0.42f, gap = fs * 0.55f, cy = ty + fs * 0.52f;
-        const float rx = right - aw, lx = rx - gap - ImGui::CalcTextSize(value).x - gap - aw;
+        const float rx = right - aw, lx = rx - gap - value_room - gap - aw;
         const ImU32 ac = off ? U32(Dim, 0.6f) : lit ? U32(Accent) : U32(Sand);
         dl->AddTriangleFilled(ImVec2(lx, cy), ImVec2(lx + aw, cy - aw * 0.75f), ImVec2(lx + aw, cy + aw * 0.75f), ac);
         dl->AddTriangleFilled(ImVec2(rx + aw, cy), ImVec2(rx, cy - aw * 0.75f), ImVec2(rx, cy + aw * 0.75f), ac);
@@ -690,8 +813,10 @@ int Row(const char* id, const char* label, const char* desc, const View& v, cons
         value_left = lx;
     }
     if (value[0]) {
-        const float vx = right - ImGui::CalcTextSize(value).x;
-        dl->AddText(ImVec2(vx, ty), off ? U32(Dim, 0.8f) : v.is_default ? U32(Sand) : U32(TextColor), value);
+        const float vx = right - value_room;
+        cut = FitText(dl, font, fs, ImVec2(vx, ty), value_room, true,
+                      off ? U32(Dim, 0.8f) : v.is_default ? U32(Sand) : U32(TextColor), value, lit,
+                      ImGui::GetID("##value"));
         if (!v.arrows) {
             value_left = vx;
         }
@@ -704,16 +829,21 @@ int Row(const char* id, const char* label, const char* desc, const View& v, cons
         const float tw = font->CalcTextSizeA(small, FLT_MAX, 0.0f, v.note).x;
         dl->AddText(font, small, ImVec2(right - tw, ny), U32(Warn), v.note);
     }
-    // the label, clipped before the value (and before its restart mark), and its note
-    const float mark = v.restart ? fs * 1.2f : 0.0f;
-    const ImVec4 clip(p.x, p.y, value_left - fs * 0.6f - mark, p.y + h);
-    dl->AddText(font, fs, ImVec2(p.x + pad, ty), off ? U32(Dim, 0.8f) : lit || v.marked ? U32(TextColor) : U32(Sand),
-                label, nullptr, 0.0f, &clip);
+    // the name in its room (before the value and the restart mark), and its note
+    cut = FitText(dl, font, fs, ImVec2(p.x + pad, ty), label_room, false,
+                  off ? U32(Dim, 0.8f) : lit || v.marked ? U32(TextColor) : U32(Sand), label, lit,
+                  ImGui::GetID("##name")) ||
+          cut;
+    ++g_rows;
+    g_clipped += cut;
+    if (!lit) { // (lit again later: its text starts from its beginning)
+        g_lit_since.erase(ImGui::GetID("##name"));
+        g_lit_since.erase(ImGui::GetID("##value"));
+    }
     if (v.restart) {
         // a round arrow after the label: three quarters of a circle, clockwise, with its head
-        const float label_end = p.x + pad + font->CalcTextSizeA(fs, FLT_MAX, 0.0f, label).x;
         const float r = fs * 0.24f;
-        const ImVec2 c(std::min(label_end, clip.z) + fs * 0.55f, ty + fs * 0.54f);
+        const ImVec2 c(p.x + pad + label_room + fs * 0.55f, ty + fs * 0.54f);
         const ImU32 colour = v.pending ? U32(Warn) : U32(Dim, off ? 0.5f : 0.9f);
         dl->PathArcTo(c, r, IM_PI * 0.5f, IM_PI * 2.0f, 14);
         dl->PathStroke(colour, ImDrawFlags_None, std::max(1.0f, fs * 0.075f));
@@ -806,15 +936,15 @@ int SlotRow(const char* id, const char* label, const char* desc, const char* con
         for (const ImGuiKey key : steps) {
             ImGui::SetKeyOwner(key, ImGui::GetItemID());
         }
-        g_focus = Describe(desc, nullptr, nullptr);
+        g_focus = Describe(label, desc, nullptr, nullptr);
         g_focus_picture = g_next_picture;
     }
     if (hov) {
-        g_hover = Describe(desc, nullptr, nullptr);
+        g_hover = Describe(label, desc, nullptr, nullptr);
         g_hover_picture = g_next_picture;
     }
     if (g_first.empty()) {
-        g_first = Describe(desc, nullptr, nullptr);
+        g_first = Describe(label, desc, nullptr, nullptr);
         g_first_picture = g_next_picture;
     }
     g_next_picture = {};

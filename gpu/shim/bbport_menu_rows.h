@@ -61,7 +61,7 @@ struct ClassicColours {
 };
 ClassicColours ClassicPalette();
 
-/// The style from here on (a Style; anything else: Uncharted): its palette. Once per frame, before anything draws.
+/// The style from here on (a Style; anything else: Journal, the default): its palette. Once per frame, before anything draws.
 void Select(int style);
 /// The style in use.
 int Current();
@@ -126,6 +126,9 @@ int Row(const char* id, const char* label, const char* desc, const View& view, c
         const char* disabled_note);
 /// The last row's left / right has been held a while (sliders go faster).
 bool Held();
+/// The menu was opened: a page's count of rows whose text does not fit is logged once again (BB_MENU_SCRIPT or
+/// BB_MENU_DEBUG set: "Menu rows: ...", for the screenshot checks).
+void Opened();
 /// The last Row's value is typed in place: a text box where the value stands (the caller gives the row an empty
 /// value while it is edited). Call it right after that Row on every frame of the edit; start: the first of them
 /// (the box takes the keyboard, its text selected). Returns 1 when Enter saved (`text` is the new value), -1 when
