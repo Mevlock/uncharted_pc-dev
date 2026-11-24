@@ -174,7 +174,9 @@ def build_opt(folder, tools, progress=None):
         if result.returncode:
             raise OSError(f'{Path(command[0]).name} failed on {name}: '
                           f'{(result.stderr or result.stdout).strip()[:300]}')
-    with tempfile.TemporaryDirectory() as tmp:
+    # The work folder is made inside the FSR 4 folder: the finished pass is moved into opt/ with a rename, which
+    # cannot cross drives (the system temp folder is on C:, the port may be on another drive: WinError 17).
+    with tempfile.TemporaryDirectory(dir=folder) as tmp:
         tmp = Path(tmp)
         for done, (name, rewrite, entry) in enumerate(todo, 1):
             run([str(tools / 'spirv-cross.exe'), str(folder / name), '--vulkan-semantics', '--entry', entry,
