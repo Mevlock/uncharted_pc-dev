@@ -598,6 +598,9 @@ struct PaneActions {
         target = tag;
         asked = -1;
         to_buttons = true;
+        // (its row is the one just drawn: without this EndRows took the new target for one whose row has gone, let
+        // it go at once and gave the pane to the page's first row)
+        seen = true;
     }
     /// After the rows: a target whose row is gone (another chapter, a deleted save) is let go.
     void EndRows() {
