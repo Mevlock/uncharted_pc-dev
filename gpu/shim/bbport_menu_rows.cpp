@@ -964,9 +964,23 @@ int SlotRow(const char* id, const char* label, const char* desc, const char* con
     ImDrawList* dl = ImGui::GetWindowDrawList();
     ImFont* font = ImGui::GetFont();
     const float r = 8.0f * g_scale, pad = 16.0f * g_scale;
-    const bool lit = hov || foc;
-    dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), lit ? U32(PanelHover, 0.85f) : U32(Panel, 0.55f), r);
-    dl->AddRect(p, ImVec2(p.x + w, p.y + h), lit ? U32(Accent) : U32(Sand, 0.22f), r, 0, lit ? 2.0f * g_scale : 1.0f);
+    // The row's ground as Row's: the full highlight for the selected row (under the controller's cursor, or
+    // waiting for its key), a faint tint under the mouse.
+    const bool selected = foc || waiting >= 0;
+    const bool lit = selected || hov;
+    if (Current() == Classic) {
+        dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h),
+                          selected ? U32(PanelHover, 0.85f) : hov ? U32(Panel, 0.85f) : U32(Panel, 0.55f), r);
+        dl->AddRect(p, ImVec2(p.x + w, p.y + h), selected ? U32(Accent) : U32(Sand, hov ? 0.45f : 0.22f), r, 0,
+                    selected ? 2.0f * g_scale : 1.0f);
+    } else {
+        if (lit) {
+            LitBar(dl, p, ImVec2(p.x + w, p.y + h), selected ? 1.0f : 0.28f, g_scale);
+        }
+        if (Current() == Journal) {
+            dl->AddLine(ImVec2(p.x, p.y + h - 0.5f), ImVec2(p.x + w, p.y + h - 0.5f), U32(Sand, 0.28f), 1.0f);
+        }
+    }
     const float ty = p.y + fs * 0.35f;
     // the two boxes at the right, each with a small x that empties it (the mouse)
     const float box_w = std::floor(std::min(w * 0.27f, fs * 8.5f)), gap = fs * 0.4f, inset = fs * 0.2f;
