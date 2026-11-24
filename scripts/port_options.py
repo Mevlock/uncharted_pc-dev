@@ -274,13 +274,13 @@ def _options():
           values=PERF_LOOKS, when='perf_display!=off'),
         o('perf_tint', CHOICE, 'white', LIVE, 'display', 'Performance display', 'Number tint',
           "The colour of the Uncharted look's numbers: white, or a warm sepia like ink on parchment.", values=PERF_TINTS,
-          when='perf_display!=off,perf_look=uncharted'),
+          when='perf_display!=off'),
         o('perf_size', SLIDER, '100', LIVE, 'display', 'Performance display', 'Size',
           'The size of the performance display, in percent; the Menu size applies on top of it.',
           slider=(70.0, 160.0, 5.0, '%.0f%%'), when='perf_display!=off'),
         o('perf_opacity', SLIDER, '80', LIVE, 'display', 'Performance display', 'Background',
           'How strong the dark background behind the performance display is: 0% shows the numbers alone, over '
-          'the picture.', slider=(0.0, 100.0, 5.0, '%.0f%%'), when='perf_display!=off,perf_look=classic'),
+          'the picture.', slider=(0.0, 100.0, 5.0, '%.0f%%'), when='perf_display!=off'),
         # The full panel's parts: a preset sets them all; Custom shows a row for each (BbOptions: `sets`, `when`).
         o('perf_preset', CHOICE, 'standard', LIVE, 'display', 'Performance display', 'Panel shows',
           'What the full panel shows. Minimal: the frame rate, its lows and the graph. Standard adds the '
@@ -304,8 +304,7 @@ def _options():
           'a dark window with gold accents and the pages as tabs along the top.', values=MENU_STYLES),
         o('journal_look', CHOICE, 'c', LIVE, 'display', 'Menu', 'Journal look',
           "How strongly the text of Drake's journal stands out from its paper: the paper as it is, a lighter "
-          'wash behind the text, or stronger ink on a lighter sheet.', values=JOURNAL_LOOKS,
-          when='menu_style=journal'),
+          'wash behind the text, or stronger ink on a lighter sheet.', values=JOURNAL_LOOKS),
         o('menu_size', SLIDER, '100', LIVE, 'display', 'Menu', 'Menu size',
           'The size of this menu and of the performance display, in percent of their normal size (which follows '
           'the height of the picture).', slider=(70.0, 160.0, 5.0, '%.0f%%')),

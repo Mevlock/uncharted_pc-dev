@@ -13,3 +13,7 @@ In short:
   - Attribution is not required (it is given here all the same).
   - Not allowed: selling unaltered copies of the photo, offering it on other stock photo or
     wallpaper platforms, implying that the people or brands in a photo endorse a product.
+
+The file shipped (journal_paper.png) is an edited copy: scaled down, the middle evened out and lightened
+(tools/make_journal_paper.py), and the round stain at the lower right retouched by hand afterwards (the tools
+output still has it: running the tool again brings the stain back).

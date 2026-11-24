@@ -1813,24 +1813,10 @@ int footer_ask = 0;
 int footer_cursor = 0;
 bool footer_cursor_shown = true;
 
-/// Why a value of a list cannot be chosen on this PC (null: it can).
+/// Why a value of a list cannot be chosen on this PC (null: it can): BbOptions::Unavailable's answer, translated.
 const char* ValueProblem(const BbOptions::Option& o, int index) {
-    const auto& s = BbSettings::Get();
-    const char* value = o.values[index];
-    bool ok = true;
-    if (std::strcmp(o.key, "upscaler") == 0) {
-        ok = std::strcmp(value, "fsr4") == 0     ? s.fsr4_supported.load()
-             : std::strcmp(value, "fsr411") == 0 ? s.fsr411_supported.load()
-             : std::strcmp(value, "dlss") == 0   ? s.dlss_supported.load()
-             : std::strcmp(value, "xess") == 0   ? s.xess_supported.load()
-                                                 : true;
-    } else if (std::strcmp(o.key, "frame_gen") == 0) {
-        ok = std::strcmp(value, "dlss") != 0 || s.dlssg_max_multiplier > 1;
-    } else if (std::strcmp(o.key, "frame_gen_multiplier") == 0) {
-        const int most = s.frame_gen == BbSettings::FrameGenDlss ? std::max(s.dlssg_max_multiplier.load(), 2) : 2;
-        ok = std::atoi(value) <= most;
-    }
-    return ok ? nullptr : T("— not supported by this graphics card");
+    const char* reason = BbOptions::Unavailable(o, index);
+    return reason ? T(reason) : nullptr;
 }
 
 /// A value of a list that can be chosen but waits for a restart of the game (null: it applies at once, or the option
@@ -1910,7 +1896,11 @@ void OptionRow(int index) {
         break;
     }
     option_lists.Tagged(index);
-    const int step = BbRows::Row(o.key, T(o.label), desc.c_str(), view, left, fixed ? fixed_note.c_str() : nullptr);
+    // An option that cannot be used now (BbOptions::Unavailable) is greyed like one the environment fixes: it can
+    // still be selected, so the pane says why, and takes no change.
+    const char* unavailable = fixed ? nullptr : BbOptions::Unavailable(o);
+    const int step = BbRows::Row(o.key, T(o.label), desc.c_str(), view, left,
+                                 fixed ? fixed_note.c_str() : unavailable ? T(unavailable) : nullptr);
     if (typing) {
         text_row_frame = page_keys_frame = frame; // (Esc, Circle and the letters are the text's)
         const int ended = BbRows::EditValue(text_row_text, sizeof(text_row_text), !text_row_started);
@@ -1997,7 +1987,8 @@ void OptionPane(int index) {
         return;
     }
     const bool toggle = o.type == BbOptions::Toggle;
-    if ((!toggle && (o.type != BbOptions::Choice || o.count <= 0)) || BbOptions::FixedBy(o)) {
+    if ((!toggle && (o.type != BbOptions::Choice || o.count <= 0)) || BbOptions::FixedBy(o) ||
+        BbOptions::Unavailable(o)) {
         return;
     }
     const std::string& value = BbOptions::Value(o);

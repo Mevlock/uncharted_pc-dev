@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "bbport_options.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -10,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "bbport_hdr.h"
 #include "bbport_i18n.h" // N_()
 #include "bbport_settings.h"
 
@@ -279,11 +281,74 @@ const std::string& Value(const Option& option) {
     return states[IndexOf(option)].value;
 }
 
+const char* Unavailable(const Option& option, int value) {
+    const auto& s = BbSettings::Get();
+    const std::string_view key{option.key};
+    const auto is = [&](const char* other, const char* wanted) {
+        const Option* o = Find(other);
+        return o && states[IndexOf(*o)].value == wanted;
+    };
+    if (value >= 0) {
+        // a list's value the graphics card cannot run
+        if (value >= option.count) {
+            return nullptr;
+        }
+        const std::string_view v{option.values[value]};
+        bool ok = true;
+        if (key == "upscaler") {
+            ok = v == "fsr4"     ? s.fsr4_supported.load()
+                 : v == "fsr411" ? s.fsr411_supported.load()
+                 : v == "dlss"   ? s.dlss_supported.load()
+                 : v == "xess"   ? s.xess_supported.load()
+                                 : true;
+        } else if (key == "frame_gen") {
+            ok = v != "dlss" || s.dlssg_max_multiplier > 1;
+        } else if (key == "frame_gen_multiplier") {
+            const int most = s.frame_gen == BbSettings::FrameGenDlss ? std::max(s.dlssg_max_multiplier.load(), 2) : 2;
+            ok = std::atoi(option.values[value]) <= most;
+        }
+        return ok ? nullptr : N_("— not supported by this graphics card");
+    }
+    // an option of a mode that is not on
+    if ((key == "hdr_scene_mode" || key == "hdr_peak_nits" || key == "hdr_paper_white" || key == "hdr_ui_nits") &&
+        !BbHdr::Output()) {
+        return N_("Only with HDR, which is off in this session.");
+    }
+    if (key == "dlss_model" && !is("upscaler", "dlss")) {
+        return N_("Only with NVIDIA DLSS as the anti-aliasing.");
+    }
+    if (key == "sharpness" && is("upscaler", "off")) {
+        return N_("Only with an anti-aliasing other than Off.");
+    }
+    if (key == "frame_gen_multiplier" && is("frame_gen", "off")) {
+        return N_("Only with frame generation on.");
+    }
+    if (key == "journal_look" && !is("menu_style", "journal")) {
+        return N_("Only with the Drake's journal menu style.");
+    }
+    if (key == "perf_tint" && !is("perf_look", "uncharted")) {
+        return N_("Only with the Uncharted look of the performance display.");
+    }
+    if (key == "perf_opacity" && !is("perf_look", "classic")) {
+        return N_("Only with the Classic look of the performance display.");
+    }
+    return nullptr;
+}
+
 bool Set(const Option& option, const std::string& value) {
     State& state = states[IndexOf(option)];
     std::string normal;
     if (!state.fixed.empty() || !Normal(option, value, normal) || normal == state.value) {
         return false;
+    }
+    // (what the menu shows greyed changes nothing here either)
+    if (Unavailable(option)) {
+        return false;
+    }
+    for (int i = 0; i < option.count; ++i) {
+        if (normal == option.values[i] && Unavailable(option, i)) {
+            return false;
+        }
     }
     state.value = normal;
     if (option.live && ApplyLive(option, normal)) {

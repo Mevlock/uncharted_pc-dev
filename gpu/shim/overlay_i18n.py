@@ -1498,6 +1498,20 @@ TRANSLATIONS = {
     'Nothing to save yet: the game has not saved.': L(
         'Aún no hay nada que guardar: el juego no ha guardado.', 'Ainda não há o que salvar: o jogo não salvou.', 'Rien à sauvegarder pour l’instant : le jeu n’a pas encore sauvegardé.', 'Noch nichts zu speichern: Das Spiel hat noch nicht gespeichert.', 'Ancora niente da salvare: il gioco non ha salvato.', 'まだセーブするものがありません。ゲームがまだセーブしていません。'),
     'Empty': L('Vacío', 'Vazio', 'Vide', 'Leer', 'Vuoto', '空き'),
+    'Only with HDR, which is off in this session.': L(
+        'Solo con HDR, que está desactivado en esta sesión.', 'Só com HDR, que está desligado nesta sessão.', 'Seulement avec le HDR, désactivé dans cette session.', 'Nur mit HDR, das in dieser Sitzung aus ist.', 'Solo con l’HDR, che in questa sessione è disattivato.', 'HDR が必要ですが、このセッションではオフです。'),
+    'Only with NVIDIA DLSS as the anti-aliasing.': L(
+        'Solo con NVIDIA DLSS como suavizado.', 'Só com NVIDIA DLSS como antisserrilhamento.', 'Seulement avec NVIDIA DLSS comme anticrénelage.', 'Nur mit NVIDIA DLSS als Kantenglättung.', 'Solo con NVIDIA DLSS come antialiasing.', 'アンチエイリアスが NVIDIA DLSS のときだけ使えます。'),
+    'Only with an anti-aliasing other than Off.': L(
+        'Solo con un suavizado distinto de Desactivado.', 'Só com um antisserrilhamento diferente de Desligado.', 'Seulement avec un anticrénelage autre que Désactivé.', 'Nur mit einer anderen Kantenglättung als Aus.', 'Solo con un antialiasing diverso da Disattivato.', 'アンチエイリアスがオフ以外のときだけ使えます。'),
+    'Only with frame generation on.': L(
+        'Solo con la generación de fotogramas activada.', 'Só com a geração de quadros ligada.', 'Seulement avec la génération d’images activée.', 'Nur mit eingeschalteter Frame Generation.', 'Solo con la generazione di fotogrammi attiva.', 'フレーム生成がオンのときだけ使えます。'),
+    "Only with the Drake's journal menu style.": L(
+        'Solo con el estilo de menú Diario de Drake.', 'Só com o estilo de menu Diário do Drake.', 'Seulement avec le style de menu Journal de Drake.', 'Nur mit dem Menüstil Drakes Tagebuch.', 'Solo con lo stile di menu Diario di Drake.', 'メニューのスタイルが「ドレイクの手帳」のときだけ使えます。'),
+    'Only with the Uncharted look of the performance display.': L(
+        'Solo con el aspecto Uncharted del indicador de rendimiento.', 'Só com a aparência Uncharted do indicador de desempenho.', 'Seulement avec l’aspect Uncharted de l’affichage des performances.', 'Nur mit dem Uncharted-Aussehen der Leistungsanzeige.', 'Solo con l’aspetto Uncharted dell’indicatore prestazioni.', 'パフォーマンス表示の見た目が Uncharted のときだけ使えます。'),
+    'Only with the Classic look of the performance display.': L(
+        'Solo con el aspecto Clásico del indicador de rendimiento.', 'Só com a aparência Clássico do indicador de desempenho.', 'Seulement avec l’aspect Classique de l’affichage des performances.', 'Nur mit dem klassischen Aussehen der Leistungsanzeige.', 'Solo con l’aspetto Classico dell’indicatore prestazioni.', 'パフォーマンス表示の見た目がクラシックのときだけ使えます。'),
     'Menu style': L(
         'Estilo del menú', 'Estilo do menu', 'Style du menu', 'Menüstil', 'Stile del menu', 'メニューのスタイル'),
     "How this menu looks. Uncharted: as the games' own menus, the pages in a list on the left, in the game's own font (read from your game files). Drake's journal: the same on a sheet of paper, in ink. Classic: a dark window with gold accents and the pages as tabs along the top.": L(
@@ -1932,6 +1946,13 @@ RUSSIAN = {
     'Not in practice mode: the game is saving to a practice copy. Keep this progress on the Checkpoints page makes a game of it.': 'Не в режиме тренировки: игра сохраняется в тренировочную копию. «Сохранить этот прогресс» на странице контрольных точек сделает из неё игру.',
     'Nothing to save yet: the game has not saved.': 'Пока нечего сохранять: игра ещё не сохранялась.',
     'Empty': 'Пусто',
+    'Only with HDR, which is off in this session.': 'Только с HDR, который в этом сеансе выключен.',
+    'Only with NVIDIA DLSS as the anti-aliasing.': 'Только при сглаживании NVIDIA DLSS.',
+    'Only with an anti-aliasing other than Off.': 'Только при сглаживании, отличном от «Выкл.».',
+    'Only with frame generation on.': 'Только при включённой генерации кадров.',
+    "Only with the Drake's journal menu style.": 'Только со стилем меню «Дневник Дрейка».',
+    'Only with the Uncharted look of the performance display.': 'Только с видом Uncharted индикатора производительности.',
+    'Only with the Classic look of the performance display.': 'Только с классическим видом индикатора производительности.',
     'Menu style': 'Стиль меню',
     'Journal look': 'Вид дневника',
     "How strongly the text of Drake's journal stands out from its paper: the paper as it is, a lighter wash behind the text, or stronger ink on a lighter sheet.": 'Насколько текст дневника Дрейка выделяется на бумаге: бумага как есть, более светлый фон за текстом или более тёмные чернила на более светлом листе.',

@@ -69,6 +69,11 @@ bool Pending(const Option& option);
 int PendingCount();
 /// Any value differs from its default (the menu's Reset row).
 bool IsDefault(const Option& option);
+/// Why the option (value < 0), or one of a list's values (its index), cannot be used now: an English text for
+/// T(), null when it can. The one answer for the menu (the row or the value is greyed and says why) and for Set
+/// (which then changes nothing): what the graphics card cannot run, what belongs to a mode that is not on (HDR, an
+/// anti-aliasing, frame generation, a menu style, a look of the performance display).
+const char* Unavailable(const Option& option, int value = -1);
 /// The menu shows the option's row: its conditions on other options' values (Option::when) hold.
 bool Shown(const Option& option);
 
