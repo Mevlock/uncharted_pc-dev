@@ -39,6 +39,9 @@ public:
         float frame_ms, near_plane, far_plane, vertical_fov;
         float sharpness;
         bool sharpen, reset, auto_exposure;
+        /// bbport: the FSR 4.1.1 replay (BbSettings::UpscalerFsr411), else FSR 4: the frame's upscaler as the
+        /// caller took it over between frames (TemporalUpscaler::TakeUpscalerChoice), not the setting of the moment.
+        bool fsr411;
     };
 
     /// Records FSR 4 into `frame.cmdbuf`; the output stays in General. False when FSR 4

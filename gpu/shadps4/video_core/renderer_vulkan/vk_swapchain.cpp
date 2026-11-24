@@ -8,6 +8,8 @@
 #include <array>
 #include <cstdio>
 #include "bbport_hdr.h"
+#include "bbport_live.h"
+#include "bbport_perfmon.h"
 #include "bbport_settings.h"
 #include "common/assert.h"
 #include "common/logging/log.h"
@@ -145,7 +147,16 @@ void Swapchain::UpdateHdrMetadata() {
 void Swapchain::Recreate(u32 width_, u32 height_) {
     LOG_DEBUG(Render_Vulkan, "Recreate the swapchain: width={} height={} HDR={}", width_, height_,
               needs_hdr);
+    if (PresentModeChanged()) {
+        // bbport: the Presentation chosen in the in-game menu since the swapchain was made.
+        FindPresentMode();
+        std::printf("Swapchain: presentation mode %s from here\n", vk::to_string(present_mode).c_str());
+    }
     Create(width_, height_);
+}
+
+bool Swapchain::PresentModeChanged() const {
+    return BbLive::Present().present_mode != requested_present_mode;
 }
 
 void Swapchain::SetHDR(bool hdr) {
@@ -321,22 +332,14 @@ void Swapchain::FindPresentMode() {
         return;
     }
 
-    const auto requested_mode = EmulatorSettings.GetPresentMode();
-    if (requested_mode == "Mailbox") {
-        present_mode = vk::PresentModeKHR::eMailbox;
-    } else if (requested_mode == "Fifo") {
-        present_mode = vk::PresentModeKHR::eFifo;
-    } else if (requested_mode == "FifoRelaxed") {
-        // bbport: the launcher's "FIFO Relaxed" (from spacepepperoni's Linux port, fd92c745); without
-        // this it logged "Unknown present mode" and used Mailbox. A GPU without it falls back to Fifo.
-        present_mode = vk::PresentModeKHR::eFifoRelaxed;
-    } else if (requested_mode == "Immediate") {
-        present_mode = vk::PresentModeKHR::eImmediate;
-    } else {
-        LOG_ERROR(Render_Vulkan, "Unknown present mode {}, defaulting to Mailbox.",
-                  EmulatorSettings.GetPresentMode());
-        present_mode = vk::PresentModeKHR::eMailbox;
-    }
+    // bbport: the Presentation of the launcher and the in-game menu (BbLive: BB_PRESENT_MODE at start, Mailbox when
+    // it is not set or not a mode). "FIFO Relaxed" from spacepepperoni's Linux port (fd92c745); a GPU without it
+    // falls back to Fifo.
+    requested_present_mode = BbLive::Present().present_mode;
+    present_mode = requested_present_mode == BbLive::PresentFifo          ? vk::PresentModeKHR::eFifo
+                   : requested_present_mode == BbLive::PresentFifoRelaxed ? vk::PresentModeKHR::eFifoRelaxed
+                   : requested_present_mode == BbLive::PresentImmediate   ? vk::PresentModeKHR::eImmediate
+                                                                           : vk::PresentModeKHR::eMailbox;
 
     if (std::ranges::find(modes, present_mode) == modes.cend()) {
         // FIFO is guaranteed to be supported by the Vulkan spec.
@@ -345,6 +348,11 @@ void Swapchain::FindPresentMode() {
                     vk::to_string(present_mode), vk::to_string(fallback));
         present_mode = fallback;
     }
+    // bbport: the performance display names the mode in use.
+    BbPerfMon::SetPresentMode(present_mode == vk::PresentModeKHR::eMailbox        ? "Mailbox"
+                              : present_mode == vk::PresentModeKHR::eFifoRelaxed ? "FIFO Relaxed"
+                              : present_mode == vk::PresentModeKHR::eImmediate   ? "Immediate"
+                                                                                 : "FIFO");
 }
 
 void Swapchain::SetSurfaceProperties() {

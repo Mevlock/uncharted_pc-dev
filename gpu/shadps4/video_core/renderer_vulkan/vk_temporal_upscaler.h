@@ -378,6 +378,16 @@ private:
     VAddr hudless_address = 0;
     int applied_preset = -1;
     int applied_upscaler = -1;
+    /// The order of the frame (BbSettings::UpscalerOrder) and the upscaler the last "Upscaler order:" line named.
+    int logged_order = -1, logged_upscaler = -1;
+    /// The order and the game the live upscalers were last worked out for (PublishOrder).
+    int order_key = -1;
+    /// `upscaler` started with this session's sizes would take the scene before the game's post-processing
+    /// (else the finished frame): the launcher's order for it (bbport_upscaler_order.h for the scaled modes).
+    [[nodiscard]] bool BeforePostWanted(int upscaler) const;
+    /// The session's order and the upscalers that keep their own order in it, for the menus
+    /// (BbSettings::UpscalerSwitchLive); a log line whenever the upscaler in use or the order changes.
+    void PublishOrder(int upscaler);
     /// bbport: the upscaler in use (a BbSettings::Upscaler): the setting's value as taken over by
     /// TakeUpscalerChoice, between frames. Everything here reads this one, not the setting (which the overlay and
     /// BB_PRESET_FILE change at any moment): a frame's resources and its upscale are for the same upscaler.

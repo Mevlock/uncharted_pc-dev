@@ -25,7 +25,7 @@ fi
 out/pyenv/Scripts/python.exe -m pip install -q --disable-pip-version-check pyinstaller pillow iced-x86
 # The scripts run inside Uncharted.exe (--script): the standard modules they import come along.
 hidden=()
-for module in argparse base64 collections hashlib json re shutil struct tempfile zlib ctypes.wintypes cheats \
+for module in argparse base64 collections hashlib json re shutil struct tempfile zlib ctypes.wintypes cheats port_options \
               uncharted_art uncharted_fonts uncharted_i18n uncharted_widgets bbport_steam fsr4_opt PIL.ImageTk iced_x86; do
     hidden+=(--hidden-import "$module")
 done
@@ -57,6 +57,9 @@ ldd "$dest/bin/bb-probe.exe" "$dest/bin/bb-gpu-capabilities.exe" |
     awk '/\/clang64\/bin\// {print $3}' | sort -u | while read -r dll; do
         cp -u "$dll" "$dest/bin/"
     done
+# The paper of the in-game menu's Journal style, read by bb-probe from its own folder (the overlay's
+# TakeJournalPaper; its licence: packaging/windows/licenses/journal-paper-LICENSE.txt, shipped below).
+cp gpu/shim/assets/journal_paper.png "$dest/bin/"
 # Only what run.py runs to prepare a game (Bloodborne's patch and mod tools stay out).
 cp scripts/prepare.py scripts/link_modules.py scripts/link_libc.py scripts/content_profile.py scripts/trophies.py scripts/isa_rewrite.py "$dest/scripts/"
 cp run.py LICENSE "$dest/"

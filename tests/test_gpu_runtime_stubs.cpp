@@ -13,6 +13,8 @@ volatile int runtime_movie_opens = 0;
 volatile int runtime_movie_starts = 0;
 float runtime_ultrawide_scale = 1.0f;
 void runtime_ultrawide_select(int) {}
+int runtime_fov_live() { return 0; }
+void runtime_fov_take(unsigned) {}
 uint64_t runtime_tsc_frequency() { return 1000000000; }
 int runtime_file_translate(const char*, char*, size_t) { std::abort(); }
 uint64_t runtime_memory_clamp(uintptr_t, uint64_t) { std::abort(); }

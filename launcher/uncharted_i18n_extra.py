@@ -153,11 +153,11 @@ EXTRA_TRANSLATIONS = {
         'Starts at the title screen without the Sony, Naughty Dog and Bluepoint logos and their music (they cannot be skipped with a button). All three games.':
         'Startet im Titelbildschirm ohne die Logos von Sony, Naughty Dog und Bluepoint und ihre Musik (sie lassen sich nicht per Taste überspringen). Alle drei Spiele.',
         'Unlock all chapters': 'Alle Kapitel freischalten',
-        'Every chapter in Chapter Select and the Brutal difficulty from the start, in all three games. Saves and progress are not changed; turned off, the menus show your own progress. By BilalReloaded.':
-        'Alle Kapitel in der Kapitelauswahl und der Schwierigkeitsgrad Brutal von Anfang an, in allen drei Spielen. Spielstände und Fortschritt bleiben unverändert; ausgeschaltet zeigen die Menüs deinen eigenen Fortschritt. Von BilalReloaded.',
+        'Every chapter in Chapter Select and the Brutal difficulty from the start, in all three games. Saves and progress are not changed; turned off, the menus show your own progress.':
+        'Alle Kapitel in der Kapitelauswahl und der Schwierigkeitsgrad Brutal von Anfang an, in allen drei Spielen. Spielstände und Fortschritt bleiben unverändert; ausgeschaltet zeigen die Menüs deinen eigenen Fortschritt.',
         'Unlock all rewards': 'Alle Belohnungen freischalten',
-        'Every reward in Bonuses (skins, weapons, render modes, art galleries, gameplay tweaks such as Slow Motion or Mirror World) and every story cutscene, in all three games; rewards that normally need the game finished first can be turned on right away. Nothing is written to the save: turned off, the menus show your own progress again. Treasures, medals and trophies are not touched. By BilalReloaded.':
-        'Alle Belohnungen unter Boni (Skins, Waffen, Grafikmodi, Kunstgalerien, Spielvarianten wie Zeitlupe oder Spiegelwelt) und alle Story-Zwischensequenzen, in allen drei Spielen; Belohnungen, die sonst erst nach dem Durchspielen gehen, lassen sich sofort einschalten. In den Spielstand wird nichts geschrieben: ausgeschaltet zeigen die Menüs wieder deinen eigenen Fortschritt. Schätze, Medaillen und Trophäen bleiben unberührt. Von BilalReloaded.',
+        'Every reward in Bonuses (skins, weapons, render modes, art galleries, gameplay tweaks such as Slow Motion or Mirror World) and every story cutscene, in all three games; rewards that normally need the game finished first can be turned on right away. Nothing is written to the save: turned off, the menus show your own progress again. Treasures, medals and trophies are not touched.':
+        'Alle Belohnungen unter Boni (Skins, Waffen, Grafikmodi, Kunstgalerien, Spielvarianten wie Zeitlupe oder Spiegelwelt) und alle Story-Zwischensequenzen, in allen drei Spielen; Belohnungen, die sonst erst nach dem Durchspielen gehen, lassen sich sofort einschalten. In den Spielstand wird nichts geschrieben: ausgeschaltet zeigen die Menüs wieder deinen eigenen Fortschritt. Schätze, Medaillen und Trophäen bleiben unberührt.',
         "Skip the friends' stats notice": 'Hinweis zu Freundesstatistiken überspringen',
         "Continue and New Game go straight into the game: the game gets a local player name instead of 'signed out' and does not stop on the notice that friends' stats are not available. Nothing goes online.":
         "Fortsetzen und Neues Spiel führen direkt ins Spiel: Das Spiel erhält einen lokalen Spielernamen statt 'abgemeldet' und hält nicht beim Hinweis an, dass Freundesstatistiken nicht verfügbar sind. Es wird nichts online übertragen.",
@@ -434,6 +434,7 @@ EXTRA_TRANSLATIONS = {
         'Bronze': 'Bronze',
         'Keep the controller working in the background': 'Controller auch im Hintergrund verwenden',
         'The game takes the controller also while another window is in front (the game on one screen, other programs on the other). The keyboard and mouse only work while the game window is in front.': 'Das Spiel nimmt den Controller auch an, während ein anderes Fenster im Vordergrund ist (das Spiel auf einem Bildschirm, andere Programme auf dem anderen). Tastatur und Maus funktionieren nur, solange das Spielfenster im Vordergrund ist.',
+        'In-game menu': 'Menü im Spiel',
         'Walk (hold with the movement keys)': 'Gehen (mit den Bewegungstasten halten)',
         'Walk speed': 'Gehgeschwindigkeit',
         'How far the walk key pushes the stick. Default is 65%; below about 55% the games do not move the character.': 'Wie weit die Gehtaste den Stick drückt. Standard ist 65 %; unter etwa 55 % bewegen die Spiele die Figur nicht.',
@@ -657,11 +658,11 @@ EXTRA_TRANSLATIONS = {
         'Starts at the title screen without the Sony, Naughty Dog and Bluepoint logos and their music (they cannot be skipped with a button). All three games.':
         'Parte dalla schermata del titolo senza i loghi di Sony, Naughty Dog e Bluepoint e la loro musica (non si possono saltare con un pulsante). In tutti e tre i giochi.',
         'Unlock all chapters': 'Sblocca tutti i capitoli',
-        'Every chapter in Chapter Select and the Brutal difficulty from the start, in all three games. Saves and progress are not changed; turned off, the menus show your own progress. By BilalReloaded.':
-        "Tutti i capitoli in Selezione capitolo e la difficoltà Brutale fin dall'inizio, in tutti e tre i giochi. Salvataggi e progressi non cambiano; se disattivato, i menu mostrano i tuoi progressi. Di BilalReloaded.",
+        'Every chapter in Chapter Select and the Brutal difficulty from the start, in all three games. Saves and progress are not changed; turned off, the menus show your own progress.':
+        "Tutti i capitoli in Selezione capitolo e la difficoltà Brutale fin dall'inizio, in tutti e tre i giochi. Salvataggi e progressi non cambiano; se disattivato, i menu mostrano i tuoi progressi.",
         'Unlock all rewards': 'Sblocca tutte le ricompense',
-        'Every reward in Bonuses (skins, weapons, render modes, art galleries, gameplay tweaks such as Slow Motion or Mirror World) and every story cutscene, in all three games; rewards that normally need the game finished first can be turned on right away. Nothing is written to the save: turned off, the menus show your own progress again. Treasures, medals and trophies are not touched. By BilalReloaded.':
-        'Tutte le ricompense in Bonus (skin, armi, modalità grafiche, gallerie, varianti di gioco come Rallentatore o Mondo specchio) e tutti i filmati della storia, in tutti e tre i giochi; le ricompense che di solito richiedono di finire il gioco si possono attivare subito. Nel salvataggio non viene scritto nulla: se disattivato, i menu mostrano di nuovo i tuoi progressi. Tesori, medaglie e trofei non vengono toccati. Di BilalReloaded.',
+        'Every reward in Bonuses (skins, weapons, render modes, art galleries, gameplay tweaks such as Slow Motion or Mirror World) and every story cutscene, in all three games; rewards that normally need the game finished first can be turned on right away. Nothing is written to the save: turned off, the menus show your own progress again. Treasures, medals and trophies are not touched.':
+        'Tutte le ricompense in Bonus (skin, armi, modalità grafiche, gallerie, varianti di gioco come Rallentatore o Mondo specchio) e tutti i filmati della storia, in tutti e tre i giochi; le ricompense che di solito richiedono di finire il gioco si possono attivare subito. Nel salvataggio non viene scritto nulla: se disattivato, i menu mostrano di nuovo i tuoi progressi. Tesori, medaglie e trofei non vengono toccati.',
         "Skip the friends' stats notice": "Salta l'avviso sulle statistiche degli amici",
         "Continue and New Game go straight into the game: the game gets a local player name instead of 'signed out' and does not stop on the notice that friends' stats are not available. Nothing goes online.":
         "Continua e Nuova partita entrano subito nel gioco: il gioco riceve un nome giocatore locale invece di 'disconnesso' e non si ferma sull'avviso che le statistiche degli amici non sono disponibili. Nulla viene inviato online.",
@@ -937,6 +938,7 @@ EXTRA_TRANSLATIONS = {
         'Bronze': 'Bronzo',
         'Keep the controller working in the background': 'Il controller funziona anche in background',
         'The game takes the controller also while another window is in front (the game on one screen, other programs on the other). The keyboard and mouse only work while the game window is in front.': "Il gioco accetta il controller anche quando un'altra finestra è in primo piano (il gioco su uno schermo, altri programmi sull'altro). Tastiera e mouse funzionano solo quando la finestra del gioco è in primo piano.",
+        'In-game menu': 'Menu nel gioco',
         'Walk (hold with the movement keys)': 'Camminare (tenere premuto con i tasti di movimento)',
         'Walk speed': 'Velocità di camminata',
         'How far the walk key pushes the stick. Default is 65%; below about 55% the games do not move the character.': 'Quanto il tasto per camminare spinge la levetta. Il predefinito è 65%; sotto circa il 55% i giochi non muovono il personaggio.',
@@ -1160,11 +1162,11 @@ EXTRA_TRANSLATIONS = {
         'Starts at the title screen without the Sony, Naughty Dog and Bluepoint logos and their music (they cannot be skipped with a button). All three games.':
         'Sony、Naughty Dog、Bluepoint のロゴとその音楽(ボタンではスキップできません)を飛ばしてタイトル画面から始めます。3作品すべてに適用されます。',
         'Unlock all chapters': 'すべてのチャプターを解放',
-        'Every chapter in Chapter Select and the Brutal difficulty from the start, in all three games. Saves and progress are not changed; turned off, the menus show your own progress. By BilalReloaded.':
-        '3作品すべてで、最初からチャプターセレクトの全チャプターと難易度「BRUTAL」を選べます。セーブデータと進行状況は変更されません。オフにするとメニューには自分の進行状況が表示されます。作成: BilalReloaded。',
+        'Every chapter in Chapter Select and the Brutal difficulty from the start, in all three games. Saves and progress are not changed; turned off, the menus show your own progress.':
+        '3作品すべてで、最初からチャプターセレクトの全チャプターと難易度「BRUTAL」を選べます。セーブデータと進行状況は変更されません。オフにするとメニューには自分の進行状況が表示されます。',
         'Unlock all rewards': 'すべての報酬を解放',
-        'Every reward in Bonuses (skins, weapons, render modes, art galleries, gameplay tweaks such as Slow Motion or Mirror World) and every story cutscene, in all three games; rewards that normally need the game finished first can be turned on right away. Nothing is written to the save: turned off, the menus show your own progress again. Treasures, medals and trophies are not touched. By BilalReloaded.':
-        '3作品すべてで、ボーナスの全報酬（スキン、武器、描画モード、アートギャラリー、スローモーションやミラーワールドなどのゲーム調整）とストーリーのムービーをすべて解放します。通常はクリア後にしか有効にできない報酬もすぐに有効にできます。セーブデータには何も書き込まれません。オフにするとメニューには再び自分の進行状況が表示されます。お宝、メダル、トロフィーは変更されません。作成: BilalReloaded。',
+        'Every reward in Bonuses (skins, weapons, render modes, art galleries, gameplay tweaks such as Slow Motion or Mirror World) and every story cutscene, in all three games; rewards that normally need the game finished first can be turned on right away. Nothing is written to the save: turned off, the menus show your own progress again. Treasures, medals and trophies are not touched.':
+        '3作品すべてで、ボーナスの全報酬（スキン、武器、描画モード、アートギャラリー、スローモーションやミラーワールドなどのゲーム調整）とストーリーのムービーをすべて解放します。通常はクリア後にしか有効にできない報酬もすぐに有効にできます。セーブデータには何も書き込まれません。オフにするとメニューには再び自分の進行状況が表示されます。お宝、メダル、トロフィーは変更されません。',
         "Skip the friends' stats notice": 'フレンドの統計に関するお知らせをスキップ',
         "Continue and New Game go straight into the game: the game gets a local player name instead of 'signed out' and does not stop on the notice that friends' stats are not available. Nothing goes online.":
         '「つづきから」と「ニューゲーム」ですぐにゲームが始まります。ゲームには「サインアウト中」の代わりにローカルのプレイヤー名が渡され、フレンドの統計が利用できないというお知らせで止まりません。オンライン通信は行いません。',
@@ -1434,6 +1436,7 @@ EXTRA_TRANSLATIONS = {
         'Bronze': 'ブロンズ',
         'Keep the controller working in the background': 'バックグラウンドでもコントローラーを使う',
         'The game takes the controller also while another window is in front (the game on one screen, other programs on the other). The keyboard and mouse only work while the game window is in front.': 'ほかのウィンドウが前面にあるときもゲームがコントローラーの入力を受け付けます（ゲームを一方の画面に、ほかのプログラムをもう一方の画面に表示する場合など）。キーボードとマウスはゲームのウィンドウが前面にあるときだけ使えます。',
+        'In-game menu': 'ゲーム内メニュー',
         'Walk (hold with the movement keys)': '歩く（移動キーと一緒に押し続ける）',
         'Walk speed': '歩く速さ',
         'How far the walk key pushes the stick. Default is 65%; below about 55% the games do not move the character.': '歩くキーでスティックをどこまで倒すか。既定は65%です。約55%未満ではキャラクターが動きません。',
@@ -1557,11 +1560,11 @@ EXTRA_TRANSLATIONS = {
         'Starts at the title screen without the Sony, Naughty Dog and Bluepoint logos and their music (they cannot be skipped with a button). All three games.':
         'Empieza en la pantalla de título sin los logotipos de Sony, Naughty Dog y Bluepoint ni su música (no se pueden saltar con un botón). En los tres juegos.',
         'Unlock all chapters': 'Desbloquear todos los capítulos',
-        'Every chapter in Chapter Select and the Brutal difficulty from the start, in all three games. Saves and progress are not changed; turned off, the menus show your own progress. By BilalReloaded.':
-        'Todos los capítulos en Selección de capítulo y la dificultad Brutal desde el principio, en los tres juegos. Las partidas y el progreso no cambian; al desactivarlo, los menús muestran tu propio progreso. Por BilalReloaded.',
+        'Every chapter in Chapter Select and the Brutal difficulty from the start, in all three games. Saves and progress are not changed; turned off, the menus show your own progress.':
+        'Todos los capítulos en Selección de capítulo y la dificultad Brutal desde el principio, en los tres juegos. Las partidas y el progreso no cambian; al desactivarlo, los menús muestran tu propio progreso.',
         'Unlock all rewards': 'Desbloquear todas las recompensas',
-        'Every reward in Bonuses (skins, weapons, render modes, art galleries, gameplay tweaks such as Slow Motion or Mirror World) and every story cutscene, in all three games; rewards that normally need the game finished first can be turned on right away. Nothing is written to the save: turned off, the menus show your own progress again. Treasures, medals and trophies are not touched. By BilalReloaded.':
-        'Todas las recompensas de Extras (aspectos, armas, modos de imagen, galerías de arte, ajustes de juego como Cámara lenta o Mundo espejo) y todas las cinemáticas de la historia, en los tres juegos; las recompensas que normalmente exigen terminar el juego se pueden activar enseguida. No se escribe nada en la partida guardada: al desactivarlo, los menús vuelven a mostrar tu propio progreso. Tesoros, medallas y trofeos no se tocan. Por BilalReloaded.',
+        'Every reward in Bonuses (skins, weapons, render modes, art galleries, gameplay tweaks such as Slow Motion or Mirror World) and every story cutscene, in all three games; rewards that normally need the game finished first can be turned on right away. Nothing is written to the save: turned off, the menus show your own progress again. Treasures, medals and trophies are not touched.':
+        'Todas las recompensas de Extras (aspectos, armas, modos de imagen, galerías de arte, ajustes de juego como Cámara lenta o Mundo espejo) y todas las cinemáticas de la historia, en los tres juegos; las recompensas que normalmente exigen terminar el juego se pueden activar enseguida. No se escribe nada en la partida guardada: al desactivarlo, los menús vuelven a mostrar tu propio progreso. Tesoros, medallas y trofeos no se tocan.',
         "Skip the friends' stats notice": 'Saltar el aviso de estadísticas de amigos',
         "Continue and New Game go straight into the game: the game gets a local player name instead of 'signed out' and does not stop on the notice that friends' stats are not available. Nothing goes online.":
         "Continuar y Nueva partida entran directamente en el juego: el juego recibe un nombre de jugador local en lugar de 'sesión cerrada' y no se detiene en el aviso de que las estadísticas de amigos no están disponibles. No se conecta nada a internet.",
@@ -1836,6 +1839,7 @@ EXTRA_TRANSLATIONS = {
         'Bronze': 'Bronce',
         'Keep the controller working in the background': 'El control sigue funcionando en segundo plano',
         'The game takes the controller also while another window is in front (the game on one screen, other programs on the other). The keyboard and mouse only work while the game window is in front.': 'El juego recibe el control también mientras otra ventana está delante (el juego en una pantalla y otros programas en la otra). El teclado y el ratón solo funcionan mientras la ventana del juego está delante.',
+        'In-game menu': 'Menú del juego',
         'Walk (hold with the movement keys)': 'Caminar (mantener con las teclas de movimiento)',
         'Walk speed': 'Velocidad al caminar',
         'How far the walk key pushes the stick. Default is 65%; below about 55% the games do not move the character.': 'Cuánto empuja el stick la tecla de caminar. El valor predeterminado es 65%; por debajo de un 55% los juegos no mueven al personaje.',
@@ -1959,11 +1963,11 @@ EXTRA_TRANSLATIONS = {
         'Starts at the title screen without the Sony, Naughty Dog and Bluepoint logos and their music (they cannot be skipped with a button). All three games.':
         'Começa na tela de título sem os logotipos da Sony, Naughty Dog e Bluepoint e sua música (eles não podem ser pulados com um botão). Nos três jogos.',
         'Unlock all chapters': 'Desbloquear todos os capítulos',
-        'Every chapter in Chapter Select and the Brutal difficulty from the start, in all three games. Saves and progress are not changed; turned off, the menus show your own progress. By BilalReloaded.':
-        'Todos os capítulos em Seleção de capítulo e a dificuldade Brutal desde o início, nos três jogos. Jogos salvos e progresso não são alterados; desativado, os menus mostram seu próprio progresso. Por BilalReloaded.',
+        'Every chapter in Chapter Select and the Brutal difficulty from the start, in all three games. Saves and progress are not changed; turned off, the menus show your own progress.':
+        'Todos os capítulos em Seleção de capítulo e a dificuldade Brutal desde o início, nos três jogos. Jogos salvos e progresso não são alterados; desativado, os menus mostram seu próprio progresso.',
         'Unlock all rewards': 'Desbloquear todas as recompensas',
-        'Every reward in Bonuses (skins, weapons, render modes, art galleries, gameplay tweaks such as Slow Motion or Mirror World) and every story cutscene, in all three games; rewards that normally need the game finished first can be turned on right away. Nothing is written to the save: turned off, the menus show your own progress again. Treasures, medals and trophies are not touched. By BilalReloaded.':
-        'Todas as recompensas em Bônus (visuais, armas, modos de imagem, galerias de arte, ajustes de jogo como Câmera lenta ou Mundo espelhado) e todas as cenas da história, nos três jogos; recompensas que normalmente exigem terminar o jogo podem ser ativadas na hora. Nada é gravado no jogo salvo: desativado, os menus voltam a mostrar seu próprio progresso. Tesouros, medalhas e troféus não são alterados. Por BilalReloaded.',
+        'Every reward in Bonuses (skins, weapons, render modes, art galleries, gameplay tweaks such as Slow Motion or Mirror World) and every story cutscene, in all three games; rewards that normally need the game finished first can be turned on right away. Nothing is written to the save: turned off, the menus show your own progress again. Treasures, medals and trophies are not touched.':
+        'Todas as recompensas em Bônus (visuais, armas, modos de imagem, galerias de arte, ajustes de jogo como Câmera lenta ou Mundo espelhado) e todas as cenas da história, nos três jogos; recompensas que normalmente exigem terminar o jogo podem ser ativadas na hora. Nada é gravado no jogo salvo: desativado, os menus voltam a mostrar seu próprio progresso. Tesouros, medalhas e troféus não são alterados.',
         "Skip the friends' stats notice": 'Pular o aviso de estatísticas de amigos',
         "Continue and New Game go straight into the game: the game gets a local player name instead of 'signed out' and does not stop on the notice that friends' stats are not available. Nothing goes online.":
         "Continuar e Novo jogo entram direto no jogo: o jogo recebe um nome de jogador local em vez de 'desconectado' e não para no aviso de que as estatísticas de amigos não estão disponíveis. Nada é enviado online.",
@@ -2239,6 +2243,7 @@ EXTRA_TRANSLATIONS = {
         'Bronze': 'Bronze',
         'Keep the controller working in the background': 'O controle continua funcionando em segundo plano',
         'The game takes the controller also while another window is in front (the game on one screen, other programs on the other). The keyboard and mouse only work while the game window is in front.': 'O jogo recebe o controle mesmo quando outra janela está em primeiro plano (o jogo em uma tela, outros programas na outra). O teclado e o mouse só funcionam enquanto a janela do jogo está em primeiro plano.',
+        'In-game menu': 'Menu dentro do jogo',
         'Walk (hold with the movement keys)': 'Andar (segurar com as teclas de movimento)',
         'Walk speed': 'Velocidade ao andar',
         'How far the walk key pushes the stick. Default is 65%; below about 55% the games do not move the character.': 'Quanto a tecla de andar empurra o analógico. O padrão é 65%; abaixo de uns 55% os jogos não movem o personagem.',
@@ -2362,11 +2367,11 @@ EXTRA_TRANSLATIONS = {
         'Starts at the title screen without the Sony, Naughty Dog and Bluepoint logos and their music (they cannot be skipped with a button). All three games.':
         'Démarre à l’écran titre sans les logos Sony, Naughty Dog et Bluepoint ni leur musique (ils ne peuvent pas être passés avec un bouton). Pour les trois jeux.',
         'Unlock all chapters': 'Débloquer tous les chapitres',
-        'Every chapter in Chapter Select and the Brutal difficulty from the start, in all three games. Saves and progress are not changed; turned off, the menus show your own progress. By BilalReloaded.':
-        'Tous les chapitres dans Sélection du chapitre et la difficulté Brutal dès le départ, dans les trois jeux. Les sauvegardes et la progression ne sont pas modifiées ; une fois désactivé, les menus affichent votre propre progression. Par BilalReloaded.',
+        'Every chapter in Chapter Select and the Brutal difficulty from the start, in all three games. Saves and progress are not changed; turned off, the menus show your own progress.':
+        'Tous les chapitres dans Sélection du chapitre et la difficulté Brutal dès le départ, dans les trois jeux. Les sauvegardes et la progression ne sont pas modifiées ; une fois désactivé, les menus affichent votre propre progression.',
         'Unlock all rewards': 'Débloquer toutes les récompenses',
-        'Every reward in Bonuses (skins, weapons, render modes, art galleries, gameplay tweaks such as Slow Motion or Mirror World) and every story cutscene, in all three games; rewards that normally need the game finished first can be turned on right away. Nothing is written to the save: turned off, the menus show your own progress again. Treasures, medals and trophies are not touched. By BilalReloaded.':
-        "Toutes les récompenses des Bonus (tenues, armes, modes de rendu, galeries d'art, réglages de jeu comme Ralenti ou Monde miroir) et toutes les cinématiques de l'histoire, dans les trois jeux ; les récompenses qui demandent normalement d'avoir fini le jeu peuvent être activées tout de suite. Rien n'est écrit dans la sauvegarde : une fois désactivé, les menus affichent à nouveau votre propre progression. Trésors, médailles et trophées ne sont pas modifiés. Par BilalReloaded.",
+        'Every reward in Bonuses (skins, weapons, render modes, art galleries, gameplay tweaks such as Slow Motion or Mirror World) and every story cutscene, in all three games; rewards that normally need the game finished first can be turned on right away. Nothing is written to the save: turned off, the menus show your own progress again. Treasures, medals and trophies are not touched.':
+        "Toutes les récompenses des Bonus (tenues, armes, modes de rendu, galeries d'art, réglages de jeu comme Ralenti ou Monde miroir) et toutes les cinématiques de l'histoire, dans les trois jeux ; les récompenses qui demandent normalement d'avoir fini le jeu peuvent être activées tout de suite. Rien n'est écrit dans la sauvegarde : une fois désactivé, les menus affichent à nouveau votre propre progression. Trésors, médailles et trophées ne sont pas modifiés.",
         "Skip the friends' stats notice": 'Passer l’avis sur les statistiques des amis',
         "Continue and New Game go straight into the game: the game gets a local player name instead of 'signed out' and does not stop on the notice that friends' stats are not available. Nothing goes online.":
         "Continuer et Nouvelle partie lancent directement le jeu : le jeu reçoit un nom de joueur local au lieu de 'déconnecté' et ne s’arrête pas sur l’avis indiquant que les statistiques des amis ne sont pas disponibles. Rien n’est envoyé en ligne.",
@@ -2643,6 +2648,7 @@ EXTRA_TRANSLATIONS = {
         'Bronze': 'Bronze',
         'Keep the controller working in the background': 'La manette fonctionne aussi en arrière-plan',
         'The game takes the controller also while another window is in front (the game on one screen, other programs on the other). The keyboard and mouse only work while the game window is in front.': "Le jeu reçoit la manette même quand une autre fenêtre est au premier plan (le jeu sur un écran, d'autres programmes sur l'autre). Le clavier et la souris ne fonctionnent que lorsque la fenêtre du jeu est au premier plan.",
+        'In-game menu': 'Menu en jeu',
         'Walk (hold with the movement keys)': 'Marcher (maintenir avec les touches de déplacement)',
         'Walk speed': 'Vitesse de marche',
         'How far the walk key pushes the stick. Default is 65%; below about 55% the games do not move the character.': 'Jusqu’où la touche de marche pousse le stick. Par défaut 65 % ; en dessous d’environ 55 %, les jeux ne déplacent pas le personnage.',
@@ -2867,7 +2873,7 @@ EXTRA_TRANSLATIONS = {
         'Mouse': 'Мышь',
         'Mouse sensitivity': 'Чувствительность мыши',
         'Unlock all rewards': 'Открыть все награды',
-        'Every reward in Bonuses (skins, weapons, render modes, art galleries, gameplay tweaks such as Slow Motion or Mirror World) and every story cutscene, in all three games; rewards that normally need the game finished first can be turned on right away. Nothing is written to the save: turned off, the menus show your own progress again. Treasures, medals and trophies are not touched. By BilalReloaded.': 'Все награды в разделе «Бонусы» (облики, оружие, режимы изображения, галереи, игровые настройки вроде замедленного движения или зеркального мира) и все сюжетные ролики во всех трёх играх; награды, для которых обычно нужно пройти игру, можно включить сразу. В сохранение ничего не записывается: если выключить, меню снова показывают ваш собственный прогресс. Сокровища, медали и трофеи не затрагиваются. Автор: BilalReloaded.',
+        'Every reward in Bonuses (skins, weapons, render modes, art galleries, gameplay tweaks such as Slow Motion or Mirror World) and every story cutscene, in all three games; rewards that normally need the game finished first can be turned on right away. Nothing is written to the save: turned off, the menus show your own progress again. Treasures, medals and trophies are not touched.': 'Все награды в разделе «Бонусы» (облики, оружие, режимы изображения, галереи, игровые настройки вроде замедленного движения или зеркального мира) и все сюжетные ролики во всех трёх играх; награды, для которых обычно нужно пройти игру, можно включить сразу. В сохранение ничего не записывается: если выключить, меню снова показывают ваш собственный прогресс. Сокровища, медали и трофеи не затрагиваются.',
         'Aiming sensitivity': 'Чувствительность при прицеливании',
         'Vertical sensitivity': 'Вертикальная чувствительность',
         'Times the mouse sensitivity while aiming (right mouse button or L2): 1.00 turns as fast as looking around, 0.50 half as fast for finer aim. The in-game menu (Insert) changes it while you play.': 'Множитель чувствительности мыши при прицеливании (правая кнопка мыши или L2): 1.00 — так же быстро, как при обзоре, 0.50 — вдвое медленнее для более точного прицеливания. Меню в игре (Insert) меняет его во время игры.',
@@ -3017,7 +3023,7 @@ EXTRA_TRANSLATIONS = {
         "Don't show this after updates": 'Не показывать после обновлений',
         'Driver default (K, DLSS 4)': 'По умолчанию драйвера (K, DLSS 4)',
         "Each game's shaders are built once for your graphics card, so play does not stutter when it meets a new one. It happens on the first start, or here ahead of time.": 'Шейдеры каждой игры один раз собираются под вашу видеокарту, чтобы игра не подтормаживала, встречая новый. Это происходит при первом запуске или заранее здесь.',
-        'Every chapter in Chapter Select and the Brutal difficulty from the start, in all three games. Saves and progress are not changed; turned off, the menus show your own progress. By BilalReloaded.': 'Все главы в «Выборе главы» и сложность «Жестокий» с самого начала, во всех трёх играх. Сохранения и прогресс не меняются; если выключить, меню показывают ваш собственный прогресс. Автор: BilalReloaded.',
+        'Every chapter in Chapter Select and the Brutal difficulty from the start, in all three games. Saves and progress are not changed; turned off, the menus show your own progress.': 'Все главы в «Выборе главы» и сложность «Жестокий» с самого начала, во всех трёх играх. Сохранения и прогресс не меняются; если выключить, меню показывают ваш собственный прогресс.',
         'Field of view': 'Поле зрения',
         'Fill wide screens (wider view)': 'Заполнять широкие экраны (шире обзор)',
         'Finishing…': 'Завершение…',
@@ -3110,6 +3116,7 @@ EXTRA_TRANSLATIONS = {
         'Version {}': 'Версия {}',
         'Very high': 'Очень высокая',
         'Default (per anti-aliasing)': 'По умолчанию (по сглаживанию)',
+        'In-game menu': 'Меню в игре',
         'Walk (hold with the movement keys)': 'Шаг (удерживать вместе с клавишами движения)',
         'Walk speed': 'Скорость шага',
         'When': 'Когда',
@@ -3192,3 +3199,333 @@ EXTRA_TRANSLATIONS = {
             'Эта папка находится внутри файлов программы порта или его папки versions, которые смена версии перемещает, а «Удалить резервные копии» удаляет: {}. Сначала переместите её в другое место и снова выберите в лаунчере.',
     },
 }
+
+
+# Added with the in-game menu rework: the FSR 4 download rows, Camera up and down, the Xbox button style and the
+# Uncharted 2/3 quality switches (the in-game menu shows the same English texts: gpu/shim/overlay_i18n.py).
+_ADDED = {
+    'es': {
+        'AMD FSR 4 files':
+            'Archivos de AMD FSR 4',
+        'Download FSR 4 files':
+            'Descargar archivos de FSR 4',
+        'Installed':
+            'Instalado',
+        'Not installed':
+            'No instalado',
+        'Downloaded; the faster passes are not built yet':
+            'Descargado; las pasadas más rápidas aún no se han creado',
+        '{} of {} files missing':
+            'Faltan {} de {} archivos',
+        'Downloading…':
+            'Descargando…',
+        'Downloading… {} of {}':
+            'Descargando… {} de {}',
+        'Building the faster passes… {} of {}':
+            'Creando las pasadas más rápidas… {} de {}',
+        'FSR 4 download failed: {}':
+            'La descarga de FSR 4 falló: {}',
+        'spirv-cross.exe and glslangValidator.exe are missing from the bin folder':
+            'Faltan spirv-cross.exe y glslangValidator.exe en la carpeta bin',
+        "FSR 4 is not included with the port. The button downloads the FSR 4 files published by FireBurn/Q2RTX on GitHub (about 33 MB) into the fsr4_shaders folder, then builds the port's faster versions of two of their passes on this PC. The files come from that third party, not from this port, and AMD has not licensed them for this use: download them only if you are fine with that. Nothing is downloaded unless you press the button.":
+            'FSR 4 no se incluye con el port. El botón descarga los archivos de FSR 4 publicados por FireBurn/Q2RTX en GitHub (unos 33 MB) en la carpeta fsr4_shaders y luego crea en este PC las versiones más rápidas del port de dos de sus pasadas. Los archivos vienen de ese tercero, no de este port, y AMD no los ha licenciado para este uso: descárgalos solo si estás de acuerdo con eso. No se descarga nada hasta que pulses el botón.',
+        'Camera up and down':
+            'Cámara arriba y abajo',
+        'Full resolution textures':
+            'Texturas a resolución completa',
+        'Hi-res lamp and flashlight shadows':
+            'Sombras de alta resolución de lámparas y linterna',
+        'Xbox button style':
+            'Estilo de los botones de Xbox',
+        'Hand-drawn (coloured halos)':
+            'Dibujado a mano (halos de colores)',
+        'Dark buttons (coloured letters)':
+            'Botones oscuros (letras de colores)',
+        'Uncharted 2 and 3: every texture at its full size from the start, as the developers’ debug switch does, instead of the smaller versions the games stream in first: trees, leaves and far buildings stay sharp. Uses more video memory; about 1% slower.':
+            'Uncharted 2 y 3: todas las texturas a su tamaño completo desde el principio, como hace el interruptor de depuración de los desarrolladores, en vez de las versiones más pequeñas que los juegos cargan primero: árboles, hojas y edificios lejanos se mantienen nítidos. Usa más memoria de vídeo; un 1% más lento aproximadamente.',
+        'Uncharted 2 and 3: a bigger shadow map for lamps and the flashlight, sharper shadow edges (the developers’ debug switch).':
+            'Uncharted 2 y 3: un mapa de sombras más grande para lámparas y la linterna, bordes de sombra más nítidos (el interruptor de depuración de los desarrolladores).',
+        "How the Xbox buttons look: hand-drawn pictures with coloured halos, or dark buttons with coloured letters and a softer glow. Takes effect at the next start.":
+            'Cómo se ven los botones de Xbox: las imágenes dibujadas a mano con halos de colores, o los botones oscuros con letras de colores y un brillo más suave. Se aplica en el próximo inicio.',
+        'Times the up and down speed of the normal camera only (not while aiming). That camera moves up and down along the game’s own arc, as with the right stick, which is slower than turning sideways; 2 to 4 brings it close. The in-game menu (Insert) changes it while you play.':
+            'Multiplica la velocidad vertical de la cámara normal solamente (no al apuntar). Esa cámara sube y baja siguiendo el arco propio del juego, como con el stick derecho, que es más lento que girar hacia los lados; de 2 a 4 se acerca. El menú del juego (Insert) lo cambia mientras juegas.',
+    },
+    'pt': {
+        'AMD FSR 4 files':
+            'Arquivos do AMD FSR 4',
+        'Download FSR 4 files':
+            'Baixar arquivos do FSR 4',
+        'Installed':
+            'Instalado',
+        'Not installed':
+            'Não instalado',
+        'Downloaded; the faster passes are not built yet':
+            'Baixado; as passagens mais rápidas ainda não foram criadas',
+        '{} of {} files missing':
+            'Faltam {} de {} arquivos',
+        'Downloading…':
+            'Baixando…',
+        'Downloading… {} of {}':
+            'Baixando… {} de {}',
+        'Building the faster passes… {} of {}':
+            'Criando as passagens mais rápidas… {} de {}',
+        'FSR 4 download failed: {}':
+            'O download do FSR 4 falhou: {}',
+        'spirv-cross.exe and glslangValidator.exe are missing from the bin folder':
+            'spirv-cross.exe e glslangValidator.exe não estão na pasta bin',
+        "FSR 4 is not included with the port. The button downloads the FSR 4 files published by FireBurn/Q2RTX on GitHub (about 33 MB) into the fsr4_shaders folder, then builds the port's faster versions of two of their passes on this PC. The files come from that third party, not from this port, and AMD has not licensed them for this use: download them only if you are fine with that. Nothing is downloaded unless you press the button.":
+            'O FSR 4 não vem com o port. O botão baixa os arquivos do FSR 4 publicados por FireBurn/Q2RTX no GitHub (cerca de 33 MB) para a pasta fsr4_shaders e depois cria neste PC as versões mais rápidas do port de duas das passagens deles. Os arquivos vêm desse terceiro, não deste port, e a AMD não os licenciou para este uso: baixe-os só se estiver de acordo. Nada é baixado até você apertar o botão.',
+        'Camera up and down':
+            'Câmera para cima e para baixo',
+        'Full resolution textures':
+            'Texturas em resolução total',
+        'Hi-res lamp and flashlight shadows':
+            'Sombras em alta resolução de lâmpadas e lanterna',
+        'Xbox button style':
+            'Estilo dos botões do Xbox',
+        'Hand-drawn (coloured halos)':
+            'Desenhado à mão (halos coloridos)',
+        'Dark buttons (coloured letters)':
+            'Botões escuros (letras coloridas)',
+        'Uncharted 2 and 3: every texture at its full size from the start, as the developers’ debug switch does, instead of the smaller versions the games stream in first: trees, leaves and far buildings stay sharp. Uses more video memory; about 1% slower.':
+            'Uncharted 2 e 3: todas as texturas no tamanho total desde o início, como faz a chave de depuração dos desenvolvedores, em vez das versões menores que os jogos carregam primeiro: árvores, folhas e prédios distantes ficam nítidos. Usa mais memória de vídeo; cerca de 1% mais lento.',
+        'Uncharted 2 and 3: a bigger shadow map for lamps and the flashlight, sharper shadow edges (the developers’ debug switch).':
+            'Uncharted 2 e 3: um mapa de sombras maior para lâmpadas e lanterna, bordas de sombra mais nítidas (a chave de depuração dos desenvolvedores).',
+        "How the Xbox buttons look: hand-drawn pictures with coloured halos, or dark buttons with coloured letters and a softer glow. Takes effect at the next start.":
+            'A aparência dos botões do Xbox: as imagens desenhadas à mão com halos coloridos, ou os botões escuros com letras coloridas e um brilho mais suave. Vale a partir da próxima inicialização.',
+        'Times the up and down speed of the normal camera only (not while aiming). That camera moves up and down along the game’s own arc, as with the right stick, which is slower than turning sideways; 2 to 4 brings it close. The in-game menu (Insert) changes it while you play.':
+            'Multiplica a velocidade vertical apenas da câmera normal (não ao mirar). Essa câmera sobe e desce seguindo o arco do próprio jogo, como com o analógico direito, o que é mais lento do que girar para os lados; de 2 a 4 chega perto. O menu do jogo (Insert) altera isso enquanto você joga.',
+    },
+    'fr': {
+        'AMD FSR 4 files':
+            'Fichiers AMD FSR 4',
+        'Download FSR 4 files':
+            'Télécharger les fichiers FSR 4',
+        'Installed':
+            'Installé',
+        'Not installed':
+            'Non installé',
+        'Downloaded; the faster passes are not built yet':
+            'Téléchargé ; les passes plus rapides ne sont pas encore construites',
+        '{} of {} files missing':
+            '{} fichiers sur {} manquent',
+        'Downloading…':
+            'Téléchargement…',
+        'Downloading… {} of {}':
+            'Téléchargement… {} sur {}',
+        'Building the faster passes… {} of {}':
+            'Construction des passes plus rapides… {} sur {}',
+        'FSR 4 download failed: {}':
+            'Échec du téléchargement de FSR 4 : {}',
+        'spirv-cross.exe and glslangValidator.exe are missing from the bin folder':
+            'spirv-cross.exe et glslangValidator.exe manquent dans le dossier bin',
+        "FSR 4 is not included with the port. The button downloads the FSR 4 files published by FireBurn/Q2RTX on GitHub (about 33 MB) into the fsr4_shaders folder, then builds the port's faster versions of two of their passes on this PC. The files come from that third party, not from this port, and AMD has not licensed them for this use: download them only if you are fine with that. Nothing is downloaded unless you press the button.":
+            'FSR 4 n’est pas fourni avec le portage. Le bouton télécharge les fichiers FSR 4 publiés par FireBurn/Q2RTX sur GitHub (environ 33 Mo) dans le dossier fsr4_shaders, puis construit sur ce PC les versions plus rapides du portage de deux de leurs passes. Les fichiers viennent de ce tiers, pas de ce portage, et AMD ne les a pas autorisés pour cet usage : ne les téléchargez que si cela vous convient. Rien n’est téléchargé tant que vous n’appuyez pas sur le bouton.',
+        'Camera up and down':
+            'Caméra haut et bas',
+        'Full resolution textures':
+            'Textures en pleine résolution',
+        'Hi-res lamp and flashlight shadows':
+            'Ombres haute résolution des lampes et de la lampe torche',
+        'Xbox button style':
+            'Style des boutons Xbox',
+        'Hand-drawn (coloured halos)':
+            'Dessiné à la main (halos colorés)',
+        'Dark buttons (coloured letters)':
+            'Boutons sombres (lettres colorées)',
+        'Uncharted 2 and 3: every texture at its full size from the start, as the developers’ debug switch does, instead of the smaller versions the games stream in first: trees, leaves and far buildings stay sharp. Uses more video memory; about 1% slower.':
+            'Uncharted 2 et 3 : toutes les textures à leur taille maximale dès le départ, comme le fait l’option de débogage des développeurs, au lieu des versions plus petites que les jeux chargent d’abord : arbres, feuillages et bâtiments lointains restent nets. Utilise plus de mémoire vidéo ; environ 1 % plus lent.',
+        'Uncharted 2 and 3: a bigger shadow map for lamps and the flashlight, sharper shadow edges (the developers’ debug switch).':
+            'Uncharted 2 et 3 : une carte d’ombres plus grande pour les lampes et la lampe torche, des bords d’ombre plus nets (l’option de débogage des développeurs).',
+        "How the Xbox buttons look: hand-drawn pictures with coloured halos, or dark buttons with coloured letters and a softer glow. Takes effect at the next start.":
+            'L’aspect des boutons Xbox : les images dessinées à la main avec des halos colorés, ou les boutons sombres avec des lettres colorées et une lueur plus douce. Pris en compte au prochain démarrage.',
+        'Times the up and down speed of the normal camera only (not while aiming). That camera moves up and down along the game’s own arc, as with the right stick, which is slower than turning sideways; 2 to 4 brings it close. The in-game menu (Insert) changes it while you play.':
+            'Multiplie la vitesse verticale de la caméra normale uniquement (pas en visant). Cette caméra monte et descend selon l’arc propre au jeu, comme avec le stick droit, ce qui est plus lent que de tourner sur le côté ; de 2 à 4 s’en rapproche. Le menu du jeu (Insert) le modifie pendant que vous jouez.',
+    },
+    'de': {
+        'AMD FSR 4 files':
+            'AMD-FSR-4-Dateien',
+        'Download FSR 4 files':
+            'FSR-4-Dateien herunterladen',
+        'Installed':
+            'Installiert',
+        'Not installed':
+            'Nicht installiert',
+        'Downloaded; the faster passes are not built yet':
+            'Heruntergeladen; die schnelleren Durchläufe sind noch nicht erstellt',
+        '{} of {} files missing':
+            'Es fehlen {} von {} Dateien',
+        'Downloading…':
+            'Wird heruntergeladen…',
+        'Downloading… {} of {}':
+            'Wird heruntergeladen… {} von {}',
+        'Building the faster passes… {} of {}':
+            'Die schnelleren Durchläufe werden erstellt… {} von {}',
+        'FSR 4 download failed: {}':
+            'FSR-4-Download fehlgeschlagen: {}',
+        'spirv-cross.exe and glslangValidator.exe are missing from the bin folder':
+            'spirv-cross.exe und glslangValidator.exe fehlen im Ordner bin',
+        "FSR 4 is not included with the port. The button downloads the FSR 4 files published by FireBurn/Q2RTX on GitHub (about 33 MB) into the fsr4_shaders folder, then builds the port's faster versions of two of their passes on this PC. The files come from that third party, not from this port, and AMD has not licensed them for this use: download them only if you are fine with that. Nothing is downloaded unless you press the button.":
+            'FSR 4 ist nicht im Port enthalten. Die Schaltfläche lädt die von FireBurn/Q2RTX auf GitHub veröffentlichten FSR-4-Dateien (etwa 33 MB) in den Ordner fsr4_shaders herunter und erstellt dann auf diesem PC die schnelleren Versionen des Ports für zwei ihrer Durchläufe. Die Dateien stammen von diesem Dritten, nicht von diesem Port, und AMD hat sie für diese Verwendung nicht lizenziert: Lade sie nur herunter, wenn du damit einverstanden bist. Es wird nichts heruntergeladen, bis du die Schaltfläche drückst.',
+        'Camera up and down':
+            'Kamera hoch und runter',
+        'Full resolution textures':
+            'Texturen in voller Auflösung',
+        'Hi-res lamp and flashlight shadows':
+            'Hochauflösende Schatten von Lampen und Taschenlampe',
+        'Xbox button style':
+            'Stil der Xbox-Tasten',
+        'Hand-drawn (coloured halos)':
+            'Handgezeichnet (farbige Lichthöfe)',
+        'Dark buttons (coloured letters)':
+            'Dunkle Tasten (farbige Buchstaben)',
+        'Uncharted 2 and 3: every texture at its full size from the start, as the developers’ debug switch does, instead of the smaller versions the games stream in first: trees, leaves and far buildings stay sharp. Uses more video memory; about 1% slower.':
+            'Uncharted 2 und 3: jede Textur von Anfang an in voller Größe, wie es der Debug-Schalter der Entwickler tut, statt der kleineren Versionen, die die Spiele zuerst nachladen: Bäume, Blätter und ferne Gebäude bleiben scharf. Braucht mehr Videospeicher; etwa 1 % langsamer.',
+        'Uncharted 2 and 3: a bigger shadow map for lamps and the flashlight, sharper shadow edges (the developers’ debug switch).':
+            'Uncharted 2 und 3: eine größere Shadow-Map für Lampen und die Taschenlampe, schärfere Schattenkanten (der Debug-Schalter der Entwickler).',
+        "How the Xbox buttons look: hand-drawn pictures with coloured halos, or dark buttons with coloured letters and a softer glow. Takes effect at the next start.":
+            'Wie die Xbox-Tasten aussehen: die handgezeichneten Bilder mit farbigen Lichthöfen oder die dunklen Tasten mit farbigen Buchstaben und weicherem Glühen. Gilt ab dem nächsten Start.',
+        'Times the up and down speed of the normal camera only (not while aiming). That camera moves up and down along the game’s own arc, as with the right stick, which is slower than turning sideways; 2 to 4 brings it close. The in-game menu (Insert) changes it while you play.':
+            'Faktor für die Auf-und-ab-Geschwindigkeit nur der normalen Kamera (nicht beim Zielen). Diese Kamera bewegt sich entlang des eigenen Bogens des Spiels auf und ab, wie mit dem rechten Stick, und damit langsamer als seitliches Drehen; 2 bis 4 kommt dem nahe. Das Spielmenü (Insert) ändert den Wert, während du spielst.',
+    },
+    'it': {
+        'AMD FSR 4 files':
+            'File di AMD FSR 4',
+        'Download FSR 4 files':
+            'Scarica i file di FSR 4',
+        'Installed':
+            'Installato',
+        'Not installed':
+            'Non installato',
+        'Downloaded; the faster passes are not built yet':
+            'Scaricato; i passaggi più veloci non sono ancora stati creati',
+        '{} of {} files missing':
+            'Mancano {} file su {}',
+        'Downloading…':
+            'Download in corso…',
+        'Downloading… {} of {}':
+            'Download in corso… {} di {}',
+        'Building the faster passes… {} of {}':
+            'Creazione dei passaggi più veloci… {} di {}',
+        'FSR 4 download failed: {}':
+            'Download di FSR 4 non riuscito: {}',
+        'spirv-cross.exe and glslangValidator.exe are missing from the bin folder':
+            'spirv-cross.exe e glslangValidator.exe mancano nella cartella bin',
+        "FSR 4 is not included with the port. The button downloads the FSR 4 files published by FireBurn/Q2RTX on GitHub (about 33 MB) into the fsr4_shaders folder, then builds the port's faster versions of two of their passes on this PC. The files come from that third party, not from this port, and AMD has not licensed them for this use: download them only if you are fine with that. Nothing is downloaded unless you press the button.":
+            'FSR 4 non è incluso nel port. Il pulsante scarica i file di FSR 4 pubblicati da FireBurn/Q2RTX su GitHub (circa 33 MB) nella cartella fsr4_shaders, poi crea su questo PC le versioni più veloci del port di due dei loro passaggi. I file provengono da quella terza parte, non da questo port, e AMD non li ha concessi in licenza per questo uso: scaricali solo se per te va bene. Non viene scaricato nulla finché non premi il pulsante.',
+        'Camera up and down':
+            'Telecamera su e giù',
+        'Full resolution textures':
+            'Texture a piena risoluzione',
+        'Hi-res lamp and flashlight shadows':
+            'Ombre ad alta risoluzione di lampade e torcia',
+        'Xbox button style':
+            'Stile dei pulsanti Xbox',
+        'Hand-drawn (coloured halos)':
+            'Disegnato a mano (aloni colorati)',
+        'Dark buttons (coloured letters)':
+            'Pulsanti scuri (lettere colorate)',
+        'Uncharted 2 and 3: every texture at its full size from the start, as the developers’ debug switch does, instead of the smaller versions the games stream in first: trees, leaves and far buildings stay sharp. Uses more video memory; about 1% slower.':
+            'Uncharted 2 e 3: ogni texture a dimensione piena fin dall’inizio, come fa l’interruttore di debug degli sviluppatori, invece delle versioni più piccole che i giochi caricano per prime: alberi, foglie ed edifici lontani restano nitidi. Usa più memoria video; circa l’1% più lento.',
+        'Uncharted 2 and 3: a bigger shadow map for lamps and the flashlight, sharper shadow edges (the developers’ debug switch).':
+            'Uncharted 2 e 3: una shadow map più grande per lampade e torcia, bordi delle ombre più nitidi (l’interruttore di debug degli sviluppatori).',
+        "How the Xbox buttons look: hand-drawn pictures with coloured halos, or dark buttons with coloured letters and a softer glow. Takes effect at the next start.":
+            'L’aspetto dei pulsanti Xbox: le immagini disegnate a mano con aloni colorati, oppure i pulsanti scuri con lettere colorate e un bagliore più morbido. Ha effetto al prossimo avvio.',
+        'Times the up and down speed of the normal camera only (not while aiming). That camera moves up and down along the game’s own arc, as with the right stick, which is slower than turning sideways; 2 to 4 brings it close. The in-game menu (Insert) changes it while you play.':
+            'Moltiplica la velocità verso l’alto e verso il basso della sola telecamera normale (non durante la mira). Questa telecamera si muove in verticale lungo l’arco del gioco, come con lo stick destro, ed è più lenta della rotazione laterale; da 2 a 4 si avvicina. Il menu di gioco (Insert) lo modifica mentre giochi.',
+    },
+    'ja': {
+        'AMD FSR 4 files':
+            'AMD FSR 4 のファイル',
+        'Download FSR 4 files':
+            'FSR 4 のファイルをダウンロード',
+        'Installed':
+            'インストール済み',
+        'Not installed':
+            '未インストール',
+        'Downloaded; the faster passes are not built yet':
+            'ダウンロード済み。高速版のパスはまだ作成されていません',
+        '{} of {} files missing':
+            '{} / {} 個のファイルが不足',
+        'Downloading…':
+            'ダウンロード中…',
+        'Downloading… {} of {}':
+            'ダウンロード中… {} / {}',
+        'Building the faster passes… {} of {}':
+            '高速版のパスを作成中… {} / {}',
+        'FSR 4 download failed: {}':
+            'FSR 4 のダウンロードに失敗しました: {}',
+        'spirv-cross.exe and glslangValidator.exe are missing from the bin folder':
+            'spirv-cross.exe と glslangValidator.exe が bin フォルダーにありません',
+        "FSR 4 is not included with the port. The button downloads the FSR 4 files published by FireBurn/Q2RTX on GitHub (about 33 MB) into the fsr4_shaders folder, then builds the port's faster versions of two of their passes on this PC. The files come from that third party, not from this port, and AMD has not licensed them for this use: download them only if you are fine with that. Nothing is downloaded unless you press the button.":
+            'FSR 4 はこのポートには含まれていません。このボタンは、FireBurn/Q2RTX が GitHub で公開している FSR 4 のファイル（約 33 MB）を fsr4_shaders フォルダーにダウンロードし、そのうち 2 つのパスについて、このポート独自の高速版をこの PC 上で作成します。ファイルは第三者のもので、このポートのものではなく、AMD はこの用途でのライセンスを許諾していません。それでよい場合にのみダウンロードしてください。ボタンを押すまで何もダウンロードされません。',
+        'Camera up and down':
+            'カメラの上下',
+        'Full resolution textures':
+            'フル解像度テクスチャ',
+        'Hi-res lamp and flashlight shadows':
+            '高解像度のランプとライトの影',
+        'Xbox button style':
+            'Xbox ボタンのスタイル',
+        'Hand-drawn (coloured halos)':
+            '手描き（色付きの光彩）',
+        'Dark buttons (coloured letters)':
+            'ダークなボタン（色付きの文字）',
+        'Uncharted 2 and 3: every texture at its full size from the start, as the developers’ debug switch does, instead of the smaller versions the games stream in first: trees, leaves and far buildings stay sharp. Uses more video memory; about 1% slower.':
+            'Uncharted 2 と 3: 開発者のデバッグスイッチと同じく、最初から全テクスチャを最大サイズで読み込みます（通常はゲームが先に小さい版を読み込みます）。木、葉、遠くの建物もくっきり保たれます。ビデオメモリを多く使い、約1％遅くなります。',
+        'Uncharted 2 and 3: a bigger shadow map for lamps and the flashlight, sharper shadow edges (the developers’ debug switch).':
+            'Uncharted 2 と 3: ランプとライトの影のシャドウマップを大きくし、影の輪郭をくっきりさせます（開発者のデバッグスイッチ）。',
+        "How the Xbox buttons look: hand-drawn pictures with coloured halos, or dark buttons with coloured letters and a softer glow. Takes effect at the next start.":
+            'Xbox ボタンの見た目です。手描き画像（色付きの光彩）か、ダークなボタン（色付きの文字とやわらかい光）から選びます。次回の起動から反映されます。',
+        'Times the up and down speed of the normal camera only (not while aiming). That camera moves up and down along the game’s own arc, as with the right stick, which is slower than turning sideways; 2 to 4 brings it close. The in-game menu (Insert) changes it while you play.':
+            '通常のカメラ（照準中を除く）の上下方向の速度の倍率です。このカメラはゲーム本来の弧に沿って上下に動き、右スティックの操作と同じで横回転より遅くなります。2〜4 で近づきます。 ゲーム内メニュー（Insert）でプレイ中に変更できます。',
+    },
+    'ru': {
+        'AMD FSR 4 files':
+            'Файлы AMD FSR 4',
+        'Download FSR 4 files':
+            'Скачать файлы FSR 4',
+        'Installed':
+            'Установлено',
+        'Not installed':
+            'Не установлено',
+        'Downloaded; the faster passes are not built yet':
+            'Скачано; ускоренные проходы ещё не собраны',
+        '{} of {} files missing':
+            'Не хватает файлов: {} из {}',
+        'Downloading…':
+            'Загрузка…',
+        'Downloading… {} of {}':
+            'Загрузка… {} из {}',
+        'Building the faster passes… {} of {}':
+            'Сборка ускоренных проходов… {} из {}',
+        'FSR 4 download failed: {}':
+            'Не удалось скачать FSR 4: {}',
+        'spirv-cross.exe and glslangValidator.exe are missing from the bin folder':
+            'В папке bin отсутствуют spirv-cross.exe и glslangValidator.exe',
+        "FSR 4 is not included with the port. The button downloads the FSR 4 files published by FireBurn/Q2RTX on GitHub (about 33 MB) into the fsr4_shaders folder, then builds the port's faster versions of two of their passes on this PC. The files come from that third party, not from this port, and AMD has not licensed them for this use: download them only if you are fine with that. Nothing is downloaded unless you press the button.":
+            'FSR 4 не входит в состав порта. Кнопка скачивает файлы FSR 4, опубликованные FireBurn/Q2RTX на GitHub (около 33 МБ), в папку fsr4_shaders, а затем собирает на этом ПК ускоренные версии двух их проходов, подготовленные портом. Файлы принадлежат третьей стороне, а не этому порту, и AMD не лицензировала их для такого использования: скачивайте их, только если вас это устраивает. Пока вы не нажмёте кнопку, ничего не скачивается.',
+        'Camera up and down':
+            'Камера вверх и вниз',
+        'Full resolution textures':
+            'Текстуры в полном разрешении',
+        'Hi-res lamp and flashlight shadows':
+            'Тени ламп и фонаря в высоком разрешении',
+        'Xbox button style':
+            'Стиль кнопок Xbox',
+        'Hand-drawn (coloured halos)':
+            'Нарисованные вручную (цветные ореолы)',
+        'Dark buttons (coloured letters)':
+            'Тёмные кнопки (цветные буквы)',
+        'Uncharted 2 and 3: every texture at its full size from the start, as the developers’ debug switch does, instead of the smaller versions the games stream in first: trees, leaves and far buildings stay sharp. Uses more video memory; about 1% slower.':
+            'Uncharted 2 и 3: все текстуры сразу в полном размере, как это делает отладочный переключатель разработчиков, вместо уменьшенных версий, которые игры подгружают сначала: деревья, листва и дальние здания остаются чёткими. Использует больше видеопамяти; примерно на 1% медленнее.',
+        'Uncharted 2 and 3: a bigger shadow map for lamps and the flashlight, sharper shadow edges (the developers’ debug switch).':
+            'Uncharted 2 и 3: карта теней побольше для ламп и фонаря, чёткие края теней (отладочный переключатель разработчиков).',
+        "How the Xbox buttons look: hand-drawn pictures with coloured halos, or dark buttons with coloured letters and a softer glow. Takes effect at the next start.":
+            'Как выглядят кнопки Xbox: нарисованные вручную картинки с цветными ореолами или тёмные кнопки с цветными буквами и более мягким свечением. Вступает в силу при следующем запуске.',
+        'Times the up and down speed of the normal camera only (not while aiming). That camera moves up and down along the game’s own arc, as with the right stick, which is slower than turning sideways; 2 to 4 brings it close. The in-game menu (Insert) changes it while you play.':
+            'Умножает скорость вверх-вниз только обычной камеры (не при прицеливании). Эта камера движется вверх и вниз по собственной дуге игры, как при правом стике, что медленнее поворота в стороны; значения от 2 до 4 приближают её. Меню в игре (Insert) меняет это значение во время игры.',
+    },
+}
+for _code, _texts in _ADDED.items():
+    EXTRA_TRANSLATIONS[_code].update(_texts)

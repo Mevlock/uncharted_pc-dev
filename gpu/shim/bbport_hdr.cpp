@@ -37,6 +37,10 @@ float PaperWhite() {
     return BbSettings::Get().hdr_paper_white.load(std::memory_order_relaxed);
 }
 
+float UiNits() {
+    return BbSettings::Get().hdr_ui_nits.load(std::memory_order_relaxed);
+}
+
 Tuning Current() {
     const auto& v = BbSettings::Get();
     constexpr auto r = std::memory_order_relaxed;

@@ -28,6 +28,10 @@ public:
     /// Recreates the swapchain with a given size and current surface.
     void Recreate(u32 width, u32 height);
 
+    /// bbport: the presentation mode asked for (BbLive: the present thread's view) is not the one this swapchain
+    /// was made for; Recreate takes it.
+    [[nodiscard]] bool PresentModeChanged() const;
+
     /// Acquires the next image in the swapchain.
     bool AcquireNextImage();
 
@@ -148,6 +152,7 @@ private:
     vk::SurfaceFormatKHR surface_format;
     vk::Format view_format;
     vk::PresentModeKHR present_mode;
+    int requested_present_mode = -1; ///< BbLive::PresentMode it was chosen for (a mode the GPU lacks falls back)
     vk::Extent2D extent;
     vk::SurfaceTransformFlagBitsKHR transform;
     vk::CompositeAlphaFlagBitsKHR composite_alpha;

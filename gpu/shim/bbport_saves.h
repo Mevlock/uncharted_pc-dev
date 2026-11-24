@@ -42,6 +42,10 @@ std::vector<GameSave> Games();
 bool UndoSave(GameSave& out);
 // Both at once without waiting (the overlay): false while a save copy holds the saves (nothing read; try again).
 bool ReadSaves(std::vector<GameSave>& games, GameSave& undo, bool& has_undo);
+// The picture of one of your games (digit 0-9) or of the Undo copy (undo), as the game's save list shows it: the
+// file of thumb.png (the game in play when it was saved), else of the game's icon0.png; empty when it has none, or
+// while a save copy holds the saves.
+std::vector<unsigned char> Picture(int digit, bool undo);
 // Restarts the game into one of your games: before the game opens its saves it is made the newest, so Continue
 // starts there.
 bool LoadGame(int digit, std::string& message);
@@ -64,6 +68,14 @@ bool Jump(const Checkpoint& target, std::string& message);
 // Ends practice mode keeping its progress: the practice save becomes a new game of its own (the next free campaign
 // save) and the game restarts with Continue there; the other games stay as they are.
 bool KeepPractice(std::string& message);
+// New save: the game in play (its last autosave: your last checkpoint) copied as a new game of its own, the next
+// free one, with its picture; the game in play stays the one played. The same copy Keep this progress makes of the
+// practice save, made at once (the game is not writing the save at that moment). False with the reason in `message`.
+// `digit`: the game it becomes (0-9, which must be empty: the Saves page's Save here); -1: the next free one.
+bool NewSave(std::string& message, int digit = -1);
+// Why New save cannot be made now (practice mode, no save yet, the game is saving, no room, the game `digit` is
+// not empty): empty when it can.
+std::string NewSaveProblem(int digit = -1);
 // The outcome of the last jump once the game ran it: 1 done, -1 no such task, -2 not supported, 0 nothing new.
 int JumpResult();
 // "Checkpoint 57 · valve-room-entrance · Chapter 4 Run to Ground", in the menu's language (the task name and the

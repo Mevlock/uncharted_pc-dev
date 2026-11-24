@@ -35,17 +35,18 @@ inline float BloomClamp() {
     return limit;
 }
 
-/// BB_BLOOM=0: the bright pass writes nothing but zero, so the game has no bloom at all.
-inline bool BloomOff() {
-    static const bool off = [] {
-        const char* env = std::getenv("BB_BLOOM");
-        return env && env[0] == '0';
-    }();
-    return off;
+/// The bloom bright pass (above). Its translation differs from the game's shader: what it writes is limited
+/// (BloomClamp) and multiplied by a gain from the push constants (PushData's xscale slot, which a compute shader
+/// does not use otherwise): 1, or 0 with Bloom off (the launcher's and the in-game menu's Bloom, BB_BLOOM=0), so
+/// the game then has no bloom at all. The gain is the frame's value (BbLive, bbport_live.h), set by the rasterizer
+/// when it records the pass: Bloom changes while the game runs without another shader.
+inline bool BloomPass(unsigned long long hash) {
+    return static_cast<unsigned>(hash) == 0x1e8e11d0u;
 }
 
+/// (The name the shader cache code knows it by: a translation that is not the plain one, made at each launch.)
 inline bool BloomClampShader(unsigned long long hash) {
-    return static_cast<unsigned>(hash) == 0x1e8e11d0u && (BloomOff() || BloomClamp() > 0.0f);
+    return BloomPass(hash);
 }
 
 /// Shaders compiled in each mode are cached apart.

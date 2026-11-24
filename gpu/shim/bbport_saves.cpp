@@ -440,6 +440,32 @@ bool ReadSaves(std::vector<GameSave>& games, GameSave& undo, bool& has_undo) {
     return true;
 }
 
+std::vector<unsigned char> Picture(int digit, bool undo) {
+    std::unique_lock guard(lock, std::try_to_lock);
+    const int game = Game();
+    if (!guard.owns_lock() || !game) {
+        return {};
+    }
+    fs::path meta;
+    if (undo) {
+        const std::string name = UndoName(game);
+        if (name.empty()) {
+            return {};
+        }
+        meta = OverwriteDir(game) / (name + ".sce_sys");
+    } else {
+        meta = SavesDir() / (CampaignName(game, digit) + ".sce_sys");
+    }
+    for (const char* file : {"thumb.png", "icon0.png"}) {
+        std::ifstream in(meta / file, std::ios::binary);
+        std::vector<unsigned char> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        if (!bytes.empty()) {
+            return bytes;
+        }
+    }
+    return {};
+}
+
 bool UndoSave(GameSave& out) {
     std::lock_guard guard(lock);
     const int game = Game();
@@ -669,6 +695,87 @@ bool KeepPractice(std::string& message) {
     std::printf("Checkpoints: keeping the practice save, restarting\n");
     std::fflush(stdout);
     runtime_restart();
+    return true;
+}
+
+namespace {
+// (lock held) The next free game's name, the reason New save cannot be made ("" none).
+std::string NewSaveCheck(int game, int digit, std::string& to_name) {
+    std::error_code ec;
+    if (!game) {
+        return T("Nothing to save yet: the game has not saved.");
+    }
+    if (Practising()) {
+        return T("Not in practice mode: the game is saving to a practice copy. Keep this progress on the Checkpoints page makes a game of it.");
+    }
+    if (!fs::exists(SavesDir() / ActiveName(game) / "USR-DATA", ec)) {
+        return T("Nothing to save yet: the game has not saved.");
+    }
+    if (runtime_savedata_mounted()) {
+        return T("The game is saving: try again in a moment.");
+    }
+    for (int d = digit >= 0 ? digit : 0; d <= (digit >= 0 ? digit : 9); ++d) {
+        const std::string name = CampaignName(game, d);
+        if (!fs::exists(SavesDir() / name, ec) && !fs::exists(SavesDir() / (name + ".sce_sys"), ec)) {
+            to_name = name;
+            return {};
+        }
+    }
+    return T("There is no room for another game: delete one in the game's save list first.");
+}
+} // namespace
+
+std::string NewSaveProblem(int digit) {
+    std::unique_lock guard(lock, std::try_to_lock);
+    if (!guard.owns_lock()) {
+        return T("The game is saving: try again in a moment.");
+    }
+    std::string to_name;
+    return NewSaveCheck(Game(), digit, to_name);
+}
+
+bool NewSave(std::string& message, int wanted) {
+    std::lock_guard guard(lock);
+    const int game = Game();
+    std::string to_name;
+    message = NewSaveCheck(game, wanted, to_name);
+    if (!message.empty()) {
+        return false;
+    }
+    // Both folders (the save and its .sce_sys) copied beside their place first (.bbnew), then renamed into it: a
+    // copy that fails leaves nothing behind.
+    const std::string from_name = ActiveName(game);
+    const fs::path saves = SavesDir();
+    std::error_code ec;
+    bool ok = true;
+    for (const std::string suffix : {std::string(), std::string(".sce_sys")}) {
+        fs::remove_all(saves / (to_name + suffix + ".bbnew"), ec);
+        ec.clear();
+        if (fs::exists(saves / (from_name + suffix), ec)) {
+            fs::copy(saves / (from_name + suffix), saves / (to_name + suffix + ".bbnew"), fs::copy_options::recursive, ec);
+            ok = ok && !ec;
+        }
+    }
+    for (const std::string suffix : {std::string(".sce_sys"), std::string()}) {
+        if (ok && fs::exists(saves / (to_name + suffix + ".bbnew"), ec)) {
+            fs::rename(saves / (to_name + suffix + ".bbnew"), saves / (to_name + suffix), ec);
+            ok = ok && !ec;
+        }
+    }
+    if (!ok) {
+        const std::string why = ec.message();
+        for (const std::string suffix : {std::string(), std::string(".sce_sys")}) {
+            fs::remove_all(saves / (to_name + suffix + ".bbnew"), ec);
+            fs::remove_all(saves / (to_name + suffix), ec);
+        }
+        std::printf("Saves: New save: %s could not be copied to %s (%s)\n", from_name.c_str(), to_name.c_str(), why.c_str());
+        message = T("Could not write the request.");
+        return false;
+    }
+    const int digit = CampaignDigit(game, to_name);
+    std::printf("Saves: New save: %s copied as %s (game %d)\n", from_name.c_str(), to_name.c_str(), digit + 1);
+    std::fflush(stdout);
+    message = fmt::format(fmt::runtime(T("Saved as game {}.")), digit + 1);
     return true;
 }
 

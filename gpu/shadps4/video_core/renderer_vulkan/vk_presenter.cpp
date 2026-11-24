@@ -14,7 +14,9 @@
 #include "video_core/renderdoc.h"
 #include "video_core/renderer_vulkan/vk_platform.h"
 #include "bbport_hdr.h"
+#include "bbport_live.h"
 #include "bbport_overlay.h"
+#include "bbport_perfmon.h"
 #include "bbport_thumbnail.h"
 #include "video_core/renderer_vulkan/vk_temporal_upscaler.h"
 #include "video_core/renderer_vulkan/vk_presenter.h"
@@ -206,17 +208,14 @@ Presenter::Presenter(Frontend::WindowSDL& window_, AmdGpu::Liverpool* liverpool_
         free_queue.push(&frame);
     }
 
-    fsr_settings.enable = EmulatorSettings.IsFsrEnabled();
-    fsr_settings.use_rcas = EmulatorSettings.IsRcasEnabled();
-    fsr_settings.rcas_attenuation =
-        static_cast<float>(EmulatorSettings.GetRcasAttenuation() / 1000.f);
+    // (the final scaling and sharpening, fsr_settings: each frame's values, set in PrepareFrame)
 
     fsr_pass.Create(device, instance.GetAllocator(), num_images);
     // bbport: frames are composed in RGBA8 (what frame generation reads and writes) and
     // blitted into the swapchain's format.
     // HDR10 output (BbHdr, the swapchain chose an HDR10 format at start): the frames hold the
     // HDR10 signal in A2B10G10R10 (an 8-bit frame would band), the post process pass encodes it
-    // and the overlay is blended on at paper white. Nothing of it is made with HDR off.
+    // and the overlay is blended on at its own white (BbHdr::UiNits). Nothing of it is made with HDR off.
     own_hdr = BbHdr::Output() && swapchain.GetHDR();
     if (own_hdr) {
         FrameGenerator::ColorFormat = vk::Format::eA2B10G10R10UnormPack32;
@@ -228,6 +227,7 @@ Presenter::Presenter(Frontend::WindowSDL& window_, AmdGpu::Liverpool* liverpool_
         pp_pass.Create(device, FrameGenerator::ColorFormat);
     }
     BbOverlay::Init(instance, swapchain.GetSurfaceFormat().format, num_images);
+    BbPerfMon::SetGpu(instance.GetPhysicalDevice(), instance.CanReportMemoryUsage());
 
     frame_generator = std::make_unique<FrameGenerator>(instance, draw_scheduler);
     rasterizer->GetUpscaler().SetFrameGenerator(frame_generator.get());
@@ -407,7 +407,7 @@ void Presenter::RenderOverlayHdr(vk::CommandBuffer cmdbuf, vk::Extent2D extent) 
     BbOverlay::Render(cmdbuf, overlay_view, extent);
     barrier(vk::ImageLayout::eColorAttachmentOptimal, vk::ImageLayout::eShaderReadOnlyOptimal,
             vk::AccessFlagBits::eColorAttachmentWrite, vk::AccessFlagBits::eShaderRead);
-    pp_pass.RenderOverlay(cmdbuf, overlay_view, swapchain.ImageView(), extent, pp_settings);
+    pp_pass.RenderOverlay(cmdbuf, overlay_view, swapchain.ImageView(), extent, BbHdr::UiNits());
 }
 
 bool Presenter::IsVideoOutSurface(const AmdGpu::ColorBuffer& color_buffer) const {
@@ -779,6 +779,14 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
 
     // bbport: a widened gameplay frame fills the window (runtime_ultrawide.c).
     const bool scene = rasterizer->TakeSceneFrame();
+    {
+        // bbport: the final picture's scaling and sharpening (the launcher's and the in-game menu's Upscaling and
+        // Sharpening), the frame's values (BbLive, taken over in TakeSceneFrame just above).
+        const BbLive::Values& live = BbLive::Render();
+        fsr_settings.enable = live.fsr1;
+        fsr_settings.use_rcas = live.rcas;
+        fsr_settings.rcas_attenuation = static_cast<float>(live.rcas_attenuation) / 1000.f;
+    }
     // (BB_FRAME_DUMP_AT / BB_FRAME_PAD_AT: gameplay frames since the first one; checked at the next frame.)
     if (scene || frame_scene_count) {
         ++frame_scene_count;
@@ -1313,8 +1321,10 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame,
         return;
     }
 
-    // Recreate the swapchain if the window was resized.
-    if (window.GetWidth() != swapchain.GetWidth() || window.GetHeight() != swapchain.GetHeight()) {
+    // Recreate the swapchain if the window was resized (bbport: or another Presentation was chosen in the in-game
+    // menu: between two presents, where a new size is taken too).
+    if (window.GetWidth() != swapchain.GetWidth() || window.GetHeight() != swapchain.GetHeight() ||
+        swapchain.PresentModeChanged()) {
         swapchain.Recreate(window.GetWidth(), window.GetHeight());
     }
 
@@ -1358,6 +1368,8 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame,
         }
         last_game_present = start;
         BbOverlay::NoteGameFrame();
+        BbPerfMon::GameFrame(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(start.time_since_epoch()).count());
     }
     const auto step = std::chrono::duration_cast<std::chrono::steady_clock::duration>(
         std::chrono::duration<double, std::milli>(game_frame_ms / (generated + 1)));
@@ -1587,6 +1599,7 @@ bool Presenter::PresentImage(Frame* frame, vk::Image image, bool last, u64 laten
         }
         // bbport: the settings menu / FPS counter over the frame, at display resolution.
         BbOverlay::NotePresent();
+        BbPerfMon::Present(); // the performance display: follows its setting, counts the pictures
         if (own_hdr) {
             BbHdr::PollTuneFile(); // the HDR tune file, at most a stat every 250 ms
         }

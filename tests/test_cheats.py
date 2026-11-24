@@ -1,13 +1,17 @@
-"""Cheat toggles: launcher settings to environment, and the per-game filter in run.py."""
+"""Cheat toggles: launcher settings to the options store to the environment (port_options), and the per-game
+filter in run.py."""
 from paths import ROOT
 import hashlib
 import importlib.util
 import os
+import re
 from pathlib import Path
 import struct
 import sys
 import tempfile
 import unittest
+
+import port_options
 
 
 def load(name, path):
@@ -35,27 +39,32 @@ class CheatTests(unittest.TestCase):
     def settings(self, **on):
         return {**self.launcher.APP_DEFAULTS, **on}
 
+    def environment(self, settings):
+        """What the game gets for the launcher's settings: through the store's values (run.py)."""
+        return port_options.derived({**port_options.defaults(), **port_options.from_launcher(settings)}, ROOT, 0)
+
     def test_all_six_default_to_off(self):
         keys = [k for k in self.launcher.APP_DEFAULTS if '_infinite_' in k]
         self.assertEqual(len(keys), 6)
         self.assertFalse(any(self.launcher.APP_DEFAULTS[k] for k in keys))
-        self.assertEqual(self.launcher.game_environment(self.settings())['BB_CHEATS'], '')
+        self.assertEqual(self.environment(self.settings())['BB_CHEATS'], '')
 
     def test_environment_lists_enabled_cheats_by_game(self):
-        env = self.launcher.game_environment(self.settings(u2_infinite_ammo=True, u1_infinite_health=True))
+        env = self.environment(self.settings(u2_infinite_ammo=True, u1_infinite_health=True))
         self.assertEqual(env['BB_CHEATS'], 'u1:health,u2:ammo')
 
     def test_switch_cheats_default_off_and_reach_the_environment(self):
         keys = [f'{g}_{c}' for g, cs in self.launcher.SWITCH_CHEATS.items() for c in cs]
-        self.assertEqual(sorted(keys), ['u2_noreload', 'u3_noreload', 'u3_onehit'])
+        self.assertEqual(sorted(keys), [f'{game}_{cheat}' for game in ('u1', 'u2', 'u3')
+                                        for cheat in ('grenades', 'noreload', 'onehit')])
         self.assertFalse(any(self.launcher.APP_DEFAULTS[k] for k in keys))
-        env = self.launcher.game_environment(self.settings(u2_noreload=True, u3_onehit=True))
+        env = self.environment(self.settings(u2_noreload=True, u3_onehit=True))
         self.assertEqual(env['BB_CHEATS'], 'u2:noreload,u3:onehit')
 
     def test_rewards_reach_the_environment_only_when_on(self):
-        self.assertNotIn('BB_UNLOCK_REWARDS', self.launcher.game_environment(self.settings()))
+        self.assertNotIn('BB_UNLOCK_REWARDS', self.environment(self.settings()))
         self.assertFalse(self.launcher.APP_DEFAULTS['unlock_rewards'])
-        self.assertEqual(self.launcher.game_environment(self.settings(unlock_rewards=True))['BB_UNLOCK_REWARDS'], '1')
+        self.assertEqual(self.environment(self.settings(unlock_rewards=True))['BB_UNLOCK_REWARDS'], '1')
 
     def test_run_keeps_only_the_running_games_cheats(self):
         cheats = 'u1:health,u2:ammo,u3:health,u3:ammo'
@@ -77,8 +86,11 @@ def tiny_self(code):
     return bytes(data)
 
 
-class PatchFileTests(unittest.TestCase):
-    ORIGINAL, PATCHED, ADDRESS = '7535', 'eb35', 0x110
+class CheatTableTests(unittest.TestCase):
+    """scripts/cheats.py: the table of one executable's cheats for bb-probe --cheats (src/runtime_cheats.c)."""
+    # jne +0x35; mov eax, 1 -- as a site with its code off (the instructions, moved) and on (the cheat's)
+    SITE = ('stub', 0x110, '7535b801000000', '0f85[147]b801000000e9[117]', 'e9[147]')
+    LINE = 'stub health 110 7535b801000000 0f85[147]b801000000e9[117] e9[147]'
 
     @classmethod
     def setUpClass(cls):
@@ -86,77 +98,129 @@ class PatchFileTests(unittest.TestCase):
         cls.cheats = load('uncharted_cheats', 'scripts/cheats.py')
 
     def run_cheats(self, code, names='health', extra=None):
+        """The table's lines for a stand-in executable with `code` at 0x100, or None when there is no table."""
         with tempfile.TemporaryDirectory() as directory:
             exe = Path(directory) / 'game.elf'
             exe.write_bytes(tiny_self(code))
             sha = self.cheats.code_hash(exe.read_bytes())
-            table = {sha: {'health': (self.ADDRESS, self.ORIGINAL, self.PATCHED), **(extra or {})}}
-            self.cheats.PATCHES, saved = table, self.cheats.PATCHES
+            stubs = self.cheats.cheat_stubs
+            saved = self.cheats.PATCHES, stubs.STUBS
+            self.cheats.PATCHES, stubs.STUBS = {sha: {}}, {sha: {'health': [self.SITE], **(extra or {})}}
             try:
                 out = self.cheats.build(exe, directory, [n for n in names.split(',') if n])
             finally:
-                self.cheats.PATCHES = saved
-            self.assertEqual(out is not None, (Path(directory) / 'cheats.bin').exists())
-            return out.read_bytes() if out else None
+                self.cheats.PATCHES, stubs.STUBS = saved
+            self.assertEqual(out is not None, (Path(directory) / 'cheats.txt').exists())
+            return [line for line in out.read_text().splitlines() if not line.startswith('#')] if out else None
 
-    def code(self, at, data):
+    def code(self, at=0x110, data=bytes.fromhex('7535b801000000')):
         code = bytearray(0x40)
         code[at - 0x100:at - 0x100 + len(data)] = data
         return bytes(code)
 
-    def test_expected_bytes_are_replaced_in_the_patch_file(self):
-        blob = self.run_cheats(self.code(self.ADDRESS, bytes.fromhex(self.ORIGINAL)))
-        self.assertEqual(blob, b'BBPATCH2' + struct.pack('<QQQQ', 0, 1, self.ADDRESS, 2) + bytes.fromhex(self.PATCHED))
+    def test_a_cheat_is_listed_with_its_stub_and_marked_on(self):
+        self.assertEqual(self.run_cheats(self.code()), [self.LINE, 'on health'])
 
-    def test_unexpected_bytes_write_nothing(self):
-        self.assertIsNone(self.run_cheats(self.code(self.ADDRESS, b't5')))
+    def test_a_cheat_that_is_off_is_still_listed(self):
+        # (the running game can switch it on: the in-game menu)
+        self.assertEqual(self.run_cheats(self.code(), ''), [self.LINE])
+
+    def test_a_dropped_call_is_listed_as_a_call(self):
+        code = bytearray(self.code())
+        code[0x20:0x25] = bytes.fromhex('e811223344')
+        lines = self.run_cheats(bytes(code), 'ammo', {'ammo': [('call', 0x120, 'e811223344', '', '')]})
+        self.assertEqual(lines, [self.LINE, 'call ammo 120 e811223344', 'on ammo'])
+
+    def test_unexpected_bytes_leave_the_cheat_out(self):
+        self.assertEqual(self.run_cheats(self.code(data=b't5')), [])
 
     def test_mismatched_cheat_does_not_drop_the_other(self):
-        blob = self.run_cheats(self.code(self.ADDRESS, bytes.fromhex(self.ORIGINAL)), 'health,ammo',
-                               {'ammo': (0x120, 'e800000000', '9090909090')})
-        self.assertEqual(blob, b'BBPATCH2' + struct.pack('<QQQQ', 0, 1, self.ADDRESS, 2) + bytes.fromhex(self.PATCHED))
+        lines = self.run_cheats(self.code(), 'health,ammo', {'ammo': [('call', 0x120, 'e800000000', '', '')]})
+        self.assertEqual(lines, [self.LINE, 'on health'])
 
-    def test_disabled_cheat_and_unknown_cheat_write_nothing(self):
-        code = self.code(self.ADDRESS, bytes.fromhex(self.ORIGINAL))
-        self.assertIsNone(self.run_cheats(code, ''))
-        self.assertIsNone(self.run_cheats(code, 'ammo'))
+    def test_unknown_cheat_is_not_marked_on(self):
+        self.assertEqual(self.run_cheats(self.code(), 'ammo'), [self.LINE])
 
-    def test_unknown_executable_is_refused(self):
+    def test_unknown_executable_has_no_table(self):
         with tempfile.TemporaryDirectory() as directory:
             exe = Path(directory) / 'game.elf'
             exe.write_bytes(tiny_self(bytes(0x40)))
-            self.assertIsNone(self.cheats.build(exe, directory, ['health', 'ammo']))
-            self.assertFalse((Path(directory) / 'cheats.bin').exists())
+            self.assertIsNone(self.cheats.build(exe, directory, ['health', 'ammo', 'rewards', 'noreload']))
+            self.assertIsNone(self.cheats.build(exe, directory, []))
+            self.assertFalse((Path(directory) / 'cheats.txt').exists())
 
-    def test_stale_patch_file_is_removed_when_cheats_are_off(self):
+    def test_stale_files_are_removed(self):
         with tempfile.TemporaryDirectory() as directory:
-            stale = Path(directory) / 'cheats.bin'
-            stale.write_bytes(b'old')
+            for name in ('cheats.txt', 'cheats.bin'):   # (cheats.bin: the patch file of earlier releases)
+                (Path(directory) / name).write_bytes(b'old')
             self.assertIsNone(self.cheats.build(Path(directory) / 'missing.elf', directory, []))
-            self.assertFalse(stale.exists())
+            self.assertFalse((Path(directory) / 'cheats.txt').exists())
+            self.assertFalse((Path(directory) / 'cheats.bin').exists())
 
     def test_run_calls_the_imported_module_not_a_script_path(self):
         runner = load('uncharted_run', 'run.py')
         self.assertTrue(callable(runner.cheats.build))
-        self.assertNotIn("run_script('cheats", (ROOT / 'run.py').read_text(encoding='utf-8'))
+        text = (ROOT / 'run.py').read_text(encoding='utf-8')
+        self.assertNotIn("run_script('cheats", text)
+        self.assertIn("'--cheats'", text)
+        self.assertNotIn('BB_KEEP_BYTES', text)
 
     def test_real_table_is_consistent(self):
         for sha, table in self.cheats.PATCHES.items():
-            spans = []
+            spans = {}
             for name, (address, original, replacement) in table.items():
-                self.assertIn(name, ('health', 'ammo', 'devmode'))
+                self.assertIn(name, ('health', 'ammo', 'noreload', 'grenades'))
                 self.assertEqual(len(bytes.fromhex(original)), len(bytes.fromhex(replacement)))
                 self.assertNotEqual(original, replacement)
-                spans.append((address, address + len(bytes.fromhex(original))))
-            spans.sort()
-            self.assertTrue(all(a[1] <= b[0] for a, b in zip(spans, spans[1:])), sha)
+                # (Uncharted 1's ammo and noreload are one site: the same bytes)
+                self.assertEqual(spans.setdefault((address, address + len(bytes.fromhex(original))),
+                                                  (original, replacement)), (original, replacement))
+            ordered = sorted(spans)
+            self.assertTrue(all(a[1] <= b[0] for a, b in zip(ordered, ordered[1:])), sha)
         self.assertEqual(len(self.cheats.PATCHES), 6)
+        self.assertEqual(set(self.cheats.BOOT), set(self.cheats.PATCHES))
+
+    def test_every_edit_has_its_stub(self):
+        # scripts/cheat_stubs.py (tools/make_cheat_stubs.py, checked against the game files by
+        # tools/check_cheat_sites.py): here only that it goes with the edits of cheats.py.
+        stubs = self.cheats.cheat_stubs.STUBS
+        self.assertEqual(set(stubs), set(self.cheats.PATCHES))
+        code_text = re.compile(r'(?:[0-9a-f]{2}|\[[0-9a-f]+(?::\d)?\])+')
+        for sha, table in self.cheats.PATCHES.items():
+            edits = [(name, *edit) for name, edit in table.items()]
+            edits += [('unlock_rewards', address, a, b) for _label, address, a, b in self.cheats.REWARD_PATCHES[sha]]
+            self.assertEqual(len(edits), sum(len(sites) for sites in stubs[sha].values()))
+            for name, address, original, replacement in edits:
+                original, replacement = bytes.fromhex(original), bytes.fromhex(replacement)
+                changed = [address + i for i in range(len(original)) if original[i] != replacement[i]]
+                sites = [site for site in stubs[sha][name] if site[1] <= changed[0] < site[1] + len(site[2]) // 2]
+                self.assertEqual(len(sites), 1, (sha, name, hex(address)))
+                kind, start, site, off, on = sites[0]
+                site = bytes.fromhex(site)
+                # the site's bytes are the edit's where they overlap
+                for i, value in enumerate(original):
+                    if start <= address + i < start + len(site):
+                        self.assertEqual(site[address + i - start], value)
+                if kind == 'call':
+                    self.assertEqual((start, site, site[0], off, on), (address, original, 0xe8, '', ''))
+                    continue
+                self.assertEqual(kind, 'stub')
+                self.assertGreaterEqual(len(site), 5)
+                self.assertTrue(all(start <= c < start + len(site) for c in changed))
+                self.assertTrue(code_text.fullmatch(off) and code_text.fullmatch(on), (off, on))
+                self.assertNotEqual(off, on)
+
+    def test_hook_flags_are_uncharted_1_and_2(self):
+        for codes in (self.cheats.EU, self.cheats.US):
+            self.assertEqual(self.cheats.HOOK_FLAGS[codes['eboot.bin']], ('onehit',))
+            self.assertEqual(self.cheats.HOOK_FLAGS[codes['big2-ps4_Shipping.elf']], ('onehit',))
+            self.assertNotIn(codes['big3-ps4_Shipping.elf'], self.cheats.HOOK_FLAGS)
 
     def test_keep_table_is_consistent(self):
         u2, u3 = 'big2-ps4_Shipping.elf', 'big3-ps4_Shipping.elf'
         for codes in (self.cheats.EU, self.cheats.US):
             self.assertEqual(set(self.cheats.KEEP[codes[u2]]), {'noreload'})
-            self.assertEqual(set(self.cheats.KEEP[codes[u3]]), {'noreload', 'onehit'})
+            self.assertEqual(set(self.cheats.KEEP[codes[u3]]), {'noreload', 'onehit', 'grenades'})
             # Uncharted 3's cheat block: One Hit Kills sits 0x101 bytes after No Reload in both builds.
             table = self.cheats.KEEP[codes[u3]]
             self.assertEqual(table['onehit'][0] - table['noreload'][0], 0x101)
@@ -177,20 +241,6 @@ class PatchFileTests(unittest.TestCase):
                 for offset, lea, encoding in switches:
                     data = bytes.fromhex(encoding)
                     self.assertEqual(lea + len(data) + struct.unpack_from('<i', data, 3)[0], offset)
-
-    def test_rewards_on_an_unknown_executable_write_nothing(self):
-        with tempfile.TemporaryDirectory() as directory:
-            exe = Path(directory) / 'game.elf'
-            exe.write_bytes(tiny_self(bytes(0x40)))
-            self.assertIsNone(self.cheats.build(exe, directory, ['rewards']))
-            self.assertEqual(self.cheats.keep_bytes(exe, ['rewards']), '')
-
-    def test_keep_bytes_needs_a_known_executable(self):
-        with tempfile.TemporaryDirectory() as directory:
-            exe = Path(directory) / 'game.elf'
-            exe.write_bytes(tiny_self(bytes(0x40)))
-            self.assertEqual(self.cheats.keep_bytes(exe, ['noreload', 'onehit']), '')
-            self.assertEqual(self.cheats.keep_bytes(exe, ['health']), '')
 
 
 if __name__ == '__main__':

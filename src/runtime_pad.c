@@ -1515,11 +1515,12 @@ static void sample_host(PadData *d) {
          * in the background (BB_PAD_BACKGROUND=1, launcher Controls page; the game on one screen,
          * other programs on the other). The keyboard and mouse are only ever read in front. */
         const unsigned long long taps=__atomic_exchange_n(&pad_taps,0ull,__ATOMIC_RELAXED);
-        static int pad_background=-1;
-        if (pad_background<0) {
-            const char *e=getenv("BB_PAD_BACKGROUND");
-            pad_background=e && e[0]=='1';
-            if (pad_background) printf("Runtime: the controller keeps working while the game window is in the background\n");
+        /* (the option's value now: it changes in the in-game menu, gpu/shim/bbport_live.h) */
+        static int pad_background_logged=0;
+        const int pad_background=bbgpu_pad_background();
+        if (pad_background!=pad_background_logged) {
+            pad_background_logged=pad_background;
+            printf("Runtime: the controller %s while the game window is in the background\n",pad_background ? "keeps working" : "is not read");
         }
         if (!bbgpu_window_foreground()) {
             if (!pad_background) g=0;
@@ -1817,12 +1818,19 @@ int runtime_dev_text_shown(void) {
     const unsigned char *p=dev_text_switch(0);
     return p ? p[0]==0xeb : -1;
 }
-static void dev_text_toggle(void) {
+int runtime_dev_text_set(int shown) {
     unsigned char *p=dev_text_switch(1);
-    if (!p) return;
-    const uint16_t on=0xeb|0x05<<8, off=0x66|0x90<<8, now=p[0]==0xeb ? on : off;
-    if (runtime_code_swap16(p,now,now==on ? off : on)) printf("Runtime: developer text switch could not be changed\n");
-    else printf("Runtime: developer text %s (F7)\n",p[0]==0xeb ? "shown" : "hidden");
+    if (!p) return -1;
+    const uint16_t on=0xeb|0x05<<8, off=0x66|0x90<<8, now=p[0]==0xeb ? on : off, next=shown ? on : off;
+    if (now==next) return 0;
+    if (runtime_code_swap16(p,now,next)) { printf("Runtime: developer text switch could not be changed\n"); return -1; }
+    printf("Runtime: developer text %s\n",shown ? "shown" : "hidden");
+    return 0;
+}
+static void dev_text_toggle(void) {   /* F7 */
+    const int shown=runtime_dev_text_shown();
+    if (shown<0) dev_text_switch(1);   /* (says why there is none) */
+    else runtime_dev_text_set(!shown);
 }
 static void dev_menu_key(void) {
     static int checked, on, f11_was_down, f8_was_down, f7_was_down;

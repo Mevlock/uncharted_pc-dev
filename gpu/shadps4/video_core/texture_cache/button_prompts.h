@@ -32,6 +32,8 @@ enum class Style : u8 { Original, Keyboard, Xbox, Nintendo };
 /// Input thread: the device the player used last: 0 keyboard and mouse, 1 a PlayStation
 /// controller, 2 an Xbox or other controller, 3 a Nintendo controller.
 void SetDevice(int device);
+/// The renderer's frame boundary (after BbLive::TakeRender): a new "Show in the game" setting counts as a switch.
+void TakeSetting();
 
 /// The style shown now (BB_BUTTON_PROMPTS can force one), and a count of the switches between
 /// styles.

@@ -157,7 +157,8 @@ void Scheduler::ReportStall() {
 }
 
 Scheduler::Scheduler(const Instance& instance, bool threaded_recording)
-    : instance{instance}, work_semaphore{instance}, command_pool{instance, &work_semaphore} {
+    : instance{instance}, work_semaphore{instance}, command_pool{instance, &work_semaphore},
+      gpu_timer{instance} {
     {
         std::scoped_lock lk{g_recent_mutex};
         g_schedulers.emplace_back(this, &instance);
@@ -820,6 +821,7 @@ void Scheduler::AllocateWorkerCommandBuffers(bool invalidate_dynamic) {
 
     current_cmdbuf = command_pool.Commit();
     Check(current_cmdbuf.begin(begin_info));
+    gpu_timer.Begin(current_cmdbuf); // bbport: the performance display's GPU time (full mode only)
     if (auto* busy = GpuBusy::Get(instance); busy && busy->owner == this) {
         const u32 slot = u32(busy->next++ % GpuBusy::Slots);
         current_cmdbuf.resetQueryPool(busy->pool, slot * 2, 2);
@@ -846,6 +848,7 @@ void Scheduler::AllocateWorkerCommandBuffers(bool invalidate_dynamic) {
 }
 
 void Scheduler::SubmitOnRecorder(u64 signal_value) {
+    gpu_timer.End(current_cmdbuf, signal_value);
     Check(current_cmdbuf.end());
     const vk::Semaphore timeline = work_semaphore.Handle();
     const vk::TimelineSemaphoreSubmitInfo timeline_si = {
@@ -877,6 +880,7 @@ void Scheduler::SubmitOnRecorder(u64 signal_value) {
     }
     g_async_submits_done.fetch_add(1, std::memory_order_release);
     work_semaphore.Refresh();
+    gpu_timer.Collect(work_semaphore);
     AllocateWorkerCommandBuffers(false);
 }
 
@@ -1014,6 +1018,7 @@ void Scheduler::SubmitExecution(SubmitInfo& info) {
         current_cmdbuf.writeTimestamp(vk::PipelineStageFlagBits::eBottomOfPipe, busy->pool,
                                       u32(busy->open) * 2 + 1);
     }
+    gpu_timer.End(current_cmdbuf, signal_value);
     Check(current_cmdbuf.end());
 
     const vk::Semaphore timeline = work_semaphore.Handle();
@@ -1068,6 +1073,7 @@ void Scheduler::SubmitExecution(SubmitInfo& info) {
     }
 
     work_semaphore.Refresh();
+    gpu_timer.Collect(work_semaphore);
     if (busy_timed) {
         busy->pending.push_back({u32(busy->open), signal_value, std::chrono::steady_clock::now()});
         busy->open = -1;

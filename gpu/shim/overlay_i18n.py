@@ -1,8 +1,10 @@
 # The in-game menu's translations (the overlay, Insert or L3+R3): the one place they are edited.
 # After a change run `python tools/make_overlay_i18n.py` (writes bbport_overlay_i18n.inc, which the build uses) and
 # `python tools/make_overlay_i18n.py --check` (every text marked T(), TI(), N_() or tr() in bbport_overlay.cpp and
-# bbport_saves.cpp has all six languages with the same %s / {} placeholders). New Japanese characters also need the
+# bbport_saves.cpp has all seven languages with the same %s / {} placeholders). New Japanese characters also need the
 # font subset rebuilt: tools/make_overlay_font_ja.py.
+# Russian is the seventh language: the RUSSIAN dict at the end (English -> Russian) holds the texts the launcher does
+# not translate identically; the tool takes every other Russian text from the launcher's own table.
 #
 # Wording follows the launcher's (launcher/uncharted_i18n*.py): tú / você / vous / du / tu, Japanese polite UI style.
 # Checkpoint names and chapter titles are the games' own and stay English.
@@ -157,6 +159,27 @@ TRANSLATIONS = {
         '— no compatible con esta tarjeta gráfica', '— não suportado por esta placa de vídeo',
         '— non pris en charge par cette carte graphique', '— von dieser Grafikkarte nicht unterstützt',
         '— non supportato da questa scheda video', '— このグラフィックカードでは非対応'),
+    '— after restarting the game': L(
+        '— tras reiniciar el juego', '— depois de reiniciar o jogo', '— après le redémarrage du jeu',
+        '— nach einem Neustart des Spiels', '— dopo il riavvio del gioco', '— ゲームの再起動後'),
+    '%s: applies after restarting the game': L(
+        '%s: se aplica tras reiniciar el juego', '%s: vale depois de reiniciar o jogo',
+        '%s : s’applique après le redémarrage du jeu', '%s: gilt nach einem Neustart des Spiels',
+        '%s: vale dopo il riavvio del gioco', '%s: ゲームの再起動後に適用されます'),
+    "It takes the picture at another point of the frame (before or after the game's effects) than the "
+    'anti-aliasing this session started with; the game is set up for that when it starts.': L(
+        'Toma la imagen en otro punto del fotograma (antes o después de los efectos del juego) que el suavizado '
+        'con el que empezó esta sesión; el juego se prepara para ello al iniciarse.',
+        'Usa a imagem em outro ponto do quadro (antes ou depois dos efeitos do jogo) que o antisserrilhamento com '
+        'que esta sessão começou; o jogo é preparado para isso ao iniciar.',
+        'Il prend l’image à un autre moment de la trame (avant ou après les effets du jeu) que l’anticrénelage '
+        'avec lequel cette session a démarré ; le jeu y est préparé à son lancement.',
+        'Sie nimmt das Bild an einer anderen Stelle des Frames (vor oder nach den Effekten des Spiels) als die '
+        'Kantenglättung, mit der diese Sitzung gestartet wurde; darauf wird das Spiel beim Start eingestellt.',
+        'Prende l’immagine in un altro punto del fotogramma (prima o dopo gli effetti del gioco) rispetto '
+        'all’antialiasing con cui è iniziata questa sessione; il gioco viene preparato per questo all’avvio.',
+        '起動時のアンチエイリアスとは、フレーム内で映像を使う位置(ゲームのエフェクトの前または後)が同じでは'
+        'ありません。ゲームは起動時にそれに合わせて設定されます。'),
     'FSR 4 unavailable: %s': L('FSR 4 no disponible: %s', 'FSR 4 indisponível: %s', 'FSR 4 indisponible : %s',
                                'FSR 4 nicht verfügbar: %s', 'FSR 4 non disponibile: %s', 'FSR 4 は利用できません: %s'),
     'The mode selected above is active. FSR 4 can be selected again.': L(
@@ -263,34 +286,50 @@ TRANSLATIONS = {
                                    "Contatore FPS nell'angolo", '画面隅に FPS カウンター'),
     'Frame time graph': L('Gráfico de tiempos de cuadro', 'Gráfico de tempo de quadro', 'Graphique des temps d’image',
                           'Frametime-Diagramm', 'Grafico dei tempi dei fotogrammi', 'フレームタイムのグラフ'),
-    "Top line, the game's own frames: FPS and frame time, 1%L the average of the slowest 1% (stutter), MAX the "
-    "slowest frame (last 5 seconds). Below: the anti-aliasing, the render size (Q, B, P: Quality, Balanced, "
-    "Performance) and with frame generation FG, the frames on screen. The graph: the game's frame times, a spike is "
-    "a hitch.": L(
-        'Línea superior, los cuadros del propio juego: FPS y tiempo de cuadro, 1%L la media del 1% más lento '
-        '(tirones), MAX el cuadro más lento (últimos 5 segundos). Debajo: el suavizado de bordes, el tamaño de '
-        'renderizado (Q, B, P: Calidad, Equilibrado, Rendimiento) y, con generación de cuadros, FG y los cuadros en '
-        'pantalla. El gráfico: los tiempos de cuadro del juego; un pico es un tirón.',
-        'Linha de cima, os quadros do próprio jogo: FPS e tempo de quadro, 1%L a média do 1% mais lento (engasgos), '
-        'MAX o quadro mais lento (últimos 5 segundos). Abaixo: o antisserrilhamento, o tamanho de renderização (Q, B, '
-        'P: Qualidade, Equilibrado, Desempenho) e, com geração de quadros, FG e os quadros na tela. O gráfico: os '
-        'tempos de quadro do jogo; um pico é um engasgo.',
-        'Ligne du haut, les images du jeu lui-même : FPS et temps d’image, 1%L la moyenne du 1% le plus lent '
-        '(saccades), MAX l’image la plus lente (5 dernières secondes). En dessous : l’anticrénelage, la taille de rendu '
-        '(Q, B, P : Qualité, Équilibré, Performance) et, avec la génération d’images, FG et les images à l’écran. Le '
-        'graphique : les temps d’image du jeu ; un pic est une saccade.',
-        'Obere Zeile, die Frames des Spiels selbst: FPS und Frametime, 1%L der Durchschnitt der langsamsten 1% '
-        '(Ruckler), MAX der langsamste Frame (letzte 5 Sekunden). Darunter: die Kantenglättung, die Rendergröße (Q, B, '
-        'P: Qualität, Ausgewogen, Leistung) und mit Frame-Generierung FG und die Frames auf dem Bildschirm. Das '
-        'Diagramm: die Frametimes des Spiels, eine Spitze ist ein Ruckler.',
-        "Riga in alto, i fotogrammi del gioco stesso: FPS e tempo per fotogramma, 1%L la media dell'1% più lento "
-        "(scatti), MAX il fotogramma più lento (ultimi 5 secondi). Sotto: l'antialiasing, la dimensione di rendering "
-        "(Q, B, P: Qualità, Bilanciata, Prestazioni) e, con la generazione fotogrammi, FG e i fotogrammi a schermo. "
-        "Il grafico: i tempi dei fotogrammi del gioco; un picco è uno scatto.",
-        '上の行はゲーム本来のフレーム: FPS とフレームタイム、1%L は最も遅い 1% の平均(カクつき)、MAX は最も遅い'
-        'フレーム(直近 5 秒)。その下: アンチエイリアス、レンダリングサイズ(Q、B、P: クオリティ、バランス、'
-        'パフォーマンス)、フレーム生成時は FG と画面上のフレーム数。グラフ: ゲームのフレームタイムで、'
-        '突き出た山はカクつきです。'),
+    'Full performance panel': L('Panel de rendimiento completo', 'Painel de desempenho completo',
+                                'Panneau de performances complet', 'Volle Leistungsanzeige',
+                                'Pannello prestazioni completo', 'パフォーマンスのフル表示'),
+    'Corner': L('Esquina', 'Canto', 'Coin', 'Ecke', 'Angolo', '表示位置'),
+    'Top left': L('Arriba a la izquierda', 'Em cima à esquerda', 'En haut à gauche', 'Oben links',
+                  'In alto a sinistra', '左上'),
+    'Top right': L('Arriba a la derecha', 'Em cima à direita', 'En haut à droite', 'Oben rechts',
+                   'In alto a destra', '右上'),
+    'Bottom left': L('Abajo a la izquierda', 'Embaixo à esquerda', 'En bas à gauche', 'Unten links',
+                     'In basso a sinistra', '左下'),
+    'Bottom right': L('Abajo a la derecha', 'Embaixo à direita', 'En bas à droite', 'Unten rechts',
+                      'In basso a destra', '右下'),
+    "The counter: the game's own frames (FPS and frame time); below, the anti-aliasing, the render size (Q, B, P: "
+    "Quality, Balanced, Performance) and with frame generation FG, the frames on screen. The full panel adds the 1% "
+    "and 0.1% lows, a graph of the game's frame times (a spike is a hitch), the processor, memory and graphics card, "
+    "and the engine's own timings.": L(
+        'El contador: los cuadros del propio juego (FPS y tiempo de cuadro); debajo, el suavizado de bordes, el '
+        'tamaño de renderizado (Q, B, P: Calidad, Equilibrado, Rendimiento) y, con generación de cuadros, FG y los '
+        'cuadros en pantalla. El panel completo añade los mínimos del 1% y del 0,1%, un gráfico de los tiempos de '
+        'cuadro del juego (un pico es un tirón), el procesador, la memoria y la tarjeta gráfica, y los tiempos '
+        'propios del motor.',
+        'O contador: os quadros do próprio jogo (FPS e tempo de quadro); abaixo, o antisserrilhamento, o tamanho de '
+        'renderização (Q, B, P: Qualidade, Equilibrado, Desempenho) e, com geração de quadros, FG e os quadros na '
+        'tela. O painel completo acrescenta os mínimos de 1% e de 0,1%, um gráfico dos tempos de quadro do jogo (um '
+        'pico é um engasgo), o processador, a memória e a placa de vídeo, e os tempos próprios do motor.',
+        'Le compteur : les images du jeu lui-même (FPS et temps d’image) ; en dessous, l’anticrénelage, la taille de '
+        'rendu (Q, B, P : Qualité, Équilibré, Performance) et, avec la génération d’images, FG et les images à '
+        'l’écran. Le panneau complet ajoute les minimums à 1% et à 0,1%, un graphique des temps d’image du jeu (un '
+        'pic est une saccade), le processeur, la mémoire et la carte graphique, ainsi que les mesures propres au '
+        'moteur.',
+        'Der Zähler: die Frames des Spiels selbst (FPS und Frametime); darunter die Kantenglättung, die Rendergröße '
+        '(Q, B, P: Qualität, Ausgewogen, Leistung) und mit Frame-Generierung FG und die Frames auf dem Bildschirm. '
+        'Die volle Anzeige ergänzt die Tiefstwerte (1% und 0,1%), ein Diagramm der Frametimes des Spiels (eine '
+        'Spitze ist ein Ruckler), Prozessor, Arbeitsspeicher und Grafikkarte sowie die eigenen Zeitmessungen der '
+        'Engine.',
+        "Il contatore: i fotogrammi del gioco stesso (FPS e tempo per fotogramma); sotto, l'antialiasing, la "
+        "dimensione di rendering (Q, B, P: Qualità, Bilanciata, Prestazioni) e, con la generazione fotogrammi, FG e i "
+        "fotogrammi a schermo. Il pannello completo aggiunge i minimi dell'1% e dello 0,1%, un grafico dei tempi dei "
+        "fotogrammi del gioco (un picco è uno scatto), il processore, la memoria e la scheda grafica, e i tempi "
+        "propri del motore.",
+        'カウンター: ゲーム本来のフレーム(FPS とフレームタイム)。その下: アンチエイリアス、レンダリングサイズ'
+        '(Q、B、P: クオリティ、バランス、パフォーマンス)、フレーム生成時は FG と画面上のフレーム数。'
+        'フル表示では 1% と 0.1% の最も遅いフレーム、ゲームのフレームタイムのグラフ(突き出た山はカクつきです)、'
+        'CPU、メモリ、GPU、エンジンの時間も表示します。'),
     'Developer options': L('Opciones de desarrollador', 'Opções de desenvolvedor', 'Options de développement',
                            'Entwickleroptionen', 'Opzioni sviluppatore', '開発者向けオプション'),
     'Sub-pixel jitter': L('Jitter de subpíxel', 'Jitter de subpixel', 'Jitter sous-pixel', 'Subpixel-Jitter',
@@ -1207,4 +1246,800 @@ TRANSLATIONS = {
         'L’HUD con colori più ampi, come un monitor wide gamut mostra l’SDR. Disattivato: i colori esatti dell’HUD.',
         'ワイドガマットのモニターが SDR を表示する時のように、HUD をより広いカラーで表示します。オフ: HUD の正確な'
         'カラー。'),
+    # ---- the menu rework: Menu style, performance display, cheats, restart prompt (texts the launcher does not have) ----
+    'LB / L1': L(
+        'LB / L1', 'LB / L1', 'LB / L1', 'LB / L1', 'LB / L1', 'LB / L1'),
+    'RB / R1': L(
+        'RB / R1', 'RB / R1', 'RB / R1', 'RB / R1', 'RB / R1', 'RB / R1'),
+    'LT / L2': L(
+        'LT / L2', 'LT / L2', 'LT / L2', 'LT / L2', 'LT / L2', 'LT / L2'),
+    'RT / R2': L(
+        'RT / R2', 'RT / R2', 'RT / R2', 'RT / R2', 'RT / R2', 'RT / R2'),
+    'Start / Options': L(
+        'Start / Options', 'Start / Options', 'Start / Options', 'Start / Options', 'Start / Options', 'Start / Options'),
+    'Back / Share': L(
+        'Back / Share', 'Back / Share', 'Back / Share', 'Back / Share', 'Back / Share', 'Back / Share'),
+    '3840 × 2160 (4K)': L(
+        '3840 × 2160 (4K)', '3840 × 2160 (4K)', '3840 × 2160 (4K)', '3840 × 2160 (4K)', '3840 × 2160 (4K)', '3840 × 2160 (4K)'),
+    'FIFO Relaxed': L(
+        'FIFO Relaxed', 'FIFO Relaxed', 'FIFO Relaxed', 'FIFO Relaxed', 'FIFO Relaxed', 'FIFO Relaxed'),
+    '120 FPS': L(
+        '120 FPS', '120 FPS', '120 FPS', '120 FPS', '120 FPS', '120 FPS'),
+    '30 FPS': L(
+        '30 FPS', '30 FPS', '30 FPS', '30 FPS', '30 FPS', '30 FPS'),
+    '45 FPS': L(
+        '45 FPS', '45 FPS', '45 FPS', '45 FPS', '45 FPS', '45 FPS'),
+    '60 FPS': L(
+        '60 FPS', '60 FPS', '60 FPS', '60 FPS', '60 FPS', '60 FPS'),
+    '90 FPS': L(
+        '90 FPS', '90 FPS', '90 FPS', '90 FPS', '90 FPS', '90 FPS'),
+    '144 FPS': L(
+        '144 FPS', '144 FPS', '144 FPS', '144 FPS', '144 FPS', '144 FPS'),
+    'Uncharted': L(
+        'Uncharted', 'Uncharted', 'Uncharted', 'Uncharted', 'Uncharted', 'Uncharted'),
+    '4x': L(
+        '4x', '4x', '4x', '4x', '4x', '4x'),
+    '8x': L(
+        '8x', '8x', '8x', '8x', '8x', '8x'),
+    '16x': L(
+        '16x', '16x', '16x', '16x', '16x', '16x'),
+    'TAA': L(
+        'TAA', 'TAA', 'TAA', 'TAA', 'TAA', 'TAA'),
+    'NVIDIA DLSS / DLAA (GeForce RTX)': L(
+        'NVIDIA DLSS / DLAA (GeForce RTX)', 'NVIDIA DLSS / DLAA (GeForce RTX)', 'NVIDIA DLSS / DLAA (GeForce RTX)', 'NVIDIA DLSS / DLAA (GeForce RTX)', 'NVIDIA DLSS / DLAA (GeForce RTX)', 'NVIDIA DLSS / DLAA (GeForce RTX)'),
+    'K (DLSS 4)': L(
+        'K (DLSS 4)', 'K (DLSS 4)', 'K (DLSS 4)', 'K (DLSS 4)', 'K (DLSS 4)', 'K (DLSS 4)'),
+    'L (DLSS 4.5)': L(
+        'L (DLSS 4.5)', 'L (DLSS 4.5)', 'L (DLSS 4.5)', 'L (DLSS 4.5)', 'L (DLSS 4.5)', 'L (DLSS 4.5)'),
+    'M (DLSS 4.5)': L(
+        'M (DLSS 4.5)', 'M (DLSS 4.5)', 'M (DLSS 4.5)', 'M (DLSS 4.5)', 'M (DLSS 4.5)', 'M (DLSS 4.5)'),
+    'NVIDIA DLSS Frame Generation (GeForce RTX 40/50)': L(
+        'NVIDIA DLSS Frame Generation (GeForce RTX 40/50)', 'NVIDIA DLSS Frame Generation (GeForce RTX 40/50)', 'NVIDIA DLSS Frame Generation (GeForce RTX 40/50)', 'NVIDIA DLSS Frame Generation (GeForce RTX 40/50)', 'NVIDIA DLSS Frame Generation (GeForce RTX 40/50)', 'NVIDIA DLSS Frame Generation (GeForce RTX 40/50)'),
+    'Español': L(
+        'Español', 'Español', 'Español', 'Español', 'Español', 'Español'),
+    'Português': L(
+        'Português', 'Português', 'Português', 'Português', 'Português', 'Português'),
+    'Français': L(
+        'Français', 'Français', 'Français', 'Français', 'Français', 'Français'),
+    'Русский': L(
+        'Русский', 'Русский', 'Русский', 'Русский', 'Русский', 'Русский'),
+    'Deutsch': L(
+        'Deutsch', 'Deutsch', 'Deutsch', 'Deutsch', 'Deutsch', 'Deutsch'),
+    'Italiano': L(
+        'Italiano', 'Italiano', 'Italiano', 'Italiano', 'Italiano', 'Italiano'),
+    '日本語': L(
+        '日本語', '日本語', '日本語', '日本語', '日本語', '日本語'),
+    "Drake's Fortune": L(
+        "Drake's Fortune", "Drake's Fortune", "Drake's Fortune", "Drake's Fortune", "Drake's Fortune", "Drake's Fortune"),
+    'Among Thieves': L(
+        'Among Thieves', 'Among Thieves', 'Among Thieves', 'Among Thieves', 'Among Thieves', 'Among Thieves'),
+    "Drake's Deception": L(
+        "Drake's Deception", "Drake's Deception", "Drake's Deception", "Drake's Deception", "Drake's Deception", "Drake's Deception"),
+    'You are at this checkpoint.': L(
+        'Estás en este punto de control.', 'Você está neste checkpoint.', 'Vous êtes à ce point de contrôle.', 'Du bist an diesem Checkpoint.', 'Sei a questo checkpoint.', 'このチェックポイントにいます。'),
+    'Go to {}?': L(
+        '¿Ir a {}?', 'Ir para {}?', 'Aller à {} ?', 'Zu {} springen?', 'Vai a {}?', '{} に移動しますか？'),
+    'The menu opens with a key of the keyboard.': L(
+        'El menú se abre con una tecla del teclado.', 'O menu abre com uma tecla do teclado.', 'Le menu s’ouvre avec une touche du clavier.', 'Das Menü öffnet sich mit einer Taste der Tastatur.', 'Il menu si apre con un tasto della tastiera.', 'メニューはキーボードのキーで開きます。'),
+    'How far the camera turns for a mouse movement.': L(
+        'Cuánto gira la cámara con cada movimiento del ratón.', 'Quanto a câmera gira a cada movimento do mouse.', 'De combien la caméra tourne pour un mouvement de la souris.', 'Wie weit sich die Kamera bei einer Mausbewegung dreht.', 'Di quanto ruota la telecamera a ogni movimento del mouse.', 'マウスを動かしたときにカメラが回る量です。'),
+    'Times the mouse sensitivity while aiming (right mouse button or L2): 1.00 turns as fast as looking around, 0.50 half as fast for finer aim.': L(
+        'Multiplica la sensibilidad del ratón al apuntar (botón derecho del ratón o L2): 1.00 gira igual de rápido que al mirar alrededor, 0.50 a la mitad para apuntar con más precisión.', 'Multiplica a sensibilidade do mouse ao mirar (botão direito do mouse ou L2): 1.00 gira tão rápido quanto ao olhar ao redor, 0.50 metade da velocidade, para uma mira mais precisa.', 'Multiplie la sensibilité de la souris en visant (bouton droit de la souris ou L2) : 1.00 tourne aussi vite qu’en regardant autour de soi, 0.50 deux fois moins vite pour un tir plus précis.', 'Faktor für die Mausempfindlichkeit beim Zielen (rechte Maustaste oder L2): 1.00 dreht so schnell wie beim Umsehen, 0.50 halb so schnell für genaueres Zielen.', 'Moltiplica la sensibilità del mouse durante la mira (tasto destro del mouse o L2): 1.00 ruota veloce come quando ti guardi intorno, 0.50 a metà velocità per mirare con più precisione.', '照準中のマウス感度の倍率です（マウスの右ボタンまたは L2）。1.00 は見回すときと同じ速さ、0.50 は半分の速さで、より細かく狙えます。'),
+    'Times the up and down speed of the normal camera only (not while aiming). That camera moves up and down along the game’s own arc, as with the right stick, which is slower than turning sideways; 2 to 4 brings it close.': L(
+        'Multiplica la velocidad vertical de la cámara normal solamente (no al apuntar). Esa cámara sube y baja siguiendo el arco propio del juego, como con el stick derecho, que es más lento que girar hacia los lados; de 2 a 4 se acerca.', 'Multiplica a velocidade vertical apenas da câmera normal (não ao mirar). Essa câmera sobe e desce seguindo o arco do próprio jogo, como com o analógico direito, o que é mais lento do que girar para os lados; de 2 a 4 chega perto.', 'Multiplie la vitesse verticale de la caméra normale uniquement (pas en visant). Cette caméra monte et descend selon l’arc propre au jeu, comme avec le stick droit, ce qui est plus lent que de tourner sur le côté ; de 2 à 4 s’en rapproche.', 'Faktor für die Auf-und-ab-Geschwindigkeit nur der normalen Kamera (nicht beim Zielen). Diese Kamera bewegt sich entlang des eigenen Bogens des Spiels auf und ab, wie mit dem rechten Stick, und damit langsamer als seitliches Drehen; 2 bis 4 kommt dem nahe.', 'Moltiplica la velocità verso l’alto e verso il basso della sola telecamera normale (non durante la mira). Questa telecamera si muove in verticale lungo l’arco del gioco, come con lo stick destro, ed è più lenta della rotazione laterale; da 2 a 4 si avvicina.', '通常のカメラ（照準中を除く）の上下方向の速度の倍率です。このカメラはゲーム本来の弧に沿って上下に動き、右スティックの操作と同じで横回転より遅くなります。2〜4 で近づきます。'),
+    'Cross (A), Enter or a click, then press a key or a mouse button (the wheel counts too); Esc cancels. Left and right choose the first or the second binding; Square (X), Delete or a click on the small x removes it.': L(
+        'Cruz (A), Intro o un clic, y luego pulsa una tecla o un botón del ratón (la rueda también cuenta); Esc cancela. Izquierda y derecha eligen la primera o la segunda asignación; Cuadrado (X), Supr o un clic en la x pequeña la quita.', 'Cruz (A), Enter ou um clique, depois pressione uma tecla ou um botão do mouse (a roda também vale); Esc cancela. Esquerda e direita escolhem a primeira ou a segunda atribuição; Quadrado (X), Delete ou um clique no x pequeno a remove.', 'Croix (A), Entrée ou un clic, puis appuyez sur une touche ou un bouton de la souris (la molette compte aussi) ; Échap annule. Gauche et droite choisissent la première ou la seconde affectation ; Carré (X), Suppr ou un clic sur le petit x la supprime.', 'Kreuz (A), Eingabe oder ein Klick, dann eine Taste oder Maustaste drücken (das Rad zählt auch); Esc bricht ab. Links und rechts wählen die erste oder zweite Belegung; Quadrat (X), Entf oder ein Klick auf das kleine x entfernt sie.', 'Croce (A), Invio o un clic, poi premi un tasto o un pulsante del mouse (conta anche la rotella); Esc annulla. Sinistra e destra scelgono la prima o la seconda assegnazione; Quadrato (X), Canc o un clic sulla piccola x la rimuove.', 'バツ（A）、Enter、またはクリックしてから、キーまたはマウスのボタンを押します（ホイールも使えます）。Esc でキャンセルします。左右で1つ目か2つ目の割り当てを選び、シカク（X）、Delete、または小さな x のクリックで削除します。'),
+    'Menu': L(
+        'Menú', 'Menu', 'Menu', 'Menü', 'Menu', 'メニュー'),
+    'The key that opens and closes this menu; L3 + R3 on the controller always does. Cross (A), Enter or a click, then press the key; Esc cancels.': L(
+        'La tecla que abre y cierra este menú; L3 + R3 en el mando siempre lo hace. Cruz (A), Intro o un clic, y luego pulsa la tecla; Esc cancela.', 'A tecla que abre e fecha este menu; L3 + R3 no controle sempre faz isso. Cruz (A), Enter ou um clique, depois pressione a tecla; Esc cancela.', 'La touche qui ouvre et ferme ce menu ; L3 + R3 sur la manette le fait toujours. Croix (A), Entrée ou un clic, puis appuyez sur la touche ; Échap annule.', 'Die Taste, die dieses Menü öffnet und schließt; L3 + R3 am Controller tut das immer. Kreuz (A), Eingabe oder ein Klick, dann die Taste drücken; Esc bricht ab.', 'Il tasto che apre e chiude questo menu; L3 + R3 sul controller lo fa sempre. Croce (A), Invio o un clic, poi premi il tasto; Esc annulla.', 'このメニューを開閉するキーです。コントローラーの L3 + R3 でもいつでも開閉できます。バツ（A）、Enter、またはクリックしてからキーを押します。Esc でキャンセルします。'),
+    'Set by the environment: {}': L(
+        'Definido por el entorno: {}', 'Definido pelo ambiente: {}', 'Défini par l’environnement : {}', 'Von der Umgebung gesetzt: {}', 'Impostato dall’ambiente: {}', '環境変数で設定済み: {}'),
+    'Applies after restarting the game': L(
+        'Se aplica tras reiniciar el juego', 'Vale depois de reiniciar o jogo', 'S’applique après le redémarrage du jeu', 'Gilt nach einem Neustart des Spiels', 'Vale dopo il riavvio del gioco', 'ゲームの再起動後に適用されます'),
+    'Rendering {}': L(
+        'Renderizando a {}', 'Renderizando em {}', 'Rendu en {}', 'Rendert mit {}', 'Rendering a {}', 'レンダリング: {}'),
+    'Uncharted — settings': L(
+        'Uncharted — ajustes', 'Uncharted — configurações', 'Uncharted — réglages', 'Uncharted — Einstellungen', 'Uncharted — impostazioni', 'Uncharted — 設定'),
+    'The settings file could not be written: changes hold until the game ends.': L(
+        'No se pudo escribir el archivo de ajustes: los cambios valen hasta que termine el juego.', 'Não foi possível gravar o arquivo de configurações: as mudanças valem até o jogo terminar.', 'Le fichier de réglages n’a pas pu être écrit : les changements tiennent jusqu’à la fin du jeu.', 'Die Einstellungsdatei konnte nicht geschrieben werden: Änderungen gelten, bis das Spiel beendet wird.', 'Non è stato possibile scrivere il file delle impostazioni: le modifiche valgono fino alla fine del gioco.', '設定ファイルを書き込めませんでした。変更はゲームを終了するまで有効です。'),
+    '{} change applies after restarting the game': L(
+        '{} cambio se aplica tras reiniciar el juego', '{} mudança vale depois de reiniciar o jogo', '{} changement s’applique après le redémarrage du jeu', '{} Änderung gilt nach einem Neustart des Spiels', '{} modifica vale dopo il riavvio del gioco', '{} 件の変更はゲームの再起動後に適用されます'),
+    '{} changes apply after restarting the game': L(
+        '{} cambios se aplican tras reiniciar el juego', '{} mudanças valem depois de reiniciar o jogo', '{} changements s’appliquent après le redémarrage du jeu', '{} Änderungen gelten nach einem Neustart des Spiels', '{} modifiche valgono dopo il riavvio del gioco', '{} 件の変更はゲームの再起動後に適用されます'),
+    'L1 / R1 or Q / E: page    Left / Right: change    Circle (B) or Esc: close': L(
+        'L1 / R1 o Q / E: página    Izquierda / Derecha: cambiar    Círculo (B) o Esc: cerrar', 'L1 / R1 ou Q / E: página    Esquerda / Direita: alterar    Círculo (B) ou Esc: fechar', 'L1 / R1 ou Q / E : page    Gauche / Droite : changer    Rond (B) ou Échap : fermer', 'L1 / R1 oder Q / E: Seite    Links / Rechts: ändern    Kreis (B) oder Esc: schließen', 'L1 / R1 o Q / E: pagina    Sinistra / Destra: cambia    Cerchio (B) o Esc: chiudi', 'L1 / R1 または Q / E: ページ    左 / 右: 変更    マル（B）または Esc: 閉じる'),
+    'Continue': L(
+        'Continuar', 'Continuar', 'Continuer', 'Weiter', 'Continua', '続ける'),
+    'Quit game': L(
+        'Salir del juego', 'Sair do jogo', 'Quitter le jeu', 'Spiel beenden', 'Esci dal gioco', 'ゲームを終了'),
+    'Restart the game now? It starts again with the new settings; Continue goes on from your last checkpoint.': L(
+        '¿Reiniciar el juego ahora? Empieza de nuevo con los ajustes nuevos; Continuar sigue desde tu último punto de control.', 'Reiniciar o jogo agora? Ele começa de novo com as novas configurações; Continuar segue do seu último checkpoint.', 'Redémarrer le jeu maintenant ? Il repart avec les nouveaux réglages ; Continuer reprend à votre dernier point de contrôle.', 'Spiel jetzt neu starten? Es startet mit den neuen Einstellungen erneut; Weiter macht ab deinem letzten Checkpoint weiter.', 'Riavviare il gioco ora? Riparte con le nuove impostazioni; Continua riprende dal tuo ultimo checkpoint.', 'ゲームを今すぐ再起動しますか？新しい設定で再び起動し、「続ける」で最後のチェックポイントから再開します。'),
+    'Restart': L(
+        'Reiniciar', 'Reiniciar', 'Redémarrer', 'Neu starten', 'Riavvia', '再起動'),
+    'Restart now? Continue goes on from your last checkpoint.': L(
+        '¿Reiniciar ahora? Continuar sigue desde tu último punto de control.', 'Reiniciar agora? Continuar segue do seu último checkpoint.', 'Redémarrer maintenant ? Continuer reprend à votre dernier point de contrôle.', 'Jetzt neu starten? Weiter macht ab deinem letzten Checkpoint weiter.', 'Riavviare ora? Continua riprende dal tuo ultimo checkpoint.', '今すぐ再起動しますか？「続ける」で最後のチェックポイントから再開します。'),
+    'Type on the keyboard: Enter saves, Esc cancels.': L(
+        'Escribe con el teclado: Intro guarda, Esc cancela.', 'Digite no teclado: Enter salva, Esc cancela.', 'Saisissez au clavier : Entrée enregistre, Échap annule.', 'Mit der Tastatur eingeben: Eingabe speichert, Esc bricht ab.', 'Scrivi con la tastiera: Invio salva, Esc annulla.', 'キーボードで入力します。Enter で保存、Esc でキャンセルします。'),
+    'Quit the game? Progress since the last checkpoint is lost.': L(
+        '¿Salir del juego? Se pierde el progreso desde el último punto de control.', 'Sair do jogo? O progresso desde o último checkpoint será perdido.', 'Quitter le jeu ? La progression depuis le dernier point de contrôle sera perdue.', 'Spiel beenden? Der Fortschritt seit dem letzten Checkpoint geht verloren.', 'Uscire dal gioco? Il progresso dall’ultimo checkpoint andrà perso.', 'ゲームを終了しますか？最後のチェックポイント以降の進行状況は失われます。'),
+    'FPS counter': L(
+        'Contador de FPS', 'Contador de FPS', 'Compteur de FPS', 'FPS-Zähler', 'Contatore FPS', 'FPS カウンター'),
+    'Full panel': L(
+        'Panel completo', 'Painel completo', 'Panneau complet', 'Vollständiges Panel', 'Pannello completo', 'フルパネル'),
+    'Minimal': L(
+        'Mínimo', 'Mínimo', 'Minimal', 'Minimal', 'Minimo', '最小'),
+    'Standard': L(
+        'Estándar', 'Padrão', 'Standard', 'Standard', 'Standard', '標準'),
+    'Everything': L(
+        'Todo', 'Tudo', 'Tout', 'Alles', 'Tutto', 'すべて'),
+    'Custom': L(
+        'Personalizado', 'Personalizado', 'Personnalisé', 'Benutzerdefiniert', 'Personalizzato', 'カスタム'),
+    '60 frames': L(
+        '60 cuadros', '60 quadros', '60 images', '60 Bilder', '60 fotogrammi', '60 フレーム'),
+    '120 frames': L(
+        '120 cuadros', '120 quadros', '120 images', '120 Bilder', '120 fotogrammi', '120 フレーム'),
+    '240 frames': L(
+        '240 cuadros', '240 quadros', '240 images', '240 Bilder', '240 fotogrammi', '240 フレーム'),
+    '480 frames': L(
+        '480 cuadros', '480 quadros', '480 images', '480 Bilder', '480 fotogrammi', '480 フレーム'),
+    "Drake's journal": L(
+        'Diario de Drake', 'Diário do Drake', 'Journal de Drake', 'Drakes Tagebuch', 'Diario di Drake', 'ドレイクの手帳'),
+    'Classic': L(
+        'Clásico', 'Clássico', 'Classique', 'Klassisch', 'Classico', 'クラシック'),
+    'Automatic (Windows)': L(
+        'Automático (Windows)', 'Automático (Windows)', 'Automatique (Windows)', 'Automatisch (Windows)', 'Automatico (Windows)', '自動 (Windows)'),
+    'Hand-drawn (coloured halos)': L(
+        'Dibujado a mano (halos de colores)', 'Desenhado à mão (halos coloridos)', 'Dessiné à la main (halos colorés)', 'Handgezeichnet (farbige Lichthöfe)', 'Disegnato a mano (aloni colorati)', '手描き（色付きの光彩）'),
+    'Dark buttons (coloured letters)': L(
+        'Botones oscuros (letras de colores)', 'Botões escuros (letras coloridas)', 'Boutons sombres (lettres colorées)', 'Dunkle Tasten (farbige Buchstaben)', 'Pulsanti scuri (lettere colorate)', 'ダークなボタン（色付きの文字）'),
+    'Frames': L(
+        'Cuadros', 'Quadros', 'Images', 'Bilder', 'Fotogrammi', 'フレーム'),
+    'Performance display': L(
+        'Indicador de rendimiento', 'Indicador de desempenho', 'Affichage des performances', 'Leistungsanzeige', 'Indicatore delle prestazioni', 'パフォーマンス表示'),
+    'The corner of the screen the performance display sits in.': L(
+        'La esquina de la pantalla donde está el indicador de rendimiento.', 'O canto da tela em que fica o indicador de desempenho.', 'Le coin de l’écran où se trouve l’affichage des performances.', 'Die Bildschirmecke, in der die Leistungsanzeige sitzt.', 'L’angolo dello schermo in cui si trova l’indicatore delle prestazioni.', 'パフォーマンス表示を置く画面の隅です。'),
+    'Size': L(
+        'Tamaño', 'Tamanho', 'Taille', 'Größe', 'Dimensione', 'サイズ'),
+    'The size of the performance display, in percent; the Menu size applies on top of it.': L(
+        'El tamaño del indicador de rendimiento, en porcentaje; el tamaño del menú se aplica además.', 'O tamanho do indicador de desempenho, em porcentagem; o tamanho do menu vale por cima.', 'La taille de l’affichage des performances, en pourcentage ; la taille du menu s’y ajoute.', 'Die Größe der Leistungsanzeige in Prozent; die Menügröße gilt zusätzlich.', 'La dimensione dell’indicatore delle prestazioni, in percentuale; la dimensione del menu si applica in aggiunta.', 'パフォーマンス表示の大きさ（％）です。メニューの大きさがさらに掛かります。'),
+    'Background': L(
+        'Fondo', 'Fundo', 'Arrière-plan', 'Hintergrund', 'Sfondo', '背景'),
+    'How strong the dark background behind the performance display is: 0% shows the numbers alone, over the picture.': L(
+        'La intensidad del fondo oscuro detrás del indicador de rendimiento: 0% muestra solo los números, sobre la imagen.', 'A intensidade do fundo escuro atrás do indicador de desempenho: 0% mostra só os números, sobre a imagem.', 'L’opacité du fond sombre derrière l’affichage des performances : 0 % montre les chiffres seuls, sur l’image.', 'Wie stark der dunkle Hintergrund hinter der Leistungsanzeige ist: 0 % zeigt nur die Zahlen, über dem Bild.', 'L’intensità dello sfondo scuro dietro l’indicatore delle prestazioni: 0% mostra solo i numeri, sopra l’immagine.', 'パフォーマンス表示の後ろの暗い背景の濃さです。0％ なら数字だけが映像の上に表示されます。'),
+    'Panel shows': L(
+        'El panel muestra', 'O painel mostra', 'Le panneau affiche', 'Panel zeigt', 'Il pannello mostra', 'パネルの表示内容'),
+    "What the full panel shows. Minimal: the frame rate, its lows and the graph. Standard adds the graphics card, the processor, memory and the picture. Everything adds the engine's own timings and the hardware names. Custom: choose each part below. What is not shown is not measured.": L(
+        'Lo que muestra el panel completo. Mínimo: la frecuencia de cuadros, sus mínimos y la gráfica. Estándar añade la tarjeta gráfica, el procesador, la memoria y la imagen. Todo añade los tiempos propios del motor y los nombres del hardware. Personalizado: elige cada parte abajo. Lo que no se muestra no se mide.', 'O que o painel completo mostra. Mínimo: a taxa de quadros, seus mínimos e o gráfico. Padrão acrescenta a placa de vídeo, o processador, a memória e a imagem. Tudo acrescenta os tempos do próprio motor e os nomes do hardware. Personalizado: escolha cada parte abaixo. O que não é mostrado não é medido.', 'Ce qu’affiche le panneau complet. Minimal : la fréquence d’images, ses creux et le graphique. Standard ajoute la carte graphique, le processeur, la mémoire et l’image. Tout ajoute les temps propres au moteur et les noms du matériel. Personnalisé : choisissez chaque partie ci-dessous. Ce qui n’est pas affiché n’est pas mesuré.', 'Was das vollständige Panel zeigt. Minimal: die Bildrate, ihre Tiefstwerte und die Grafik. Standard ergänzt Grafikkarte, Prozessor, Speicher und das Bild. Alles ergänzt die eigenen Zeiten der Engine und die Hardwarenamen. Benutzerdefiniert: Wähle unten jeden Teil einzeln. Was nicht angezeigt wird, wird nicht gemessen.', 'Cosa mostra il pannello completo. Minimo: la frequenza dei fotogrammi, i suoi minimi e il grafico. Standard aggiunge la scheda video, il processore, la memoria e l’immagine. Tutto aggiunge i tempi propri del motore e i nomi dell’hardware. Personalizzato: scegli ogni parte qui sotto. Ciò che non viene mostrato non viene misurato.', 'フルパネルに表示する内容です。最小: フレームレート、その最低値、グラフ。標準: これにグラフィックスカード、プロセッサ、メモリ、映像の情報を追加。すべて: さらにエンジン独自の処理時間とハードウェア名を追加。カスタム: 下で各項目を選びます。表示しない項目は計測もしません。'),
+    'Lows': L(
+        'Mínimos', 'Mínimos', 'Creux', 'Tiefstwerte', 'Minimi', '最低値'),
+    'The frame rate of the slowest 1% and 0.1% of the frames of the last ten seconds, and the longest frame of the last second.': L(
+        'La frecuencia de cuadros del 1% y del 0.1% más lentos de los cuadros de los últimos diez segundos, y el cuadro más largo del último segundo.', 'A taxa de quadros do 1% e do 0.1% mais lentos dos quadros dos últimos dez segundos, e o quadro mais longo do último segundo.', 'La fréquence d’images des 1 % et 0,1 % d’images les plus lentes des dix dernières secondes, et l’image la plus longue de la dernière seconde.', 'Die Bildrate der langsamsten 1 % und 0,1 % der Bilder der letzten zehn Sekunden sowie das längste Bild der letzten Sekunde.', 'La frequenza dei fotogrammi dell’1% e dello 0.1% più lenti dei fotogrammi degli ultimi dieci secondi, e il fotogramma più lungo dell’ultimo secondo.', '直近10秒間で最も遅い1％と0.1％のフレームのフレームレートと、直近1秒間で最も長かったフレームです。'),
+    'Frame-time graph': L(
+        'Gráfica de tiempo de cuadro', 'Gráfico de tempo de quadro', 'Graphique du temps d’image', 'Frametime-Grafik', 'Grafico del tempo di fotogramma', 'フレームタイムのグラフ'),
+    "The game's frame times as a line: a spike is a hitch.": L(
+        'Los tiempos de cuadro del juego como una línea: un pico es un tirón.', 'Os tempos de quadro do jogo como uma linha: um pico é uma engasgada.', 'Les temps d’image du jeu sous forme de ligne : un pic est une saccade.', 'Die Frametimes des Spiels als Linie: Ein Ausschlag ist ein Ruckler.', 'I tempi di fotogramma del gioco come linea: un picco è uno scatto.', 'ゲームのフレームタイムを線で表示します。山がカクつきです。'),
+    'Graphics card': L(
+        'Tarjeta gráfica', 'Placa de vídeo', 'Carte graphique', 'Grafikkarte', 'Scheda video', 'グラフィックスカード'),
+    'How busy the graphics card is.': L(
+        'Cuánto trabaja la tarjeta gráfica.', 'Quão ocupada está a placa de vídeo.', 'Le niveau de charge de la carte graphique.', 'Wie ausgelastet die Grafikkarte ist.', 'Quanto è occupata la scheda video.', 'グラフィックスカードの使用率です。'),
+    'Video memory': L(
+        'Memoria de vídeo', 'Memória de vídeo', 'Mémoire vidéo', 'Videospeicher', 'Memoria video', 'ビデオメモリ'),
+    "The graphics card's memory in use, its size and the game's share.": L(
+        'La memoria de la tarjeta gráfica en uso, su tamaño y la parte del juego.', 'A memória da placa de vídeo em uso, seu tamanho e a parte do jogo.', 'La mémoire de la carte graphique utilisée, sa taille et la part du jeu.', 'Der belegte Speicher der Grafikkarte, seine Größe und der Anteil des Spiels.', 'La memoria della scheda video in uso, la sua dimensione e la quota del gioco.', 'グラフィックスカードのメモリ使用量、その容量、ゲームの使用分です。'),
+    'Processor': L(
+        'Procesador', 'Processador', 'Processeur', 'Prozessor', 'Processore', 'プロセッサ'),
+    "How busy the processor is, and the game's share.": L(
+        'Cuánto trabaja el procesador y la parte del juego.', 'Quão ocupado está o processador e a parte do jogo.', 'Le niveau de charge du processeur et la part du jeu.', 'Wie ausgelastet der Prozessor ist, und der Anteil des Spiels.', 'Quanto è occupato il processore e la quota del gioco.', 'プロセッサの使用率と、ゲームの使用分です。'),
+    'Memory': L(
+        'Memoria', 'Memória', 'Mémoire', 'Arbeitsspeicher', 'Memoria', 'メモリ'),
+    "The PC's memory in use, its size and the game's share.": L(
+        'La memoria del PC en uso, su tamaño y la parte del juego.', 'A memória do PC em uso, seu tamanho e a parte do jogo.', 'La mémoire du PC utilisée, sa taille et la part du jeu.', 'Der belegte Arbeitsspeicher des PCs, seine Größe und der Anteil des Spiels.', 'La memoria del PC in uso, la sua dimensione e la quota del gioco.', 'PC のメモリ使用量、その容量、ゲームの使用分です。'),
+    'Temperatures, power and clock': L(
+        'Temperaturas, consumo y reloj', 'Temperaturas, consumo e clock', 'Températures, consommation et fréquence', 'Temperaturen, Leistungsaufnahme und Takt', 'Temperature, consumo e clock', '温度・消費電力・クロック'),
+    "The graphics card's temperature and power draw and the processor's temperature beside their load, and the graphics card's clock beside its name. Not every PC reports all of them.": L(
+        'La temperatura y el consumo de la tarjeta gráfica y la temperatura del procesador junto a su carga, y el reloj de la tarjeta gráfica junto a su nombre. No todos los PC informan de todo.', 'A temperatura e o consumo da placa de vídeo e a temperatura do processador ao lado da carga deles, e o clock da placa de vídeo ao lado do nome. Nem todo PC informa tudo isso.', 'La température et la consommation de la carte graphique et la température du processeur à côté de leur charge, et la fréquence de la carte graphique à côté de son nom. Tous les PC ne les indiquent pas tous.', 'Temperatur und Leistungsaufnahme der Grafikkarte sowie die Temperatur des Prozessors neben ihrer Auslastung, und der Takt der Grafikkarte neben ihrem Namen. Nicht jeder PC meldet alles.', 'La temperatura e il consumo della scheda video e la temperatura del processore accanto al loro carico, e il clock della scheda video accanto al nome. Non tutti i PC li riportano tutti.', 'グラフィックスカードの温度と消費電力、プロセッサの温度を使用率の横に、グラフィックスカードのクロックを名前の横に表示します。すべてを報告しない PC もあります。'),
+    'The anti-aliasing, the render size, frame generation, the presentation and HDR.': L(
+        'El suavizado de bordes, el tamaño de renderizado, la generación de cuadros, la presentación y el HDR.', 'O antisserrilhamento, o tamanho de renderização, a geração de quadros, a apresentação e o HDR.', 'L’anticrénelage, la taille de rendu, la génération d’images, la présentation et le HDR.', 'Die Kantenglättung, die Renderauflösung, die Frame-Generierung, die Darstellung und HDR.', 'L’antialiasing, la dimensione di rendering, la generazione di fotogrammi, la presentazione e l’HDR.', 'アンチエイリアス、レンダリングサイズ、フレーム生成、表示方式、HDR。'),
+    'Engine': L(
+        'Motor', 'Motor', 'Moteur', 'Engine', 'Motore', 'エンジン'),
+    "The port's own timings: the graphics card's work per frame, shaders built while playing, waits.": L(
+        'Los tiempos propios del port: el trabajo de la tarjeta gráfica por cuadro, los shaders creados mientras juegas, las esperas.', 'Os tempos do próprio port: o trabalho da placa de vídeo por quadro, os shaders criados durante o jogo, as esperas.', 'Les temps propres au portage : le travail de la carte graphique par image, les shaders construits pendant le jeu, les attentes.', 'Die eigenen Zeiten des Ports: die Arbeit der Grafikkarte pro Bild, beim Spielen erstellte Shader, Wartezeiten.', 'I tempi propri del port: il lavoro della scheda video per fotogramma, gli shader creati durante il gioco, le attese.', 'このポート独自の計測値です。1フレームあたりのグラフィックスカードの処理、プレイ中に作られたシェーダー、待ち時間。'),
+    'Hardware names': L(
+        'Nombres del hardware', 'Nomes do hardware', 'Noms du matériel', 'Hardwarenamen', 'Nomi dell’hardware', 'ハードウェア名'),
+    'The names of the graphics card and the processor.': L(
+        'Los nombres de la tarjeta gráfica y del procesador.', 'Os nomes da placa de vídeo e do processador.', 'Les noms de la carte graphique et du processeur.', 'Die Namen von Grafikkarte und Prozessor.', 'I nomi della scheda video e del processore.', 'グラフィックスカードとプロセッサの名前です。'),
+    'Graph height': L(
+        'Altura de la gráfica', 'Altura do gráfico', 'Hauteur du graphique', 'Grafikhöhe', 'Altezza del grafico', 'グラフの高さ'),
+    'The height of the frame-time graph, in percent of its normal height.': L(
+        'La altura de la gráfica de tiempo de cuadro, en porcentaje de su altura normal.', 'A altura do gráfico de tempo de quadro, em porcentagem da altura normal.', 'La hauteur du graphique du temps d’image, en pourcentage de sa hauteur normale.', 'Die Höhe der Frametime-Grafik in Prozent ihrer normalen Höhe.', 'L’altezza del grafico del tempo di fotogramma, in percentuale della sua altezza normale.', 'フレームタイムのグラフの高さを、通常の高さに対する割合（％）で指定します。'),
+    'Graph length': L(
+        'Longitud de la gráfica', 'Comprimento do gráfico', 'Longueur du graphique', 'Grafiklänge', 'Lunghezza del grafico', 'グラフの長さ'),
+    'How many of the last frames the graph shows.': L(
+        'Cuántos de los últimos cuadros muestra la gráfica.', 'Quantos dos últimos quadros o gráfico mostra.', 'Combien des dernières images le graphique montre.', 'Wie viele der letzten Bilder die Grafik zeigt.', 'Quanti degli ultimi fotogrammi mostra il grafico.', 'グラフに表示する直近のフレーム数です。'),
+    'Journal look': L(
+        'Aspecto del diario', 'Aparência do diário', 'Aspect du journal', 'Aussehen des Tagebuchs',
+        'Aspetto del diario', '手帳の見た目'),
+    "How strongly the text of Drake's journal stands out from its paper: the paper as it is, a lighter wash behind the text, or stronger ink on a lighter sheet.": L(
+        'Cuánto destaca el texto del diario de Drake sobre su papel: el papel tal cual, un fondo más claro detrás del texto o tinta más fuerte sobre una hoja más clara.',
+        'O quanto o texto do diário do Drake se destaca do papel: o papel como é, um fundo mais claro atrás do texto ou tinta mais forte em uma folha mais clara.',
+        'À quel point le texte du journal de Drake ressort sur son papier : le papier tel quel, un fond plus clair derrière le texte, ou une encre plus forte sur une feuille plus claire.',
+        'Wie stark sich der Text in Drakes Tagebuch vom Papier abhebt: das Papier, wie es ist, ein hellerer Grund hinter dem Text oder kräftigere Tinte auf einem helleren Blatt.',
+        'Quanto il testo del diario di Drake risalta sulla carta: la carta così com’è, uno sfondo più chiaro dietro il testo oppure inchiostro più forte su un foglio più chiaro.',
+        'ドレイクの手帳の文字が紙からどれだけ際立つかを選びます。紙そのまま、文字の後ろを明るく、または明るい紙に濃いインク。'),
+    'A: ink on the paper': L(
+        'A: tinta sobre el papel', 'A: tinta sobre o papel', 'A : encre sur le papier', 'A: Tinte auf dem Papier',
+        'A: inchiostro sulla carta', 'A: 紙にインク'),
+    'B: lighter behind the text': L(
+        'B: más claro detrás del texto', 'B: mais claro atrás do texto', 'B : plus clair derrière le texte',
+        'B: heller hinter dem Text', 'B: più chiaro dietro il testo', 'B: 文字の後ろを明るく'),
+    'C: stronger ink, lighter paper': L(
+        'C: tinta más fuerte, papel más claro', 'C: tinta mais forte, papel mais claro',
+        'C : encre plus forte, papier plus clair', 'C: kräftigere Tinte, helleres Papier',
+        'C: inchiostro più forte, carta più chiara', 'C: 濃いインク、明るい紙'),
+    'Performance display look': L(
+        'Aspecto del indicador de rendimiento', 'Aparência do indicador de desempenho', 'Aspect de l’affichage des performances', 'Aussehen der Leistungsanzeige', 'Aspetto dell’indicatore prestazioni', 'パフォーマンス表示の見た目'),
+    "How the performance display looks, whatever the Menu style. Classic: a dark card with a gold accent. Uncharted: no card; the numbers in the game's own font with a soft shadow, the graph a thin line. Minimal: only the frame rate (and the frame time with the full panel), small, with a dark outline.": L(
+        'El aspecto del indicador de rendimiento, sea cual sea el estilo del menú. Clásico: una tarjeta oscura con un detalle dorado. Uncharted: sin tarjeta; los números en la fuente del propio juego con una sombra suave, el gráfico como una línea fina. Mínimo: solo los FPS (y el tiempo de fotograma con el panel completo), pequeños, con un contorno oscuro.', 'A aparência do indicador de desempenho, seja qual for o estilo do menu. Clássico: um cartão escuro com um detalhe dourado. Uncharted: sem cartão; os números na fonte do próprio jogo com uma sombra suave, o gráfico como uma linha fina. Mínimo: só os FPS (e o tempo de quadro com o painel completo), pequenos, com um contorno escuro.', 'L’aspect de l’affichage des performances, quel que soit le style du menu. Classique : une carte sombre avec un accent doré. Uncharted : sans carte ; les chiffres dans la police du jeu avec une ombre douce, le graphique en trait fin. Minimal : seulement les FPS (et le temps de trame avec le panneau complet), petits, avec un contour sombre.', 'Wie die Leistungsanzeige aussieht, unabhängig vom Menüstil. Klassisch: eine dunkle Karte mit goldenem Akzent. Uncharted: ohne Karte; die Zahlen in der Schrift des Spiels mit weichem Schatten, der Graph als dünne Linie. Minimal: nur die Bildrate (und die Frame-Zeit bei der vollständigen Anzeige), klein, mit dunkler Kontur.', 'L’aspetto dell’indicatore prestazioni, qualunque sia lo stile del menu. Classico: una scheda scura con un dettaglio dorato. Uncharted: senza scheda; i numeri nel carattere del gioco con un’ombra morbida, il grafico come una linea sottile. Minimo: solo gli FPS (e il tempo di fotogramma con il pannello completo), piccoli, con un contorno scuro.', 'メニューのスタイルに関係なく、パフォーマンス表示の見た目を選びます。クラシック: 金色のアクセントのある暗いカード。Uncharted: カードなしで、数字はゲーム自身のフォントにやわらかい影、グラフは細い線。ミニマル: フレームレート（フルパネル時はフレーム時間も）だけを小さく、暗い縁取りで表示します。'),
+    'Number tint': L(
+        'Tono de los números', 'Tom dos números', 'Teinte des chiffres', 'Farbton der Zahlen', 'Tinta dei numeri', '数字の色合い'),
+    "The colour of the Uncharted look's numbers: white, or a warm sepia like ink on parchment.": L(
+        'El color de los números del aspecto Uncharted: blanco, o un sepia cálido como tinta sobre pergamino.', 'A cor dos números da aparência Uncharted: branco, ou um sépia quente como tinta em pergaminho.', 'La couleur des chiffres de l’aspect Uncharted : blanc, ou un sépia chaud comme de l’encre sur du parchemin.', 'Die Farbe der Zahlen im Uncharted-Aussehen: Weiß oder ein warmes Sepia wie Tinte auf Pergament.', 'Il colore dei numeri dell’aspetto Uncharted: bianco, oppure un seppia caldo come inchiostro su pergamena.', 'Uncharted の見た目での数字の色です。白、または羊皮紙のインクのような暖かいセピア。'),
+    'White': L(
+        'Blanco', 'Branco', 'Blanc', 'Weiß', 'Bianco', '白'),
+    'Sepia': L(
+        'Sepia', 'Sépia', 'Sépia', 'Sepia', 'Seppia', 'セピア'),
+    'Saved as game {}.': L(
+        'Guardado como partida {}.', 'Salvo como jogo {}.', 'Sauvegardé comme partie {}.', 'Als Spiel {} gespeichert.', 'Salvato come partita {}.', 'ゲーム {} としてセーブしました。'),
+    'A new game from where you are now: your last checkpoint, as the game last saved it. The game you are playing stays the one in play; the new one is a copy you can load later.': L(
+        'Una partida nueva desde donde estás ahora: tu último punto de control, tal como el juego lo guardó por última vez. La partida que estás jugando sigue siendo la que se juega; la nueva es una copia que puedes cargar más tarde.', 'Um jogo novo de onde você está agora: seu último checkpoint, como o jogo salvou pela última vez. O jogo que você está jogando continua sendo o jogado; o novo é uma cópia que você pode carregar depois.', 'Une nouvelle partie à partir d’où vous êtes : votre dernier point de contrôle, tel que le jeu l’a sauvegardé en dernier. La partie en cours reste celle que vous jouez ; la nouvelle est une copie que vous pourrez charger plus tard.', 'Ein neues Spiel von dort, wo du gerade bist: dein letzter Kontrollpunkt, wie das Spiel ihn zuletzt gespeichert hat. Das Spiel, das du spielst, bleibt das gespielte; das neue ist eine Kopie, die du später laden kannst.', 'Una nuova partita da dove ti trovi ora: il tuo ultimo checkpoint, come il gioco l’ha salvato l’ultima volta. La partita che stai giocando resta quella in corso; la nuova è una copia che potrai caricare in seguito.', '今いる場所から新しいゲームを作ります。ゲームが最後にセーブしたチェックポイントの内容です。プレイ中のゲームはそのままで、新しいほうは後でロードできるコピーです。'),
+    'Not in practice mode: the game is saving to a practice copy. Keep this progress on the Checkpoints page makes a game of it.': L(
+        'No en el modo práctica: el juego guarda en una copia de práctica. «Conservar este progreso», en la página Puntos de control, la convierte en una partida.', 'Não no modo de prática: o jogo salva em uma cópia de prática. "Manter este progresso", na página Checkpoints, faz dela um jogo.', 'Pas en mode entraînement : le jeu sauvegarde dans une copie d’entraînement. « Conserver cette progression », sur la page Points de contrôle, en fait une partie.', 'Nicht im Übungsmodus: Das Spiel speichert in eine Übungskopie. „Diesen Fortschritt behalten“ auf der Seite Kontrollpunkte macht daraus ein Spiel.', 'Non in modalità pratica: il gioco salva in una copia di pratica. «Mantieni questi progressi», nella pagina Checkpoint, ne fa una partita.', '練習モード中は使えません。ゲームは練習用コピーにセーブしています。チェックポイントのページの「この進行状況を残す」でゲームにできます。'),
+    'Nothing to save yet: the game has not saved.': L(
+        'Aún no hay nada que guardar: el juego no ha guardado.', 'Ainda não há o que salvar: o jogo não salvou.', 'Rien à sauvegarder pour l’instant : le jeu n’a pas encore sauvegardé.', 'Noch nichts zu speichern: Das Spiel hat noch nicht gespeichert.', 'Ancora niente da salvare: il gioco non ha salvato.', 'まだセーブするものがありません。ゲームがまだセーブしていません。'),
+    'Empty': L('Vacío', 'Vazio', 'Vide', 'Leer', 'Vuoto', '空き'),
+    'Only with HDR, which is off in this session.': L(
+        'Solo con HDR, que está desactivado en esta sesión.', 'Só com HDR, que está desligado nesta sessão.', 'Seulement avec le HDR, désactivé dans cette session.', 'Nur mit HDR, das in dieser Sitzung aus ist.', 'Solo con l’HDR, che in questa sessione è disattivato.', 'HDR が必要ですが、このセッションではオフです。'),
+    'Only with NVIDIA DLSS as the anti-aliasing.': L(
+        'Solo con NVIDIA DLSS como suavizado.', 'Só com NVIDIA DLSS como antisserrilhamento.', 'Seulement avec NVIDIA DLSS comme anticrénelage.', 'Nur mit NVIDIA DLSS als Kantenglättung.', 'Solo con NVIDIA DLSS come antialiasing.', 'アンチエイリアスが NVIDIA DLSS のときだけ使えます。'),
+    'Only with an anti-aliasing other than Off.': L(
+        'Solo con un suavizado distinto de Desactivado.', 'Só com um antisserrilhamento diferente de Desligado.', 'Seulement avec un anticrénelage autre que Désactivé.', 'Nur mit einer anderen Kantenglättung als Aus.', 'Solo con un antialiasing diverso da Disattivato.', 'アンチエイリアスがオフ以外のときだけ使えます。'),
+    'Only with frame generation on.': L(
+        'Solo con la generación de fotogramas activada.', 'Só com a geração de quadros ligada.', 'Seulement avec la génération d’images activée.', 'Nur mit eingeschalteter Frame Generation.', 'Solo con la generazione di fotogrammi attiva.', 'フレーム生成がオンのときだけ使えます。'),
+    "Only with the Drake's journal menu style.": L(
+        'Solo con el estilo de menú Diario de Drake.', 'Só com o estilo de menu Diário do Drake.', 'Seulement avec le style de menu Journal de Drake.', 'Nur mit dem Menüstil Drakes Tagebuch.', 'Solo con lo stile di menu Diario di Drake.', 'メニューのスタイルが「ドレイクの手帳」のときだけ使えます。'),
+    'Only with the Uncharted look of the performance display.': L(
+        'Solo con el aspecto Uncharted del indicador de rendimiento.', 'Só com a aparência Uncharted do indicador de desempenho.', 'Seulement avec l’aspect Uncharted de l’affichage des performances.', 'Nur mit dem Uncharted-Aussehen der Leistungsanzeige.', 'Solo con l’aspetto Uncharted dell’indicatore prestazioni.', 'パフォーマンス表示の見た目が Uncharted のときだけ使えます。'),
+    'Only with the Classic look of the performance display.': L(
+        'Solo con el aspecto Clásico del indicador de rendimiento.', 'Só com a aparência Clássico do indicador de desempenho.', 'Seulement avec l’aspect Classique de l’affichage des performances.', 'Nur mit dem klassischen Aussehen der Leistungsanzeige.', 'Solo con l’aspetto Classico dell’indicatore prestazioni.', 'パフォーマンス表示の見た目がクラシックのときだけ使えます。'),
+    '— needs the FSR 4 files: in the launcher, Display > AMD FSR 4 files > Download FSR 4 files': L(
+        '— necesita los archivos de FSR 4: en el lanzador, Pantalla > Archivos de AMD FSR 4 > Descargar archivos de FSR 4', '— precisa dos arquivos do FSR 4: no launcher, Tela > Arquivos do AMD FSR 4 > Baixar arquivos do FSR 4', '— nécessite les fichiers FSR 4 : dans le lanceur, Affichage > Fichiers AMD FSR 4 > Télécharger les fichiers FSR 4', '— braucht die FSR-4-Dateien: im Launcher, Anzeige > AMD-FSR-4-Dateien > FSR-4-Dateien herunterladen', '— servono i file di FSR 4: nel launcher, Schermo > File AMD FSR 4 > Scarica i file di FSR 4', '— FSR 4 のファイルが必要です: ランチャーの「ディスプレイ」>「AMD FSR 4 のファイル」>「FSR 4 のファイルをダウンロード」'),
+    '— only with DLSS frame generation': L(
+        '— solo con la generación de fotogramas DLSS', '— só com a geração de quadros DLSS', '— seulement avec la génération d’images DLSS', '— nur mit DLSS Frame Generation', '— solo con la generazione di fotogrammi DLSS', '— DLSS フレーム生成のときだけ'),
+    'L1 / R1 or Q / E: page    Cross (A) ×2 or double-click: go there    Right: more    Circle (B) or Esc: close': L(
+        'L1 / R1 o Q / E: página    Cruz (A) ×2 o doble clic: ir allí    Derecha: más    Círculo (B) o Esc: cerrar', 'L1 / R1 ou Q / E: página    Cruz (A) ×2 ou clique duplo: ir para lá    Direita: mais    Círculo (B) ou Esc: fechar', 'L1 / R1 ou Q / E : page    Croix (A) ×2 ou double-clic : y aller    Droite : plus    Rond (B) ou Échap : fermer', 'L1 / R1 oder Q / E: Seite    Kreuz (A) ×2 oder Doppelklick: dorthin    Rechts: mehr    Kreis (B) oder Esc: schließen', 'L1 / R1 o Q / E: pagina    Croce (A) ×2 o doppio clic: vai lì    Destra: altro    Cerchio (B) o Esc: chiudi', 'L1 / R1 または Q / E: ページ    ×(A) を 2 回またはダブルクリック: そこへ移動    右: その他    ○(B) または Esc: 閉じる'),
+    'Text font': L(
+        'Fuente del texto', 'Fonte do texto', 'Police du texte', 'Textschrift', 'Carattere del testo',
+        'テキストのフォント'),
+    "The font of this menu's running text, such as this description. Auto: Source Sans 3 in the Uncharted and Classic menu styles, EB Garamond in Drake's journal. Bundled: DejaVu Sans, the port's plain font. Characters a font does not have (Japanese, and Cyrillic in Crimson Pro) come from the bundled fonts.": L(
+        'La fuente del texto corrido de este menú, como esta descripción. Automático: Source Sans 3 en los estilos de menú Uncharted y Clásico, EB Garamond en el Diario de Drake. Incluida: DejaVu Sans, la fuente sencilla del port. Los caracteres que una fuente no tiene (el japonés, y el cirílico en Crimson Pro) salen de las fuentes incluidas.',
+        'A fonte do texto corrido deste menu, como esta descrição. Automático: Source Sans 3 nos estilos de menu Uncharted e Clássico, EB Garamond no Diário do Drake. Incluída: DejaVu Sans, a fonte simples do port. Os caracteres que uma fonte não tem (japonês, e cirílico na Crimson Pro) vêm das fontes incluídas.',
+        'La police du texte courant de ce menu, comme cette description. Automatique : Source Sans 3 dans les styles de menu Uncharted et Classique, EB Garamond dans le Journal de Drake. Fournie : DejaVu Sans, la police simple du portage. Les caractères qu’une police n’a pas (le japonais, et le cyrillique dans Crimson Pro) viennent des polices fournies.',
+        'Die Schrift des Fließtexts in diesem Menü, etwa dieser Beschreibung. Automatisch: Source Sans 3 in den Menüstilen Uncharted und Klassisch, EB Garamond in Drakes Tagebuch. Mitgeliefert: DejaVu Sans, die schlichte Schrift des Ports. Zeichen, die eine Schrift nicht hat (Japanisch, und Kyrillisch in Crimson Pro), kommen aus den mitgelieferten Schriften.',
+        'Il carattere del testo corrente di questo menu, come questa descrizione. Automatico: Source Sans 3 negli stili di menu Uncharted e Classico, EB Garamond nel Diario di Drake. Incluso: DejaVu Sans, il carattere semplice del port. I caratteri che un font non ha (il giapponese, e il cirillico in Crimson Pro) vengono dai caratteri inclusi.',
+        'このメニューの説明文など、本文のフォントです。自動: メニューのスタイルが Uncharted とクラシックのときは Source Sans 3、ドレイクの手帳のときは EB Garamond。同梱: DejaVu Sans（移植版の標準フォント）。フォントにない文字（日本語、Crimson Pro のキリル文字）は同梱のフォントで表示します。'),
+    # (the fonts' own names, the same in every language)
+    'Source Sans 3': L(
+        'Source Sans 3', 'Source Sans 3', 'Source Sans 3', 'Source Sans 3', 'Source Sans 3', 'Source Sans 3'),
+    'Fira Sans': L(
+        'Fira Sans', 'Fira Sans', 'Fira Sans', 'Fira Sans', 'Fira Sans', 'Fira Sans'),
+    'EB Garamond': L(
+        'EB Garamond', 'EB Garamond', 'EB Garamond', 'EB Garamond', 'EB Garamond', 'EB Garamond'),
+    'Crimson Pro': L(
+        'Crimson Pro', 'Crimson Pro', 'Crimson Pro', 'Crimson Pro', 'Crimson Pro', 'Crimson Pro'),
+    'Auto': L(
+        'Automático', 'Automático', 'Automatique', 'Automatisch', 'Automatico', '自動'),
+    'Bundled': L(
+        'Incluida', 'Incluída', 'Fournie', 'Mitgeliefert', 'Incluso', '同梱'),
+    'Menu style': L(
+        'Estilo del menú', 'Estilo do menu', 'Style du menu', 'Menüstil', 'Stile del menu', 'メニューのスタイル'),
+    "How this menu looks. Uncharted: as the games' own menus, the pages in a list on the left, in the game's own font (read from your game files). Drake's journal: the same on a sheet of paper, in ink. Classic: a dark window with gold accents and the pages as tabs along the top.": L(
+        'Cómo se ve este menú. Uncharted: como los menús propios de los juegos, con las páginas en una lista a la izquierda, con la fuente del propio juego (leída de tus archivos del juego). Diario de Drake: lo mismo sobre una hoja de papel, en tinta. Clásico: una ventana oscura con detalles dorados y las páginas como pestañas arriba.', 'A aparência deste menu. Uncharted: como os menus do próprio jogo, com as páginas em uma lista à esquerda, na fonte do próprio jogo (lida dos arquivos do seu jogo). Diário do Drake: o mesmo em uma folha de papel, em tinta. Clássico: uma janela escura com detalhes dourados e as páginas como abas no topo.', 'L’aspect de ce menu. Uncharted : comme les menus des jeux eux-mêmes, avec les pages dans une liste à gauche, dans la police du jeu (lue depuis vos fichiers du jeu). Journal de Drake : la même chose sur une feuille de papier, à l’encre. Classique : une fenêtre sombre aux accents dorés avec les pages en onglets en haut.', 'So sieht dieses Menü aus. Uncharted: wie die eigenen Menüs der Spiele, mit den Seiten in einer Liste links, in der Schrift des Spiels (aus deinen Spieldateien gelesen). Drakes Tagebuch: dasselbe auf einem Blatt Papier, in Tinte. Klassisch: ein dunkles Fenster mit goldenen Akzenten und den Seiten als Reitern oben.', 'L’aspetto di questo menu. Uncharted: come i menu dei giochi stessi, con le pagine in un elenco a sinistra, nel carattere del gioco (letto dai file del tuo gioco). Diario di Drake: lo stesso su un foglio di carta, a inchiostro. Classico: una finestra scura con dettagli dorati e le pagine come schede in alto.', 'このメニューの見た目です。Uncharted: ゲーム本来のメニューのように、ページを左のリストに並べ、ゲーム自身のフォント（ゲームファイルから読み込み）で表示します。ドレイクの手帳: 同じものを紙の上にインクで書いた見た目です。クラシック: 金色のアクセントのある暗いウィンドウで、ページを上部のタブにします。'),
+    'Menu sounds': L(
+        'Sonidos del menú', 'Sons do menu', 'Sons du menu', 'Menütöne', 'Suoni del menu', 'メニューの効果音'),
+    "The games' own menu sounds in this menu, read from your game files: how loud they are; 0% turns them off.": L(
+        'Los sonidos de menú de los propios juegos en este menú, leídos de tus archivos del juego: su volumen; 0% los desactiva.',
+        'Os sons de menu dos próprios jogos neste menu, lidos dos arquivos do seu jogo: o volume deles; 0% os desativa.',
+        'Les sons de menu des jeux eux-mêmes dans ce menu, lus depuis vos fichiers du jeu : leur volume ; 0 % les désactive.',
+        'Die eigenen Menütöne der Spiele in diesem Menü, aus deinen Spieldateien gelesen: ihre Lautstärke; 0% schaltet sie aus.',
+        'I suoni dei menu dei giochi stessi in questo menu, letti dai file del tuo gioco: il loro volume; 0% li disattiva.',
+        'このメニューで鳴らす、ゲーム本来のメニュー効果音（ゲームファイルから読み込み）の音量です。0% でオフになります。'),
+    'Menu size': L(
+        'Tamaño del menú', 'Tamanho do menu', 'Taille du menu', 'Menügröße', 'Dimensione del menu', 'メニューの大きさ'),
+    'The size of this menu and of the performance display, in percent of their normal size (which follows the height of the picture).': L(
+        'El tamaño de este menú y del indicador de rendimiento, en porcentaje de su tamaño normal (que sigue la altura de la imagen).', 'O tamanho deste menu e do indicador de desempenho, em porcentagem do tamanho normal (que acompanha a altura da imagem).', 'La taille de ce menu et de l’affichage des performances, en pourcentage de leur taille normale (qui suit la hauteur de l’image).', 'Die Größe dieses Menüs und der Leistungsanzeige in Prozent ihrer normalen Größe (die der Bildhöhe folgt).', 'La dimensione di questo menu e dell’indicatore delle prestazioni, in percentuale della loro dimensione normale (che segue l’altezza dell’immagine).', 'このメニューとパフォーマンス表示の大きさを、通常の大きさ（映像の高さに連動）に対する割合（％）で指定します。'),
+    'Quality': L(
+        'Calidad', 'Qualidade', 'Qualité', 'Qualität', 'Qualità', 'クオリティ'),
+    'Full resolution textures': L(
+        'Texturas a resolución completa', 'Texturas em resolução total', 'Textures en pleine résolution', 'Texturen in voller Auflösung', 'Texture a piena risoluzione', 'フル解像度テクスチャ'),
+    'Uncharted 2 and 3: every texture at its full size from the start, as the developers’ debug switch does, instead of the smaller versions the games stream in first: trees, leaves and far buildings stay sharp. Uses more video memory; about 1% slower.': L(
+        'Uncharted 2 y 3: todas las texturas a su tamaño completo desde el principio, como hace el interruptor de depuración de los desarrolladores, en vez de las versiones más pequeñas que los juegos cargan primero: árboles, hojas y edificios lejanos se mantienen nítidos. Usa más memoria de vídeo; un 1% más lento aproximadamente.', 'Uncharted 2 e 3: todas as texturas no tamanho total desde o início, como faz a chave de depuração dos desenvolvedores, em vez das versões menores que os jogos carregam primeiro: árvores, folhas e prédios distantes ficam nítidos. Usa mais memória de vídeo; cerca de 1% mais lento.', 'Uncharted 2 et 3 : toutes les textures à leur taille maximale dès le départ, comme le fait l’option de débogage des développeurs, au lieu des versions plus petites que les jeux chargent d’abord : arbres, feuillages et bâtiments lointains restent nets. Utilise plus de mémoire vidéo ; environ 1 % plus lent.', 'Uncharted 2 und 3: jede Textur von Anfang an in voller Größe, wie es der Debug-Schalter der Entwickler tut, statt der kleineren Versionen, die die Spiele zuerst nachladen: Bäume, Blätter und ferne Gebäude bleiben scharf. Braucht mehr Videospeicher; etwa 1 % langsamer.', 'Uncharted 2 e 3: ogni texture a dimensione piena fin dall’inizio, come fa l’interruttore di debug degli sviluppatori, invece delle versioni più piccole che i giochi caricano per prime: alberi, foglie ed edifici lontani restano nitidi. Usa più memoria video; circa l’1% più lento.', 'Uncharted 2 と 3: 開発者のデバッグスイッチと同じく、最初から全テクスチャを最大サイズで読み込みます（通常はゲームが先に小さい版を読み込みます）。木、葉、遠くの建物もくっきり保たれます。ビデオメモリを多く使い、約1％遅くなります。'),
+    'Hi-res lamp and flashlight shadows': L(
+        'Sombras de alta resolución de lámparas y linterna', 'Sombras em alta resolução de lâmpadas e lanterna', 'Ombres haute résolution des lampes et de la lampe torche', 'Hochauflösende Schatten von Lampen und Taschenlampe', 'Ombre ad alta risoluzione di lampade e torcia', '高解像度のランプとライトの影'),
+    'Uncharted 2 and 3: a bigger shadow map for lamps and the flashlight, sharper shadow edges (the developers’ debug switch).': L(
+        'Uncharted 2 y 3: un mapa de sombras más grande para lámparas y la linterna, bordes de sombra más nítidos (el interruptor de depuración de los desarrolladores).', 'Uncharted 2 e 3: um mapa de sombras maior para lâmpadas e lanterna, bordas de sombra mais nítidas (a chave de depuração dos desenvolvedores).', 'Uncharted 2 et 3 : une carte d’ombres plus grande pour les lampes et la lampe torche, des bords d’ombre plus nets (l’option de débogage des développeurs).', 'Uncharted 2 und 3: eine größere Shadow-Map für Lampen und die Taschenlampe, schärfere Schattenkanten (der Debug-Schalter der Entwickler).', 'Uncharted 2 e 3: una shadow map più grande per lampade e torcia, bordi delle ombre più nitidi (l’interruttore di debug degli sviluppatori).', 'Uncharted 2 と 3: ランプとライトの影のシャドウマップを大きくし、影の輪郭をくっきりさせます（開発者のデバッグスイッチ）。'),
+    'Final picture': L(
+        'Imagen final', 'Imagem final', 'Image finale', 'Endbild', 'Immagine finale', '最終映像'),
+    "How the brighter highlights of the games' own scenes (see HDR above) are made. SDR + highlights: the game's SDR picture as it is; only what is brighter than a knee gets the scene's own brightness. Game curve extended: the game's own film curve up to its turning point, then straight on into HDR. RenoDX tone mapping: the RenoDX tone mapper with its own picture settings.": L(
+        'Cómo se generan los brillos más intensos de las escenas propias de los juegos (ver HDR arriba). SDR + luces altas: la imagen SDR del juego tal cual; solo lo que supera un umbral recibe el brillo propio de la escena. Curva del juego extendida: la curva fílmica propia del juego hasta su punto de inflexión y luego recta hacia el HDR. Mapeo de tonos RenoDX: el mapeador de tonos de RenoDX con sus propios ajustes de imagen.', 'Como são feitos os realces mais brilhantes das cenas próprias dos jogos (veja HDR acima). SDR + realces: a imagem SDR do jogo como está; só o que passa de um limiar recebe o brilho próprio da cena. Curva do jogo estendida: a curva fílmica do próprio jogo até o ponto de inflexão e depois reta rumo ao HDR. Mapeamento de tons RenoDX: o mapeador de tons do RenoDX com seus próprios ajustes de imagem.', 'Comment sont produites les hautes lumières les plus brillantes des scènes propres aux jeux (voir HDR ci-dessus). SDR + hautes lumières : l’image SDR du jeu telle quelle ; seul ce qui dépasse un seuil reçoit la luminosité propre à la scène. Courbe du jeu prolongée : la courbe filmique propre au jeu jusqu’à son point d’inflexion, puis tout droit vers le HDR. Mappage tonal RenoDX : le mappeur tonal de RenoDX avec ses propres réglages d’image.', 'Wie die helleren Spitzlichter der eigenen Szenen der Spiele (siehe HDR oben) entstehen. SDR + Spitzlichter: das SDR-Bild des Spiels unverändert; nur was über einem Knick liegt, bekommt die eigene Helligkeit der Szene. Spielkurve verlängert: die eigene Filmkurve des Spiels bis zu ihrem Wendepunkt, dann geradeaus weiter ins HDR. RenoDX-Tone-Mapping: der RenoDX-Tone-Mapper mit eigenen Bildeinstellungen.', 'Come vengono prodotte le alte luci più brillanti delle scene proprie dei giochi (vedi HDR sopra). SDR + alte luci: l’immagine SDR del gioco così com’è; solo ciò che supera una soglia riceve la luminosità propria della scena. Curva del gioco estesa: la curva filmica propria del gioco fino al suo punto di flesso, poi dritta verso l’HDR. Mappatura dei toni RenoDX: il mappatore dei toni di RenoDX con le sue impostazioni dell’immagine.', 'ゲーム本来のシーンのより明るいハイライトの作り方です（上の HDR を参照）。SDR + ハイライト: ゲームの SDR 映像をそのまま使い、しきい値を超える部分だけシーン本来の明るさにします。ゲームのカーブを延長: ゲーム本来のフィルムカーブを変曲点まで使い、その先は HDR へまっすぐ延ばします。RenoDX トーンマッピング: 独自の映像設定を持つ RenoDX のトーンマッパーを使います。'),
+    'Menu brightness (nits)': L(
+        'Brillo del menú (nits)', 'Brilho do menu (nits)', 'Luminosité du menu (nits)', 'Menühelligkeit (Nits)', 'Luminosità del menu (nits)', 'メニューの明るさ (nits)'),
+    'The brightness of white in this menu, the performance display and the port’s other pages and notices, apart from the game’s paper white. Lower it if the menu glares in a dark room.': L(
+        'El brillo del blanco en este menú, el indicador de rendimiento y las demás páginas y avisos del port, aparte del blanco de papel del juego. Bájalo si el menú deslumbra en una habitación oscura.', 'O brilho do branco neste menu, no indicador de desempenho e nas demais páginas e avisos do port, à parte o branco de papel do jogo. Reduza se o menu ofuscar em um quarto escuro.', 'La luminosité du blanc dans ce menu, l’affichage des performances et les autres pages et messages du portage, à part le blanc papier du jeu. Baissez-la si le menu éblouit dans une pièce sombre.', 'Die Helligkeit von Weiß in diesem Menü, in der Leistungsanzeige und in den anderen Seiten und Hinweisen des Ports, unabhängig vom Papierweiß des Spiels. Verringere sie, wenn das Menü in einem dunklen Raum blendet.', 'La luminosità del bianco in questo menu, nell’indicatore delle prestazioni e nelle altre pagine e avvisi del port, a parte il bianco carta del gioco. Abbassala se il menu abbaglia in una stanza buia.', 'このメニュー、パフォーマンス表示、ポートのその他のページや通知での白の明るさです（ゲームのペーパーホワイトとは別）。暗い部屋でメニューがまぶしいときは下げてください。'),
+    "The language of the launcher and of this menu. The game's own language is Language above.": L(
+        'El idioma del launcher y de este menú. El idioma propio del juego es Idioma, arriba.', 'O idioma do launcher e deste menu. O idioma do próprio jogo é Idioma, acima.', 'La langue du launcher et de ce menu. La langue du jeu lui-même est Langue, ci-dessus.', 'Die Sprache des Launchers und dieses Menüs. Die Sprache des Spiels selbst ist Sprache oben.', 'La lingua del launcher e di questo menu. La lingua del gioco stesso è Lingua, sopra.', 'ランチャーとこのメニューの言語です。ゲーム自体の言語は上の「言語」です。'),
+    'Start': L(
+        'Inicio', 'Início', 'Démarrage', 'Start', 'Avvio', '起動'),
+    'Unlocks': L(
+        'Desbloqueos', 'Desbloqueios', 'Déblocages', 'Freischaltungen', 'Sblocchi', '解放要素'),
+    'Xbox button style': L(
+        'Estilo de los botones de Xbox', 'Estilo dos botões do Xbox', 'Style des boutons Xbox', 'Stil der Xbox-Tasten', 'Stile dei pulsanti Xbox', 'Xbox ボタンのスタイル'),
+    "How the Xbox buttons look: hand-drawn pictures with coloured halos, or dark buttons with coloured letters and a softer glow. Takes effect at the next start.": L(
+        'Cómo se ven los botones de Xbox: las imágenes dibujadas a mano con halos de colores, o los botones oscuros con letras de colores y un brillo más suave. Se aplica en el próximo inicio.', 'A aparência dos botões do Xbox: as imagens desenhadas à mão com halos coloridos, ou os botões escuros com letras coloridas e um brilho mais suave. Vale a partir da próxima inicialização.', 'L’aspect des boutons Xbox : les images dessinées à la main avec des halos colorés, ou les boutons sombres avec des lettres colorées et une lueur plus douce. Pris en compte au prochain démarrage.', 'Wie die Xbox-Tasten aussehen: die handgezeichneten Bilder mit farbigen Lichthöfen oder die dunklen Tasten mit farbigen Buchstaben und weicherem Glühen. Gilt ab dem nächsten Start.', 'L’aspetto dei pulsanti Xbox: le immagini disegnate a mano con aloni colorati, oppure i pulsanti scuri con lettere colorate e un bagliore più morbido. Ha effetto al prossimo avvio.', 'Xbox ボタンの見た目です。手描き画像（色付きの光彩）か、ダークなボタン（色付きの文字とやわらかい光）から選びます。次回の起動から反映されます。'),
+    'Each cheat only affects its own game. In the game it switches at once, while you play.': L(
+        'Cada truco solo afecta a su propio juego. En el juego se activa al instante, mientras juegas.', 'Cada trapaça afeta apenas o próprio jogo. No jogo, ela muda na hora, enquanto você joga.', 'Chaque triche n’affecte que son propre jeu. Dans le jeu, elle s’active tout de suite, pendant que vous jouez.', 'Jeder Cheat wirkt nur auf sein eigenes Spiel. Im Spiel schaltet er sofort um, während du spielst.', 'Ogni trucco riguarda solo il proprio gioco. Nel gioco scatta subito, mentre giochi.', '各チートは対応するゲームにのみ影響します。ゲーム中は、プレイしながらすぐに切り替わります。'),
+    'Developer mode only affects its own game; it is set when the game starts.': L(
+        'El modo desarrollador solo afecta a su propio juego; se fija al iniciar el juego.', 'O modo desenvolvedor afeta apenas o próprio jogo; ele é definido quando o jogo inicia.', 'Le mode développeur n’affecte que son propre jeu ; il est défini au démarrage du jeu.', 'Der Entwicklermodus wirkt nur auf sein eigenes Spiel; er wird beim Start des Spiels festgelegt.', 'La modalità sviluppatore riguarda solo il proprio gioco; viene impostata all’avvio del gioco.', '開発者モードは対応するゲームにのみ影響し、ゲームの起動時に設定されます。'),
+    'The text of developer mode, shown or hidden while you play.': L(
+        'El texto del modo desarrollador, mostrado u oculto mientras juegas.', 'O texto do modo desenvolvedor, mostrado ou oculto enquanto você joga.', 'Le texte du mode développeur, affiché ou masqué pendant que vous jouez.', 'Der Text des Entwicklermodus, während des Spielens ein- oder ausgeblendet.', 'Il testo della modalità sviluppatore, mostrato o nascosto mentre giochi.', '開発者モードの文字表示を、プレイ中に表示／非表示にします。'),
+    "Each game's shaders are built once for your graphics card, so play does not stutter when it meets a new one. In the background the game starts at once but stutters until it is done.": L(
+        'Los shaders de cada juego se crean una vez para tu tarjeta gráfica, así que el juego no se entrecorta al encontrar uno nuevo. En segundo plano el juego arranca enseguida, pero se entrecorta hasta que termina.', 'Os shaders de cada jogo são criados uma vez para a sua placa de vídeo, então o jogo não engasga ao encontrar um novo. Em segundo plano o jogo inicia na hora, mas engasga até terminar.', 'Les shaders de chaque jeu sont construits une fois pour votre carte graphique, pour que le jeu ne saccade pas en en rencontrant un nouveau. En arrière-plan, le jeu démarre tout de suite mais saccade jusqu’à la fin.', 'Die Shader jedes Spiels werden einmal für deine Grafikkarte erstellt, damit das Spiel nicht ruckelt, wenn es einen neuen braucht. Im Hintergrund startet das Spiel sofort, ruckelt aber, bis alles fertig ist.', 'Gli shader di ogni gioco vengono creati una volta per la tua scheda video, così il gioco non scatta quando ne incontra uno nuovo. In background il gioco parte subito ma scatta finché non ha finito.', '各ゲームのシェーダーはお使いのグラフィックスカード向けに一度だけ作成されるため、新しいシェーダーに出会ってもカクつきません。バックグラウンドの場合はすぐ起動しますが、完了するまでカクつきます。'),
+    'How many CPU cores the shader preparation uses before playing.': L(
+        'Cuántos núcleos de CPU usa la preparación de shaders antes de jugar.', 'Quantos núcleos de CPU a preparação de shaders usa antes de jogar.', 'Combien de cœurs de processeur la préparation des shaders utilise avant de jouer.', 'Wie viele CPU-Kerne die Shader-Vorbereitung vor dem Spielen nutzt.', 'Quanti core della CPU usa la preparazione degli shader prima di giocare.', 'プレイ前のシェーダー準備が使う CPU コアの数です。'),
+    'native': L(
+        'nativo', 'nativo', 'natif', 'nativ', 'nativo', 'ネイティブ'),
+    'max %.1f ms': L(
+        'máx. %.1f ms', 'máx. %.1f ms', 'max %.1f ms', 'max. %.1f ms', 'max %.1f ms', '最大 %.1f ms'),
+    'of %.1f GB': L(
+        'de %.1f GB', 'de %.1f GB', 'sur %.1f Go', 'von %.1f GB', 'di %.1f GB', '/ %.1f GB'),
+    'game %.1f GB': L(
+        'juego %.1f GB', 'jogo %.1f GB', 'jeu %.1f Go', 'Spiel %.1f GB', 'gioco %.1f GB', 'ゲーム %.1f GB'),
+    'game %.0f %%': L(
+        'juego %.0f %%', 'jogo %.0f %%', 'jeu %.0f %%', 'Spiel %.0f %%', 'gioco %.0f %%', 'ゲーム %.0f %%'),
+    'ENGINE': L(
+        'MOTOR', 'MOTOR', 'MOTEUR', 'ENGINE', 'MOTORE', 'エンジン'),
+    'GPU work per frame': L(
+        'Trabajo de la GPU por cuadro', 'Trabalho da GPU por quadro', 'Travail du GPU par image', 'GPU-Arbeit pro Bild', 'Lavoro della GPU per fotogramma', '1フレームあたりの GPU 処理'),
+    '%.2f ms  ·  busy %.0f %%': L(
+        '%.2f ms  ·  ocupada %.0f %%', '%.2f ms  ·  ocupada %.0f %%', '%.2f ms  ·  occupé %.0f %%', '%.2f ms  ·  ausgelastet %.0f %%', '%.2f ms  ·  occupata %.0f %%', '%.2f ms  ·  使用率 %.0f %%'),
+    'GPU feed busy': L(
+        'Alimentación de GPU ocupada', 'Alimentação da GPU ocupada', 'Alimentation du GPU occupée', 'GPU-Zufuhr ausgelastet', 'Alimentazione GPU occupata', 'GPU への投入の使用率'),
+    'Shaders built while playing': L(
+        'Shaders creados al jugar', 'Shaders criados durante o jogo', 'Shaders construits en jouant', 'Beim Spielen erstellte Shader', 'Shader creati durante il gioco', 'プレイ中に作成したシェーダー'),
+    'Shaders built in the background': L(
+        'Shaders creados en segundo plano', 'Shaders criados em segundo plano', 'Shaders construits en arrière-plan', 'Im Hintergrund erstellte Shader', 'Shader creati in background', 'バックグラウンドで作成したシェーダー'),
+    'Waiting for shaders': L(
+        'Esperando shaders', 'Aguardando shaders', 'Attente des shaders', 'Warten auf Shader', 'In attesa degli shader', 'シェーダー待ち'),
+    'Frame limit wait': L(
+        'Espera del límite de cuadros', 'Espera do limite de quadros', 'Attente de la limite d’images', 'Wartezeit der Bildratenbegrenzung', 'Attesa del limite di fotogrammi', 'フレーム上限による待機'),
+    'PICTURE': L(
+        'IMAGEN', 'IMAGEM', 'IMAGE', 'BILD', 'IMMAGINE', '映像'),
+    'Render size': L(
+        'Tamaño de renderizado', 'Tamanho de renderização', 'Taille de rendu', 'Renderauflösung', 'Dimensione di rendering', 'レンダリングサイズ'),
+    'off': L(
+        'desactivado', 'desligado', 'désactivé', 'aus', 'disattivo', 'オフ'),
+    'on': L(
+        'activado', 'ligado', 'activé', 'an', 'attivo', 'オン'),
+    '%s %dx  ·  %.0f shown': L(
+        '%s %dx  ·  %.0f mostrados', '%s %dx  ·  %.0f exibidos', '%s %dx  ·  %.0f affichées', '%s %dx  ·  %.0f angezeigt', '%s %dx  ·  %.0f mostrati', '%s %dx  ·  表示 %.0f'),
+    '%s %dx  ·  idle': L(
+        '%s %dx  ·  inactiva', '%s %dx  ·  inativa', '%s %dx  ·  inactive', '%s %dx  ·  inaktiv', '%s %dx  ·  inattiva', '%s %dx  ·  待機中'),
+}
+
+
+# ---- Russian (the seventh language) --------------------------------------------------------------------------
+# English text -> Russian, only for the texts the launcher does not translate identically (tools/make_overlay_i18n.py
+# takes every other Russian text from the launcher's own table, launcher/uncharted_i18n*.py). An entry here wins.
+# Terminology follows the launcher: лаунчер, шейдеры, контрольная точка, «Продолжить»; formal "вы".
+RUSSIAN = {
+    'Options': 'Options',
+    'The game was not started from the launcher (no input.ini): changes are not saved.': 'Игра запущена не из лаунчера (нет input.ini): изменения не сохраняются.',
+    'Could not write input.ini.': 'Не удалось записать input.ini.',
+    'binding removed': 'назначение удалено',
+    'Cancelled.': 'Отменено.',
+    "Keyboard and mouse: the same settings as the launcher's Controls page, saved in input.ini. Changes work at once; the launcher takes them over the next time it starts.": 'Клавиатура и мышь: те же настройки, что на странице «Управление» в лаунчере, они сохраняются в input.ini. Изменения действуют сразу; лаунчер подхватит их при следующем запуске.',
+    'The cursor stays in the game window; hold Left Alt (or switch windows) to free it.': 'Курсор остаётся в окне игры; удерживайте левый Alt (или переключите окно), чтобы освободить его.',
+    'Click a box, then press a key or a mouse button (the wheel counts too); Esc cancels. x removes a binding. Each action can have two.': 'Щёлкните по полю, затем нажмите клавишу или кнопку мыши (колесо тоже подходит); Esc отменяет. x удаляет назначение. На каждое действие можно назначить два.',
+    "The controller's buttons, vibration and the button pictures: in the launcher's Controls page.": 'Кнопки контроллера, вибрация и значки кнопок: на странице «Управление» в лаунчере.',
+    'Uncharted — settings  (Insert / L3+R3)': 'Uncharted — настройки  (Insert / L3+R3)',
+    '%.0f FPS  (%.1f ms)   1%% low %.0f': '%.0f FPS  (%.1f мс)   1%% мин. %.0f',
+    "Changes here apply at once, for this session. The launcher's settings apply each time the game starts: set the same there to keep a change.": 'Изменения здесь действуют сразу, только в этом сеансе. Настройки лаунчера применяются при каждом запуске игры: чтобы сохранить изменение, задайте то же самое и там.',
+    'Settings': 'Настройки',
+    'Picture': 'Картинка',
+    'Rendering %s': 'Рендеринг %s',
+    "(the game's own)": '(как в игре)',
+    '(native)': '(родное)',
+    '(Quality)': '(Качество)',
+    '(Balanced)': '(Баланс)',
+    '(Performance)': '(Производительность)',
+    'Set in the launcher (Display: Render resolution); it applies when the game starts. Quality, Balanced and Performance render smaller and let the anti-aliasing (DLSS or FSR) rebuild the full size: Uncharted 3 only.': 'Задаётся в лаунчере (Экран: разрешение рендеринга) и применяется при запуске игры. Режимы «Качество», «Баланс» и «Производительность» рисуют картинку меньшего размера, а сглаживание (DLSS или FSR) восстанавливает полный размер: только Uncharted 3.',
+    '— not supported by this graphics card': '— не поддерживается этой видеокартой',
+    '— after restarting the game': '— после перезапуска игры',
+    '%s: applies after restarting the game': '%s: применится после перезапуска игры',
+    "It takes the picture at another point of the frame (before or after the game's effects) than the anti-aliasing this session started with; the game is set up for that when it starts.": 'Снимок берётся в другой точке кадра (до или после эффектов игры), чем при сглаживании, с которым начался этот сеанс; игра настраивается под это при запуске.',
+    'FSR 4 unavailable: %s': 'FSR 4 недоступен: %s',
+    'The mode selected above is active. FSR 4 can be selected again.': 'Выбранный выше режим активен. FSR 4 можно выбрать снова.',
+    'GPU does not support the selected FSR 4 shaders; using FSR 3.1': 'Видеокарта не поддерживает выбранные шейдеры FSR 4; используется FSR 3.1',
+    'DLSS Frame Generation needs a GeForce RTX 40 or newer': 'Генерации кадров DLSS нужна GeForce RTX 40 или новее',
+    'Smooths edges and keeps the picture stable from frame to frame; with an upscaled render resolution it also rebuilds the full size. DLSS needs a GeForce RTX card.': 'Сглаживает края и делает картинку стабильной от кадра к кадру; при уменьшенном разрешении рендеринга ещё и восстанавливает полный размер. Для DLSS нужна видеокарта GeForce RTX.',
+    'Sharpness': 'Резкость',
+    "Sharpens the anti-aliased picture (AMD RCAS, also with DLSS). 0 is off; the launcher's Low, Medium and High are 0.2, 0.4 and 0.7. Ctrl+click to type a value.": 'Повышает резкость сглаженной картинки (AMD RCAS, в том числе с DLSS). 0 — выкл.; «Низкая», «Средняя» и «Высокая» в лаунчере — это 0,2, 0,4 и 0,7. Ctrl+щелчок — ввести значение.',
+    'FSR 3 (any graphics card)': 'FSR 3 (любая видеокарта)',
+    "Generated frames between the game's own: 60 FPS on screen becomes 120. Adds a little input latency; menus and cutscene videos are not generated. The launcher's Frame rate limit counts generated frames.": 'Сгенерированные кадры между кадрами самой игры: 60 FPS на экране превращаются в 120. Немного увеличивает задержку ввода; меню и видеоролики не генерируются. Ограничение частоты кадров в лаунчере учитывает сгенерированные кадры.',
+    'Aiming: times the mouse sensitivity while aiming (1.00 the same as looking around). Vertical: times it for up and down. Ctrl+click to type a value.': 'Прицеливание: во сколько раз меняется чувствительность мыши при прицеливании (1,00 — как при обычном осмотре). По вертикали: то же для движения вверх и вниз. Ctrl+щелчок — ввести значение.',
+    'Other': 'Прочее',
+    'FPS counter in the corner': 'Счётчик FPS в углу',
+    'Frame time graph': 'График времени кадра',
+    'Full performance panel': 'Полная панель производительности',
+    'Corner': 'Угол',
+    'Top left': 'Слева вверху',
+    'Top right': 'Справа вверху',
+    'Bottom left': 'Слева внизу',
+    'Bottom right': 'Справа внизу',
+    "The counter: the game's own frames (FPS and frame time); below, the anti-aliasing, the render size (Q, B, P: Quality, Balanced, Performance) and with frame generation FG, the frames on screen. The full panel adds the 1% and 0.1% lows, a graph of the game's frame times (a spike is a hitch), the processor, memory and graphics card, and the engine's own timings.": 'Счётчик: собственные кадры игры (FPS и время кадра); ниже — сглаживание, размер рендеринга (Q, B, P: «Качество», «Баланс», «Производительность») и при генерации кадров FG — кадры на экране. Полная панель добавляет 1% и 0,1% худших кадров, график времени кадров игры (всплеск — это подтормаживание), процессор, память и видеокарту, а также собственные тайминги движка.',
+    'Developer options': 'Параметры разработчика',
+    'Sub-pixel jitter': 'Субпиксельное дрожание',
+    'Each frame the scene shifts by a fraction of a pixel and the anti-aliasing gathers detail from several frames. Off: smoothing from the history only.': 'В каждом кадре сцена смещается на долю пикселя, и сглаживание собирает детали из нескольких кадров. Выкл.: сглаживание только по истории.',
+    'Sharpening pass': 'Проход повышения резкости',
+    'FSR 4: auto exposure': 'FSR 4: автоэкспозиция',
+    'FSR 4: inverted jitter sign': 'FSR 4: обратный знак дрожания',
+    'Reactive mask': 'Маска реактивности',
+    'Marks transparent effects (particles, haze) so the upscaler relies less on past frames: fewer trails behind effects, more shimmer under them.': 'Отмечает прозрачные эффекты (частицы, дымку), чтобы апскейлер меньше опирался на прошлые кадры: меньше шлейфов за эффектами, но больше мерцания под ними.',
+    'Mask scale': 'Масштаб маски',
+    'Mask threshold': 'Порог маски',
+    'Mask maximum': 'Максимум маски',
+    'Show the mask': 'Показать маску',
+    'Exact vectors for animated objects (applies after restarting the game).': 'Точные векторы для анимированных объектов (применится после перезапуска игры).',
+    'Show the motion vectors': 'Показать векторы движения',
+    'Red/green: horizontal/vertical motion (8 pixels = full brightness); blue: an exact object vector.': 'Красный/зелёный: горизонтальное/вертикальное движение (8 пикселей — полная яркость); синий: точный вектор объекта.',
+    'Changes apply after restarting the game': 'Изменения применятся после перезапуска игры',
+    'Apply and restart the game': 'Применить и перезапустить игру',
+    'Checkpoints': 'Контрольные точки',
+    'Save slots': 'Слоты сохранений',
+    'Yes': 'Да',
+    'Done.': 'Готово.',
+    'This checkpoint is not in this release of the game.': 'Этой контрольной точки нет в данной версии игры.',
+    'Checkpoint jumps do not work with this release of the game.': 'Переходы к контрольным точкам не работают в этой версии игры.',
+    'Checkpoint jumps are not available for this release of the game.': 'Переходы к контрольным точкам недоступны в этой версии игры.',
+    'Now: %s': 'Сейчас: %s',
+    'Practice mode: the game saves to a practice copy until you restart it. Your own games are not touched.': 'Режим тренировки: до перезапуска игра сохраняется в копию для тренировки. Ваши собственные игры не затрагиваются.',
+    'Keep this progress': 'Сохранить этот прогресс',
+    'To carry on from here for real (for example past a place that does not work): the practice save becomes a new game of its own, next to your other games, and the game restarts with Continue there. Your other games stay as they are.': 'Чтобы продолжить отсюда по-настоящему (например, пройти место, где что-то не работает): сохранение тренировки станет отдельной новой игрой рядом с вашими остальными, и игра перезапустится с «Продолжить» с этого места. Остальные ваши игры не изменятся.',
+    'Keep the practice save as a new game? The game restarts and Continue starts there. Your other games stay as they are.': 'Сохранить сохранение тренировки как новую игру? Игра перезапустится, и «Продолжить» начнётся отсюда. Остальные ваши игры не изменятся.',
+    'Yes, keep it': 'Да, сохранить',
+    'Jumping turns on practice mode: until the game restarts, it saves to a practice copy, not to your own save.': 'Переход включает режим тренировки: до перезапуска игры она сохраняется в копию для тренировки, а не в ваше сохранение.',
+    'Chapter': 'Глава',
+    '(now)': '(сейчас)',
+    'Go there': 'Перейти',
+    'Or double-click a checkpoint in the list, or press A (Cross) twice on it.': 'Или дважды щёлкните контрольную точку в списке, или дважды нажмите на ней A (Крест).',
+    'Story save': 'Сюжетное сохранение',
+    "Starts with the game's next save.": 'Начинается со следующего сохранения игры.',
+    'Your save has moved away from your story (Chapter Select or a new game). The story save stays here until you load it, or make the current save your story save to keep the change.': 'Ваше сохранение ушло от вашего сюжета (выбор главы или новая игра). Сюжетное сохранение остаётся здесь, пока вы его не загрузите или не сделаете текущее сохранение сюжетным, чтобы сохранить изменение.',
+    'Follows your playthrough as you play on.': 'Следует за вашим прохождением по мере игры.',
+    'Load story save': 'Загрузить сюжетное сохранение',
+    'Make this my story save': 'Сделать сюжетным сохранением',
+    'Use this after skipping ahead on purpose: the story save then follows your playthrough from where you are now.': 'Используйте после намеренного пропуска вперёд: тогда сюжетное сохранение будет следовать за вашим прохождением с того места, где вы сейчас.',
+    'Slots': 'Слоты',
+    'Save here': 'Сохранить сюда',
+    'Load': 'Загрузить',
+    'empty': 'пусто',
+    'Before the last load: %s%s': 'Перед последней загрузкой: %s%s',
+    'Replace what slot {} holds with your current save?': 'Заменить содержимое слота {} вашим текущим сохранением?',
+    'Load the story save? The game restarts and Continue starts there. Your current save is kept as "Before the last load".': 'Загрузить сюжетное сохранение? Игра перезапустится, и «Продолжить» начнётся отсюда. Ваше текущее сохранение останется как «Перед последней загрузкой».',
+    'Load the save from before the last load? The game restarts and Continue starts there. Your current save is kept as "Before the last load".': 'Загрузить сохранение, которое было перед последней загрузкой? Игра перезапустится, и «Продолжить» начнётся отсюда. Ваше текущее сохранение останется как «Перед последней загрузкой».',
+    'Load slot {}? The game restarts and Continue starts there. Your current save is kept as "Before the last load".': 'Загрузить слот {}? Игра перезапустится, и «Продолжить» начнётся отсюда. Ваше текущее сохранение останется как «Перед последней загрузкой».',
+    'Make your current save the story save?': 'Сделать текущее сохранение сюжетным?',
+    "Copies of this game's campaign save (the one Continue loads). Treasures, unlocks and trophies are not changed.": 'Копии сохранения кампании этой игры (того, что загружает «Продолжить»). Сокровища, награды и трофеи не меняются.',
+    'Save slots are only for Uncharted 1, 2 and 3.': 'Слоты сохранений есть только в Uncharted 1, 2 и 3.',
+    'The game is saving: try again in a moment.': 'Игра сохраняется: повторите попытку через мгновение.',
+    'There is no campaign save yet.': 'Сохранения кампании пока нет.',
+    'Could not copy the save: {}': 'Не удалось скопировать сохранение: {}',
+    'Saved in slot {}.': 'Сохранено в слот {}.',
+    'Saved.': 'Сохранено.',
+    'This is now your story save.': 'Теперь это ваше сюжетное сохранение.',
+    'That slot is empty.': 'Этот слот пуст.',
+    'Could not write the load request.': 'Не удалось записать запрос на загрузку.',
+    'Practice mode is only for Uncharted 1, 2 and 3.': 'Режим тренировки есть только в Uncharted 1, 2 и 3.',
+    'Could not start practice mode: {}': 'Не удалось запустить режим тренировки: {}',
+    'Going to {}...': 'Переход: {}...',
+    'Nothing to save yet: the game has not saved since the jump.': 'Пока нечего сохранять: после перехода игра ещё не сохранялась.',
+    'Nothing to keep yet: the game has not saved since the jump.': 'Пока нечего оставлять: после перехода игра ещё не сохранялась.',
+    'Could not write the request.': 'Не удалось записать запрос.',
+    'an unknown checkpoint': 'неизвестная контрольная точка',
+    'no save yet': 'сохранения пока нет',
+    'Checkpoint {}': 'Контрольная точка {}',
+    'Cutscene': 'Видеоролик',
+    'Chapter {}': 'Глава {}',
+    'Keyboard: type, Backspace to erase, Enter = OK, Esc = cancel': 'Клавиатура: вводите текст, Backspace — стереть, Enter — OK, Esc — отмена',
+    'Controller: Cross (A) = OK, Circle (B) = cancel': 'Контроллер: Крест (A) — OK, Круг (B) — отмена',
+    'Platinum trophy earned': 'Получен платиновый трофей',
+    'Gold trophy earned': 'Получен золотой трофей',
+    'Silver trophy earned': 'Получен серебряный трофей',
+    'Bronze trophy earned': 'Получен бронзовый трофей',
+    'Preparing shaders': 'Подготовка шейдеров',
+    'Preparing pipelines': 'Подготовка конвейеров',
+    'Preparing shaders %u / %u%s': 'Подготовка шейдеров %u / %u%s',
+    'Preparing pipelines %u / %u%s': 'Подготовка конвейеров %u / %u%s',
+    'Your graphics driver is compiling the shaders again (after a driver update or when its cache was cleared). The game continues when this is done.': 'Драйвер видеокарты снова компилирует шейдеры (после обновления драйвера или очистки его кэша). Игра продолжится, когда это закончится.',
+    'This happens once, before your first launch. Later launches start straight away.': 'Это происходит один раз, перед первым запуском. Следующие запуски начинаются сразу.',
+    'Step 1 of 2: loading shaders': 'Шаг 1 из 2: загрузка шейдеров',
+    'Step 1 of 2: building shaders from your game files': 'Шаг 1 из 2: сборка шейдеров из файлов игры',
+    'Finishing...': 'Завершение...',
+    '{} / {} files': '{} / {} файлов',
+    'Moving the shader cache into one file (only this once) %u / %u files%s': 'Перенос кэша шейдеров в один файл (только один раз) %u / %u файлов%s',
+    'Step 1 of 3: loading shaders': 'Шаг 1 из 3: загрузка шейдеров',
+    'Step 1 of 3: building shaders from your game files': 'Шаг 1 из 3: сборка шейдеров из файлов игры',
+    'Starting...': 'Запуск...',
+    'If a large shader cache causes problems: in the launcher, clear the shader cache and turn off': 'Если большой кэш шейдеров вызывает проблемы: в лаунчере очистите кэш шейдеров и выключите',
+    'Advanced > Shader preparation.': '«Дополнительно > Подготовка шейдеров».',
+    'Finding the shaders in your game files (only this once) %.1f / %.1f GB%s': 'Поиск шейдеров в файлах игры (только один раз) %.1f / %.1f ГБ%s',
+    'about {:.0f} min left': 'осталось около {:.0f} мин',
+    'about {:.0f} s left': 'осталось около {:.0f} с',
+    'about {} min {} s left': 'осталось около {} мин {} с',
+    'about {} s left': 'осталось около {} с',
+    'Uncharted: saving the prepared shaders, {} left': 'Uncharted: сохранение подготовленных шейдеров, осталось {}',
+    'a few seconds left': 'осталось несколько секунд',
+    'Load game': 'Загрузить игру',
+    'Save game': 'Сохранить игру',
+    'New save': 'Новое сохранение',
+    'Saves': 'Сохранения',
+    'Your games': 'Ваши игры',
+    'No games yet: they appear once the game has saved.': 'Игр пока нет: они появятся после того, как игра сохранится.',
+    'Practice mode: load or delete your games once the game has restarted.': 'Режим тренировки: загружайте или удаляйте свои игры после перезапуска игры.',
+    'Load game {}? The game restarts and Continue starts there.': 'Загрузить игру {}? Игра перезапустится, и «Продолжить» начнётся отсюда.',
+    'Delete game {}? It moves to the savedata-deleted folder (not erased).': 'Удалить игру {}? Она переместится в папку savedata-deleted (не будет стёрта).',
+    'Put game {} back as it was before it was saved over? The game restarts and Continue starts there. The save it replaces becomes the next Undo.': 'Вернуть игру {} такой, какой она была до перезаписи? Игра перезапустится, и «Продолжить» начнётся отсюда. Заменяемое сохранение станет следующим откатом.',
+    'Delete the Undo copy? It moves to the deleted folder (not erased).': 'Удалить копию для отмены? Она переместится в папку удалённых (не будет стёрта).',
+    "Your games, as in the game's own Save and Load lists. Treasures, unlocks and trophies are not changed.": 'Ваши игры, как в собственных списках сохранения и загрузки игры. Сокровища, награды и трофеи не меняются.',
+    'That game is not there any more.': 'Этой игры больше нет.',
+    'The game you are playing is not deleted.': 'Игру, в которую вы играете, удалить нельзя.',
+    'Could not delete it.': 'Не удалось удалить.',
+    'Game {} deleted (moved to savedata-deleted).': 'Игра {} удалена (перемещена в savedata-deleted).',
+    'There is nothing to undo.': 'Нечего отменять.',
+    'The Undo copy is deleted (moved to the deleted folder).': 'Копия для отмены удалена (перемещена в папку удалённых).',
+    'Where to save': 'Куда сохранить',
+    'Game {}': 'Игра {}',
+    'Game {} - the one you are playing': 'Игра {} — та, в которую вы играете',
+    'No picture': 'Нет картинки',
+    'Undo - Game {} as it was before it was saved over': 'Откат — игра {} такой, какой она была до перезаписи',
+    'Kept {}': 'Сохранено {}',
+    "There is no room for another game: delete one in the game's save list first.": 'Для ещё одной игры нет места: сначала удалите одну в списке сохранений игры.',
+    'OK': 'OK',
+    'Delete': 'Удалить',
+    'Delete: press again': 'Удалить: нажмите ещё раз',
+    'Up/Down or D-pad: choose   Enter or Cross (A): OK   Esc or Circle (B): cancel': 'Вверх/вниз или крестовина: выбор   Enter или Крест (A): OK   Esc или Круг (B): отмена',
+    'Mouse: point to choose, click = OK, right button = cancel': 'Мышь: наведите для выбора, щелчок — OK, правая кнопка — отмена',
+    'Press Delete or Triangle (Y) AGAIN to delete this save (it goes to savedata-deleted)': 'Нажмите Delete или Треугольник (Y) ЕЩЁ РАЗ, чтобы удалить это сохранение (оно переместится в savedata-deleted)',
+    'Delete or Triangle (Y): delete this save': 'Delete или Треугольник (Y): удалить это сохранение',
+    'Select a save, then Delete or Triangle (Y) to delete it': 'Выберите сохранение, затем Delete или Треугольник (Y), чтобы удалить его',
+    'Your game': 'Ваша игра',
+    'Current save - where Continue starts': 'Текущее сохранение — отсюда начинается «Продолжить»',
+    'Your save slots (made with Save here: Insert > Save slots)': 'Ваши слоты сохранений (создаются через «Сохранить сюда»: Insert > Слоты сохранений)',
+    'Undo': 'Откат',
+    'Slot {}': 'Слот {}',
+    'Saved {}': 'Сохранено {}',
+    'Undo last load - back to your save from before it': 'Отменить последнюю загрузку — вернуться к сохранению, которое было до неё',
+    'Undo the load of {} - back to your save from before it': 'Отменить загрузку {} — вернуться к сохранению, которое было до неё',
+    "Aiming: times the mouse sensitivity while aiming (1.00 the same as looking around). Vertical: times it for up and down. Camera up and down: the normal camera's up and down only (it moves along the game's arc, slower than sideways). Ctrl+click to type a value.": 'Прицеливание: во сколько раз меняется чувствительность мыши при прицеливании (1,00 — как при обычном осмотре). По вертикали: то же для движения вверх и вниз. Камера вверх-вниз: только движение обычной камеры вверх и вниз (оно идёт по дуге игры, медленнее, чем в стороны). Ctrl+щелчок — ввести значение.',
+    'Save a copy into a slot as well': 'Сохранить копию ещё и в слот',
+    'Slot {} - empty': 'Слот {} — пусто',
+    'Your game saves as usual, and a copy goes here': 'Ваша игра сохраняется как обычно, и копия попадает сюда',
+    "Paper white: the brightness of white in the game, the HUD and the menus. Peak: your display's peak brightness. Both start from the launcher's values each time the game starts.": 'Бумажный белый: яркость белого в игре, интерфейсе и меню. Пик: пиковая яркость вашего дисплея. Оба значения берутся из лаунчера при каждом запуске игры.',
+    "Scene HDR (the game's own highlights)": 'HDR сцены (собственные блики игры)',
+    'Exposure': 'Экспозиция',
+    'Highlights start': 'Начало бликов',
+    'Where HDR brightness begins: higher keeps sunlit surfaces at paper white; only bright highlights go brighter.': 'С какой яркости начинается HDR: чем выше, тем дольше освещённые солнцем поверхности остаются на уровне бумажного белого; ярче становятся только яркие блики.',
+    'Saturation': 'Насыщенность',
+    'Highlight saturation': 'Насыщенность бликов',
+    'Contrast': 'Контраст',
+    'Colour restoration': 'Восстановление цвета',
+    'Blowout restoration': 'Восстановление пересветов',
+    'Hue correction': 'Коррекция оттенка',
+    'Per-channel tone mapping': 'Потканальное тональное отображение',
+    "The tone mapping of the game's scene into HDR (RenoDX). Colour restoration brings back the colour strength of the game's own grading (per-channel chrominance correction); blowout restoration keeps colour in highlights that would turn white; hue correction keeps the game's hues. Per-channel tone mapping: each colour channel on its own, as the game's curve does (richer colours, bright ones shift towards white); off: by brightness.": 'Тональное отображение сцены игры в HDR (RenoDX). Восстановление цвета возвращает насыщенность цветов оригинальной цветокоррекции игры (поканальная коррекция цветности); восстановление пересветов сохраняет цвет в бликах, которые стали бы белыми; коррекция оттенка сохраняет оттенки игры. Потканальное тональное отображение: каждый цветовой канал отдельно, как у кривой игры (цвета богаче, яркие смещаются к белому); выкл.: по яркости.',
+    "The game's picture in HDR (menus, videos, no scene HDR)": 'Картинка игры в HDR (меню, видео, без HDR сцены)',
+    'Gamma': 'Гамма',
+    'Picture saturation': 'Насыщенность картинки',
+    "Gamma: 2.2 is the display the games were made for; 2.4 gives deeper shadows. Saturation: 1.00 is the game's own colour; above it colours get stronger, using the wider colour range of HDR.": 'Гамма: 2,2 — дисплей, для которого делались игры; 2,4 даёт более глубокие тени. Насыщенность: 1,00 — собственный цвет игры; выше — цвета сильнее, за счёт более широкого цветового охвата HDR.',
+    'Gamut expansion': 'Расширение гаммы',
+    'Spreads colours into the HDR colour range, like wide-gamut monitors show SDR; 0 = accurate colours, 1 = as a P3 monitor, 2 = the full HDR range. Brightness stays the same.': 'Распределяет цвета по цветовому диапазону HDR, как широкоформатные мониторы показывают SDR; 0 — точные цвета, 1 — как на мониторе P3, 2 — весь диапазон HDR. Яркость не меняется.',
+    'Reset HDR settings': 'Сбросить настройки HDR',
+    'Tone mapping': 'Тональное отображение',
+    'Knee': 'Колено',
+    'Highlight strength': 'Сила бликов',
+    'SDR|HDR compare': 'Сравнение SDR|HDR',
+    "RenoDX: the earlier mapping (the sliders below). Game curve extended: the game's own filmic curve exactly up to its turning point, then straight on into HDR (as RenoDX's The Last of Us Part II mod). SDR + highlights: the game's SDR picture exactly below the knee, the scene's own brightness above it. Compare: the left part of the screen shows the SDR picture (0 = off).": 'RenoDX: прежнее отображение (ползунки ниже). Кривая игры продлена: собственная кинематографическая кривая игры точно до её точки перегиба, дальше прямо в HDR (как в моде RenoDX для The Last of Us Part II). SDR + блики: SDR-картинка игры точно ниже колена, выше него — собственная яркость сцены. Сравнение: левая часть экрана показывает SDR-картинку (0 — выкл.).',
+    'Vivid HUD': 'Яркий интерфейс',
+    "The HUD in wider colours, as a wide-gamut monitor shows SDR. Off: the HUD's exact colours.": 'Интерфейс в более широких цветах, как широкоформатный монитор показывает SDR. Выкл.: точные цвета интерфейса.',
+    'LB / L1': 'LB / L1',
+    'RB / R1': 'RB / R1',
+    'LT / L2': 'LT / L2',
+    'RT / R2': 'RT / R2',
+    'Start / Options': 'Start / Options',
+    'Back / Share': 'Back / Share',
+    '3840 × 2160 (4K)': '3840 × 2160 (4K)',
+    'FIFO Relaxed': 'FIFO Relaxed',
+    '120 FPS': '120 FPS',
+    '30 FPS': '30 FPS',
+    '45 FPS': '45 FPS',
+    '60 FPS': '60 FPS',
+    '90 FPS': '90 FPS',
+    '144 FPS': '144 FPS',
+    'Uncharted': 'Uncharted',
+    '4x': '4x',
+    '8x': '8x',
+    '16x': '16x',
+    'TAA': 'TAA',
+    'NVIDIA DLSS / DLAA (GeForce RTX)': 'NVIDIA DLSS / DLAA (GeForce RTX)',
+    'K (DLSS 4)': 'K (DLSS 4)',
+    'L (DLSS 4.5)': 'L (DLSS 4.5)',
+    'M (DLSS 4.5)': 'M (DLSS 4.5)',
+    'NVIDIA DLSS Frame Generation (GeForce RTX 40/50)': 'Генерация кадров NVIDIA DLSS (GeForce RTX 40/50)',
+    'Español': 'Español',
+    'Português': 'Português',
+    'Français': 'Français',
+    'Русский': 'Русский',
+    'Deutsch': 'Deutsch',
+    'Italiano': 'Italiano',
+    '日本語': '日本語',
+    "Drake's Fortune": "Drake's Fortune",
+    'Among Thieves': 'Among Thieves',
+    "Drake's Deception": "Drake's Deception",
+    'You are at this checkpoint.': 'Вы на этой контрольной точке.',
+    'Go to {}?': 'Перейти к {}?',
+    'The menu opens with a key of the keyboard.': 'Меню открывается клавишей клавиатуры.',
+    'How far the camera turns for a mouse movement.': 'Насколько поворачивается камера при движении мыши.',
+    'Times the mouse sensitivity while aiming (right mouse button or L2): 1.00 turns as fast as looking around, 0.50 half as fast for finer aim.': 'Во сколько раз меняется чувствительность мыши при прицеливании (правая кнопка мыши или L2): 1,00 — поворот так же быстро, как при осмотре, 0,50 — вдвое медленнее для более точного прицела.',
+    'Times the up and down speed of the normal camera only (not while aiming). That camera moves up and down along the game’s own arc, as with the right stick, which is slower than turning sideways; 2 to 4 brings it close.': 'Во сколько раз меняется скорость движения вверх и вниз только у обычной камеры (не при прицеливании). Эта камера движется вверх и вниз по собственной дуге игры, как при правом стике, что медленнее, чем поворот в стороны; значения от 2 до 4 приближают её к нему.',
+    'Cross (A), Enter or a click, then press a key or a mouse button (the wheel counts too); Esc cancels. Left and right choose the first or the second binding; Square (X), Delete or a click on the small x removes it.': 'Крест (A), Enter или щелчок, затем нажмите клавишу или кнопку мыши (колесо тоже подходит); Esc отменяет. Влево и вправо — выбор первого или второго назначения; Квадрат (X), Delete или щелчок по маленькому x удаляет его.',
+    'Menu': 'Меню',
+    'The key that opens and closes this menu; L3 + R3 on the controller always does. Cross (A), Enter or a click, then press the key; Esc cancels.': 'Клавиша, которая открывает и закрывает это меню; L3 + R3 на контроллере работает всегда. Крест (A), Enter или щелчок, затем нажмите клавишу; Esc отменяет.',
+    'Set by the environment: {}': 'Задано окружением: {}',
+    'Applies after restarting the game': 'Применится после перезапуска игры',
+    'Rendering {}': 'Рендеринг {}',
+    'Uncharted — settings': 'Uncharted — настройки',
+    'The settings file could not be written: changes hold until the game ends.': 'Не удалось записать файл настроек: изменения действуют до закрытия игры.',
+    '{} change applies after restarting the game': 'Изменений: {} — применятся после перезапуска игры',
+    '{} changes apply after restarting the game': 'Изменений: {} — применятся после перезапуска игры',
+    'L1 / R1 or Q / E: page    Left / Right: change    Circle (B) or Esc: close': 'L1 / R1 или Q / E: страница    Влево / вправо: изменить    Круг (B) или Esc: закрыть',
+    'Continue': 'Продолжить',
+    'Quit game': 'Выйти из игры',
+    'Restart the game now? It starts again with the new settings; Continue goes on from your last checkpoint.': 'Перезапустить игру сейчас? Она запустится снова с новыми настройками; «Продолжить» начнётся с вашей последней контрольной точки.',
+    'Restart': 'Перезапустить',
+    'Quit the game? Progress since the last checkpoint is lost.': 'Выйти из игры? Прогресс с последней контрольной точки будет потерян.',
+    'Restart now? Continue goes on from your last checkpoint.': 'Перезапустить сейчас? «Продолжить» начнётся с вашей последней контрольной точки.',
+    'Type on the keyboard: Enter saves, Esc cancels.': 'Введите с клавиатуры: Enter сохраняет, Esc отменяет.',
+    'FPS counter': 'Счётчик FPS',
+    'Full panel': 'Полная панель',
+    'Minimal': 'Минимум',
+    'Standard': 'Стандарт',
+    'Everything': 'Всё',
+    'Custom': 'Своя',
+    '60 frames': '60 кадров',
+    '120 frames': '120 кадров',
+    '240 frames': '240 кадров',
+    '480 frames': '480 кадров',
+    "Drake's journal": 'Дневник Дрейка',
+    'Classic': 'Классика',
+    'Automatic (Windows)': 'Автоматически (Windows)',
+    'Frames': 'Кадры',
+    'Performance display': 'Показатели производительности',
+    'The corner of the screen the performance display sits in.': 'Угол экрана, в котором находятся показатели производительности.',
+    'Size': 'Размер',
+    'The size of the performance display, in percent; the Menu size applies on top of it.': 'Размер показателей производительности в процентах; размер меню применяется поверх него.',
+    'Background': 'Фон',
+    'How strong the dark background behind the performance display is: 0% shows the numbers alone, over the picture.': 'Насколько сильным будет тёмный фон за показателями производительности: 0% — только цифры поверх картинки.',
+    'Panel shows': 'Панель показывает',
+    "What the full panel shows. Minimal: the frame rate, its lows and the graph. Standard adds the graphics card, the processor, memory and the picture. Everything adds the engine's own timings and the hardware names. Custom: choose each part below. What is not shown is not measured.": 'Что показывает полная панель. Минимум: частоту кадров, худшие кадры и график. Стандарт добавляет видеокарту, процессор, память и картинку. Всё добавляет собственные тайминги движка и названия оборудования. Своя: выберите каждую часть ниже. То, что не показывается, не измеряется.',
+    'Lows': 'Худшие кадры',
+    'The frame rate of the slowest 1% and 0.1% of the frames of the last ten seconds, and the longest frame of the last second.': 'Частота кадров для самых медленных 1% и 0,1% кадров за последние десять секунд и самый долгий кадр за последнюю секунду.',
+    'Frame-time graph': 'График времени кадра',
+    "The game's frame times as a line: a spike is a hitch.": 'Время кадров игры в виде линии: всплеск — это подтормаживание.',
+    'Graphics card': 'Видеокарта',
+    'How busy the graphics card is.': 'Насколько загружена видеокарта.',
+    'Video memory': 'Видеопамять',
+    "The graphics card's memory in use, its size and the game's share.": 'Используемая память видеокарты, её объём и доля игры.',
+    'Processor': 'Процессор',
+    "How busy the processor is, and the game's share.": 'Насколько загружен процессор и какая доля приходится на игру.',
+    'Memory': 'Память',
+    "The PC's memory in use, its size and the game's share.": 'Используемая память ПК, её объём и доля игры.',
+    'Temperatures, power and clock': 'Температуры, питание и частота',
+    "The graphics card's temperature and power draw and the processor's temperature beside their load, and the graphics card's clock beside its name. Not every PC reports all of them.": 'Температура и потребляемая мощность видеокарты и температура процессора рядом с их загрузкой, а также частота видеокарты рядом с её названием. Не каждый ПК сообщает всё это.',
+    'The anti-aliasing, the render size, frame generation, the presentation and HDR.': 'Сглаживание, размер рендеринга, генерация кадров, вывод кадров и HDR.',
+    'Engine': 'Движок',
+    "The port's own timings: the graphics card's work per frame, shaders built while playing, waits.": 'Собственные тайминги порта: работа видеокарты за кадр, шейдеры, собранные во время игры, ожидания.',
+    'Hardware names': 'Названия оборудования',
+    'The names of the graphics card and the processor.': 'Названия видеокарты и процессора.',
+    'Graph height': 'Высота графика',
+    'The height of the frame-time graph, in percent of its normal height.': 'Высота графика времени кадра в процентах от обычной.',
+    'Graph length': 'Длина графика',
+    'How many of the last frames the graph shows.': 'Сколько последних кадров показывает график.',
+    'Performance display look': 'Вид индикатора производительности',
+    "How the performance display looks, whatever the Menu style. Classic: a dark card with a gold accent. Uncharted: no card; the numbers in the game's own font with a soft shadow, the graph a thin line. Minimal: only the frame rate (and the frame time with the full panel), small, with a dark outline.": 'Как выглядит индикатор производительности, независимо от стиля меню. Классика: тёмная карточка с золотым акцентом. Uncharted: без карточки; цифры шрифтом самой игры с мягкой тенью, график тонкой линией. Минимум: только частота кадров (и время кадра при полной панели), мелко, с тёмной обводкой.',
+    'Number tint': 'Оттенок цифр',
+    "The colour of the Uncharted look's numbers: white, or a warm sepia like ink on parchment.": 'Цвет цифр в виде Uncharted: белый или тёплая сепия, как чернила на пергаменте.',
+    'White': 'Белый',
+    'Sepia': 'Сепия',
+    'Saved as game {}.': 'Сохранено как игра {}.',
+    'A new game from where you are now: your last checkpoint, as the game last saved it. The game you are playing stays the one in play; the new one is a copy you can load later.': 'Новая игра с того места, где вы сейчас: последняя контрольная точка, как игра сохранила её в последний раз. Текущая игра остаётся той, в которую вы играете; новая — копия, которую можно загрузить позже.',
+    'Not in practice mode: the game is saving to a practice copy. Keep this progress on the Checkpoints page makes a game of it.': 'Не в режиме тренировки: игра сохраняется в тренировочную копию. «Сохранить этот прогресс» на странице контрольных точек сделает из неё игру.',
+    'Nothing to save yet: the game has not saved.': 'Пока нечего сохранять: игра ещё не сохранялась.',
+    'Empty': 'Пусто',
+    'Only with HDR, which is off in this session.': 'Только с HDR, который в этом сеансе выключен.',
+    'Only with NVIDIA DLSS as the anti-aliasing.': 'Только при сглаживании NVIDIA DLSS.',
+    'Only with an anti-aliasing other than Off.': 'Только при сглаживании, отличном от «Выкл.».',
+    'Only with frame generation on.': 'Только при включённой генерации кадров.',
+    "Only with the Drake's journal menu style.": 'Только со стилем меню «Дневник Дрейка».',
+    'Only with the Uncharted look of the performance display.': 'Только с видом Uncharted индикатора производительности.',
+    'Only with the Classic look of the performance display.': 'Только с классическим видом индикатора производительности.',
+    '— needs the FSR 4 files: in the launcher, Display > AMD FSR 4 files > Download FSR 4 files': '— нужны файлы FSR 4: в лаунчере, «Экран» > «Файлы AMD FSR 4» > «Скачать файлы FSR 4»',
+    '— only with DLSS frame generation': '— только с генерацией кадров DLSS',
+    'L1 / R1 or Q / E: page    Cross (A) ×2 or double-click: go there    Right: more    Circle (B) or Esc: close': 'L1 / R1 или Q / E: страница    Крест (A) ×2 или двойной щелчок: перейти    Вправо: ещё    Круг (B) или Esc: закрыть',
+    'Text font': 'Шрифт текста',
+    "The font of this menu's running text, such as this description. Auto: Source Sans 3 in the Uncharted and Classic menu styles, EB Garamond in Drake's journal. Bundled: DejaVu Sans, the port's plain font. Characters a font does not have (Japanese, and Cyrillic in Crimson Pro) come from the bundled fonts.": 'Шрифт основного текста этого меню, например этого описания. Авто: Source Sans 3 в стилях меню Uncharted и «Классика», EB Garamond в дневнике Дрейка. Встроенный: DejaVu Sans, простой шрифт порта. Символы, которых в шрифте нет (японские, а в Crimson Pro и кириллица), берутся из встроенных шрифтов.',
+    'Source Sans 3': 'Source Sans 3',
+    'Fira Sans': 'Fira Sans',
+    'EB Garamond': 'EB Garamond',
+    'Crimson Pro': 'Crimson Pro',
+    'Auto': 'Авто',
+    'Bundled': 'Встроенный',
+    'Menu style': 'Стиль меню',
+    'Journal look': 'Вид дневника',
+    "How strongly the text of Drake's journal stands out from its paper: the paper as it is, a lighter wash behind the text, or stronger ink on a lighter sheet.": 'Насколько текст дневника Дрейка выделяется на бумаге: бумага как есть, более светлый фон за текстом или более тёмные чернила на более светлом листе.',
+    'A: ink on the paper': 'A: чернила на бумаге',
+    'B: lighter behind the text': 'B: светлее за текстом',
+    'C: stronger ink, lighter paper': 'C: темнее чернила, светлее бумага',
+    "How this menu looks. Uncharted: as the games' own menus, the pages in a list on the left, in the game's own font (read from your game files). Drake's journal: the same on a sheet of paper, in ink. Classic: a dark window with gold accents and the pages as tabs along the top.": 'Как выглядит это меню. Uncharted: как собственные меню игр, страницы списком слева, шрифтом самой игры (читается из файлов вашей игры). Дневник Дрейка: то же на листе бумаги, чернилами. Классика: тёмное окно с золотыми акцентами и страницами в виде вкладок сверху.',
+    'Menu sounds': 'Звуки меню',
+    "The games' own menu sounds in this menu, read from your game files: how loud they are; 0% turns them off.": 'Собственные звуки меню игр в этом меню, читаются из файлов вашей игры: громкость; 0% выключает их.',
+    'Menu size': 'Размер меню',
+    'The size of this menu and of the performance display, in percent of their normal size (which follows the height of the picture).': 'Размер этого меню и показателей производительности в процентах от обычного (он зависит от высоты картинки).',
+    'Quality': 'Качество',
+    'Final picture': 'Итоговая картинка',
+    "How the brighter highlights of the games' own scenes (see HDR above) are made. SDR + highlights: the game's SDR picture as it is; only what is brighter than a knee gets the scene's own brightness. Game curve extended: the game's own film curve up to its turning point, then straight on into HDR. RenoDX tone mapping: the RenoDX tone mapper with its own picture settings.": 'Как создаются более яркие блики собственных сцен игр (см. HDR выше). SDR + блики: SDR-картинка игры как есть; только то, что ярче колена, получает собственную яркость сцены. Кривая игры продлена: собственная кинематографическая кривая игры до точки перегиба, дальше прямо в HDR. Тональное отображение RenoDX: тональный преобразователь RenoDX со своими настройками картинки.',
+    'Menu brightness (nits)': 'Яркость меню (нит)',
+    'The brightness of white in this menu, the performance display and the port’s other pages and notices, apart from the game’s paper white. Lower it if the menu glares in a dark room.': 'Яркость белого в этом меню, показателях производительности и прочих страницах и уведомлениях порта, отдельно от бумажного белого игры. Уменьшите, если меню слепит в тёмной комнате.',
+    "The language of the launcher and of this menu. The game's own language is Language above.": 'Язык лаунчера и этого меню. Язык самой игры задаётся выше, в пункте «Язык».',
+    'Start': 'Начало',
+    'Unlocks': 'Разблокировки',
+    'Each cheat only affects its own game. In the game it switches at once, while you play.': 'Каждый чит действует только в своей игре. В игре он включается сразу, пока вы играете.',
+    'Developer mode only affects its own game; it is set when the game starts.': 'Режим разработчика действует только в своей игре; он задаётся при запуске игры.',
+    'The text of developer mode, shown or hidden while you play.': 'Текст режима разработчика, показываемый или скрытый во время игры.',
+    "Each game's shaders are built once for your graphics card, so play does not stutter when it meets a new one. In the background the game starts at once but stutters until it is done.": 'Шейдеры каждой игры собираются один раз под вашу видеокарту, чтобы при встрече с новым шейдером игра не подтормаживала. В фоновом режиме игра запускается сразу, но подтормаживает, пока сборка не закончится.',
+    'How many CPU cores the shader preparation uses before playing.': 'Сколько ядер процессора использует подготовка шейдеров перед игрой.',
+    'native': 'родное',
+    'max %.1f ms': 'макс. %.1f мс',
+    'of %.1f GB': 'из %.1f ГБ',
+    'game %.1f GB': 'игра %.1f ГБ',
+    'game %.0f %%': 'игра %.0f %%',
+    'ENGINE': 'ДВИЖОК',
+    'GPU work per frame': 'Работа видеокарты за кадр',
+    '%.2f ms  ·  busy %.0f %%': '%.2f мс  ·  занято %.0f %%',
+    'GPU feed busy': 'Загрузка подачи на видеокарту',
+    'Shaders built while playing': 'Шейдеры, собранные во время игры',
+    'Shaders built in the background': 'Шейдеры, собранные в фоне',
+    'Waiting for shaders': 'Ожидание шейдеров',
+    'Frame limit wait': 'Ожидание лимита кадров',
+    'PICTURE': 'КАРТИНКА',
+    'Render size': 'Размер рендеринга',
+    'off': 'выкл.',
+    'on': 'вкл.',
+    '%s %dx  ·  %.0f shown': '%s %dx  ·  показано %.0f',
+    '%s %dx  ·  idle': '%s %dx  ·  простой',
+    'On': 'Вкл.',
+    'Graphics': 'Графика',
+    'English': 'English',
+    'Window': 'Окно',
+    'Effects': 'Эффекты',
+    'Performance': 'Производительность',
 }

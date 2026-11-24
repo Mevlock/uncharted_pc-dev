@@ -1,15 +1,35 @@
-"""Compile the enabled cheats of one executable into cheats.bin for bb-probe --patches.
+"""The cheats of one executable as a table for bb-probe --cheats (src/runtime_cheats.c).
 
-Cheats are "health" and "ammo" (and "rewards": Unlock all rewards). A patch is written only when the executable's
-game code is listed and the bytes at its address are the expected ones; anything else is reported and skipped, never
-an error.
+The table (out/<game>/cheats.txt) lists every cheat this build of the game has, on or off, so the running game can
+switch each one (the in-game menu). An entry is written only when the executable's game code is listed and the bytes
+at its address are the expected ones; anything else is reported and left out, never an error.
 Addresses are image offsets (virtual addresses of the SELF's load segments).
+
+    stub NAME ADDRESS ORIGINAL OFF ON    a code site: whole instructions (ORIGINAL, at least 5 bytes) that the runtime
+                                         replaces at load by a jump to a stub. The stub goes on through a pointer to
+                                         one of two pieces of code: OFF, the original instructions moved there, or ON,
+                                         the cheat's. Switching the cheat writes the pointer; the game's code is never
+                                         written while it runs.
+    call NAME ADDRESS ORIGINAL           a call the cheat drops: the call stays, aimed at a stub that goes on through
+                                         a pointer to the function (off) or to a ret (on)
+    boot NAME ADDRESS OFF ON             a code site that is only set at start
+    keep NAME ADDRESS VALUE              a byte the runtime keeps at VALUE while the cheat is on
+    flag NAME                            a switch of one of the runtime's hooks
+    on NAME                              on at start
+OFF and ON are code as hex, with [ADDRESS] for a 4-byte distance to an image address (a jump's or call's target, a
+rip-relative operand; [ADDRESS:N] when N more bytes of the instruction follow it): the runtime fills them in where it
+puts the stub.
+
+The cheats' edits are the tables below, as bytes off and on (PATCHES, REWARD_PATCHES). What the stubs hold is made from
+them and the game files by tools/make_cheat_stubs.py (it needs a disassembler) and kept in scripts/cheat_stubs.py;
+tools/check_cheat_sites.py checks every stub against the game files.
 """
 import hashlib
 import re
 from pathlib import Path
 import struct
 
+import cheat_stubs
 import prepare
 
 NOP = '90'
@@ -48,6 +68,9 @@ PATCHES = {
     US['big3-ps4_Shipping.elf']: {'health': (0x9f9295, '4180bfa7000000007436', 'e9320300009090909090'),
                                   'ammo': (0xd517ac, '4c8d257d92aa0066418b442462', '40b701e9110100009090909090')},
 }
+# One Hit Kills in Uncharted 1 and 2 is a switch of the runtime's own hooks on the NPCs' damage code
+# (src/runtime_onehit.c; Uncharted 3 has a debug switch, KEEP).
+HOOK_FLAGS = {code: ('onehit',) for table in (EU, US) for exe, code in table.items() if exe != 'big3-ps4_Shipping.elf'}
 # devmode: Naughty Dog's developer mode (the debug menu, the game's own debug text). The check
 # "cmp byte [m+A],0 / jne skip / mov cl,[m+B] / test cl,cl / je skip" becomes "mov byte [m+A],0 / jmp / mov byte [m+B],1 /
 # jmp": the two flags are set and the developer path runs. On the 1.00 code byte for byte DeathRGH's GoldHEN "Enable
@@ -85,9 +108,10 @@ def _dev_text(address, original, replacement, shown):
     return address, original.hex(), (replacement[:-7] + switch + b'\xe9' + struct.pack('<i', jump)).hex()
 
 
-for _code, _patch in DEVMODE.items():
-    PATCHES[_code]['devmode'] = _dev_text(*_patch, True)
-    PATCHES[_code]['devmode_quiet'] = _dev_text(*_patch, False)
+# Set at start only: the edit sets two flags in the game's memory that nothing sets back, and the menus developer
+# mode opens are built at start (BB_DEV_MENU). game code -> the edit with the text shown / hidden.
+BOOT = {_code: {'devmode': _dev_text(*_patch, True), 'devmode_quiet': _dev_text(*_patch, False)}
+        for _code, _patch in DEVMODE.items()}
 
 
 def dev_text_switch(path):
@@ -98,7 +122,7 @@ def dev_text_switch(path):
         return ''
     return f'{patch[0] + len(bytes.fromhex(patch[1])) - 7:x}' if patch else ''
 
-# Naughty Dog's debug-menu switches, kept set by the runtime (BB_KEEP_BYTES): bytes in memory the game creates, so no
+# Naughty Dog's debug-menu switches, kept set by the runtime (the table's keep lines): bytes in memory the game creates, so no
 # patch of the file reaches them. Uncharted 3's menu has "No Reload" and "One Hit Kills" in its cheat block (Infinite
 # Ammo +0x61, Infinite Grenades +0x62, No Reload +0x63, One Hit Kills +0x164); Uncharted 2 reads no-reload from the
 # byte after its Infinite Ammo switch (+0x3b; no menu item). 1.02 addresses by BilalReloaded; the EU 1.00 ones found
@@ -195,8 +219,9 @@ QUALITY_LABELS = {'fullres': b'Force Full Resolution Textures', 'hiresshadow': b
 QUALITY_EXTRA = {'nodof': (0x1bd, 0)}
 
 
-def quality_switches(data, names):
-    """{name: image offset} of the extra-quality switches asked for whose menu code is as expected; the rest reported."""
+def quality_switches(data, names, report=True):
+    """{name: image offset} of the extra-quality switches asked for whose menu code is as expected; the rest reported
+    (report=False: left out without a word)."""
     elf, _header, program_headers, _segments, _missing = prepare.parse_self(data)
     loads = [p for p in program_headers if p['type'] in (1, 0x61000010) and p['filesz']]
     def address_of(text):
@@ -255,7 +280,8 @@ def quality_switches(data, names):
             block = a
             result['_100'] = True
     if block is None:
-        print('Extra quality: the render-settings block was not found in this build; not applied')
+        if report:
+            print('Extra quality: the render-settings block was not found in this build; not applied')
         return {}
     if 'fullres' in names:
         result['fullres'] = block + 0x7c0
@@ -271,42 +297,9 @@ def quality_switches(data, names):
         ok = any(text[i:i + 0x50].find(bytes.fromhex('498d8424c4010000')) > 0 for i in label_leas(shadow)) if shadow else False
         if ok:
             result['hiresshadow'] = block + 0x1c4
-        else:
+        elif report:
             print('Extra quality: the hi-res shadow switch was not found in this build; not applied')
     return result
-
-
-def keep_bytes(path, cheats):
-    """BB_KEEP_BYTES ("offset=1,...") for the enabled switch cheats of one executable; '' when none applies."""
-    if not any(c in ('noreload', 'onehit', 'grenades', 'rewards', 'fullres', 'hiresshadow', 'nodof') for c in cheats):
-        return ''
-    try:
-        data = Path(path).read_bytes()
-        code = code_hash(data)
-        table = KEEP.get(code, {})
-        rewards = reward_switches(data, code) if 'rewards' in cheats else []
-    except (OSError, ValueError, KeyError, IndexError, struct.error) as error:
-        print(f'Cheats: switches not kept ({error})')
-        return ''
-    quality = {}
-    if any(c in QUALITY_LABELS or c in QUALITY_EXTRA for c in cheats):
-        try:   # (on its own: a surprise here must not drop the cheats and rewards)
-            quality = quality_switches(data, [c for c in cheats if c in QUALITY_LABELS or c in QUALITY_EXTRA])
-        except (ValueError, KeyError, IndexError, struct.error) as error:
-            print(f'Extra quality: not applied ({error})')
-    keep = []
-    for name, offset in quality.items():
-        keep.append(f'{offset:x}={QUALITY_EXTRA[name][1] if name in QUALITY_EXTRA else 1}')
-        what = {'fullres': 'full resolution textures on', 'hiresshadow': 'hi-res local shadows on', 'nodof': 'depth of field off (the engine switch)'}
-        print(f'Extra quality: {what.get(name, name)} ({offset:#x})')
-    for name in cheats:
-        for offset in table.get(name, []):
-            keep.append(f'{offset:x}=1')
-            print(f'Cheats: {name} on')
-    if rewards:
-        keep += [f'{offset:x}=1' for offset in rewards]
-        print(f'Unlock all rewards: {len(rewards)} give-all switches kept set')
-    return ','.join(keep)
 
 
 def code_hash(data):
@@ -331,58 +324,120 @@ def image_bytes(elf, program_headers, address, size):
     return None
 
 
-def compile_cheats(path, cheats):
-    """[(address, replacement bytes)] for the enabled cheats; reasons go to stdout."""
-    data = Path(path).read_bytes()
+# The names the runtime and the in-game menu know the cheats by (src/runtime_cheats.h), where run.py's differ.
+RUNTIME_NAMES = {'rewards': 'unlock_rewards', 'devmode_quiet': 'devmode'}
+QUALITY_NAMES = tuple(QUALITY_LABELS) + tuple(QUALITY_EXTRA)
+QUALITY_GAMES = {table[exe] for table in (EU, US) for exe in ('big2-ps4_Shipping.elf', 'big3-ps4_Shipping.elf')}
+QUALITY_CACHE = 'cheat-switches.txt'   # in the game's out folder: finding the render switches reads all the code
+
+
+def quality_offsets(data, code, out_dir):
+    """{name: image offset} of Uncharted 2 and 3's render switches (QUALITY_NAMES) in this build, kept in out_dir."""
+    if code not in QUALITY_GAMES:
+        return {}
+    cache = Path(out_dir) / QUALITY_CACHE
+    try:
+        first, *rest = cache.read_text(encoding='utf-8').split()
+        if first == code:
+            return {name: int(offset, 16) for name, offset in (item.split('=') for item in rest)}
+    except (OSError, ValueError):
+        pass
+    try:   # (on its own: a surprise here must not drop the cheats and rewards)
+        found = quality_switches(data, QUALITY_NAMES, report=False)
+    except (ValueError, KeyError, IndexError, struct.error) as error:
+        print(f'Extra quality: not found ({error})')
+        return {}
+    try:
+        cache.write_text(' '.join([code] + [f'{name}={offset:x}' for name, offset in found.items()]), encoding='utf-8')
+    except OSError:
+        pass
+    return found
+
+
+def table_lines(data, cheats, out_dir):
+    """The table's lines for one executable and the cheats that are on (run.py's names), or None when the executable
+    is not a supported version. Reasons go to stdout."""
     code = code_hash(data)
-    table = PATCHES.get(code)
-    if table is None:
-        print(f'Cheats: {Path(path).name} is not a supported version; none applied')
-        if 'rewards' in cheats:
-            print(f'Unlock all rewards: {Path(path).name} is not a supported version; not applied')
-        return []
+    if code not in PATCHES:
+        return None
     elf, _header, program_headers, _segments, _missing = prepare.parse_self(data)
-    writes = []
-    if 'rewards' in cheats:
-        applied = []
-        for label, address, original, replacement in REWARD_PATCHES.get(code, []):
-            original, replacement = bytes.fromhex(original), bytes.fromhex(replacement)
-            if image_bytes(elf, program_headers, address, len(original)) != original:
-                print(f'Unlock all rewards: {label} skipped, unexpected code at {address:#x}')
+
+    def expected(address, original):
+        return image_bytes(elf, program_headers, address, len(bytes.fromhex(original))) == bytes.fromhex(original)
+
+    lines, known, rewards = [], set(), 0
+    # The code sites (scripts/cheat_stubs.py: made from PATCHES and REWARD_PATCHES).
+    for name, sites in cheat_stubs.STUBS.get(code, {}).items():
+        for kind, address, original, off, on in sites:
+            if not expected(address, original):
+                print(f'{"Unlock all rewards" if name == "unlock_rewards" else "Cheats"}: a part of {name} left out, '
+                      f'unexpected code at {address:#x}')
                 continue
-            writes.append((address, replacement))
-            applied.append(label)
-        if applied:
-            print(f'Unlock all rewards: {", ".join(applied)} patched')
-    for name in cheats:
-        if name not in table:
+            lines.append(f'call {name} {address:x} {original}' if kind == 'call' else
+                         f'stub {name} {address:x} {original} {off} {on}')
+            known.add(name)
+            rewards += name == 'unlock_rewards'
+    if code in BOOT:
+        address, original, replacement = BOOT[code]['devmode_quiet' if 'devmode_quiet' in cheats else 'devmode']
+        if expected(address, original):
+            lines.append(f'boot devmode {address:x} {original} {replacement}')
+            known.add('devmode')
+        else:
+            print(f'Cheats: devmode left out, unexpected code at {address:#x}')
+    for name, offsets in KEEP.get(code, {}).items():
+        lines += [f'keep {name} {offset:x} 1' for offset in offsets]
+        known.add(name)
+    for name in HOOK_FLAGS.get(code, ()):
+        lines.append(f'flag {name}')
+        known.add(name)
+    # Unlock all rewards: besides its code sites, Uncharted 2 and 3's two give-all switches.
+    switches = reward_switches(data, code)
+    lines += [f'keep unlock_rewards {offset:x} 1' for offset in switches]
+    if switches:
+        known.add('unlock_rewards')
+    quality = quality_offsets(data, code, out_dir)
+    for name, offset in quality.items():
+        lines.append(f'keep {name} {offset:x} {QUALITY_EXTRA[name][1] if name in QUALITY_EXTRA else 1}')
+        known.add(name)
+    what = {'fullres': 'full resolution textures on', 'hiresshadow': 'hi-res local shadows on',
+            'nodof': 'depth of field off (the engine switch)'}
+    on = []
+    for cheat in cheats:
+        name = RUNTIME_NAMES.get(cheat, cheat)
+        if name in on:
             continue
-        address, original, replacement = table[name]
-        original, replacement = bytes.fromhex(original), bytes.fromhex(replacement)
-        if image_bytes(elf, program_headers, address, len(original)) != original:
-            print(f'Cheats: {name} skipped, unexpected code at {address:#x}')
+        if name not in known:
+            if cheat in QUALITY_NAMES:
+                print(f'Extra quality: {what[cheat]}: its switch was not found in this build; not applied')
+            else:
+                print(f'Cheats: {cheat} is not available in this version of the game; not applied')
             continue
-        writes.append((address, replacement))
-        print(f'Cheats: {name} on')
-    return writes
-
-
-def write_patch_file(out, writes):
-    with open(out, 'wb') as f:
-        f.write(b'BBPATCH2' + struct.pack('<QQ', 0, len(writes)))
-        for address, data in writes:
-            f.write(struct.pack('<QQ', address, len(data)) + data)
+        on.append(name)
+        if cheat == 'rewards':
+            parts = ([f'{rewards} code sites'] if rewards else []) + ([f'{len(switches)} give-all switches'] if switches else [])
+            print(f'Unlock all rewards: {", ".join(parts)} on')
+        elif cheat in QUALITY_NAMES:
+            print(f'Extra quality: {what[cheat]} ({quality[cheat]:#x})')
+        else:
+            print(f'Cheats: {cheat} on')
+    return lines + [f'on {name}' for name in on]
 
 
 def build(path, out_dir, cheats):
-    """Path of out_dir/cheats.bin for the enabled cheats, or None when nothing applies."""
-    out = Path(out_dir) / 'cheats.bin'
+    """Path of out_dir/cheats.txt, the table of this executable's cheats with the given ones on (run.py's names), or
+    None when the executable is not a supported version or cannot be read: no cheat then, on or switched on later."""
+    out = Path(out_dir) / 'cheats.txt'
     try:
         out.unlink(missing_ok=True)
-        writes = compile_cheats(path, cheats) if cheats else []
-        if writes:
-            write_patch_file(out, writes)
-            return out
-    except (OSError, ValueError, KeyError, IndexError) as error:
+        (Path(out_dir) / 'cheats.bin').unlink(missing_ok=True)   # (the patch file of earlier releases)
+        lines = table_lines(Path(path).read_bytes(), list(cheats), out_dir)
+        if lines is None:
+            if cheats:
+                print(f'Cheats: {Path(path).name} is not a supported version; none applied')
+            return None
+        out.write_text(f'# The cheats of {Path(path).name} (scripts/cheats.py) for bb-probe --cheats\n' +
+                       ''.join(line + '\n' for line in lines), encoding='utf-8', newline='\n')
+        return out
+    except (OSError, ValueError, KeyError, IndexError, struct.error) as error:
         print(f'Cheats: not applied ({error})')
     return None

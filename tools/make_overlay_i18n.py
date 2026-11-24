@@ -4,7 +4,7 @@ gpu/shim/bbport_overlay_i18n.inc (checked in: the build needs no Python), and ch
 
     python tools/make_overlay_i18n.py           writes the .inc
     python tools/make_overlay_i18n.py --check   checks only (exit 1 on a problem): every text marked in the C++
-                                                files has all six languages with the same placeholders, and the
+                                                files has all seven languages with the same placeholders, and the
                                                 .inc is up to date
     python tools/make_overlay_i18n.py --list    prints the marked texts
     python tools/make_overlay_i18n.py --chars   prints the characters the Japanese texts use (the font subset)
@@ -20,10 +20,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SHIM = ROOT / 'gpu' / 'shim'
-SOURCES = [SHIM / 'bbport_overlay.cpp', SHIM / 'bbport_saves.cpp']
+SOURCES = [SHIM / 'bbport_overlay.cpp', SHIM / 'bbport_saves.cpp', SHIM / 'bbport_options_table.inc',
+           SHIM / 'bbport_perfhud.cpp', SHIM / 'bbport_menu_rows.cpp', SHIM / 'bbport_options.cpp']
 DATA = SHIM / 'overlay_i18n.py'
 OUTPUT = SHIM / 'bbport_overlay_i18n.inc'
-LANGUAGES = ('es', 'pt', 'fr', 'de', 'it', 'ja')  # the order bbport_i18n.cpp reads
+LANGUAGES = ('es', 'pt', 'fr', 'de', 'it', 'ja', 'ru')  # the order bbport_i18n.cpp reads
 
 MARK = re.compile(r'\b(?:T|TI|N_|tr)\(\s*(?=")')
 LITERAL = re.compile(r'"((?:[^"\\\n]|\\.)*)"\s*')
@@ -75,11 +76,38 @@ def marked_texts(paths=SOURCES):
     return found
 
 
-def load_data():
+def launcher_tables():
+    """The launcher's translations (launcher/uncharted_i18n.py: English text -> text, per language), the fallback
+    for marked texts the overlay's own table does not have (one wording for the same English text everywhere)."""
+    sys.path.insert(0, str(ROOT / 'launcher'))
+    try:
+        import uncharted_i18n
+    finally:
+        sys.path.remove(str(ROOT / 'launcher'))
+    return uncharted_i18n.TRANSLATIONS
+
+
+def load_data(found=None):
+    """The overlay's TRANSLATIONS plus, for each marked text, whatever languages the launcher translates the
+    identical English text into (same placeholders only; Russian mostly comes this way). The overlay's own entries
+    (L rows, RUSSIAN) always win."""
     spec = importlib.util.spec_from_file_location('overlay_i18n', DATA)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return module.TRANSLATIONS
+    data = {text: dict(row) for text, row in module.TRANSLATIONS.items()}
+    # Russian is the seventh column, kept apart in RUSSIAN = {english: russian} so the L(...) rows stay as they are
+    for text, russian in module.RUSSIAN.items():
+        data.setdefault(text, {})['ru'] = russian
+    launcher = launcher_tables()
+    for text in (marked_texts() if found is None else found):
+        row = data.setdefault(text, {})
+        for lang in LANGUAGES:
+            translated = launcher.get(lang, {}).get(text)
+            if not row.get(lang) and translated and placeholders(translated) == placeholders(text):
+                row[lang] = translated
+        if not row:
+            del data[text]
+    return data
 
 
 def placeholders(text):
@@ -133,7 +161,7 @@ def main():
         for text, where in found.items():
             print(f'{where}\t{text}')
         return 0
-    data = load_data()
+    data = load_data(found)
     if args.chars:
         print(''.join(sorted({ch for row in data.values() for ch in row.get('ja', '')})))
         return 0

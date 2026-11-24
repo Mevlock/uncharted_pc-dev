@@ -11,6 +11,8 @@
 #include <cpuid.h>
 #include "runtime.h"
 #include "gpu/bbgpu.h"
+#include "runtime_cheats.h"
+#include "gpu/shim/bbport_upscaler_order.h"
 /* BB_TIME_SCALE: rdtsc instructions of the game patched to ud2 (patch_rdtsc). */
 static int is_patched_rdtsc(uintptr_t rip);
 uint64_t runtime_guest_tsc(void);
@@ -793,36 +795,6 @@ static int image_ready;
 int runtime_image_ready(void) { return __atomic_load_n(&image_ready, __ATOMIC_ACQUIRE); }
 uintptr_t runtime_image_base(void) { return (uintptr_t)image; }
 size_t runtime_image_size(void) { return (size_t)guest_image_size; }
-#ifdef _WIN32
-/* BB_KEEP_BYTES=offset=value,... (cheats.py, from BB_CHEATS and BB_UNLOCK_REWARDS): guest image bytes kept at a
- * value (hex offsets), written every 100 ms: Naughty Dog's debug-menu switches ("No Reload", "One Hit Kills",
- * "Give all Store Items", "Give All Movies") live in memory the games create and may reset; their menu is
- * unreachable, so the runtime holds them. Offsets past the image are ignored. */
-static DWORD WINAPI keep_bytes_thread(void *argument) {
-    struct { uint64_t offset; unsigned char value; } keep[16];
-    int count=0;
-    for (const char *p=argument; p && *p && count<16; ) {
-        char *end; uint64_t offset=strtoull(p,&end,16);
-        if (*end!='=') break;
-        unsigned long value=strtoul(end+1,&end,0);
-        if (offset<guest_image_size) {
-            keep[count].offset=offset;
-            keep[count].value=(unsigned char)value;
-            ++count;
-        }
-        p=*end==',' ? end+1 : NULL;
-    }
-    printf("Debug switches kept set (cheats, unlock all rewards): %d\n", count);
-    for (;;) {
-        for (int i=0; i<count; ++i) {
-            volatile unsigned char *at=image+keep[i].offset;
-            if (*at!=keep[i].value) *at=keep[i].value;
-        }
-        Sleep(100);
-    }
-    return 0;
-}
-#endif
 /* A pointer argument into the image (or guest memory the tracker knows) shown as text. */
 static void print_hook_string(const char *name, uint64_t value) {
     const unsigned char *p=(const unsigned char *)(uintptr_t)value;
@@ -1408,6 +1380,7 @@ static volatile uint64_t *paced_clock;   /* near the image (rip-relative load at
 static uint64_t paced_clock_frame=UINT64_MAX;
 static uint64_t paced_clock_last;        /* the last value written there (0: none yet) */
 static int frame_start_sleeps;           /* the low latency mode or the cap at the frame start */
+static int game_frame_hooked;            /* game_frame_start runs at every frame start */
 /* BB_FRAME_CLOCK_LOG=<file> (diagnosis): per frame start, after the sleep: the game's frame number, the TSC and the
  * game's last frame time read ([now]: the previous frame's read, so its steps are the differences), and the host ms
  * (CLOCK_MONOTONIC, PresentMon's QPC clock); with BB_LATENCY_FRAMES joined by the frame number (its id - 1). */
@@ -1418,6 +1391,8 @@ static void __attribute__((ms_abi)) game_frame_start(uint64_t rdi, uint64_t rsi,
     (void)rdi; (void)rsi; (void)base; (void)r14;
     runtime_scenesize_frame();
     const uint64_t frame=*game_frame_count;
+    /* the cheats asked for in the in-game menu are taken over here, between two frames (runtime_cheats.c) */
+    runtime_cheats_frame();
     if (frame_start_sleeps) {
         const volatile uint64_t *kicked=runtime_draw_frame_number;
         bbgpu_game_frame_start(frame, kicked ? *kicked : UINT64_MAX);
@@ -1536,7 +1511,7 @@ static void install_game_frame_start(uint64_t image_size) {
         frame_clock_log=fopen(log_env,"w");
         frame_clock_now=(const volatile uint64_t *)(image+now);
     }
-    if (!low_latency && clock<0 && !frame_clock_log) return;
+    if (!low_latency && clock<0 && !frame_clock_log && !runtime_cheats_want_frame()) return;
     frame_start_sleeps=low_latency;
     if (frame<0 || (uint64_t)frame+16>image_size || memcmp(image+frame,entry,sizeof(entry))) {
         printf("Low latency: the game's frame start was not found (unexpected frame function)\n");
@@ -1555,6 +1530,7 @@ static void install_game_frame_start(uint64_t image_size) {
         if (low_latency) bbgpu_game_frame_source(0);
         return;
     }
+    game_frame_hooked=1;
     if (low_latency) {
         printf("Low latency: the game's frame start at %#" PRIx64 " (main loop at %#" PRIx64 ", frame number at %#" PRIx64 ")\n",
                (uint64_t)frame,(uint64_t)(a>=0 ? a : b),(uint64_t)count);
@@ -3101,29 +3077,17 @@ static void patch_package_load_slice(uint64_t image_size) {
     memcpy(image+site+4,&disp,4);
     printf("Package loads: blocking-load time slice 1 s -> %.1f ms (%#" PRIx64 ")\n",slice*1000.0f,(uint64_t)site);
 }
-/* Restarts the game through run.sh (the settings menu: a new render resolution is a patch
- * applied at start). Descriptors are closed first so the old GPU device and its memory are
- * released before the new process opens its own. */
+/* Restarts the game (the in-game menu's "Apply and restart", loading another save): the process ends with
+ * RUNTIME_RESTART_EXIT and run.py, which waits for it, starts the game again with the options as bbport.ini has them
+ * now. The launcher's pipe and job stay those of run.py. */
+#define RUNTIME_RESTART_EXIT 102
 void runtime_restart(void) {
     fflush(NULL);
 #ifdef _WIN32
-    /* run.py sets BB_RESTART_COMMAND: the launch command line, started again (new patches). */
-    const char *command=getenv("BB_RESTART_COMMAND");
     puts("Runtime: restarting through run.py");
-    if (!command || !*command) { fputs("runtime_restart: BB_RESTART_COMMAND is not set\n",stderr); _exit(1); }
-    char *line=_strdup(command);
-    /* Same output handles: a launcher reading the game's log keeps reading the new launch. */
-    STARTUPINFOA startup={.cb=sizeof(startup),.dwFlags=STARTF_USESTDHANDLES,
-                          .hStdInput=GetStdHandle(STD_INPUT_HANDLE),.hStdOutput=GetStdHandle(STD_OUTPUT_HANDLE),
-                          .hStdError=GetStdHandle(STD_ERROR_HANDLE)};
-    PROCESS_INFORMATION process;
-    if (!line || !CreateProcessA(NULL,line,NULL,NULL,TRUE,0,NULL,NULL,&startup,&process)) {
-        fprintf(stderr,"runtime_restart: CreateProcess failed (%lu)\n",GetLastError()); _exit(1);
-    }
-    CloseHandle(process.hThread); CloseHandle(process.hProcess);
-    /* The new launch waits for this process's GPU device to go away (run.py --after). */
-    if (gpu_enabled) bbgpu_release_presents(); /* even presents: else that never happens */
-    TerminateProcess(GetCurrentProcess(),0);
+    fflush(NULL);
+    if (gpu_enabled) bbgpu_release_presents(); /* even presents: else the process never ends */
+    TerminateProcess(GetCurrentProcess(),RUNTIME_RESTART_EXIT);
 #else
     puts("Runtime: restarting through run.sh");
     syscall(SYS_close_range, 3u, ~0u, 0u);
@@ -3149,35 +3113,33 @@ int main(int argc, char **argv) {
     mallopt(M_MMAP_THRESHOLD,32*1024*1024);
 #endif
 #ifdef _WIN32
-    /* DLSS rework 12 (BB_SCALED_BEFORE_POST=1; unset: on for FSR 3.1 / FSR 4, below): Quality .. Performance upscale before the game's
+    /* DLSS rework 12 (bb_scaled_before_post, gpu/shim/bbport_upscaler_order.h): Quality .. Performance upscale
+     * before the game's
      * post-processing. The game is then patched to the OUTPUT size like Native (its post effects, HUD and display
      * buffer at full size) and only the scene's passes are drawn at the render size, into reduced stand-ins
      * (SceneTargets); the upscaler runs on the HDR scene before the post (TemporalUpscaler::Run). Set up here,
-     * before anything reads the sizes: BB_SCENE_SIZE takes the render size, BB_RENDER_RES the output size. */
+     * before anything reads the sizes: BB_SCENE_SIZE takes the render size, BB_RENDER_RES the output size
+     * (only in this process: after the menu's Apply and restart, run.py starts the game from the store again and
+     * the order is decided anew, for the upscaler chosen then). */
     {
-        const char *on = getenv("BB_SCALED_BEFORE_POST"), *render = getenv("BB_RENDER_RES"), *output = getenv("BB_OUTPUT_RES");
-        /* FSR quality fix 1 (2026-11-22): unset = by upscaler. FSR 3.1 and FSR 4 (BB_UPSCALER fsr3 / fsr4 / fsr411)
-         * take the scene before the game's motion blur, depth of field, bloom and tone map, as AMD's integration
-         * guide asks: on the finished 8-bit frame FSR 3.1 dropped its history in fast motion (the game's motion blur
-         * moves colour against the motion vectors) and showed the blurred low-res frame (U3 horse ride). DLSS, XeSS
-         * and TAA keep the old order. BB_SCALED_BEFORE_POST=0 / 1: off / on for every upscaler. */
-        const char *upscaler = getenv("BB_UPSCALER");
-        const int fsr = upscaler && (!strcmp(upscaler, "fsr3") || !strcmp(upscaler, "fsr4") || !strcmp(upscaler, "fsr411"));
-        const int wanted = on && on[0] ? on[0] == '1' : fsr;
+        const char *render = getenv("BB_RENDER_RES"), *output = getenv("BB_OUTPUT_RES"), *upscaler = getenv("BB_UPSCALER");
+        const char *on = getenv("BB_SCALED_BEFORE_POST");
         unsigned rw = 0, rh = 0, ow = 0, oh = 0;
-        if (wanted && render && output && sscanf(render, "%ux%u", &rw, &rh) == 2 &&
-            sscanf(output, "%ux%u", &ow, &oh) == 2 && rw && rh && (rw < ow || rh < oh) && rw <= ow && rh <= oh) {
+        const int scaled = render && output && sscanf(render, "%ux%u", &rw, &rh) == 2 &&
+                           sscanf(output, "%ux%u", &ow, &oh) == 2 && rw && rh && (rw < ow || rh < oh) && rw <= ow && rh <= oh;
+        if (scaled && bb_scaled_before_post(upscaler ? upscaler : "")) {
             char scene[32], out[32];
             snprintf(scene, sizeof(scene), "%ux%u", rw, rh);
             snprintf(out, sizeof(out), "%s", output);
             _putenv_s("BB_SCENE_SIZE", scene);
             _putenv_s("BB_RENDER_RES", out);
-            printf("Render resolution: scene %s upscaled to %s before the post-processing (BB_SCALED_BEFORE_POST=%s): "
-                   "the game runs at the output size\n", scene, out, on && on[0] ? "1" : "unset, on for FSR");
-        } else if (render && output && sscanf(render, "%ux%u", &rw, &rh) == 2 &&
-                   sscanf(output, "%ux%u", &ow, &oh) == 2 && (rw < ow || rh < oh)) {
-            printf("Render resolution: %s upscaled to %s after the post-processing (BB_SCALED_BEFORE_POST=%s)\n",
-                   render, output, on && on[0] ? on : "unset: before it for FSR 3.1 / FSR 4 only");
+            printf("Render resolution: scene %s upscaled to %s before the post-processing (BB_UPSCALER=%s, "
+                   "BB_SCALED_BEFORE_POST=%s): the game runs at the output size\n", scene, out,
+                   upscaler ? upscaler : "unset", on && on[0] ? on : "unset");
+        } else if (scaled) {
+            printf("Render resolution: %s upscaled to %s after the post-processing (BB_UPSCALER=%s, "
+                   "BB_SCALED_BEFORE_POST=%s): the game runs at the render size\n", render, output,
+                   upscaler ? upscaler : "unset", on && on[0] ? on : "unset");
         }
     }
 #endif
@@ -3200,7 +3162,7 @@ int main(int argc, char **argv) {
 #endif
     int cpu_only = 0, strict_imports = 0, list_missing = 0;
     unsigned timeout_seconds = 10;
-    const char *content_profile=NULL, *app0=NULL, *user_dir=NULL, *patch_file=NULL, *guest_argv_file=NULL, *trophy_dir=NULL, *isa_file=NULL;
+    const char *content_profile=NULL, *app0=NULL, *user_dir=NULL, *patch_file=NULL, *cheats_file=NULL, *guest_argv_file=NULL, *trophy_dir=NULL, *isa_file=NULL;
     for (int i = 2; i < argc; ++i) {
         if (!strcmp(argv[i], "--cpu-only")) cpu_only = 1;
         else if (!strcmp(argv[i], "--strict-imports")) strict_imports = 1;
@@ -3209,6 +3171,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--app0") && i+1<argc) app0=argv[++i];
         else if (!strcmp(argv[i], "--user") && i+1<argc) user_dir=argv[++i];
         else if (!strcmp(argv[i], "--patches") && i+1<argc) patch_file=argv[++i];
+        else if (!strcmp(argv[i], "--cheats") && i+1<argc) cheats_file=argv[++i];
         else if (!strcmp(argv[i], "--guest-argv") && i+1<argc) guest_argv_file=argv[++i];
         else if (!strcmp(argv[i], "--trophies") && i+1<argc) trophy_dir=argv[++i];
         else if (!strcmp(argv[i], "--isa-rewrite") && i+1<argc) isa_file=argv[++i];
@@ -3490,6 +3453,9 @@ int main(int argc, char **argv) {
         memcpy(image + relocs[i].target, &value, 8);
     }
     if (patch_file) apply_patches(patch_file, segments, ns, relocs, nr);
+    /* The game's cheats (run.py: scripts/cheats.py's table): read here, with the code as the game's file has it;
+     * their stubs go in after the passes below (runtime_cheats_install). */
+    runtime_cheats_load(cheats_file, image, size);
     install_guest_hooks(segments, ns);
     {
         uint64_t image_end=0;
@@ -3541,8 +3507,17 @@ int main(int argc, char **argv) {
     }
 #ifdef _WIN32
     printf("Guest TCB loads redirected to the TEB TLS slot: %" PRIu64 "\n", patch_tcb_loads(segments, ns));
-    /* Last code patch: Windows exception frames and the red zone of leaf functions (red_zone.c). */
+#endif
+    /* The cheats' code sites get their stubs (runtime_cheats.c): after every pass above, which read the game's code
+     * by its bytes, and only where a site still holds the instructions the table has. */
+    runtime_cheats_install();
+#ifdef _WIN32
+    /* Last code patch: Windows exception frames and the red zone of leaf functions (red_zone.c). It keeps an
+     * instruction boundary where the cheats' stubs jump back into the code. */
     {
+        uint64_t stub_targets[128];
+        const unsigned stub_target_count=runtime_cheats_targets(stub_targets,128);
+        for (unsigned t=0;t<stub_target_count;++t) red_zone_keep_target(stub_targets[t]);
         RedZoneSegment *loaded=calloc(ns ? ns : 1,sizeof(*loaded));
         if (!loaded) fail("allocation failed");
         for (uint64_t s=0;s<ns;++s) loaded[s]=(RedZoneSegment){segments[s].address,segments[s].size,segments[s].flags};
@@ -3589,9 +3564,10 @@ int main(int argc, char **argv) {
 #ifdef _WIN32
     SetThreadDescription(GetCurrentThread(),L"bb:GuestMain");   /* found by name by the sampler (BB_HITCH_MS) */
     if (getenv("BB_WATCH")) CloseHandle(CreateThread(NULL,0,watch_thread,getenv("BB_WATCH"),0,NULL));
-    if (getenv("BB_KEEP_BYTES") && *getenv("BB_KEEP_BYTES"))
-        CloseHandle(CreateThread(NULL,0,keep_bytes_thread,getenv("BB_KEEP_BYTES"),0,NULL));
 #endif
+    /* The cheats (runtime_cheats.c): which ones can be switched while the game runs, now that its code is as it will
+     * run; the thread that keeps the debug switches set. */
+    runtime_cheats_start(game_frame_hooked);
     /* argv: the executable and, after sceSystemServiceLoadExec, the arguments it was given
      * as its argv (--guest-argv: one per line, argv[0] first). */
     struct { uint64_t argc; const char *argv[34]; } params = {1, {"/app0/eboot.bin", NULL}};

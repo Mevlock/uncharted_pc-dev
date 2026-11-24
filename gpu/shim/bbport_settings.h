@@ -7,6 +7,8 @@
 
 #include <atomic>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace BbSettings {
 
@@ -16,10 +18,39 @@ enum Upscaler : int { UpscalerOff = 0, UpscalerFsr3 = 1, UpscalerFsr4 = 2, Upsca
 inline bool IsFsr4(int upscaler) {
     return upscaler == UpscalerFsr4 || upscaler == UpscalerFsr411;
 }
+/// Where in the frame the upscaler takes the picture: the scene before the game's post-processing (motion blur,
+/// depth of field, bloom, tone map) or the finished frame after it. Fixed for the session when the game's code is
+/// patched to its size at start (bbport_upscaler_order.h); OrderUnknown before the renderer has started.
+enum UpscalerOrder : int { OrderUnknown = 0, OrderBeforePost, OrderAfterPost };
 enum Preset : int { NativeAA = 0, Quality, Balanced, Performance, UltraPerformance, PresetCount };
 /// Frame generation (vk_frame_generation.h): frames generated between two of the game's.
 enum FrameGen : int { FrameGenOff = 0, FrameGenFsr3 = 1, FrameGenDlss = 2, FrameGenCount };
 enum DebugView : int { DebugNone = 0, DebugReactive = 1, DebugMotion = 2, DebugViewCount };
+/// The performance display (bbport_perfhud.h): its mode (off, the compact FPS counter, the full panel) and corner.
+enum PerfDisplay : int { PerfOff = 0, PerfFps = 1, PerfFull = 2, PerfDisplayCount };
+enum PerfCorner : int { PerfTopLeft = 0, PerfTopRight = 1, PerfBottomLeft = 2, PerfBottomRight = 3, PerfCornerCount };
+/// The parts of the full performance panel, each a bbport.ini switch perf_show_<name> (PerfShowNames, in the bits'
+/// order; scripts/port_options.py PERF_PARTS). The frame rate itself is always shown. What is not shown is not
+/// measured (BbPerfMon).
+/// The performance display's look: the dark card; no card, the game's font, a soft shadow; the frame rate alone.
+enum PerfLook : int { PerfLookClassic = 0, PerfLookUncharted = 1, PerfLookMinimal = 2 };
+enum PerfShow : unsigned {
+    PerfShowLows = 1u << 0,     ///< the 1% and 0.1% lows and the longest frame
+    PerfShowGraph = 1u << 1,    ///< the frame-time graph
+    PerfShowGpu = 1u << 2,      ///< the graphics card's load
+    PerfShowVram = 1u << 3,     ///< video memory
+    PerfShowCpu = 1u << 4,      ///< the processor's load
+    PerfShowRam = 1u << 5,      ///< memory
+    PerfShowSensors = 1u << 6,  ///< temperatures and power beside the loads, the clock beside the card's name
+    PerfShowPicture = 1u << 7,  ///< anti-aliasing, render size, frame generation, presentation, HDR
+    PerfShowEngine = 1u << 8,   ///< the engine's own timings
+    PerfShowHardware = 1u << 9, ///< the graphics card's and the processor's names
+    PerfShowStandard = PerfShowLows | PerfShowGraph | PerfShowGpu | PerfShowVram | PerfShowCpu | PerfShowRam |
+                       PerfShowSensors | PerfShowPicture,
+};
+inline constexpr const char* PerfShowNames[] = {"lows", "graph",   "gpu",     "vram",   "cpu",
+                                                "ram",  "sensors", "picture", "engine", "hardware"};
+inline constexpr int PerfGraphFramesMax = 480; ///< the longest graph (perf_graph_frames)
 
 /// Game effects switched by the community patches at start (patches.py EFFECTS): ini key,
 /// menu label, default (the game's own behaviour).
@@ -59,6 +90,12 @@ inline constexpr int OutputDefault = 1; ///< 1920x1080, the game's own size
 
 struct Values {
     std::atomic<int> upscaler{UpscalerFsr3};
+    /// The order this session runs (UpscalerOrder), and the upscalers a switch to which keeps the order they would
+    /// start with (bit n: upscaler n). Set by the renderer every frame (TemporalUpscaler::OnFrameStart).
+    std::atomic<int> upscaler_order{OrderUnknown};
+    std::atomic<unsigned> upscaler_live_mask{~0u};
+    /// An upscaler chosen in the menu that needs the other order: used from the next start (-1: none).
+    std::atomic<int> pending_upscaler{-1};
     std::atomic<int> preset{NativeAA};
     std::atomic<bool> sharpen{true};
     std::atomic<float> sharpness{0.3f};
@@ -84,6 +121,36 @@ struct Values {
     std::atomic<bool> show_fps{false};
     /// The FPS counter also draws the game's frame times of the last few seconds.
     std::atomic<bool> show_fps_graph{false};
+    /// The corner the performance display sits in (the menu's Corner): 0 top left, 1 top right, 2 bottom left,
+    /// 3 bottom right. The display itself is `perf_display` in bbport.ini: off, fps (show_fps) or full (show_fps and
+    /// show_fps_graph); the two older keys are still written, in step with it.
+    std::atomic<int> perf_corner{1};
+    /// The performance display's own settings (the menu's Performance display rows): the full panel's parts
+    /// (PerfShow bits), its size on top of the menu's size, its background's opacity (0 the numbers alone), the
+    /// graph's height (times the normal one) and how many frames it shows. Read once per frame, as one set, by
+    /// BbPerfMon::Present.
+    std::atomic<unsigned> perf_show{PerfShowStandard};
+    /// The display's look (perf_look), whatever the menu's style: PerfLook; the Uncharted look's numbers in sepia
+    /// (perf_tint).
+    std::atomic<int> perf_look{0};
+    std::atomic<bool> perf_sepia{false};
+    std::atomic<float> perf_size{1.0f};
+    std::atomic<float> perf_opacity{0.8f};
+    std::atomic<float> perf_graph_height{1.0f};
+    std::atomic<int> perf_graph_frames{120};
+    /// The menu's Menu size (menu_size, percent): times the size the overlay takes from the picture's height.
+    std::atomic<float> menu_size{1.0f};
+    /// The menu's Menu sounds (menu_sounds, percent): the volume of the games' menu sounds in the in-game menu
+    /// (bbport_menusound.h), 0 off.
+    std::atomic<float> menu_sounds{0.7f};
+    /// The menu's Menu style (menu_style): a BbMenuStyle::Style (0 classic, 1 uncharted, 2 journal).
+    std::atomic<int> menu_style{2};
+    /// The Journal style's contrast (journal_look: a, b, c): 0, 1, 2 for BbMenuStyle::SetJournalVariant.
+    std::atomic<int> journal_look{2};
+    /// The font of the menu's running text, set from outside only (BB_BODY_FONT, the menu script's `bodyfont`: the
+    /// faces are being compared, the menu has no option for it): a BbMenuStyle::TextFont (0 auto, 1 source_sans, 2 fira_sans, 3 eb_garamond,
+    /// 4 crimson_pro, 5 bundled).
+    std::atomic<int> body_font{0};
     // FSR 4 checks (menu): the provider's auto exposure, the jitter sign it is given.
     std::atomic<bool> fsr4_auto_exposure{true};
     std::atomic<bool> fsr4_invert_jitter{false};
@@ -124,6 +191,10 @@ struct Values {
     /// chroma). Gamut expansion (everything): the colours spread towards a wider gamut.
     std::atomic<float> hdr_paper_white{203.0f};
     std::atomic<float> hdr_peak_nits{1000.0f};
+    /// The white of the port's own overlay (the in-game menu, the performance display, toasts, the preparation
+    /// page, the save list) in HDR10 output, in nits: its own value, not the game's paper white, so a bright game
+    /// picture does not make a page of text glare (the menu's "Menu brightness", hdr_ui_nits, live).
+    std::atomic<float> hdr_ui_nits{150.0f};
     std::atomic<float> hdr_exposure{1.0f};
     std::atomic<float> hdr_saturation{1.1f};
     std::atomic<float> hdr_highlight_saturation{1.0f};
@@ -163,6 +234,15 @@ struct Values {
 
 Values& Get();
 
+/// The performance display's mode (bbport.ini perf_display: off, fps, full), kept as the two older switches:
+/// show_fps (the launcher's check box) and show_fps_graph, which with it means the full panel.
+inline int PerfDisplayMode() {
+    const Values& v = Get();
+    return !v.show_fps.load(std::memory_order_relaxed)        ? PerfOff
+           : v.show_fps_graph.load(std::memory_order_relaxed) ? PerfFull
+                                                              : PerfFps;
+}
+
 /// Reads the file, then the environment overrides. Called once at start.
 void Load();
 /// Checks the loaded choice before the first frame; unsupported FSR 4 uses FSR 3.1.
@@ -177,6 +257,32 @@ int RenderPreset();
 bool ResolutionNeedsRestart();
 /// Writes the file (menu changes).
 void Save();
+/// The file's `key=value` lines, in order (empty without a file).
+std::vector<std::pair<std::string, std::string>> ReadFile();
+/// One of this file's keys set as Load() sets it from the file (clamped to its range): a live option of the menu
+/// (bbport_options.h). The options of bbport_live.h (field of view, depth of field, bloom, ...) go there: in use
+/// from the next frame boundary. False: the running game cannot take this value over (it waits for a restart).
+bool Apply(const std::string& key, const std::string& value);
+/// The settings as the file's keys and values.
+std::vector<std::pair<std::string, std::string>> Snapshot();
+/// Sets these keys in the file: a key's line is rewritten in place, new keys go to the end, every other line stays
+/// (the launcher writes the same file). Through a temporary file and a rename. False when it could not be written.
+bool WriteFile(const std::vector<std::pair<std::string, std::string>>& pairs);
+
+/// Switching the upscaler while the game runs (the menus' one entry point).
+/// The order now in effect (UpscalerOrder).
+int UpscalerOrderNow();
+/// A switch to `upscaler` applies at once: it runs in the order it would have after a start with it (Off: always).
+/// False: the game was patched at start for the other order, the switch needs a restart.
+bool UpscalerSwitchLive(int upscaler);
+/// The menu's choice. Live (true): `upscaler` is in use from the next frame, a pending choice is dropped. Not live
+/// (false): the upscaler in use stays, `upscaler` is kept as pending_upscaler; the menu's store (bbport_options.h)
+/// holds the choice, and the next start (the menu's Apply and restart: run.py reads the store) uses it.
+bool SelectUpscaler(int upscaler);
+/// The upscaler the next start uses: the pending choice, else the one in use.
+int NextStartUpscaler();
+/// "before the post-processing" / "after the post-processing (the finished frame)" / "not known yet".
+const char* UpscalerOrderName(int order);
 /// The HDR section's defaults (the menu's Reset); paper white and peak as at start.
 void ResetHdr();
 /// One of the HDR section's bbport.ini keys (hdr_*), set as the menu's slider would (clamped to

@@ -347,13 +347,18 @@ void EmitImageWrite(EmitContext& ctx, IR::Inst* inst, u32 handle, Id coords, Id 
         // scene, so a negative value darkens it: a player's RTX 5060 (driver 621.01) got soft black blobs where the
         // pass wrote below zero, spread by the bloom blur (U3 ch22 cistern); -limit was let through before.
         const Id zero{ctx.ConstF32(0.0f, 0.0f, 0.0f, 0.0f)};
-        const float limit_value = BbNanGuard::BloomClamp();
-        const Id limit{ctx.ConstF32(limit_value, limit_value, limit_value, limit_value)};
-        texel = ctx.OpSelect(color_type, ctx.OpIsNan(ctx.U1[4], texel), zero, texel);
-        texel = ctx.OpFClamp(color_type, texel, zero, limit);
-        if (BbNanGuard::BloomOff()) {
-            texel = zero;
+        if (const float limit_value = BbNanGuard::BloomClamp(); limit_value > 0.0f) {
+            const Id limit{ctx.ConstF32(limit_value, limit_value, limit_value, limit_value)};
+            texel = ctx.OpSelect(color_type, ctx.OpIsNan(ctx.U1[4], texel), zero, texel);
+            texel = ctx.OpFClamp(color_type, texel, zero, limit);
         }
+        // Bloom on or off (the menu's Bloom, while the game runs): the gain the rasterizer pushes with the pass,
+        // 1 or 0 (BbNanGuard::BloomPass). Selected, not multiplied: an unclamped NaN or infinity times 0 is NaN.
+        const Id gain_ptr{ctx.OpAccessChain(ctx.TypePointer(spv::StorageClass::PushConstant, ctx.F32[1]),
+                                            ctx.push_data_block, ctx.ConstU32(PushData::XScaleIndex))};
+        const Id gain{ctx.OpLoad(ctx.F32[1], gain_ptr)};
+        const Id on{ctx.OpFOrdGreaterThan(ctx.U1[1], gain, ctx.ConstF32(0.5f))};
+        texel = ctx.OpSelect(color_type, ctx.OpCompositeConstruct(ctx.U1[4], on, on, on, on), texel, zero);
     }
     ctx.OpImageWrite(image, coords, texel, operands.mask, operands.operands);
 }

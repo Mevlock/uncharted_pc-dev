@@ -13,6 +13,11 @@ float PeakNits();
 /// BB_HDR_PAPER_WHITE (80-500, default 203): the game's white (SDR 1.0), the HUD and the menus.
 /// Live, like PeakNits.
 float PaperWhite();
+/// The white of the port's own overlay (menu, performance display, toasts) in nits: bbport.ini hdr_ui_nits
+/// (60-400, default 150), the menu's "Menu brightness". Live. Apart from the game's paper white: the overlay is
+/// pages of text on a dark ground, read from close up, and at a paper white set for a bright game picture (250 and
+/// more) its whites glared.
+float UiNits();
 
 /// The live HDR picture settings (BbSettings, the menu's HDR section), read once per frame.
 struct Tuning {

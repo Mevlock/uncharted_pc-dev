@@ -1,5 +1,5 @@
 """The in-game menu's translations: every text marked T(), TI(), N_() or tr() in bbport_overlay.cpp and
-bbport_saves.cpp has es/pt/fr/de/it/ja with the same placeholders, the generated .inc is current, the Japanese font
+bbport_saves.cpp has es/pt/fr/de/it/ja/ru with the same placeholders, the generated .inc is current, the Japanese font
 has every character, and the launcher hands its language to the game (BB_UI_LANGUAGE)."""
 from paths import ROOT
 import importlib.util
@@ -8,6 +8,8 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+
+import port_options
 
 
 def load(name, path):
@@ -27,11 +29,11 @@ class OverlayTranslationTests(unittest.TestCase):
 
     def test_texts_are_found(self):
         # a sample from each file, so a broken scan does not pass as "nothing to check"
-        for text in ('Save slots', 'Now: %s', 'Saved in slot {}.', 'Chapter {}', 'Platinum trophy earned'):
+        for text in ('Saves', 'Now: %s', 'Game {} deleted (moved to savedata-deleted).', 'Chapter {}', 'Platinum trophy earned'):
             self.assertIn(text, self.found)
         self.assertGreater(len(self.found), 100)
 
-    def test_every_marked_text_has_six_languages(self):
+    def test_every_marked_text_has_seven_languages(self):
         self.assertEqual(self.tool.problems(self.found, self.data), [])
 
     def test_generated_table_is_current(self):
@@ -67,10 +69,11 @@ class LauncherLanguageTests(unittest.TestCase):
         cls.input_dir.cleanup()
 
     def test_game_gets_the_launcher_language(self):
-        for choice in ('es', 'pt', 'fr', 'de', 'it', 'ja', 'en'):
+        for choice in ('es', 'pt', 'fr', 'de', 'it', 'ja', 'ru', 'en'):
             with self.subTest(choice=choice):
-                env = self.launcher.game_environment({**self.launcher.APP_DEFAULTS, 'ui_language': choice})
-                self.assertEqual(env['BB_UI_LANGUAGE'], choice)
+                settings = {**self.launcher.APP_DEFAULTS, 'ui_language': choice}
+                values = {**port_options.defaults(), **port_options.from_launcher(settings)}
+                self.assertEqual(port_options.derived(values, ROOT, 0)['BB_UI_LANGUAGE'], choice)
 
 
 if __name__ == '__main__':

@@ -42,15 +42,38 @@ static float *volatile switch_constants;
 /* Gameplay frames get the widened view, others (menus, title screens, loading) the game's own:
  * called by the presenter for each frame it prepares. The game builds its camera a frame or
  * two ahead, so a switch shows up that much later. */
+static int selected = -1; /* the constants the block holds: 1 widened, 0 the game's own, -1 to be written */
 void runtime_ultrawide_select(int wide) {
     float *constants = switch_constants;
-    static int current = -1;
-    if (!constants || wide == current) return;
-    current = wide;
+    if (!constants || wide == selected) return;
+    selected = wide;
     for (int i = 0; i < 4; ++i) {
         float value = wide ? wide_constants[i] : narrow_constants[i];
         __atomic_store(&constants[i], &value, __ATOMIC_RELAXED);
     }
+}
+
+/* The field of view while the game runs (the in-game menu, gpu/shim/bbport_live.h). The zoom's factors are two of
+ * the widened constants: kz / fov and fov / kz (kz: the Hor+ factor of the zoom, fixed by the window's shape). */
+static float zoom_factor = 1.0f;
+static unsigned fov_percent = 100;
+static void set_fov_constants(unsigned percent) {
+    const float fov = (float)percent / 100.0f;
+    fov_percent = percent;
+    wide_constants[2] = zoom_factor / fov;
+    wide_constants[3] = fov / zoom_factor;
+}
+/* The camera's reads go through the stubs and their constants are in the block the presenter rewrites: a new field
+ * of view can be taken over. */
+int runtime_fov_live(void) { return switch_constants != NULL; }
+/* At the renderer's frame boundary, before runtime_ultrawide_select (the same thread): the field of view the
+ * following frames are built with, 60 to 150 percent. The block is written again by the select that follows, each
+ * constant as one aligned store (the game builds its cameras a frame or two ahead, on its own threads: a camera
+ * built during the change may take the zoom and its inverse from either side of it, for that one build). */
+void runtime_fov_take(unsigned percent) {
+    if (percent == fov_percent || percent < 60 || percent > 150 || !switch_constants) return;
+    set_fov_constants(percent);
+    selected = -1;
 }
 
 /* A writable page within 2 GiB of the code (rel32 from the stubs): from the pool reserved near the
@@ -335,8 +358,10 @@ void runtime_patch_ultrawide(uint8_t *code, uint64_t size, uint64_t image_end) {
          * the 16:9 one too; the taller view comes from k below) */
     }
     unsigned width = 1920, height = 1080;
+    /* Off, or no output size known: the 16:9 view. The camera's reads are routed through the stubs all the same,
+     * with constants of 1 where nothing is widened (x * 1.0f is x), so the field of view can change while the game
+     * runs (runtime_fov_take). */
     if (off || !output_size(&width, &height)) {
-        if (c == 1.0f) return;
         width = 1920;
         height = 1080;
     }
@@ -348,8 +373,7 @@ void runtime_patch_ultrawide(uint8_t *code, uint64_t size, uint64_t image_end) {
     /* Narrower than 16:9 (16:10, 4:3): Vert+, the horizontal view stays the 16:9 one and the vertical one grows: the inverse aspect is
      * scaled by (16/9) / aspect (> 1) and the zoom not; gameplay frames fill the window, their UI is squeezed back to 16:9 vertically. */
     const int narrow = aspect < 16.0f / 9.0f - 0.01f;
-    if (!wide && !narrow && fov_pct == 100 && c == 1.0f) return;
-    const float k = wide || narrow ? (16.0f / 9.0f) / aspect : 1.0f, fov = fov_pct / 100.0f;
+    const float k = wide || narrow ? (16.0f / 9.0f) / aspect : 1.0f;
     const float kz = wide ? k : 1.0f;   /* the zoom's factor: Hor+ widens the horizontal view, Vert+ keeps it */
 
     uint64_t persp[MAX_ANCHORS], ortho[MAX_ANCHORS];
@@ -459,8 +483,8 @@ void runtime_patch_ultrawide(uint8_t *code, uint64_t size, uint64_t image_end) {
     wide_constants[1] = 1.0f / (k * c);
     narrow_constants[0] = c;
     narrow_constants[1] = 1.0f / c;
-    wide_constants[2] = kz / fov;
-    wide_constants[3] = fov / kz;
+    zoom_factor = kz;
+    set_fov_constants(fov_pct);
     float *constants = alloc_near(code, size);
     if (constants) {
         for (int i = 0; i < 4; ++i) constants[i] = narrow_constants[i];
