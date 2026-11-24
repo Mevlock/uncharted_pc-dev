@@ -49,56 +49,46 @@ extern "C" void runtime_freeze_guest(int on);
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
 
-// DejaVu Sans (Cyrillic), embedded (third_party/fonts, Bitstream Vera license).
+// A file embedded in the program's read-only data: its bytes are `name` up to `name`_end.
 #ifdef _WIN32
-asm(".section .rdata,\"dr\"\n"
-    ".balign 16\n"
-    ".global bb_font_ttf\n"
-    "bb_font_ttf:\n"
-    ".incbin \"" BB_FONT_PATH "\"\n"
-    ".global bb_font_ttf_end\n"
-    "bb_font_ttf_end:\n"
-    ".text\n");
+#define BB_EMBED(name, path)                                                                                           \
+    asm(".section .rdata,\"dr\"\n"                                                                                     \
+        ".balign 16\n"                                                                                                 \
+        ".global " #name "\n"                                                                                          \
+        #name ":\n"                                                                                                    \
+        ".incbin \"" path "\"\n"                                                                                       \
+        ".global " #name "_end\n"                                                                                      \
+        #name "_end:\n"                                                                                                \
+        ".text\n");                                                                                                    \
+    extern "C" const unsigned char name[];                                                                             \
+    extern "C" const unsigned char name##_end[]
 #else
-asm(".section .rodata\n"
-    ".balign 16\n"
-    ".hidden bb_font_ttf\n"
-    ".global bb_font_ttf\n"
-    "bb_font_ttf:\n"
-    ".incbin \"" BB_FONT_PATH "\"\n"
-    ".hidden bb_font_ttf_end\n"
-    ".global bb_font_ttf_end\n"
-    "bb_font_ttf_end:\n"
-    ".previous\n");
+#define BB_EMBED(name, path)                                                                                           \
+    asm(".section .rodata\n"                                                                                           \
+        ".balign 16\n"                                                                                                 \
+        ".hidden " #name "\n"                                                                                          \
+        ".global " #name "\n"                                                                                          \
+        #name ":\n"                                                                                                    \
+        ".incbin \"" path "\"\n"                                                                                       \
+        ".hidden " #name "_end\n"                                                                                      \
+        ".global " #name "_end\n"                                                                                      \
+        #name "_end:\n"                                                                                                \
+        ".previous\n");                                                                                                \
+    extern "C" const unsigned char name[];                                                                             \
+    extern "C" const unsigned char name##_end[]
 #endif
-extern "C" const unsigned char bb_font_ttf[];
-extern "C" const unsigned char bb_font_ttf_end[];
 
+// DejaVu Sans (Cyrillic), embedded (third_party/fonts, Bitstream Vera license).
+BB_EMBED(bb_font_ttf, BB_FONT_PATH);
 // Noto Sans JP, cut down to the menu's Japanese text (third_party/fonts, SIL OFL 1.1; tools/make_overlay_font_ja.py):
 // merged into the font when the menu speaks Japanese.
-#ifdef _WIN32
-asm(".section .rdata,\"dr\"\n"
-    ".balign 16\n"
-    ".global bb_font_ja_ttf\n"
-    "bb_font_ja_ttf:\n"
-    ".incbin \"" BB_FONT_JA_PATH "\"\n"
-    ".global bb_font_ja_ttf_end\n"
-    "bb_font_ja_ttf_end:\n"
-    ".text\n");
-#else
-asm(".section .rodata\n"
-    ".balign 16\n"
-    ".hidden bb_font_ja_ttf\n"
-    ".global bb_font_ja_ttf\n"
-    "bb_font_ja_ttf:\n"
-    ".incbin \"" BB_FONT_JA_PATH "\"\n"
-    ".hidden bb_font_ja_ttf_end\n"
-    ".global bb_font_ja_ttf_end\n"
-    "bb_font_ja_ttf_end:\n"
-    ".previous\n");
-#endif
-extern "C" const unsigned char bb_font_ja_ttf[];
-extern "C" const unsigned char bb_font_ja_ttf_end[];
+BB_EMBED(bb_font_ja_ttf, BB_FONT_JA_PATH);
+// The menu's text fonts (the menu's Text font), cut down to Latin and Cyrillic text (third_party/fonts, SIL OFL 1.1;
+// tools/make_menu_body_fonts.py): Source Sans 3, Fira Sans, EB Garamond, Crimson Pro.
+BB_EMBED(bb_font_source_sans_ttf, BB_FONT_SOURCE_SANS_PATH);
+BB_EMBED(bb_font_fira_sans_ttf, BB_FONT_FIRA_SANS_PATH);
+BB_EMBED(bb_font_eb_garamond_ttf, BB_FONT_EB_GARAMOND_PATH);
+BB_EMBED(bb_font_crimson_pro_ttf, BB_FONT_CRIMSON_PRO_PATH);
 
 extern "C" void runtime_restart(void); // bb-probe (probe.c)
 extern "C" [[noreturn]] void runtime_quit(int code); // probe.c: the game ends (the menu's Quit game)
@@ -148,6 +138,36 @@ ImGuiStyle unscaled_style; // the style at scale 1, as Init set it up (Render sc
 // the bundled font.
 ImFont* game_font = nullptr;
 bool game_font_tried = false;
+
+// The menu's text fonts (the menu's Text font; BbMenuStyle::TextSourceSans to TextCrimsonPro, in this order): each
+// goes into the atlas the first time the open menu shows running text in it (TakeBodyFont). A face is drawn larger
+// than DejaVu Sans at the same nominal size (`glyph`) so that the two look the same size, and its lines stand further
+// apart (`line`) so that its lower case letters fill the same share of a line. Measured by
+// tools/make_menu_body_fonts.py as shares of the line height ImGui gives a font (hhea ascent - descent): the
+// x-height, the capital height and the reach of the lower case letters (from the top of d to the bottom of p).
+// `glyph` is the mean of the x-height's and the capital height's ratio to DejaVu's (the x-height alone would oversize
+// an old-style face's capitals); `line` is the reach times `glyph` over DejaVu's reach.
+//   DejaVu Sans    x-height 1120/2384 = 0.4698          capitals 0.6263          reach 0.8314
+//   Source Sans 3  x-height  486/1326 = 0.3665 (1.282)  capitals 0.4947 (1.266)  reach 0.6916  glyph 1.274  line 1.060
+//   Fira Sans      x-height  527/1200 = 0.4392 (1.070)  capitals 0.5742 (1.091)  reach 0.8025  glyph 1.080  line 1.043
+//   EB Garamond    x-height  405/1305 = 0.3103 (1.514)  capitals 0.5004 (1.252)  reach 0.7579  glyph 1.376  line 1.255
+//   Crimson Pro    x-height  430/1138 = 0.3779 (1.243)  capitals 0.5158 (1.214)  reach 0.8032  glyph 1.229  line 1.187
+struct BodyFace {
+    const char* name;
+    const unsigned char* data;
+    const unsigned char* end;
+    float glyph, line;
+    ImFont* font = nullptr; // in the atlas; null: not added yet, or (tried) not readable
+    bool tried = false;
+};
+BodyFace body_faces[] = {
+    {"Source Sans 3", bb_font_source_sans_ttf, bb_font_source_sans_ttf_end, 1.274f, 1.060f},
+    {"Fira Sans", bb_font_fira_sans_ttf, bb_font_fira_sans_ttf_end, 1.080f, 1.043f},
+    {"EB Garamond", bb_font_eb_garamond_ttf, bb_font_eb_garamond_ttf_end, 1.376f, 1.255f},
+    {"Crimson Pro", bb_font_crimson_pro_ttf, bb_font_crimson_pro_ttf_end, 1.229f, 1.187f},
+};
+// The size the atlas's fonts are added at: the reference for the size of a font merged into another.
+constexpr float FontReferenceSize = 18.0f;
 
 // The last present's interval (ImGui's frame time, BB_FPS_LOG).
 std::chrono::steady_clock::time_point last_present{};
@@ -3106,20 +3126,61 @@ bool HandleChoiceEvent(const SDL_Event& event) {
 
 /// The bundled fonts: DejaVu Sans, and for Japanese the Noto Sans JP subset merged into it (the kana and kanji
 /// DejaVu lacks; ImGui 1.92 renders glyphs as they are first drawn, so the atlas holds only what the menu shows).
-/// `merge`: into the font added last (the game's font: what it lacks comes from these), else as a font of their own.
-static void AddBundledFonts(ImFontAtlas* atlas, bool merge) {
+/// `merge`: into the font added last (the game's font, a text font: what it lacks comes from these), else as a font
+/// of their own. `size`: FontReferenceSize, or less for a merge: the bundled fonts are then drawn that much smaller
+/// than the font they are merged into.
+static void AddBundledFonts(ImFontAtlas* atlas, bool merge, float size = FontReferenceSize) {
     ImFontConfig font_config;
     font_config.FontDataOwnedByAtlas = false;
     font_config.MergeMode = merge;
-    atlas->AddFontFromMemoryTTF(const_cast<unsigned char*>(bb_font_ttf), int(bb_font_ttf_end - bb_font_ttf), 18.0f,
+    atlas->AddFontFromMemoryTTF(const_cast<unsigned char*>(bb_font_ttf), int(bb_font_ttf_end - bb_font_ttf), size,
                                 &font_config);
     if (std::strcmp(BbI18n::Language(), "ja") == 0) {
         ImFontConfig ja_config;
         ja_config.FontDataOwnedByAtlas = false;
         ja_config.MergeMode = true;
         atlas->AddFontFromMemoryTTF(const_cast<unsigned char*>(bb_font_ja_ttf),
-                                    int(bb_font_ja_ttf_end - bb_font_ja_ttf), 18.0f, &ja_config);
+                                    int(bb_font_ja_ttf_end - bb_font_ja_ttf), size, &ja_config);
     }
+}
+
+/// The font of the menu's running text (the description pane), by the menu's Text font; Auto: Source Sans 3, in the
+/// Journal style EB Garamond. A text font goes into the atlas the first time the open menu asks for it: its letters at
+/// `glyph` / `line` times the size pushed (the pane pushes `line` times the menu's size, BbMenuStyle::PushBodyFont),
+/// and merged behind it the bundled fonts at 1 / `line`, which is their own size in the menu: what the text font lacks
+/// (arrows and button signs, Japanese, Cyrillic in Crimson Pro) looks as in the rest of the menu. Bundled, or a text
+/// font the atlas did not take: DejaVu Sans where the menu's own font is the game's display face, else the font in
+/// use.
+static void TakeBodyFont() {
+    ImFontAtlas* atlas = ImGui::GetIO().Fonts;
+    int choice = BbSettings::Get().body_font.load(std::memory_order_relaxed);
+    if (choice == BbMenuStyle::TextAuto) {
+        choice = BbMenuStyle::Current() == BbMenuStyle::Journal ? BbMenuStyle::TextEbGaramond
+                                                                 : BbMenuStyle::TextSourceSans;
+    }
+    if (choice >= BbMenuStyle::TextSourceSans && choice <= BbMenuStyle::TextCrimsonPro) {
+        BodyFace& face = body_faces[choice - BbMenuStyle::TextSourceSans];
+        if (!face.tried && menu_open) {
+            face.tried = true;
+            ImFontConfig config;
+            config.FontDataOwnedByAtlas = false;
+            config.ExtraSizeScale = face.glyph / face.line;
+            std::snprintf(config.Name, sizeof(config.Name), "%s", face.name);
+            face.font = atlas->AddFontFromMemoryTTF(const_cast<unsigned char*>(face.data), int(face.end - face.data),
+                                                    FontReferenceSize, &config);
+            if (face.font) {
+                AddBundledFonts(atlas, true, FontReferenceSize / face.line);
+            }
+            std::printf("Overlay: text font %s %s\n", face.name,
+                        face.font ? "added" : "not readable: the bundled font instead");
+        }
+        if (face.font) {
+            BbMenuStyle::SetBodyFont(face.font, face.line);
+            return;
+        }
+    }
+    // (the atlas's first font is DejaVu Sans: Init)
+    BbMenuStyle::SetBodyFont(BbMenuStyle::PageList() && game_font ? atlas->Fonts[0] : nullptr, 1.0f);
 }
 
 /// The Journal style's paper: journal_paper.png next to the game's program (the package's bin folder; made by
@@ -3174,13 +3235,12 @@ static void TakeMenuStyle() {
     if (((menu_open && BbMenuStyle::PageList()) || BbPerfHud::WantsGameFont()) && !game_font_tried) {
         game_font_tried = true;
         ImFontAtlas* atlas = ImGui::GetIO().Fonts;
-        game_font = BbGameFont::Add(atlas, BbSaves::Game(), BbI18n::Language(), 18.0f);
+        game_font = BbGameFont::Add(atlas, BbSaves::Game(), BbI18n::Language(), FontReferenceSize);
         if (game_font) {
             AddBundledFonts(atlas, true);
         }
     }
-    // Running text (the description pane) stays in the bundled font where the menu is in the game's display face.
-    BbMenuStyle::SetBodyFont(BbMenuStyle::PageList() && game_font ? ImGui::GetIO().Fonts->Fonts[0] : nullptr);
+    TakeBodyFont();
 }
 
 void Init(const Vulkan::Instance& instance, vk::Format format, u32 image_count) {

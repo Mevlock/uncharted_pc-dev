@@ -67,10 +67,25 @@ void Select(int style);
 int Current();
 /// The pages are a list on the left (Uncharted, Journal), not tabs along the top (Classic).
 bool PageList();
-/// The font of running text (the description pane) where the menu's own font is a display face (the game's font,
-/// bbport_gamefont.h): null, the font in use.
-void SetBodyFont(ImFont* font);
+/// The fonts of running text (the menu's Text font, BbSettings body_font): TextAuto is Source Sans 3 in the Uncharted
+/// and Classic styles and EB Garamond in the Journal style; TextBundled is the bundled DejaVu Sans. The overlay holds
+/// the fonts (bbport_overlay.cpp).
+enum TextFont : int {
+    TextAuto = 0,
+    TextSourceSans,
+    TextFiraSans,
+    TextEbGaramond,
+    TextCrimsonPro,
+    TextBundled,
+    TextFontCount
+};
+/// The font of running text (the description pane; null: the font in use) and the height of its lines over the
+/// height of the menu font's (1: the same; a face with long ascenders and descenders needs more).
+void SetBodyFont(ImFont* font, float line_scale);
 ImFont* BodyFont();
+float BodyFontScale();
+/// Running text from here to ImGui::PopFont(): the body font at the size in use times BodyFontScale.
+void PushBodyFont();
 
 /// The menu's colours and sizes at `scale` (1 at 1080 lines) for everything drawn until Pop(): windows, popups,
 /// buttons, tabs, sliders, check boxes. Every menu window of the overlay goes between Push and Pop.
