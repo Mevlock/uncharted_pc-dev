@@ -133,6 +133,15 @@ void Set(Values& v, const std::string& key, const std::string& value) {
         v.perf_graph_frames = std::clamp(i, 30, PerfGraphFramesMax);
     } else if (key == "journal_look") {
         v.journal_look = value == "a" ? 0 : value == "b" ? 1 : 2;
+    } else if (key == "body_font") {
+        static constexpr const char* fonts[] = {"auto", "source_sans", "fira_sans", "eb_garamond", "crimson_pro",
+                                                "bundled"};
+        v.body_font = 0;
+        for (int font = 0; font < 6; ++font) {
+            if (value == fonts[font]) {
+                v.body_font = font;
+            }
+        }
     } else if (key == "menu_style") {
         v.menu_style = value == "classic" ? 0 : value == "uncharted" ? 1 : 2;
     } else if (key == "menu_sounds") {
