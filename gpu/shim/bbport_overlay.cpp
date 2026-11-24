@@ -792,6 +792,10 @@ void CheckpointsPage(float bottom) {
     default: break;
     }
 
+    static int checkpoint_cursor_moves = 0, first_moves = 0; // (the double action on a row, below)
+    for (const ImGuiKey key : {ImGuiKey_UpArrow, ImGuiKey_DownArrow, ImGuiKey_GamepadDpadUp, ImGuiKey_GamepadDpadDown}) {
+        checkpoint_cursor_moves += ImGui::IsKeyPressed(key);
+    }
     actions.Begin();
     BbRows::Begin("##checkpoints", base_scale, bottom);
     char now_text[256];
@@ -870,32 +874,59 @@ void CheckpointsPage(float bottom) {
         const std::string id = "c" + std::to_string(i);
         const std::string label = std::to_string(c.number) + "  " + c.name;
         tagged(i);
-        // A checkpoint's row. Cross (A) or Enter goes there at once and closes the menu, a double click too, with no
-        // question (the row is the choice); a single click selects it, and right moves the cursor to the pane's
-        // Go there, where the question is asked as before. The checkpoint the player is at is only selected: its
-        // pane says so.
+        // A checkpoint's row. Only a double action on it goes there at once (and closes the menu, without the
+        // question): a double click, or Cross (A) or Enter pressed twice, both within the system's double-click
+        // time on the same row, each a press of its own (not a held button's repeats), the cursor not moved in
+        // between. A single click selects the row, a single press leaves the cursor on it; either way its pane has
+        // Go there, which asks; right moves the cursor to it. The checkpoint the player is at is never gone to.
         BbRows::View view;
         view.value = is_current ? T("(now)") : "";
         view.marked = is_current;
         const int pressed = BbRows::Row(id.c_str(), label.c_str(), practice_note, view, nullptr, nullptr);
         const bool here = now.known && c.task == now.task;
-        const bool by_mouse = ImGui::IsMouseReleased(ImGuiMouseButton_Left);
-        const bool at_once = pressed == 2 && !here &&
-                             (by_mouse ? ImGui::GetIO().MouseClickedLastCount[0] >= 2 : true);
-        if (at_once) {
-            std::printf("Checkpoints page: go to checkpoint %d of chapter %d chosen (%s)\n", c.number, c.chapter,
-                        by_mouse ? "double click" : "its row");
-            std::fflush(stdout);
-            // A jump that starts closes the menu, so the game is in view at once; a refused one keeps it open with
-            // its message.
-            if (BbSaves::Jump(c, message)) {
-                actions.Leave();
-                SetOpen(false);
+        if (pressed == 2) {
+            static int first_row = -1;        // the row of the first action of a pair, how it was made, when, where
+            static bool first_by_mouse = false;
+            static std::chrono::steady_clock::time_point first_at{};
+            static ImVec2 first_pos{};
+            const ImGuiIO& io = ImGui::GetIO();
+            const bool by_mouse = ImGui::IsMouseReleased(ImGuiMouseButton_Left);
+            const bool by_key = !by_mouse && (ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
+                                              ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false) ||
+                                              ImGui::IsKeyPressed(ImGuiKey_GamepadFaceDown, false));
+#ifdef _WIN32
+            const auto window = std::chrono::milliseconds(GetDoubleClickTime());
+#else
+            const auto window = std::chrono::milliseconds(500);
+#endif
+            const auto at = std::chrono::steady_clock::now();
+            const bool second = (by_mouse || by_key) && first_row == i && first_by_mouse == by_mouse &&
+                                at - first_at <= window && checkpoint_cursor_moves == first_moves &&
+                                (!by_mouse || (std::abs(io.MousePos.x - first_pos.x) <= io.MouseDoubleClickMaxDist &&
+                                               std::abs(io.MousePos.y - first_pos.y) <= io.MouseDoubleClickMaxDist));
+            if (second && !here) {
+                first_row = -1;
+                std::printf("Checkpoints page: go to checkpoint %d of chapter %d chosen (%s)\n", c.number, c.chapter,
+                            by_mouse ? "double click" : "pressed twice");
+                std::fflush(stdout);
+                // A jump that starts closes the menu, so the game is in view at once; a refused one keeps it open
+                // with its message.
+                if (BbSaves::Jump(c, message)) {
+                    actions.Leave();
+                    SetOpen(false);
+                }
             } else {
-                actions.Chosen(i);
+                first_row = by_mouse || by_key ? i : -1;
+                first_by_mouse = by_mouse;
+                first_at = at;
+                first_pos = io.MousePos;
+                first_moves = checkpoint_cursor_moves;
+                if (by_mouse) {
+                    actions.Chosen(i); // a click selects the row: its pane stays
+                }
             }
-        } else if (pressed == 2 || pressed == 1) {
-            actions.Chosen(i);
+        } else if (pressed == 1) {
+            actions.Chosen(i); // right: the cursor goes to the pane's Go there
         }
     }
     actions.EndRows();
@@ -2354,7 +2385,7 @@ void Menu() {
             const bool checkpoints = tabs[std::min(menu_tab, count - 1)].draw == CheckpointsPage;
             ImGui::TextColored(edge_colour, "%s",
                                checkpoints
-                                   ? T("L1 / R1 or Q / E: page    Cross (A) or Enter: go there    Right: more    Circle (B) or Esc: close")
+                                   ? T("L1 / R1 or Q / E: page    Cross (A) ×2 or double-click: go there    Right: more    Circle (B) or Esc: close")
                                    : T("L1 / R1 or Q / E: page    Left / Right: change    Circle (B) or Esc: close"));
         }
         const char* resume = TI("Continue");
