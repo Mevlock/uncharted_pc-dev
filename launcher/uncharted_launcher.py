@@ -1839,14 +1839,13 @@ class Launcher:
                      'and their music (they cannot be skipped with a button). All three games.'))
         self.check(f, 'unlock_chapters', _('Unlock all chapters'),
                    _('Every chapter in Chapter Select and the Brutal difficulty from the start, in all three '
-                     'games. Saves and progress are not changed; turned off, the menus show your own progress. '
-                     'By BilalReloaded.'))
+                     'games. Saves and progress are not changed; turned off, the menus show your own progress.'))
         self.check(f, 'unlock_rewards', _('Unlock all rewards'),
                    _('Every reward in Bonuses (skins, weapons, render modes, art galleries, gameplay tweaks such as '
                      'Slow Motion or Mirror World) and every story cutscene, in all three games; rewards that '
                      'normally need the game finished first can be turned on right away. Nothing is written to the '
                      'save: turned off, the menus show your own progress again. Treasures, medals and trophies are '
-                     'not touched. By BilalReloaded.'))
+                     'not touched.'))
         self.check(f, 'skip_friends_notice', _("Skip the friends' stats notice"),
                    _("Continue and New Game go straight into the game: the game gets a local player name "
                      "instead of 'signed out' and does not stop on the notice that friends' stats are not "
@@ -1909,10 +1908,10 @@ class Launcher:
         self.check(f, 'full_res_textures', _('Full resolution textures'),
                    _('Uncharted 2 and 3: every texture at its full size from the start, as the developers’ '
                      'debug switch does, instead of the smaller versions the games stream in first: trees, leaves and far '
-                     'buildings stay sharp. Uses more video memory; about 1% slower. From BilalReloaded’s port.'))
+                     'buildings stay sharp. Uses more video memory; about 1% slower.'))
         self.check(f, 'hires_shadows', _('Hi-res lamp and flashlight shadows'),
                    _('Uncharted 2 and 3: a bigger shadow map for lamps and the flashlight, sharper shadow '
-                     'edges (the developers’ debug switch). From BilalReloaded’s port.'))
+                     'edges (the developers’ debug switch).'))
         self.check(f, 'bloom', _('Bloom'),
                    _('The soft glow around bright lights and glints (all three games share the effect); '
                      'turn it off for a crisper, flatter picture.'))
@@ -2037,8 +2036,8 @@ class Launcher:
                    'the keyboard or mouse, Xbox buttons after an Xbox (or other) controller, and the '
                    'PlayStation buttons after a PlayStation controller.'))
         self.row(f, _('Xbox button style'), self.choice(f, 'xbox_style', XBOX_STYLES, 40),
-                 _("How the Xbox buttons look: antikmewzik's hand-drawn pictures with coloured halos, or "
-                   "BilalReloaded's dark buttons with coloured letters and a softer glow. Takes effect at the next start."))
+                 _("How the Xbox buttons look: hand-drawn pictures with coloured halos, or "
+                   "dark buttons with coloured letters and a softer glow. Takes effect at the next start."))
 
         self.section(f, _('Keyboard and mouse buttons'))
         self.note(f, _('Click a box, then press a key or a mouse button (the wheel counts too). '
