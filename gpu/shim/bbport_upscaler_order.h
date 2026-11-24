@@ -16,6 +16,10 @@
  * post-processing. BB_SCALED_BEFORE_POST=0 / 1: after / before it for every upscaler; unset: before it for FSR 3.1 / FSR 4, after it for the others. */
 static inline int bb_scaled_before_post(const char *upscaler) {
     const char *forced = getenv("BB_SCALED_BEFORE_POST");
-    (void)upscaler;
-    return forced && forced[0] == '1';
+    if (forced && forced[0]) {
+        return forced[0] == '1';
+    }
+    /* FSR quality fix 1 (2026-11-22): unset = by upscaler. FSR 3.1 and FSR 4 take the scene before the game's
+     * motion blur, depth of field, bloom and tone map (AMD's integration guide); the others keep the old order. */
+    return upscaler && (!strcmp(upscaler, "fsr3") || !strcmp(upscaler, "fsr4") || !strcmp(upscaler, "fsr411"));
 }
