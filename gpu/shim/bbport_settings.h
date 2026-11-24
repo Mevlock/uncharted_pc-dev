@@ -32,6 +32,8 @@ enum PerfCorner : int { PerfTopLeft = 0, PerfTopRight = 1, PerfBottomLeft = 2, P
 /// The parts of the full performance panel, each a bbport.ini switch perf_show_<name> (PerfShowNames, in the bits'
 /// order; scripts/port_options.py PERF_PARTS). The frame rate itself is always shown. What is not shown is not
 /// measured (BbPerfMon).
+/// The performance display's look: the dark card; no card, the game's font, a soft shadow; the frame rate alone.
+enum PerfLook : int { PerfLookClassic = 0, PerfLookUncharted = 1, PerfLookMinimal = 2 };
 enum PerfShow : unsigned {
     PerfShowLows = 1u << 0,     ///< the 1% and 0.1% lows and the longest frame
     PerfShowGraph = 1u << 1,    ///< the frame-time graph
@@ -120,6 +122,10 @@ struct Values {
     /// graph's height (times the normal one) and how many frames it shows. Read once per frame, as one set, by
     /// BbPerfMon::Present.
     std::atomic<unsigned> perf_show{PerfShowStandard};
+    /// The display's look (perf_look), whatever the menu's style: PerfLook; the Uncharted look's numbers in sepia
+    /// (perf_tint).
+    std::atomic<int> perf_look{0};
+    std::atomic<bool> perf_sepia{false};
     std::atomic<float> perf_size{1.0f};
     std::atomic<float> perf_opacity{0.8f};
     std::atomic<float> perf_graph_height{1.0f};

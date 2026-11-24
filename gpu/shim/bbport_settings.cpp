@@ -119,6 +119,10 @@ void Set(Values& v, const std::string& key, const std::string& value) {
                 }
             }
         }
+    } else if (key == "perf_look") {
+        v.perf_look = value == "uncharted" ? PerfLookUncharted : value == "minimal" ? PerfLookMinimal : PerfLookClassic;
+    } else if (key == "perf_tint") {
+        v.perf_sepia = value == "sepia";
     } else if (key == "perf_size") {
         v.perf_size = Clamp(f, 70.0f, 160.0f) / 100.0f;
     } else if (key == "perf_opacity") {

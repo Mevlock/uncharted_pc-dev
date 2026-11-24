@@ -2821,7 +2821,7 @@ static void TakeMenuStyle() {
     if (menu_open && BbMenuStyle::Current() == BbMenuStyle::Journal) {
         TakeJournalPaper();
     }
-    if (menu_open && BbMenuStyle::PageList() && !game_font_tried) {
+    if (((menu_open && BbMenuStyle::PageList()) || BbPerfHud::WantsGameFont()) && !game_font_tried) {
         game_font_tried = true;
         ImFontAtlas* atlas = ImGui::GetIO().Fonts;
         game_font = BbGameFont::Add(atlas, BbSaves::Game(), BbI18n::Language(), 18.0f);
@@ -3697,7 +3697,7 @@ void Render(vk::CommandBuffer cmdbuf, vk::ImageView view, vk::Extent2D extent) {
     if (BbPerfHud::Shown()) {
         // The performance display (bbport_perfhud.h), also behind the open menu (the background draw list: over the
         // menu's dimming, under its window), so the menu's Performance display and Corner rows show at once.
-        BbPerfHud::Draw(base_scale);
+        BbPerfHud::Draw(base_scale, game_font);
     }
     if (text_entry_active) {
         TextEntryBox();

@@ -53,7 +53,9 @@ struct Config {
     int corner = BbSettings::PerfTopRight;
     u32 show = 0;              ///< BbSettings::PerfShow bits (full mode)
     float size = 1.0f;         ///< times the overlay's scale
-    float opacity = 0.8f;      ///< of the background
+    float opacity = 0.8f;      ///< of the background (the Classic look's card)
+    int look = BbSettings::PerfLookClassic; ///< BbSettings::PerfLook
+    bool sepia = false;        ///< the Uncharted look's numbers in sepia
     float graph_height = 1.0f; ///< times the normal height
     int graph_frames = 120;    ///< frames the graph shows (up to GraphFrames)
     u32 needs = 0;             ///< Need bits

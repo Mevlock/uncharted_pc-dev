@@ -55,8 +55,34 @@ struct Style {
     float graph_height = 54.0f;
 };
 
+/// The look of this draw (Draw sets it first; the present thread's).
+Style g_style;
+
 const Style& Theme() {
-    static const Style style;
+    return g_style;
+}
+
+/// The look's colours and sizes (BbSettings::PerfLook). Classic: the card, as the struct has it. Uncharted and
+/// Minimal: nothing behind the numbers, which are white (or a warm sepia, as ink on parchment seen against the
+/// picture), the labels the same colour, dimmer; no fill under the graph's line.
+Style MakeStyle(const BbPerfMon::Config& config) {
+    Style style;
+    if (config.look == BbSettings::PerfLookClassic) {
+        return style;
+    }
+    const ImVec4 ink = config.look == BbSettings::PerfLookUncharted && config.sepia ? ImVec4(0.94f, 0.83f, 0.63f, 1.0f)
+                                                                                    : ImVec4(1.0f, 1.0f, 1.0f, 1.0f);
+    style.text = BbMenuStyle::U32(ink);
+    style.dim = BbMenuStyle::U32(ink, 0.72f);
+    style.accent = BbMenuStyle::U32(ink);
+    style.border = BbMenuStyle::U32(ink, 0.30f);
+    style.guide = BbMenuStyle::U32(ink, 0.45f);
+    style.graph_fill = 0;
+    if (config.look == BbSettings::PerfLookMinimal) {
+        style.font = 13.0f;
+        style.row = 16.0f;
+        style.pad = 4.0f;
+    }
     return style;
 }
 
@@ -372,6 +398,9 @@ struct Canvas {
     ImFont* font;
     float scale;
     ImU32 shadow; ///< under every text (0: none): the numbers stay readable over the picture with a faint background
+    /// How the shadow is drawn: one copy down and right; Soft, a second fainter one further out (the Uncharted
+    /// look, as the game's HUD); Outline, a pixel on every side (the Minimal look, readable on bright scenes).
+    enum Effect { Drop, Soft, Outline } effect = Drop;
 
     float Width(const char* text, float size) const {
         return font->CalcTextSizeA(size * scale, FLT_MAX, 0.0f, text).x;
@@ -386,7 +415,20 @@ struct Canvas {
         }
         if (shadow) {
             const float offset = std::max(1.0f, scale);
-            list->AddText(font, size * scale, ImVec2(x + offset, y + offset), shadow, text);
+            if (effect == Outline) {
+                static constexpr float Around[8][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}, {-1, -1}, {1, -1}, {-1, 1}, {1, 1}};
+                for (const auto& d : Around) {
+                    list->AddText(font, size * scale, ImVec2(x + d[0], y + d[1]), shadow, text);
+                }
+            } else {
+                if (effect == Soft) {
+                    const ImU32 faint = (shadow & ~IM_COL32_A_MASK) | (((shadow >> IM_COL32_A_SHIFT) & 0xFF) / 3)
+                                                                          << IM_COL32_A_SHIFT;
+                    list->AddText(font, size * scale, ImVec2(x + offset * 2.0f, y + offset * 2.5f), faint, text);
+                    list->AddText(font, size * scale, ImVec2(x, y + offset * 2.0f), faint, text);
+                }
+                list->AddText(font, size * scale, ImVec2(x + offset, y + offset), shadow, text);
+            }
         }
         list->AddText(font, size * scale, ImVec2(x, y), color, text);
     }
@@ -448,7 +490,17 @@ void DrawGraph(const Canvas& c, const Style& style, const BbPerfMon::Stats& s, i
                                       ImVec2(points[i - 1].x, max.y), style.graph_fill);
             }
         }
-        c.list->AddPolyline(points, n, style.text, ImDrawFlags_None, std::max(1.5f, 1.6f * c.scale));
+        // (the looks without a card: a thin line with its shadow, nothing under it)
+        const bool bare = (style.graph_fill & IM_COL32_A_MASK) == 0;
+        if (bare && c.shadow) {
+            ImVec2 under[BbPerfMon::GraphFrames];
+            for (int i = 0; i < n; ++i) {
+                under[i] = ImVec2(points[i].x + c.scale, points[i].y + c.scale);
+            }
+            c.list->AddPolyline(under, n, c.shadow, ImDrawFlags_None, std::max(1.0f, 1.1f * c.scale));
+        }
+        c.list->AddPolyline(points, n, style.text, ImDrawFlags_None,
+                            bare ? std::max(1.0f, 1.1f * c.scale) : std::max(1.5f, 1.6f * c.scale));
     }
     const float small = style.font_small * 0.9f;
     char label[24];
@@ -467,15 +519,24 @@ void DrawGraph(const Canvas& c, const Style& style, const BbPerfMon::Stats& s, i
     c.Text(max.x - 3.0f * c.scale, min.y + 1.0f * c.scale, 1, style.dim, label, small);
 }
 
-void DrawPanel(const Panel& panel, const BbPerfMon::Stats& s, const BbPerfMon::Config& config, float scale) {
+void DrawPanel(const Panel& panel, const BbPerfMon::Stats& s, const BbPerfMon::Config& config, float scale,
+               ImFont* game_font) {
     const Style& style = Theme();
-    const bool full = config.mode == BbPerfMon::Full;
-    // The background's strength: the panel's colour at that opacity, its border fading with it; under half, a
-    // shadow under the text that grows as the background goes.
-    const float opacity = std::clamp(config.opacity, 0.0f, 1.0f);
+    const bool classic = config.look == BbSettings::PerfLookClassic;
+    const bool full = config.mode == BbPerfMon::Full && config.look != BbSettings::PerfLookMinimal;
+    // The background's strength (the Classic look's card; the other looks have none): the panel's colour at that
+    // opacity, its border fading with it; under half, a shadow under the text that grows as the background goes.
+    const float opacity = classic ? std::clamp(config.opacity, 0.0f, 1.0f) : 0.0f;
     const float backing = std::min(opacity / 0.8f, 1.0f); // 1 at the normal background and above
-    const ImU32 shadow = opacity < 0.5f ? IM_COL32(0, 0, 0, int(200.0f * (1.0f - opacity * 2.0f) + 0.5f)) : 0;
-    Canvas c{ImGui::GetBackgroundDrawList(), ImGui::GetFont(), scale, shadow};
+    const ImU32 shadow = !classic        ? IM_COL32(0, 0, 0, config.look == BbSettings::PerfLookMinimal ? 220 : 175)
+                         : opacity < 0.5f ? IM_COL32(0, 0, 0, int(200.0f * (1.0f - opacity * 2.0f) + 0.5f))
+                                          : 0;
+    // (the Uncharted look: the game's own font where the overlay has it, else the overlay's)
+    ImFont* font = config.look == BbSettings::PerfLookUncharted && game_font ? game_font : ImGui::GetFont();
+    Canvas c{ImGui::GetBackgroundDrawList(), font, scale, shadow,
+             config.look == BbSettings::PerfLookUncharted ? Canvas::Soft
+             : config.look == BbSettings::PerfLookMinimal ? Canvas::Outline
+                                                          : Canvas::Drop};
     const float pad = style.pad * scale;
 
     // the size: the full panel's width is fixed (the numbers do not move it), the counter's follows its text
@@ -490,7 +551,7 @@ void DrawPanel(const Panel& panel, const BbPerfMon::Stats& s, const BbPerfMon::C
             }
             inner = std::max(inner, width);
         }
-        inner = std::max(inner, 150.0f * scale);
+        inner = std::max(inner, config.look == BbSettings::PerfLookMinimal ? 0.0f : 150.0f * scale);
     }
     for (int i = 0; i < panel.count; ++i) {
         height += LineHeight(panel.lines[i], style, config) * scale;
@@ -583,7 +644,11 @@ bool Shown() {
     return BbSettings::PerfDisplayMode() != BbSettings::PerfOff;
 }
 
-void Draw(float scale) {
+bool WantsGameFont() {
+    return Shown() && BbSettings::Get().perf_look.load(std::memory_order_relaxed) == BbSettings::PerfLookUncharted;
+}
+
+void Draw(float scale, ImFont* game_font) {
     // The settings the numbers are kept for (BbPerfMon::Present takes them on this thread, before the draw): one set
     // for what is measured and what is drawn.
     const BbPerfMon::Config config = BbPerfMon::Current();
@@ -592,13 +657,22 @@ void Draw(float scale) {
     }
     static BbPerfMon::Stats stats; // the present thread's
     BbPerfMon::Snapshot(stats);
+    g_style = MakeStyle(config);
     Panel panel;
-    if (config.mode == BbPerfMon::Full) {
+    if (config.look == BbSettings::PerfLookMinimal) {
+        // the frame rate alone; with the full panel chosen the frame time beside it
+        Cell& cell = panel.Add(Line::Text).cells[0];
+        if (config.mode == BbPerfMon::Full) {
+            cell.Set(g_style.text, "%.0f FPS  %.1f ms", double(stats.fps), double(stats.frame_ms_avg));
+        } else {
+            cell.Set(g_style.text, "%.0f FPS", double(stats.fps));
+        }
+    } else if (config.mode == BbPerfMon::Full) {
         BuildFull(panel, stats, config);
     } else {
         BuildFps(panel, stats);
     }
-    DrawPanel(panel, stats, config, scale * config.size);
+    DrawPanel(panel, stats, config, scale * config.size, game_font);
 }
 
 } // namespace BbPerfHud

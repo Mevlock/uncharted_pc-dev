@@ -184,6 +184,8 @@ MENU_STYLES = [('uncharted', 'Uncharted'), ('journal', "Drake's journal"), ('cla
 JOURNAL_LOOKS = [('a', 'A: ink on the paper'), ('b', 'B: lighter behind the text'),
                  ('c', 'C: stronger ink, lighter paper')]
 PERF_DISPLAY = [('off', 'Off'), ('fps', 'FPS counter'), ('full', 'Full panel')]
+PERF_LOOKS = [('classic', 'Classic'), ('uncharted', 'Uncharted'), ('minimal', 'Minimal')]
+PERF_TINTS = [('white', 'White'), ('sepia', 'Sepia')]
 PERF_CORNERS = [('top_left', 'Top left'), ('top_right', 'Top right'), ('bottom_left', 'Bottom left'),
                 ('bottom_right', 'Bottom right')]
 # The full panel's parts (bbport.ini perf_show_<name>, BbSettings::PerfShow): (name, label, description, shown in
@@ -267,29 +269,35 @@ def _options():
         o('perf_corner', CHOICE, 'top_right', LIVE, 'display', 'Performance display', 'Corner',
           'The corner of the screen the performance display sits in.', values=PERF_CORNERS,
           when='perf_display!=off'),
+        o('perf_look', CHOICE, 'classic', LIVE, 'display', 'Performance display', 'Performance display look',
+          "How the performance display looks, whatever the Menu style. Classic: a dark card with a gold accent. Uncharted: no card; the numbers in the game's own font with a soft shadow, the graph a thin line. Minimal: only the frame rate (and the frame time with the full panel), small, with a dark outline.",
+          values=PERF_LOOKS, when='perf_display!=off'),
+        o('perf_tint', CHOICE, 'white', LIVE, 'display', 'Performance display', 'Number tint',
+          "The colour of the Uncharted look's numbers: white, or a warm sepia like ink on parchment.", values=PERF_TINTS,
+          when='perf_display!=off,perf_look=uncharted'),
         o('perf_size', SLIDER, '100', LIVE, 'display', 'Performance display', 'Size',
           'The size of the performance display, in percent; the Menu size applies on top of it.',
           slider=(70.0, 160.0, 5.0, '%.0f%%'), when='perf_display!=off'),
         o('perf_opacity', SLIDER, '80', LIVE, 'display', 'Performance display', 'Background',
           'How strong the dark background behind the performance display is: 0% shows the numbers alone, over '
-          'the picture.', slider=(0.0, 100.0, 5.0, '%.0f%%'), when='perf_display!=off'),
+          'the picture.', slider=(0.0, 100.0, 5.0, '%.0f%%'), when='perf_display!=off,perf_look=classic'),
         # The full panel's parts: a preset sets them all; Custom shows a row for each (BbOptions: `sets`, `when`).
         o('perf_preset', CHOICE, 'standard', LIVE, 'display', 'Performance display', 'Panel shows',
           'What the full panel shows. Minimal: the frame rate, its lows and the graph. Standard adds the '
           'graphics card, the processor, memory and the picture. Everything adds the engine\'s own timings and '
           'the hardware names. Custom: choose each part below. What is not shown is not measured.',
-          values=PERF_PRESETS, sets=PERF_PRESET_SETS, when='perf_display=full'),
+          values=PERF_PRESETS, sets=PERF_PRESET_SETS, when='perf_display=full,perf_look!=minimal'),
     ] + [
         o(f'perf_show_{name}', TOGGLE, '1' if standard else '0', LIVE, 'display', 'Performance display', label, desc,
-          when='perf_display=full,perf_preset=custom')
+          when='perf_display=full,perf_look!=minimal,perf_preset=custom')
         for name, label, desc, _minimal, standard, _everything in PERF_PARTS
     ] + [
         o('perf_graph_height', SLIDER, '100', LIVE, 'display', 'Performance display', 'Graph height',
           "The height of the frame-time graph, in percent of its normal height.",
-          slider=(50.0, 250.0, 10.0, '%.0f%%'), when='perf_display=full,perf_show_graph=1'),
+          slider=(50.0, 250.0, 10.0, '%.0f%%'), when='perf_display=full,perf_look!=minimal,perf_show_graph=1'),
         o('perf_graph_frames', CHOICE, '120', LIVE, 'display', 'Performance display', 'Graph length',
           'How many of the last frames the graph shows.', values=PERF_GRAPH_FRAMES,
-          when='perf_display=full,perf_show_graph=1'),
+          when='perf_display=full,perf_look!=minimal,perf_show_graph=1'),
         o('menu_style', CHOICE, 'uncharted', LIVE, 'display', 'Menu', 'Menu style',
           "How this menu looks. Uncharted: as the games' own menus, the pages in a list on the left, in the game's "
           "own font (read from your game files). Drake's journal: the same on a sheet of paper, in ink. Classic: "

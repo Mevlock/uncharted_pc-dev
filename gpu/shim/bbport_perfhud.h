@@ -14,6 +14,8 @@
 
 #pragma once
 
+struct ImFont;
+
 namespace BbPerfHud {
 
 /// The display is on (BbSettings): something is drawn this frame.
@@ -21,6 +23,9 @@ bool Shown();
 
 /// The present thread, inside the overlay's ImGui frame (between NewFrame and Render), when Shown(): draws the
 /// display into the background draw list (under the overlay's own windows). `scale`: display height / 1080.
-void Draw(float scale);
+/// `game_font`: the games' own font when the overlay has it (null: none), for the Uncharted look's numbers.
+void Draw(float scale, ::ImFont* game_font);
+/// The display is on in the look that uses the games' own font: the overlay reads the font (bbport_gamefont.h).
+bool WantsGameFont();
 
 } // namespace BbPerfHud

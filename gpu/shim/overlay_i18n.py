@@ -1473,6 +1473,18 @@ TRANSLATIONS = {
         'C: tinta más fuerte, papel más claro', 'C: tinta mais forte, papel mais claro',
         'C : encre plus forte, papier plus clair', 'C: kräftigere Tinte, helleres Papier',
         'C: inchiostro più forte, carta più chiara', 'C: 濃いインク、明るい紙'),
+    'Performance display look': L(
+        'Aspecto del indicador de rendimiento', 'Aparência do indicador de desempenho', 'Aspect de l’affichage des performances', 'Aussehen der Leistungsanzeige', 'Aspetto dell’indicatore prestazioni', 'パフォーマンス表示の見た目'),
+    "How the performance display looks, whatever the Menu style. Classic: a dark card with a gold accent. Uncharted: no card; the numbers in the game's own font with a soft shadow, the graph a thin line. Minimal: only the frame rate (and the frame time with the full panel), small, with a dark outline.": L(
+        'El aspecto del indicador de rendimiento, sea cual sea el estilo del menú. Clásico: una tarjeta oscura con un detalle dorado. Uncharted: sin tarjeta; los números en la fuente del propio juego con una sombra suave, el gráfico como una línea fina. Mínimo: solo los FPS (y el tiempo de fotograma con el panel completo), pequeños, con un contorno oscuro.', 'A aparência do indicador de desempenho, seja qual for o estilo do menu. Clássico: um cartão escuro com um detalhe dourado. Uncharted: sem cartão; os números na fonte do próprio jogo com uma sombra suave, o gráfico como uma linha fina. Mínimo: só os FPS (e o tempo de quadro com o painel completo), pequenos, com um contorno escuro.', 'L’aspect de l’affichage des performances, quel que soit le style du menu. Classique : une carte sombre avec un accent doré. Uncharted : sans carte ; les chiffres dans la police du jeu avec une ombre douce, le graphique en trait fin. Minimal : seulement les FPS (et le temps de trame avec le panneau complet), petits, avec un contour sombre.', 'Wie die Leistungsanzeige aussieht, unabhängig vom Menüstil. Klassisch: eine dunkle Karte mit goldenem Akzent. Uncharted: ohne Karte; die Zahlen in der Schrift des Spiels mit weichem Schatten, der Graph als dünne Linie. Minimal: nur die Bildrate (und die Frame-Zeit bei der vollständigen Anzeige), klein, mit dunkler Kontur.', 'L’aspetto dell’indicatore prestazioni, qualunque sia lo stile del menu. Classico: una scheda scura con un dettaglio dorato. Uncharted: senza scheda; i numeri nel carattere del gioco con un’ombra morbida, il grafico come una linea sottile. Minimo: solo gli FPS (e il tempo di fotogramma con il pannello completo), piccoli, con un contorno scuro.', 'メニューのスタイルに関係なく、パフォーマンス表示の見た目を選びます。クラシック: 金色のアクセントのある暗いカード。Uncharted: カードなしで、数字はゲーム自身のフォントにやわらかい影、グラフは細い線。ミニマル: フレームレート（フルパネル時はフレーム時間も）だけを小さく、暗い縁取りで表示します。'),
+    'Number tint': L(
+        'Tono de los números', 'Tom dos números', 'Teinte des chiffres', 'Farbton der Zahlen', 'Tinta dei numeri', '数字の色合い'),
+    "The colour of the Uncharted look's numbers: white, or a warm sepia like ink on parchment.": L(
+        'El color de los números del aspecto Uncharted: blanco, o un sepia cálido como tinta sobre pergamino.', 'A cor dos números da aparência Uncharted: branco, ou um sépia quente como tinta em pergaminho.', 'La couleur des chiffres de l’aspect Uncharted : blanc, ou un sépia chaud comme de l’encre sur du parchemin.', 'Die Farbe der Zahlen im Uncharted-Aussehen: Weiß oder ein warmes Sepia wie Tinte auf Pergament.', 'Il colore dei numeri dell’aspetto Uncharted: bianco, oppure un seppia caldo come inchiostro su pergamena.', 'Uncharted の見た目での数字の色です。白、または羊皮紙のインクのような暖かいセピア。'),
+    'White': L(
+        'Blanco', 'Branco', 'Blanc', 'Weiß', 'Bianco', '白'),
+    'Sepia': L(
+        'Sepia', 'Sépia', 'Sépia', 'Sepia', 'Seppia', 'セピア'),
     'Menu style': L(
         'Estilo del menú', 'Estilo do menu', 'Style du menu', 'Menüstil', 'Stile del menu', 'メニューのスタイル'),
     "How this menu looks. Uncharted: as the games' own menus, the pages in a list on the left, in the game's own font (read from your game files). Drake's journal: the same on a sheet of paper, in ink. Classic: a dark window with gold accents and the pages as tabs along the top.": L(
@@ -1894,6 +1906,12 @@ RUSSIAN = {
     'The height of the frame-time graph, in percent of its normal height.': 'Высота графика времени кадра в процентах от обычной.',
     'Graph length': 'Длина графика',
     'How many of the last frames the graph shows.': 'Сколько последних кадров показывает график.',
+    'Performance display look': 'Вид индикатора производительности',
+    "How the performance display looks, whatever the Menu style. Classic: a dark card with a gold accent. Uncharted: no card; the numbers in the game's own font with a soft shadow, the graph a thin line. Minimal: only the frame rate (and the frame time with the full panel), small, with a dark outline.": 'Как выглядит индикатор производительности, независимо от стиля меню. Классика: тёмная карточка с золотым акцентом. Uncharted: без карточки; цифры шрифтом самой игры с мягкой тенью, график тонкой линией. Минимум: только частота кадров (и время кадра при полной панели), мелко, с тёмной обводкой.',
+    'Number tint': 'Оттенок цифр',
+    "The colour of the Uncharted look's numbers: white, or a warm sepia like ink on parchment.": 'Цвет цифр в виде Uncharted: белый или тёплая сепия, как чернила на пергаменте.',
+    'White': 'Белый',
+    'Sepia': 'Сепия',
     'Menu style': 'Стиль меню',
     'Journal look': 'Вид дневника',
     "How strongly the text of Drake's journal stands out from its paper: the paper as it is, a lighter wash behind the text, or stronger ink on a lighter sheet.": 'Насколько текст дневника Дрейка выделяется на бумаге: бумага как есть, более светлый фон за текстом или более тёмные чернила на более светлом листе.',

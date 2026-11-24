@@ -875,7 +875,10 @@ Config TakeConfig() {
     c.opacity = v.perf_opacity.load(std::memory_order_relaxed);
     c.graph_height = v.perf_graph_height.load(std::memory_order_relaxed);
     c.graph_frames = std::clamp(v.perf_graph_frames.load(std::memory_order_relaxed), 2, GraphFrames);
-    if (c.mode != Full) {
+    c.look = v.perf_look.load(std::memory_order_relaxed);
+    c.sepia = v.perf_sepia.load(std::memory_order_relaxed);
+    // (the Minimal look shows the frame rate and time alone: no part is shown, so none is measured)
+    if (c.mode != Full || c.look == BbSettings::PerfLookMinimal) {
         return c;
     }
     c.show = v.perf_show.load(std::memory_order_relaxed);
