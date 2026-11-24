@@ -2342,7 +2342,6 @@ void Menu() {
     {
         const ImGuiContext& g = *ImGui::GetCurrentContext();
         static ImGuiID focus = 0;
-        static int page_shown = -1;
         if (g.NavCursorVisible && g.NavId != 0 && focus != 0 && g.NavId != focus && frame - cursor_placed_frame > 1) {
             BbMenuSound::Play(BbMenuSound::Move);
         }
