@@ -344,6 +344,47 @@ void Push(float scale) {
     color(ImGuiCol_ScrollbarGrabHovered, ImVec4(Sand.x, Sand.y, Sand.z, 0.55f));
     color(ImGuiCol_ScrollbarGrabActive, AccentDim);
     color(ImGuiCol_ModalWindowDimBg, ImVec4(0.0f, 0.0f, 0.0f, look.dimming));
+    // Every other colour ImGui has, from the palette too: none of its own scheme (blue) shows in a plain widget
+    // the menu uses (a ticked check box's ground was one), in any style.
+    const ImVec4 clear(0.0f, 0.0f, 0.0f, 0.0f);
+    const auto faint = [](const ImVec4& c, float alpha) { return ImVec4(c.x, c.y, c.z, c.w * alpha); };
+    color(ImGuiCol_BorderShadow, clear);
+    color(ImGuiCol_TitleBg, Panel);
+    color(ImGuiCol_TitleBgActive, PanelHover);
+    color(ImGuiCol_TitleBgCollapsed, Panel);
+    color(ImGuiCol_MenuBarBg, Panel);
+    color(ImGuiCol_CheckboxSelectedBg, Panel); // (the tick says it is on, not another ground)
+    color(ImGuiCol_SeparatorHovered, AccentDim);
+    color(ImGuiCol_SeparatorActive, Accent);
+    color(ImGuiCol_ResizeGrip, clear);
+    color(ImGuiCol_ResizeGripHovered, AccentDim);
+    color(ImGuiCol_ResizeGripActive, Accent);
+    color(ImGuiCol_InputTextCursor, TextColor);
+    color(ImGuiCol_TabDimmed, look.tab);
+    color(ImGuiCol_TabDimmedSelected, look.tab_selected);
+    color(ImGuiCol_TabDimmedSelectedOverline, AccentDim);
+    color(ImGuiCol_PlotLines, Sand);
+    color(ImGuiCol_PlotLinesHovered, Accent);
+    color(ImGuiCol_PlotHistogram, AccentDim);
+    color(ImGuiCol_PlotHistogramHovered, Accent);
+    color(ImGuiCol_TableHeaderBg, Panel);
+    color(ImGuiCol_TableBorderStrong, faint(Sand, 0.45f));
+    color(ImGuiCol_TableBorderLight, faint(Sand, 0.25f));
+    color(ImGuiCol_TableRowBg, clear);
+    color(ImGuiCol_TableRowBgAlt, faint(Panel, 0.35f));
+    color(ImGuiCol_TextLink, Accent);
+    color(ImGuiCol_TextSelectedBg, faint(Accent, 0.35f));
+    color(ImGuiCol_TreeLines, faint(Sand, 0.35f));
+    color(ImGuiCol_DragDropTarget, Accent);
+    color(ImGuiCol_DragDropTargetBg, faint(Accent, 0.15f));
+    color(ImGuiCol_UnsavedMarker, TextColor);
+    color(ImGuiCol_NavWindowingHighlight, Accent);
+    color(ImGuiCol_NavWindowingDimBg, ImVec4(0.0f, 0.0f, 0.0f, 0.20f));
+    if (static bool told = false; !told && pushed_colors != ImGuiCol_COUNT) {
+        // (a colour ImGui gained since: name it above)
+        told = true;
+        std::printf("Overlay: the menu's palette names %d of ImGui's %d colours\n", pushed_colors, int(ImGuiCol_COUNT));
+    }
     var(ImGuiStyleVar_WindowRounding, look.window_rounding * scale);
     var(ImGuiStyleVar_ChildRounding, std::min(8.0f, look.window_rounding) * scale);
     var(ImGuiStyleVar_PopupRounding, std::min(10.0f, look.window_rounding + look.frame_rounding) * scale);

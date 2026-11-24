@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -281,6 +282,23 @@ const std::string& Value(const Option& option) {
     return states[IndexOf(option)].value;
 }
 
+/// The FSR 4 files are there (the folder the renderer reads them from, vk_fsr4.cpp: BB_FSR4_DIR, else fsr4_shaders
+/// beside the game; the launcher's Display page downloads them, they are not part of the port). Looked at every
+/// two seconds at most: the menu asks every frame.
+bool Fsr4FilesThere() {
+    static bool there = false;
+    static std::chrono::steady_clock::time_point looked{};
+    const auto now = std::chrono::steady_clock::now();
+    if (looked.time_since_epoch().count() == 0 || now - looked > std::chrono::seconds(2)) {
+        looked = now;
+        const char* dir = std::getenv("BB_FSR4_DIR");
+        std::error_code ec;
+        const std::filesystem::path folder{dir && dir[0] ? dir : "fsr4_shaders"};
+        there = std::filesystem::is_directory(folder, ec) && !std::filesystem::is_empty(folder, ec);
+    }
+    return there;
+}
+
 const char* Unavailable(const Option& option, int value) {
     const auto& s = BbSettings::Get();
     const std::string_view key{option.key};
@@ -295,6 +313,10 @@ const char* Unavailable(const Option& option, int value) {
         }
         const std::string_view v{option.values[value]};
         bool ok = true;
+        if (key == "upscaler" && v == "fsr4" && s.fsr4_supported.load() && !Fsr4FilesThere()) {
+            // (the graphics card could run it: what is missing can be fetched; the menu itself has no download)
+            return N_("— needs the FSR 4 files: in the launcher, Display > AMD FSR 4 files > Download FSR 4 files");
+        }
         if (key == "upscaler") {
             ok = v == "fsr4"     ? s.fsr4_supported.load()
                  : v == "fsr411" ? s.fsr411_supported.load()
@@ -304,8 +326,14 @@ const char* Unavailable(const Option& option, int value) {
         } else if (key == "frame_gen") {
             ok = v != "dlss" || s.dlssg_max_multiplier > 1;
         } else if (key == "frame_gen_multiplier") {
-            const int most = s.frame_gen == BbSettings::FrameGenDlss ? std::max(s.dlssg_max_multiplier.load(), 2) : 2;
-            ok = std::atoi(option.values[value]) <= most;
+            // By the frame generation chosen: FSR 3 makes one frame (2x) on any card; DLSS as many as this card
+            // can (2x on a GeForce RTX 40, up to 4x on an RTX 50). With frame generation off no value is marked:
+            // the whole row is greyed (below).
+            const int wanted = std::atoi(option.values[value]);
+            if (is("frame_gen", "fsr3") && wanted > 2) {
+                return N_("— only with DLSS frame generation");
+            }
+            ok = !is("frame_gen", "dlss") || wanted <= std::max(s.dlssg_max_multiplier.load(), 2);
         }
         return ok ? nullptr : N_("— not supported by this graphics card");
     }

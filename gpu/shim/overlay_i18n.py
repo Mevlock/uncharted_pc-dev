@@ -1512,6 +1512,10 @@ TRANSLATIONS = {
         'Solo con el aspecto Uncharted del indicador de rendimiento.', 'Só com a aparência Uncharted do indicador de desempenho.', 'Seulement avec l’aspect Uncharted de l’affichage des performances.', 'Nur mit dem Uncharted-Aussehen der Leistungsanzeige.', 'Solo con l’aspetto Uncharted dell’indicatore prestazioni.', 'パフォーマンス表示の見た目が Uncharted のときだけ使えます。'),
     'Only with the Classic look of the performance display.': L(
         'Solo con el aspecto Clásico del indicador de rendimiento.', 'Só com a aparência Clássico do indicador de desempenho.', 'Seulement avec l’aspect Classique de l’affichage des performances.', 'Nur mit dem klassischen Aussehen der Leistungsanzeige.', 'Solo con l’aspetto Classico dell’indicatore prestazioni.', 'パフォーマンス表示の見た目がクラシックのときだけ使えます。'),
+    '— needs the FSR 4 files: in the launcher, Display > AMD FSR 4 files > Download FSR 4 files': L(
+        '— necesita los archivos de FSR 4: en el lanzador, Pantalla > Archivos de AMD FSR 4 > Descargar archivos de FSR 4', '— precisa dos arquivos do FSR 4: no launcher, Tela > Arquivos do AMD FSR 4 > Baixar arquivos do FSR 4', '— nécessite les fichiers FSR 4 : dans le lanceur, Affichage > Fichiers AMD FSR 4 > Télécharger les fichiers FSR 4', '— braucht die FSR-4-Dateien: im Launcher, Anzeige > AMD-FSR-4-Dateien > FSR-4-Dateien herunterladen', '— servono i file di FSR 4: nel launcher, Schermo > File AMD FSR 4 > Scarica i file di FSR 4', '— FSR 4 のファイルが必要です: ランチャーの「ディスプレイ」>「AMD FSR 4 のファイル」>「FSR 4 のファイルをダウンロード」'),
+    '— only with DLSS frame generation': L(
+        '— solo con la generación de fotogramas DLSS', '— só com a geração de quadros DLSS', '— seulement avec la génération d’images DLSS', '— nur mit DLSS Frame Generation', '— solo con la generazione di fotogrammi DLSS', '— DLSS フレーム生成のときだけ'),
     'Menu style': L(
         'Estilo del menú', 'Estilo do menu', 'Style du menu', 'Menüstil', 'Stile del menu', 'メニューのスタイル'),
     "How this menu looks. Uncharted: as the games' own menus, the pages in a list on the left, in the game's own font (read from your game files). Drake's journal: the same on a sheet of paper, in ink. Classic: a dark window with gold accents and the pages as tabs along the top.": L(
@@ -1953,6 +1957,8 @@ RUSSIAN = {
     "Only with the Drake's journal menu style.": 'Только со стилем меню «Дневник Дрейка».',
     'Only with the Uncharted look of the performance display.': 'Только с видом Uncharted индикатора производительности.',
     'Only with the Classic look of the performance display.': 'Только с классическим видом индикатора производительности.',
+    '— needs the FSR 4 files: in the launcher, Display > AMD FSR 4 files > Download FSR 4 files': '— нужны файлы FSR 4: в лаунчере, «Экран» > «Файлы AMD FSR 4» > «Скачать файлы FSR 4»',
+    '— only with DLSS frame generation': '— только с генерацией кадров DLSS',
     'Menu style': 'Стиль меню',
     'Journal look': 'Вид дневника',
     "How strongly the text of Drake's journal stands out from its paper: the paper as it is, a lighter wash behind the text, or stronger ink on a lighter sheet.": 'Насколько текст дневника Дрейка выделяется на бумаге: бумага как есть, более светлый фон за текстом или более тёмные чернила на более светлом листе.',
