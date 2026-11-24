@@ -1518,6 +1518,29 @@ TRANSLATIONS = {
         '— solo con la generación de fotogramas DLSS', '— só com a geração de quadros DLSS', '— seulement avec la génération d’images DLSS', '— nur mit DLSS Frame Generation', '— solo con la generazione di fotogrammi DLSS', '— DLSS フレーム生成のときだけ'),
     'L1 / R1 or Q / E: page    Cross (A) ×2 or double-click: go there    Right: more    Circle (B) or Esc: close': L(
         'L1 / R1 o Q / E: página    Cruz (A) ×2 o doble clic: ir allí    Derecha: más    Círculo (B) o Esc: cerrar', 'L1 / R1 ou Q / E: página    Cruz (A) ×2 ou clique duplo: ir para lá    Direita: mais    Círculo (B) ou Esc: fechar', 'L1 / R1 ou Q / E : page    Croix (A) ×2 ou double-clic : y aller    Droite : plus    Rond (B) ou Échap : fermer', 'L1 / R1 oder Q / E: Seite    Kreuz (A) ×2 oder Doppelklick: dorthin    Rechts: mehr    Kreis (B) oder Esc: schließen', 'L1 / R1 o Q / E: pagina    Croce (A) ×2 o doppio clic: vai lì    Destra: altro    Cerchio (B) o Esc: chiudi', 'L1 / R1 または Q / E: ページ    ×(A) を 2 回またはダブルクリック: そこへ移動    右: その他    ○(B) または Esc: 閉じる'),
+    'Text font': L(
+        'Fuente del texto', 'Fonte do texto', 'Police du texte', 'Textschrift', 'Carattere del testo',
+        'テキストのフォント'),
+    "The font of this menu's running text, such as this description. Auto: Source Sans 3 in the Uncharted and Classic menu styles, EB Garamond in Drake's journal. Bundled: DejaVu Sans, the port's plain font. Characters a font does not have (Japanese, and Cyrillic in Crimson Pro) come from the bundled fonts.": L(
+        'La fuente del texto corrido de este menú, como esta descripción. Automático: Source Sans 3 en los estilos de menú Uncharted y Clásico, EB Garamond en el Diario de Drake. Incluida: DejaVu Sans, la fuente sencilla del port. Los caracteres que una fuente no tiene (el japonés, y el cirílico en Crimson Pro) salen de las fuentes incluidas.',
+        'A fonte do texto corrido deste menu, como esta descrição. Automático: Source Sans 3 nos estilos de menu Uncharted e Clássico, EB Garamond no Diário do Drake. Incluída: DejaVu Sans, a fonte simples do port. Os caracteres que uma fonte não tem (japonês, e cirílico na Crimson Pro) vêm das fontes incluídas.',
+        'La police du texte courant de ce menu, comme cette description. Automatique : Source Sans 3 dans les styles de menu Uncharted et Classique, EB Garamond dans le Journal de Drake. Fournie : DejaVu Sans, la police simple du portage. Les caractères qu’une police n’a pas (le japonais, et le cyrillique dans Crimson Pro) viennent des polices fournies.',
+        'Die Schrift des Fließtexts in diesem Menü, etwa dieser Beschreibung. Automatisch: Source Sans 3 in den Menüstilen Uncharted und Klassisch, EB Garamond in Drakes Tagebuch. Mitgeliefert: DejaVu Sans, die schlichte Schrift des Ports. Zeichen, die eine Schrift nicht hat (Japanisch, und Kyrillisch in Crimson Pro), kommen aus den mitgelieferten Schriften.',
+        'Il carattere del testo corrente di questo menu, come questa descrizione. Automatico: Source Sans 3 negli stili di menu Uncharted e Classico, EB Garamond nel Diario di Drake. Incluso: DejaVu Sans, il carattere semplice del port. I caratteri che un font non ha (il giapponese, e il cirillico in Crimson Pro) vengono dai caratteri inclusi.',
+        'このメニューの説明文など、本文のフォントです。自動: メニューのスタイルが Uncharted とクラシックのときは Source Sans 3、ドレイクの手帳のときは EB Garamond。同梱: DejaVu Sans（移植版の標準フォント）。フォントにない文字（日本語、Crimson Pro のキリル文字）は同梱のフォントで表示します。'),
+    # (the fonts' own names, the same in every language)
+    'Source Sans 3': L(
+        'Source Sans 3', 'Source Sans 3', 'Source Sans 3', 'Source Sans 3', 'Source Sans 3', 'Source Sans 3'),
+    'Fira Sans': L(
+        'Fira Sans', 'Fira Sans', 'Fira Sans', 'Fira Sans', 'Fira Sans', 'Fira Sans'),
+    'EB Garamond': L(
+        'EB Garamond', 'EB Garamond', 'EB Garamond', 'EB Garamond', 'EB Garamond', 'EB Garamond'),
+    'Crimson Pro': L(
+        'Crimson Pro', 'Crimson Pro', 'Crimson Pro', 'Crimson Pro', 'Crimson Pro', 'Crimson Pro'),
+    'Auto': L(
+        'Automático', 'Automático', 'Automatique', 'Automatisch', 'Automatico', '自動'),
+    'Bundled': L(
+        'Incluida', 'Incluída', 'Fournie', 'Mitgeliefert', 'Incluso', '同梱'),
     'Menu style': L(
         'Estilo del menú', 'Estilo do menu', 'Style du menu', 'Menüstil', 'Stile del menu', 'メニューのスタイル'),
     "How this menu looks. Uncharted: as the games' own menus, the pages in a list on the left, in the game's own font (read from your game files). Drake's journal: the same on a sheet of paper, in ink. Classic: a dark window with gold accents and the pages as tabs along the top.": L(
@@ -1962,6 +1985,14 @@ RUSSIAN = {
     '— needs the FSR 4 files: in the launcher, Display > AMD FSR 4 files > Download FSR 4 files': '— нужны файлы FSR 4: в лаунчере, «Экран» > «Файлы AMD FSR 4» > «Скачать файлы FSR 4»',
     '— only with DLSS frame generation': '— только с генерацией кадров DLSS',
     'L1 / R1 or Q / E: page    Cross (A) ×2 or double-click: go there    Right: more    Circle (B) or Esc: close': 'L1 / R1 или Q / E: страница    Крест (A) ×2 или двойной щелчок: перейти    Вправо: ещё    Круг (B) или Esc: закрыть',
+    'Text font': 'Шрифт текста',
+    "The font of this menu's running text, such as this description. Auto: Source Sans 3 in the Uncharted and Classic menu styles, EB Garamond in Drake's journal. Bundled: DejaVu Sans, the port's plain font. Characters a font does not have (Japanese, and Cyrillic in Crimson Pro) come from the bundled fonts.": 'Шрифт основного текста этого меню, например этого описания. Авто: Source Sans 3 в стилях меню Uncharted и «Классика», EB Garamond в дневнике Дрейка. Встроенный: DejaVu Sans, простой шрифт порта. Символы, которых в шрифте нет (японские, а в Crimson Pro и кириллица), берутся из встроенных шрифтов.',
+    'Source Sans 3': 'Source Sans 3',
+    'Fira Sans': 'Fira Sans',
+    'EB Garamond': 'EB Garamond',
+    'Crimson Pro': 'Crimson Pro',
+    'Auto': 'Авто',
+    'Bundled': 'Встроенный',
     'Menu style': 'Стиль меню',
     'Journal look': 'Вид дневника',
     "How strongly the text of Drake's journal stands out from its paper: the paper as it is, a lighter wash behind the text, or stronger ink on a lighter sheet.": 'Насколько текст дневника Дрейка выделяется на бумаге: бумага как есть, более светлый фон за текстом или более тёмные чернила на более светлом листе.',

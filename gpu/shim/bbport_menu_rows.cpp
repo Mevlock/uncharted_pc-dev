@@ -47,6 +47,7 @@ namespace {
 int pushed_colors = 0, pushed_vars = 0;
 int current = Classic; // the palette's initial values above are Classic's
 ImFont* body_font = nullptr;
+float body_font_scale = 1.0f;
 ImTextureRef paper;         // the Journal style's paper (SetPaper)
 float paper_aspect = 0.0f;  // its width over its height; 0: none, the paper is drawn
 // The Journal style's contrast, for comparison (BB_JOURNAL_VARIANT=a|b|c at start, SetJournalVariant): 0 = A, dark
@@ -149,12 +150,22 @@ bool PageList() {
     return current != Classic;
 }
 
-void SetBodyFont(ImFont* font) {
+void SetBodyFont(ImFont* font, float line_scale) {
     body_font = font;
+    body_font_scale = line_scale;
 }
 
 ImFont* BodyFont() {
     return body_font;
+}
+
+float BodyFontScale() {
+    return body_font_scale;
+}
+
+void PushBodyFont() {
+    // (a null font: the font in use; FontSizeBase: the size in use before ImGui's own scales, as PushFont takes it)
+    ImGui::PushFont(body_font, ImGui::GetStyle().FontSizeBase * body_font_scale);
 }
 
 void SetPaper(ImTextureRef texture, float aspect) {
@@ -651,7 +662,7 @@ void End(const std::function<void()>& below) {
     ImGui::BeginChild("##desc", ImVec2(0.0f, avail.y), ImGuiChildFlags_AlwaysUseWindowPadding,
                       below ? ImGuiWindowFlags_None : ImGuiWindowFlags_NoNav);
     ImGui::PopStyleVar();
-    ImGui::PushFont(BodyFont(), 0.0f); // (null: the font in use; 0: its size)
+    BbMenuStyle::PushBodyFont();
     if (const Picture& picture = g_shown_picture; picture.frame) {
         // The described row's picture, in the save list's frame (ChoiceBox, bbport_overlay.cpp: its colours in every
         // style): as wide as the pane, at most 45 % of its height, the picture fitted inside with its shape kept.
@@ -700,7 +711,7 @@ void End(const std::function<void()>& below) {
         ImGui::PopFont(); // (the heading in the menu's own font, the text below in the body font)
         ImGui::TextColored(TextColor, "%s", title.c_str());
         ImGui::Dummy(ImVec2(0.0f, 4.0f * g_scale));
-        ImGui::PushFont(BodyFont(), 0.0f);
+        BbMenuStyle::PushBodyFont();
     }
     ImGui::TextColored(Current() == Classic ? TextColor : Sand, "%s", body);
     ImGui::PopTextWrapPos();
