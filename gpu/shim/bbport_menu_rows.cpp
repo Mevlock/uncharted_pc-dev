@@ -432,8 +432,8 @@ void FadeEdges(ImDrawList* dl, int from, float left, float right, float band, bo
 
 /// One line of a row in `room` pixels from `at` (ends at at.x + room with `to_right`). Text that fits is drawn as it
 /// is. Text that does not: on a row that is not lit it ends in an ellipsis, fading a little before it; on the lit
-/// row (selected or under the mouse) it runs through: it waits a second, moves left at 40 pixels a second (at 1080
-/// lines), waits a second at its end, and starts again. True when it did not fit.
+/// row (selected or under the mouse) it runs through for as long as the row is lit: it waits a second, then moves
+/// left at 40 pixels a second (at 1080 lines) in a loop without a stop. True when it did not fit.
 bool FitText(ImDrawList* dl, ImFont* font, float fs, ImVec2 at, float room, bool to_right, ImU32 colour,
              const char* text, bool lit, ImGuiID id) {
     const float width = font->CalcTextSizeA(fs, FLT_MAX, 0.0f, text).x;
@@ -469,13 +469,17 @@ bool FitText(ImDrawList* dl, ImFont* font, float fs, ImVec2 at, float room, bool
     }
     const double now = ImGui::GetTime();
     const double since = g_lit_since.try_emplace(id, now).first->second;
-    const float over = width - room, speed = 40.0f * g_scale;
-    const float cycle = 1.0f + over / speed + 1.0f;
-    const float t = std::fmod(float(now - since), cycle);
-    const float offset = t < 1.0f ? 0.0f : std::min((t - 1.0f) * speed, over);
+    // After a second's wait it runs on without an end: the text, a gap of three ems, the text again, so the second
+    // copy arrives where the first began and the loop has no seam.
+    const float speed = 40.0f * g_scale, period = width + fs * 3.0f;
+    const float run = std::max(0.0f, float(now - since) - 1.0f) * speed;
+    const float offset = std::fmod(run, period);
     const ImVec4 clip(at.x, at.y - fs, at.x + room, at.y + fs * 2.0f);
     dl->AddText(font, fs, ImVec2(at.x - offset, at.y), colour, text, nullptr, 0.0f, &clip);
-    FadeEdges(dl, first, at.x, at.x + room, band, offset > 0.5f, offset < over - 0.5f);
+    if (at.x - offset + period < at.x + room) { // the next copy has come into the room
+        dl->AddText(font, fs, ImVec2(at.x - offset + period, at.y), colour, text, nullptr, 0.0f, &clip);
+    }
+    FadeEdges(dl, first, at.x, at.x + room, band, run > 0.5f, true);
     return true;
 }
 
