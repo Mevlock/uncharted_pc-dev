@@ -569,19 +569,20 @@ void End(const std::function<void()>& below) {
             }
         }
     }
-    if (g_pinned) { // (a pinned row is the one described)
-        g_hover = g_pin;
-        g_hover_picture = g_pin_picture;
-        g_pinned = false;
-    }
+    const bool pinned = g_pinned;
+    g_pinned = false;
     g_pin_next = false;
-    // the hovered row (mouse) wins, else the selected one (controller), else the last shown, else the first row
-    if (!g_hover.empty()) {
-        g_shown = g_hover;
-        g_shown_picture = g_hover_picture;
+    // The pane is the selected row's: the one chosen (pinned), else the one under the controller's cursor. Only
+    // while there is neither does the row under the mouse show (a preview), else the last one shown stays.
+    if (pinned) {
+        g_shown = g_pin;
+        g_shown_picture = g_pin_picture;
     } else if (!g_focus.empty()) {
         g_shown = g_focus;
         g_shown_picture = g_focus_picture;
+    } else if (!g_hover.empty()) {
+        g_shown = g_hover;
+        g_shown_picture = g_hover_picture;
     } else if (g_shown.empty() || g_take_first) {
         g_shown = g_first;
         g_shown_picture = g_first_picture;
@@ -740,6 +741,10 @@ int Row(const char* id, const char* label, const char* desc, const View& v, cons
             ImGui::SetKeyOwner(key, ImGui::GetItemID());
         }
     }
+    // The selected row: the one under the controller's cursor, or the one chosen whose buttons or list stand in
+    // the pane (PinNext). It keeps the full highlight whatever the mouse does; a row the mouse is merely over gets
+    // a faint tint and never takes the selection.
+    const bool pinned = g_pin_next;
     if (g_pin_next) {
         g_pin_next = false;
         g_pinned = true;
@@ -763,14 +768,17 @@ int Row(const char* id, const char* label, const char* desc, const View& v, cons
     ImDrawList* dl = ImGui::GetWindowDrawList();
     ImFont* font = ImGui::GetFont();
     const float r = 8.0f * g_scale, pad = 16.0f * g_scale, small = fs * 0.72f;
-    const bool lit = hov || foc;
-    if (Current() == Classic) { // a box, its border in the accent when lit
-        dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), lit ? U32(PanelHover, 0.85f) : U32(Panel, 0.55f), r);
-        dl->AddRect(p, ImVec2(p.x + w, p.y + h), lit ? U32(off ? AccentDim : Accent) : U32(Sand, off ? 0.10f : 0.22f), r,
-                    0, lit ? 2.0f * g_scale : 1.0f);
-    } else { // a plain line of text (Journal: on a ruled line), the style's bar under the lit one
+    const bool selected = foc || pinned;
+    const bool lit = selected || hov;
+    if (Current() == Classic) { // a box: lighter with its border in the accent when selected, a faint tint under the mouse
+        dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h),
+                          selected ? U32(PanelHover, 0.85f) : hov ? U32(Panel, 0.85f) : U32(Panel, 0.55f), r);
+        dl->AddRect(p, ImVec2(p.x + w, p.y + h),
+                    selected ? U32(off ? AccentDim : Accent) : U32(Sand, off ? 0.10f : hov ? 0.45f : 0.22f), r, 0,
+                    selected ? 2.0f * g_scale : 1.0f);
+    } else { // a plain line of text (Journal: on a ruled line), the style's bar under the selected one
         if (lit) {
-            LitBar(dl, p, ImVec2(p.x + w, p.y + h), off ? 0.5f : foc ? 1.0f : 0.6f, g_scale);
+            LitBar(dl, p, ImVec2(p.x + w, p.y + h), off ? 0.5f : selected ? 1.0f : 0.28f, g_scale);
         }
         if (Current() == Journal) {
             dl->AddLine(ImVec2(p.x, p.y + h - 0.5f), ImVec2(p.x + w, p.y + h - 0.5f), U32(Sand, 0.28f), 1.0f);
