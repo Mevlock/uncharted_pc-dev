@@ -135,11 +135,12 @@ struct Picture {
     int texture_width = 1, texture_height = 1;
     float frame_aspect = 1.0f;     ///< the frame's width over its height
     const char* empty = "";        ///< the frame's text without a picture
-    int tag = -1;                  ///< the caller's number for the row (ShownTag)
+    int tag = -1;                  ///< the caller's number for the row (ShownTag); also without a frame
 };
 /// The next Row's (or SlotRow's) picture; taken by that row only.
 void NextPicture(const Picture& picture);
-/// The tag of the picture the description pane showed at the last End (-1: none): which row is described.
+/// The tag the described row was given (NextPicture) at the last End, -1 for a row without one: which row the
+/// description pane shows.
 int ShownTag();
 /// The next Row is the one described this frame, whatever is hovered or selected (a row whose actions are being
 /// chosen in the pane).

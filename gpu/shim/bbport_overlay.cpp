@@ -541,13 +541,149 @@ int ListPopup(const char* id, const char* title, int count, int current, const s
     return picked;
 }
 
+// ---- A row's actions in the description pane (the Checkpoints and Saves pages): instead of a list and a question
+// over the menu, the row described has its buttons under its description, and a button that asks first shows its
+// question in the buttons' place, with Cancel under the cursor. Cross, Enter or a click on the row moves the
+// controller's cursor to its first button; Circle or Esc goes from the question back to the buttons, from the buttons
+// back to the row (and only then closes the menu); the mouse clicks the buttons of the row described directly.
+//
+//   static PaneActions actions;
+//   actions.Begin();                                   // before the rows
+//   actions.Row(tag); BbRows::NextPicture(with tag); if (ActionRow(...)) actions.Chosen(tag);
+//   actions.EndRows();
+//   BbRows::End([&] { ... actions.Buttons(actions.Shown(), list, count, disabled) ... });
+
+// The frame a page last had a row's actions under the controller's cursor: Circle and Esc then belong to the page,
+// and the page keys rest (Menu).
+int pane_actions_frame = -10;
+
+struct PaneActions {
+    struct Action {
+        const char* label;    ///< the button (a TI label)
+        const char* yes;      ///< the question's other button
+        std::string question; ///< asked first; empty: the button acts at once
+    };
+    int target = -1; ///< the row (its tag) whose actions have the cursor; -1 none
+    int asked = -1;  ///< the action whose question stands in the buttons' place
+    bool to_buttons = false, to_cancel = false, to_row = false; ///< the cursor moves there on the next draw
+    bool seen = false;                                          ///< the target's row was drawn this frame
+    int last_frame = -10;
+
+    void Leave() {
+        target = asked = -1;
+        to_buttons = to_cancel = to_row = false;
+    }
+    void Begin() {
+        if (ImGui::GetFrameCount() - last_frame > 1) { // the page was away (another page, the menu closed)
+            Leave();
+        }
+        last_frame = ImGui::GetFrameCount();
+        seen = false;
+        if (target < 0) {
+            return;
+        }
+        pane_actions_frame = ImGui::GetFrameCount();
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)) {
+            if (asked >= 0) {
+                asked = -1;
+                to_buttons = true;
+            } else {
+                to_row = true;
+            }
+        }
+    }
+    /// Before the row with this tag is drawn.
+    void Row(int tag) {
+        if (target != tag) {
+            return;
+        }
+        seen = true;
+        BbRows::PinNext(); // (it stays the row described while its actions have the cursor)
+        if (to_row) {      // back from the buttons
+            Leave();
+            BbRows::FocusNext();
+        }
+    }
+    /// The row was pressed: the cursor goes to its buttons.
+    void Chosen(int tag) {
+        target = tag;
+        asked = -1;
+        to_buttons = true;
+    }
+    /// After the rows: a target whose row is gone (another chapter, a deleted save) is let go.
+    void EndRows() {
+        if (target >= 0 && !seen) {
+            Leave();
+            BbRows::FocusFirst();
+        }
+    }
+    /// The row the pane's buttons are for: the one whose actions have the cursor, else the one described.
+    int Shown() const {
+        return target >= 0 ? target : BbRows::ShownTag();
+    }
+    /// In the pane: the buttons of the row `tag`, or the question of the one pressed. The action confirmed this
+    /// frame (its index), else -1; the cursor is then on the buttons again (Leave() when the row has gone).
+    int Buttons(int tag, const Action* actions, int count, bool disabled) {
+        int confirmed = -1;
+        ImGui::Dummy(ImVec2(0.0f, 8.0f * base_scale));
+        ImGui::PushID(tag);
+        if (asked < 0 || asked >= count || target != tag) {
+            ImGui::BeginDisabled(disabled);
+            if (to_buttons && target == tag) {
+                to_buttons = false;
+                ImGui::SetKeyboardFocusHere();
+                ImGui::SetNavCursorVisible(true);
+            }
+            for (int k = 0; k < count; ++k) {
+                if (k) {
+                    ImGui::SameLine();
+                }
+                ImGui::PushID(k);
+                if (ImGui::Button(actions[k].label)) {
+                    target = tag;
+                    if (actions[k].question.empty()) {
+                        confirmed = k;
+                    } else {
+                        asked = k;
+                        to_cancel = true;
+                    }
+                }
+                ImGui::PopID();
+            }
+            ImGui::EndDisabled();
+        } else {
+            ImGui::PushTextWrapPos(0.0f);
+            ImGui::TextColored(BbMenuStyle::Warn, "%s", actions[asked].question.c_str());
+            ImGui::PopTextWrapPos();
+            if (to_cancel) {
+                to_cancel = false;
+                ImGui::SetKeyboardFocusHere();
+                ImGui::SetNavCursorVisible(true);
+            }
+            if (ImGui::Button(TI("Cancel"))) {
+                asked = -1;
+                to_buttons = true;
+            }
+            ImGui::SameLine();
+            if (ImGui::Button(actions[asked].yes)) {
+                confirmed = asked;
+                asked = -1;
+                to_buttons = true;
+            }
+        }
+        ImGui::PopID();
+        return confirmed;
+    }
+};
+
 // Checkpoints page: the chapter, then its checkpoints as rows; choosing one asks "Go to ...?" with Go there under the
 // cursor, so Cross twice on a checkpoint goes there (the game's own task jump, bbport_saves.cpp and
 // runtime_checkpoint.c). The first jump turns practice mode on: the game saves to a practice copy until it restarts.
 void CheckpointsPage(float bottom) {
     static std::vector<BbSaves::Checkpoint> list;
     static int chapter = -1;
-    static int jump_target = -1; // the checkpoint the question is about
+    static PaneActions actions;  // a checkpoint's Go there, practice mode's Keep this progress
+    constexpr int KeepTag = 1000000; // (the checkpoints are their places in the list)
     static std::string message;
     if (list.empty()) {
         list = BbSaves::Checkpoints();
@@ -591,6 +727,7 @@ void CheckpointsPage(float bottom) {
     default: break;
     }
 
+    actions.Begin();
     BbRows::Begin("##checkpoints", base_scale, bottom);
     char now_text[256];
     std::snprintf(now_text, sizeof(now_text), T("Now: %s"), BbSaves::Describe(now).c_str());
@@ -605,15 +742,25 @@ void CheckpointsPage(float bottom) {
     }
     const char* practice_note = T("Jumping turns on practice mode: until the game restarts, it saves to a "
                                   "practice copy, not to your own save.");
-    bool ask_keep = false, ask_jump = false, open_chapters = false;
-    if (BbSaves::Practising()) {
+    bool open_chapters = false;
+    const auto tagged = [&](int tag) { // the row's actions are the pane's buttons (PaneActions)
+        actions.Row(tag);
+        BbRows::Picture none;
+        none.tag = tag;
+        BbRows::NextPicture(none);
+    };
+    const bool practising = BbSaves::Practising();
+    if (practising) {
         BbRows::Text(T("Practice mode: the game saves to a practice copy until you restart it. Your "
                        "own games are not touched."),
                      true);
-        ask_keep = ActionRow("keep", T("Keep this progress"),
-                             T("To carry on from here for real (for example past a place that does not work): the "
-                               "practice save becomes a new game of its own, next to your other games, and the game "
-                               "restarts with Continue there. Your other games stay as they are."));
+        tagged(KeepTag);
+        if (ActionRow("keep", T("Keep this progress"),
+                      T("To carry on from here for real (for example past a place that does not work): the "
+                        "practice save becomes a new game of its own, next to your other games, and the game "
+                        "restarts with Continue there. Your other games stay as they are."))) {
+            actions.Chosen(KeepTag);
+        }
     }
 
     // The chapters, each once, in the list's (the game's) order: a few checkpoints sit out of order (U3: two of
@@ -665,40 +812,52 @@ void CheckpointsPage(float bottom) {
         }
         const std::string id = "c" + std::to_string(i);
         const std::string label = std::to_string(c.number) + "  " + c.name;
+        tagged(i);
         if (ActionRow(id.c_str(), label.c_str(), practice_note, is_current ? T("(now)") : "", is_current)) {
-            // Never to the checkpoint the player is at (from El Dorado, michelle: the game's task reset there leaves
-            // the scene without its characters).
-            if (now.known && c.task == now.task) {
-                message = T("You are at this checkpoint.");
-            } else {
-                jump_target = i;
-                ask_jump = true;
-            }
+            actions.Chosen(i);
         }
     }
-    if (ask_jump) {
-        ImGui::OpenPopup("##jump");
-    }
-    if (ask_keep) {
-        ImGui::OpenPopup("##keep");
-    }
-    if (jump_target >= 0 && jump_target < static_cast<int>(list.size())) {
-        const std::string question = fmt::format(fmt::runtime(T("Go to {}?")), list[jump_target].name) + "\n\n" +
-                                     practice_note;
-        if (Confirm("##jump", question.c_str(), TI("Go there"), true)) {
-            // A jump that starts closes the menu, so the game is in view at once; a refused one keeps it open with
-            // its message.
-            if (BbSaves::Jump(list[jump_target], message)) {
-                SetOpen(false);
+    actions.EndRows();
+
+    // The pane's buttons: Go there for a checkpoint (never for the one the player is at: from El Dorado, michelle,
+    // the game's task reset there leaves the scene without its characters), Keep this progress in practice mode.
+    // Each asks first, in the buttons' place.
+    BbRows::End([&] {
+        const int tag = actions.Shown();
+        if (tag == KeepTag && practising) {
+            const PaneActions::Action keep[] = {
+                {TI("Keep this progress"), TI("Yes, keep it"),
+                 T("Keep the practice save as a new game? The game restarts and Continue starts there. Your other "
+                   "games stay as they are.")}};
+            if (actions.Buttons(tag, keep, 1, false) == 0) {
+                std::printf("Checkpoints page: keep the practice save chosen\n");
+                std::fflush(stdout);
+                BbSaves::KeepPractice(message); // restarts the game when it works
+            }
+        } else if (tag >= 0 && tag < static_cast<int>(list.size())) {
+            if (now.known && list[tag].task == now.task) {
+                ImGui::Dummy(ImVec2(0.0f, 8.0f * base_scale));
+                ImGui::PushTextWrapPos(0.0f);
+                ImGui::TextColored(BbMenuStyle::Warn, "%s", T("You are at this checkpoint."));
+                ImGui::PopTextWrapPos();
+                return;
+            }
+            const PaneActions::Action go[] = {
+                {TI("Go there"), TI("Go there"),
+                 fmt::format(fmt::runtime(T("Go to {}?")), list[tag].name) + "\n\n" + practice_note}};
+            if (actions.Buttons(tag, go, 1, false) == 0) {
+                std::printf("Checkpoints page: go to checkpoint %d of chapter %d chosen\n", list[tag].number,
+                            list[tag].chapter);
+                std::fflush(stdout);
+                // A jump that starts closes the menu, so the game is in view at once; a refused one keeps it open
+                // with its message.
+                if (BbSaves::Jump(list[tag], message)) {
+                    actions.Leave();
+                    SetOpen(false);
+                }
             }
         }
-    }
-    if (Confirm("##keep", T("Keep the practice save as a new game? The game restarts and Continue "
-                            "starts there. Your other games stay as they are."),
-                TI("Yes, keep it"))) {
-        BbSaves::KeepPractice(message); // restarts the game when it works
-    }
-    BbRows::End();
+    });
 }
 
 // Saves page: your games and the Undo copy as rows, as in the game's own Save and Load lists (bbport_saves.cpp);
@@ -763,28 +922,15 @@ BbRows::Picture SavePictureOf(int digit, bool undo, const std::string& stamp) {
     return picture;
 }
 
-// The frame the Saves page last had a save's actions under the controller's cursor (the pane's buttons or its
-// question): Circle and Esc then go back to the rows instead of closing the menu, and the page keys rest (Menu).
-int saves_actions_frame = -10;
-
 void SavesPage(float bottom) {
-    enum class Ask { None, Load, Delete };
-    constexpr int UndoTag = 10;          // (your games are their digits, 0-9)
-    static int target = -1;              // the save whose actions have the cursor: a digit, UndoTag; -1 none
-    static Ask ask = Ask::None;          // the question shown in place of its buttons
-    static bool to_buttons = false, to_cancel = false, to_row = false; // the cursor moves there on the next draw
+    constexpr int UndoTag = 10; // (your games are their digits, 0-9)
+    constexpr int NewTag = 20;  // the New save row
+    static PaneActions actions; // a save's Load and Delete, New save
     static std::string message;
     static std::vector<BbSaves::GameSave> games;
     static BbSaves::GameSave undo;
     static bool has_undo = false;
     static double refreshed = -10.0;
-    static int last_frame = -10;
-    if (ImGui::GetFrameCount() - last_frame > 1) { // the page was away (another page, the menu closed)
-        target = -1;
-        ask = Ask::None;
-        to_buttons = to_cancel = to_row = false;
-    }
-    last_frame = ImGui::GetFrameCount();
     // (re-read every 2 s; while a save copy holds the saves, the last reading stays and the next frame tries again)
     if (ImGui::GetTime() - refreshed > 2.0 && BbSaves::ReadSaves(games, undo, has_undo)) {
         refreshed = ImGui::GetTime();
@@ -793,26 +939,8 @@ void SavesPage(float bottom) {
     const char* about = T("Your games, as in the game's own Save and Load lists. Treasures, unlocks and trophies are "
                           "not changed.");
     const char* practice_note = T("Practice mode: load or delete your games once the game has restarted.");
-    // (the save the actions are for has gone: deleted, or the Undo copy used)
-    if (target == UndoTag ? !has_undo
-                          : target >= 0 && std::none_of(games.begin(), games.end(),
-                                                        [](const BbSaves::GameSave& g) { return g.digit == target; })) {
-        target = -1;
-        ask = Ask::None;
-    }
-    // Circle / Esc: from the question back to the buttons, from the buttons back to the save's row.
-    if (target >= 0) {
-        saves_actions_frame = ImGui::GetFrameCount();
-        if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)) {
-            if (ask != Ask::None) {
-                ask = Ask::None;
-                to_buttons = true;
-            } else {
-                to_row = true;
-            }
-        }
-    }
 
+    actions.Begin();
     BbRows::Begin("##saves", base_scale, bottom);
     char now_text[256];
     std::snprintf(now_text, sizeof(now_text), T("Now: %s"), BbSaves::Describe(BbSaves::Current()).c_str());
@@ -823,29 +951,29 @@ void SavesPage(float bottom) {
     if (practice) {
         BbRows::Text(practice_note, true);
     }
-    // One row per save: the pane beside it shows its picture, where it is, and its buttons. Cross, Enter or a
-    // click on the row moves the cursor to the buttons.
+    // One row per save: the pane beside it shows its picture, where it is, and its buttons (PaneActions).
     const auto row = [&](int tag, const char* id, const std::string& name, const BbSaves::GameSave& save,
                          const std::string& value, bool playing) {
         const std::string desc = BbSaves::Describe(save.checkpoint) + "\n\n" + about;
         BbRows::Picture picture = SavePictureOf(save.digit, tag == UndoTag, save.date);
         picture.tag = tag;
+        actions.Row(tag);
         BbRows::NextPicture(picture);
-        if (target == tag) {
-            BbRows::PinNext();
-            if (to_row) { // back from the buttons
-                to_row = false;
-                target = -1;
-                ask = Ask::None;
-                BbRows::FocusNext();
-            }
-        }
         if (ActionRow(id, name.c_str(), desc.c_str(), value.c_str(), playing)) {
-            target = tag;
-            ask = Ask::None;
-            to_buttons = true;
+            actions.Chosen(tag);
         }
     };
+    // New save: where you are now as a new game (BbSaves::NewSave); its pane has the button, or says why not now.
+    {
+        actions.Row(NewTag);
+        BbRows::Picture none;
+        none.tag = NewTag;
+        BbRows::NextPicture(none);
+        if (ActionRow("new", T("New save"),
+                      T("A new game from where you are now: your last checkpoint, as the game last saved it. The game you are playing stays the one in play; the new one is a copy you can load later."))) {
+            actions.Chosen(NewTag);
+        }
+    }
     BbRows::Group(T("Your games"));
     if (games.empty()) {
         BbRows::Text(T("No games yet: they appear once the game has saved."));
@@ -862,17 +990,39 @@ void SavesPage(float bottom) {
             fmt::format(fmt::runtime(T("Undo - Game {} as it was before it was saved over")), undo.digit + 1), undo,
             undo.date.empty() ? std::string() : fmt::format(fmt::runtime(T("Kept {}")), undo.date), false);
     }
-    to_row = false; // (its row is not there any more)
+    actions.EndRows();
 
-    // The pane's buttons, for the save whose actions have the cursor, else for the one described (the mouse goes
-    // straight to them): Load, Delete (not the game being played); each asks first, in the buttons' place, with
-    // Cancel under the cursor.
+    // The pane's buttons: Load, Delete (not the game being played); each asks first, in the buttons' place. What is
+    // chosen and what comes of it goes to the log.
     BbRows::End([&] {
-        const int tag = target >= 0 ? target : BbRows::ShownTag();
-        const BbSaves::GameSave* save = nullptr;
-        if (tag == UndoTag && has_undo) {
-            save = &undo;
+        const int tag = actions.Shown();
+        if (tag == NewTag) {
+            // (asked twice a second, not every frame: it looks at the save folders)
+            static std::string problem;
+            static double asked_at = -10.0;
+            if (ImGui::GetTime() - asked_at > 0.5) {
+                asked_at = ImGui::GetTime();
+                problem = BbSaves::NewSaveProblem();
+            }
+            if (!problem.empty()) {
+                ImGui::Dummy(ImVec2(0.0f, 8.0f * base_scale));
+                ImGui::PushTextWrapPos(0.0f);
+                ImGui::TextColored(BbMenuStyle::Warn, "%s", problem.c_str());
+                ImGui::PopTextWrapPos();
+                return;
+            }
+            const PaneActions::Action create[] = {{TI("New save"), TI("New save"), std::string()}};
+            if (actions.Buttons(tag, create, 1, false) == 0) {
+                std::printf("Saves page: new save chosen\n");
+                message.clear();
+                const bool done = BbSaves::NewSave(message);
+                std::printf("Saves page: %s: %s\n", done ? "done" : "not done", message.c_str());
+                std::fflush(stdout);
+                refreshed = asked_at = -10.0;
+            }
+            return;
         }
+        const BbSaves::GameSave* save = tag == UndoTag && has_undo ? &undo : nullptr;
         for (const BbSaves::GameSave& g : games) {
             if (g.digit == tag) {
                 save = &g;
@@ -882,84 +1032,41 @@ void SavesPage(float bottom) {
             return;
         }
         const bool is_undo = tag == UndoTag;
-        ImGui::Dummy(ImVec2(0.0f, 8.0f * base_scale));
-        ImGui::PushID(tag);
-        if (ask == Ask::None || target != tag) {
-            ImGui::BeginDisabled(practice);
-            if (to_buttons && target == tag) {
-                to_buttons = false;
-                ImGui::SetKeyboardFocusHere();
-                ImGui::SetNavCursorVisible(true);
-            }
-            Ask asked = Ask::None;
-            if (ImGui::Button(TI("Load"))) {
-                asked = Ask::Load;
-            }
-            if (is_undo || !save->playing) {
-                ImGui::SameLine();
-                if (ImGui::Button(TI("Delete"))) {
-                    asked = Ask::Delete;
-                }
-            }
-            ImGui::EndDisabled();
-            if (asked != Ask::None) {
-                target = tag;
-                ask = asked;
-                to_cancel = true;
-            }
-        } else {
-            const bool load = ask == Ask::Load;
-            const std::string question =
-                !is_undo && load
-                    ? fmt::format(fmt::runtime(T("Load game {}? The game restarts and Continue starts there.")),
-                                  save->digit + 1)
-                : !is_undo
-                    ? fmt::format(fmt::runtime(T("Delete game {}? It moves to the savedata-deleted folder (not "
-                                                 "erased).")),
-                                  save->digit + 1)
-                : load
-                    ? fmt::format(fmt::runtime(T("Put game {} back as it was before it was saved over? The game "
-                                                 "restarts and Continue starts there. The save it replaces becomes "
-                                                 "the next Undo.")),
-                                  save->digit + 1)
-                    : std::string(T("Delete the Undo copy? It moves to the deleted folder (not erased)."));
-            ImGui::PushTextWrapPos(0.0f);
-            ImGui::TextColored(BbMenuStyle::Warn, "%s", question.c_str());
-            ImGui::PopTextWrapPos();
-            if (to_cancel) {
-                to_cancel = false;
-                ImGui::SetKeyboardFocusHere();
-                ImGui::SetNavCursorVisible(true);
-            }
-            if (ImGui::Button(TI("Cancel"))) {
-                ask = Ask::None;
-                to_buttons = true;
-            }
-            ImGui::SameLine();
-            if (ImGui::Button(load ? TI("Load") : TI("Delete"))) {
-                std::printf("Saves page: %s %d chosen\n",
-                            is_undo ? (load ? "load the Undo copy" : "delete the Undo copy")
-                                    : (load ? "load game" : "delete game"),
-                            save->digit + 1);
-                std::fflush(stdout);
-                message.clear();
-                const int digit = save->digit; // (the lists are read again below)
-                const bool done = is_undo ? (load ? BbSaves::LoadUndo(message) : BbSaves::DeleteUndo(message))
-                                          : (load ? BbSaves::LoadGame(digit, message) // (restarts when it works)
-                                                  : BbSaves::DeleteGame(digit, message));
-                std::printf("Saves page: %s: %s\n", done ? "done" : "not done", message.c_str());
-                std::fflush(stdout);
-                refreshed = -10.0;
-                ask = Ask::None;
-                if (done && !load) { // the save is gone: the cursor goes back to the rows
-                    target = -1;
-                    BbRows::FocusFirst();
-                } else {
-                    to_buttons = true;
-                }
-            }
+        const int number = save->digit + 1;
+        const PaneActions::Action list[] = {
+            {TI("Load"), TI("Load"),
+             is_undo ? fmt::format(fmt::runtime(T("Put game {} back as it was before it was saved over? The game "
+                                                  "restarts and Continue starts there. The save it replaces becomes "
+                                                  "the next Undo.")),
+                                   number)
+                     : fmt::format(fmt::runtime(T("Load game {}? The game restarts and Continue starts there.")),
+                                   number)},
+            {TI("Delete"), TI("Delete"),
+             is_undo ? std::string(T("Delete the Undo copy? It moves to the deleted folder (not erased)."))
+                     : fmt::format(fmt::runtime(T("Delete game {}? It moves to the savedata-deleted folder (not "
+                                                  "erased).")),
+                                   number)}};
+        const int confirmed = actions.Buttons(tag, list, is_undo || !save->playing ? 2 : 1, practice);
+        if (confirmed < 0) {
+            return;
         }
-        ImGui::PopID();
+        const bool load = confirmed == 0;
+        std::printf("Saves page: %s %d chosen\n",
+                    is_undo ? (load ? "load the Undo copy" : "delete the Undo copy") : (load ? "load game" : "delete game"),
+                    number);
+        std::fflush(stdout);
+        message.clear();
+        const int digit = save->digit; // (the lists are read again below)
+        const bool done = is_undo ? (load ? BbSaves::LoadUndo(message) : BbSaves::DeleteUndo(message))
+                                  : (load ? BbSaves::LoadGame(digit, message) // (restarts the game when it works)
+                                          : BbSaves::DeleteGame(digit, message));
+        std::printf("Saves page: %s: %s\n", done ? "done" : "not done", message.c_str());
+        std::fflush(stdout);
+        refreshed = -10.0;
+        if (done && !load) { // the save is gone: the cursor goes back to the rows
+            actions.Leave();
+            BbRows::FocusFirst();
+        }
     });
 }
 
@@ -1892,9 +1999,9 @@ void Menu() {
     ImGui::PushFont(page_list ? game_font : nullptr, 22.0f);
     // A popup (a row's list, a question) takes Circle, Esc and the tab keys while it is open.
     const bool popup = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
-    // (a key binding waits for its key, or a save's actions have the cursor: Circle and Esc belong to the page)
+    // (a key binding waits for its key, or a row's actions have the cursor: Circle and Esc belong to the page)
     const bool typing = ImGui::GetIO().WantTextInput || controls.capture_action >= 0 ||
-                        ImGui::GetFrameCount() - saves_actions_frame <= 1;
+                        ImGui::GetFrameCount() - pane_actions_frame <= 1;
 
     // The sheet's edges (the title line, the footer) are the paper's darkest parts in the Journal style: what stands
     // there is written in the rows' dark ink, not in the accent or the faded colour of the dark styles.

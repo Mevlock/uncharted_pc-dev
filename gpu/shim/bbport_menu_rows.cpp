@@ -430,7 +430,7 @@ void NextPicture(const Picture& picture) {
 }
 
 int ShownTag() {
-    return g_shown_picture.frame ? g_shown_picture.tag : -1;
+    return g_shown_picture.tag;
 }
 
 void PinNext() {
