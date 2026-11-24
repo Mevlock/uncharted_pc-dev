@@ -1930,8 +1930,14 @@ void OptionRow(int index) {
             BbOptions::Set(o, value == "1" ? "0" : "1");
             break;
         case BbOptions::Choice:
-            if (step == 2) {
-                option_lists.Chosen(index); // the cursor goes to the values in the pane
+            if (step == 2 && o.count == 2) {
+                // Two values: Cross, Enter or a click takes the other one at once, like a switch (no list).
+                const int other = current == 0 ? 1 : 0;
+                if (!ValueProblem(o, other)) {
+                    BbOptions::Set(o, o.values[other]);
+                }
+            } else if (step == 2) {
+                option_lists.Chosen(index); // three or more: the cursor goes to the values in the pane
             } else if (o.count > 0) {
                 // Left and right: the next value that way, stopping at the ends. Values this PC cannot use are
                 // passed over.
@@ -1990,7 +1996,8 @@ void OptionPane(int index) {
         ImGui::PopTextWrapPos();
         return;
     }
-    if (o.type != BbOptions::Choice || o.count <= 0 || BbOptions::FixedBy(o)) {
+    const bool toggle = o.type == BbOptions::Toggle;
+    if ((!toggle && (o.type != BbOptions::Choice || o.count <= 0)) || BbOptions::FixedBy(o)) {
         return;
     }
     const std::string& value = BbOptions::Value(o);
@@ -1999,6 +2006,34 @@ void OptionPane(int index) {
         if (value == o.values[i]) {
             current = i;
         }
+    }
+    if (toggle || o.count == 2) {
+        // A switch (On / Off, or two values): the row itself changes it, so the pane only shows both values, the
+        // one in use marked as in a list; the controller's cursor has nothing to stop at here.
+        const float scale = base_scale;
+        ImGui::Dummy(ImVec2(0.0f, 8.0f * scale));
+        ImGui::Indent(10.0f * scale);
+        for (int i = 0; i < 2; ++i) {
+            // (a toggle's lines: On, then Off)
+            const bool in_use = toggle ? (value == "1") == (i == 0) : i == current;
+            const char* name = toggle ? (i == 0 ? T("On") : T("Off")) : T(o.names[i]);
+            const char* problem = toggle ? nullptr : ValueProblem(o, i);
+            const ImVec2 at = ImGui::GetCursorScreenPos();
+            ImGui::TextColored(in_use ? BbMenuStyle::TextColor : problem ? BbMenuStyle::Dim : BbMenuStyle::Sand, "%s", name);
+            if (in_use) {
+                ImGui::GetWindowDrawList()->AddRectFilled(
+                    ImVec2(at.x - 10.0f * scale, at.y + 2.0f * scale),
+                    ImVec2(at.x - 6.0f * scale, ImGui::GetItemRectMax().y - 2.0f * scale),
+                    BbMenuStyle::U32(BbMenuStyle::Accent), 2.0f * scale);
+            }
+            if (const char* note = problem ? problem : toggle ? nullptr : ValueWaits(o, i)) {
+                ImGui::PushTextWrapPos(0.0f);
+                ImGui::TextColored(problem ? BbMenuStyle::Dim : BbMenuStyle::Warn, "%s", note);
+                ImGui::PopTextWrapPos();
+            }
+        }
+        ImGui::Unindent(10.0f * scale);
+        return;
     }
     const int picked = option_lists.List(index, o.count, current, [&](int i) {
         PaneActions::Entry entry;
