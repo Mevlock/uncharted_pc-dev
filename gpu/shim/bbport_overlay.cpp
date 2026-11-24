@@ -459,8 +459,8 @@ void Hint(const char* text) {
 // ---- Rows of the pages that are not the options table's (Controls, Checkpoints, Saves): the same two-pane rows
 // (bbport_menu_rows.h), their values held by the page.
 
-bool Confirm(const char* id, const char* question, const char* yes, bool yes_first = false); // (below, with the menu)
-void OptionRow(const BbOptions::Option& o);
+void OptionRow(int index);  // (below, with the menu)
+void OptionPane(int index); // (the same)
 
 /// On / Off. True when it was switched.
 bool ToggleRow(const char* id, const char* label, const char* desc, bool& value) {
@@ -507,55 +507,34 @@ bool ActionRow(const char* id, const char* label, const char* desc, const char* 
     return BbRows::Row(id, label, desc, view, nullptr, nullptr) == 2;
 }
 
-/// A list over the menu to pick one entry from (Circle or Esc closes it): the entry picked this frame, else -1.
-/// open: it opens now. current: the entry under the cursor first (-1: the first).
-int ListPopup(const char* id, const char* title, int count, int current, const std::function<std::string(int)>& name,
-              bool open) {
-    int picked = -1;
-    if (open) {
-        ImGui::OpenPopup(id);
-    }
-    const ImGuiViewport* viewport = ImGui::GetMainViewport();
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(12.0f * base_scale, 8.0f * base_scale));
-    ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x * 0.5f,
-                                   viewport->WorkPos.y + viewport->WorkSize.y * 0.5f),
-                            ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSizeConstraints(ImVec2(420.0f * base_scale, 0.0f),
-                                        ImVec2(viewport->WorkSize.x * 0.8f, viewport->WorkSize.y * 0.8f));
-    if (ImGui::BeginPopup(id)) {
-        ImGui::TextColored(BbMenuStyle::Accent, "%s", title);
-        ImGui::Separator();
-        for (int i = 0; i < count; ++i) {
-            ImGui::PushID(i);
-            if (ImGui::Selectable(name(i).c_str(), i == current)) {
-                picked = i;
-            }
-            ImGui::PopID();
-            if (i == std::max(current, 0) && ImGui::IsWindowAppearing()) {
-                ImGui::SetItemDefaultFocus();
-            }
-        }
-        ImGui::EndPopup();
-    }
-    ImGui::PopStyleVar();
-    return picked;
-}
-
-// ---- A row's actions in the description pane (the Checkpoints and Saves pages): instead of a list and a question
-// over the menu, the row described has its buttons under its description, and a button that asks first shows its
-// question in the buttons' place, with Cancel under the cursor. Cross, Enter or a click on the row moves the
-// controller's cursor to its first button; Circle or Esc goes from the question back to the buttons, from the buttons
-// back to the row (and only then closes the menu); the mouse clicks the buttons of the row described directly.
+// ---- A row's choices in the description pane (every page): the menu has no list and no question over it. The row
+// described has its buttons (the Checkpoints and Saves pages) or the list of its values (an option's, the chapters,
+// a controller button's) under its description, and a button that asks first shows its question in the buttons'
+// place, with Cancel under the cursor. Cross, Enter or a click on the row moves the controller's cursor to its first
+// button, in a list to the value in use; Circle or Esc goes from the question back to the buttons, from the buttons
+// or the list back to the row (and only then closes the menu); a value chosen puts the cursor back on the row. The
+// mouse clicks the buttons and values of the row described directly.
 //
 //   static PaneActions actions;
 //   actions.Begin();                                   // before the rows
 //   actions.Row(tag); BbRows::NextPicture(with tag); if (ActionRow(...)) actions.Chosen(tag);
+//   actions.Tagged(tag); if (BbRows::Row(...) == 2) actions.Chosen(tag);      // a row without a picture
 //   actions.EndRows();
-//   BbRows::End([&] { ... actions.Buttons(actions.Shown(), list, count, disabled) ... });
+//   BbRows::End([&] { ... actions.Buttons(actions.Shown(), list, count, disabled) ... actions.List(...) ... });
 
-// The frame a page last had a row's actions under the controller's cursor: Circle and Esc then belong to the page,
-// and the page keys rest (Menu).
-int pane_actions_frame = -10;
+// The frame the menu last kept Circle, Esc and the page keys for itself: a row's buttons or list had the
+// controller's cursor, or a row's text was being typed (Menu).
+int page_keys_frame = -10;
+// The frame the menu itself last put the cursor somewhere (into the pane, back on the row, on a button of the
+// footer): that is no cursor moved by the player, so it has no sound of its own (Menu).
+int cursor_placed_frame = -10;
+
+/// The next item takes the controller's cursor.
+void CursorHere() {
+    ImGui::SetKeyboardFocusHere();
+    ImGui::SetNavCursorVisible(true);
+    cursor_placed_frame = ImGui::GetFrameCount();
+}
 
 struct PaneActions {
     struct Action {
@@ -582,7 +561,7 @@ struct PaneActions {
         if (target < 0) {
             return;
         }
-        pane_actions_frame = ImGui::GetFrameCount();
+        page_keys_frame = ImGui::GetFrameCount();
         if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)) {
             if (asked >= 0) {
                 asked = -1;
@@ -590,6 +569,7 @@ struct PaneActions {
             } else {
                 to_row = true;
             }
+            BbMenuSound::Play(BbMenuSound::Back); // (back without a choice)
         }
     }
     /// Before the row with this tag is drawn.
@@ -598,11 +578,19 @@ struct PaneActions {
             return;
         }
         seen = true;
-        BbRows::PinNext(); // (it stays the row described while its actions have the cursor)
-        if (to_row) {      // back from the buttons
+        BbRows::PinNext(); // (it stays the row described while its buttons or list have the cursor)
+        if (to_row) {      // back from the pane
             Leave();
             BbRows::FocusNext();
+            cursor_placed_frame = ImGui::GetFrameCount();
         }
+    }
+    /// Before a row without a picture: Row, and the tag as the row's (BbRows::ShownTag).
+    void Tagged(int tag) {
+        Row(tag);
+        BbRows::Picture none;
+        none.tag = tag;
+        BbRows::NextPicture(none);
     }
     /// The row was pressed: the cursor goes to its buttons.
     void Chosen(int tag) {
@@ -631,8 +619,7 @@ struct PaneActions {
             ImGui::BeginDisabled(disabled);
             if (to_buttons && target == tag) {
                 to_buttons = false;
-                ImGui::SetKeyboardFocusHere();
-                ImGui::SetNavCursorVisible(true);
+                CursorHere();
             }
             for (int k = 0; k < count; ++k) {
                 if (k) {
@@ -657,8 +644,7 @@ struct PaneActions {
             ImGui::PopTextWrapPos();
             if (to_cancel) {
                 to_cancel = false;
-                ImGui::SetKeyboardFocusHere();
-                ImGui::SetNavCursorVisible(true);
+                CursorHere();
             }
             if (ImGui::Button(TI("Cancel"))) {
                 asked = -1;
@@ -674,7 +660,82 @@ struct PaneActions {
         ImGui::PopID();
         return confirmed;
     }
+
+    /// One entry of a list: its name, a note under it (null none), and whether it cannot be chosen.
+    struct Entry {
+        std::string name;
+        const char* note = nullptr;
+        bool off = false;
+    };
+    /// In the pane: the list of the row `tag`, every entry a line (the pane scrolls when they are many), the one in
+    /// use (`current`, -1 none) marked; the cursor comes to that one, else to the first that can be chosen. The
+    /// entry chosen this frame (Cross, Enter, a click), else -1; the cursor then goes back to the row.
+    int List(int tag, int count, int current, const std::function<Entry(int)>& entry) {
+        std::vector<Entry> entries;
+        entries.reserve(size_t(std::max(count, 0)));
+        int start = -1; // the entry the cursor comes to
+        for (int i = 0; i < count; ++i) {
+            entries.push_back(entry(i));
+            if (!entries.back().off && (start < 0 || i == current)) {
+                start = i;
+            }
+        }
+        const bool arriving = to_buttons && target == tag;
+        if (arriving) {
+            to_buttons = false;
+            to_row = start < 0; // (nothing to choose: back to the row)
+        }
+        int picked = -1;
+        const float scale = base_scale;
+        const ImGuiContext& g = *ImGui::GetCurrentContext();
+        ImGui::Dummy(ImVec2(0.0f, 8.0f * scale));
+        ImGui::PushID(tag);
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, 5.0f * scale));
+        ImGui::Indent(10.0f * scale);
+        for (int i = 0; i < count; ++i) {
+            const Entry& e = entries[size_t(i)];
+            ImGui::PushID(i);
+            const ImVec2 at = ImGui::GetCursorScreenPos();
+            ImGui::BeginDisabled(e.off);
+            if (arriving && i == start) {
+                CursorHere();
+            }
+            if (ImGui::Selectable(e.name.c_str(), i == current)) {
+                picked = i;
+            }
+            // (a cursor that came here by itself, from a plain widget beside the pane, is this row's too)
+            if (target != tag && g.NavCursorVisible && ImGui::IsItemFocused()) {
+                target = tag;
+                asked = -1;
+            }
+            ImGui::EndDisabled();
+            if (i == current) { // the value in use: the accent bar of a marked row
+                ImGui::GetWindowDrawList()->AddRectFilled(
+                    ImVec2(at.x - 10.0f * scale, at.y + 2.0f * scale),
+                    ImVec2(at.x - 6.0f * scale, ImGui::GetItemRectMax().y - 2.0f * scale),
+                    BbMenuStyle::U32(BbMenuStyle::Accent), 2.0f * scale);
+            }
+            if (e.note) {
+                ImGui::PushTextWrapPos(0.0f);
+                ImGui::TextColored(e.off ? BbMenuStyle::Dim : BbMenuStyle::Warn, "%s", e.note);
+                ImGui::PopTextWrapPos();
+            }
+            ImGui::PopID();
+        }
+        ImGui::Unindent(10.0f * scale);
+        ImGui::PopStyleVar();
+        ImGui::PopID();
+        if (picked >= 0 && target == tag) {
+            to_row = true;
+        }
+        return picked;
+    }
 };
+
+// The lists of the options pages' and the Controls page's rows (OptionRow, OptionPane, ControlsPage): an option of
+// the table is its index there, a controller button of the Controls page PadListTag + its action.
+PaneActions option_lists;
+constexpr int PadListTag = 100000;
 
 // Checkpoints page: the chapter, then its checkpoints as rows; choosing one asks "Go to ...?" with Go there under the
 // cursor, so Cross twice on a checkpoint goes there (the game's own task jump, bbport_saves.cpp and
@@ -682,8 +743,8 @@ struct PaneActions {
 void CheckpointsPage(float bottom) {
     static std::vector<BbSaves::Checkpoint> list;
     static int chapter = -1;
-    static PaneActions actions;  // a checkpoint's Go there, practice mode's Keep this progress
-    constexpr int KeepTag = 1000000; // (the checkpoints are their places in the list)
+    static PaneActions actions;  // a checkpoint's Go there, practice mode's Keep this progress, the chapters' list
+    constexpr int KeepTag = 1000000, ChapterTag = 1000001; // (the checkpoints are their places in the list)
     static std::string message;
     if (list.empty()) {
         list = BbSaves::Checkpoints();
@@ -742,12 +803,8 @@ void CheckpointsPage(float bottom) {
     }
     const char* practice_note = T("Jumping turns on practice mode: until the game restarts, it saves to a "
                                   "practice copy, not to your own save.");
-    bool open_chapters = false;
-    const auto tagged = [&](int tag) { // the row's actions are the pane's buttons (PaneActions)
-        actions.Row(tag);
-        BbRows::Picture none;
-        none.tag = tag;
-        BbRows::NextPicture(none);
+    const auto tagged = [&](int tag) { // the row's buttons or list are in the pane (PaneActions)
+        actions.Tagged(tag);
     };
     const bool practising = BbSaves::Practising();
     if (practising) {
@@ -788,16 +845,12 @@ void CheckpointsPage(float bottom) {
         BbRows::View view;
         view.value = shown.c_str();
         view.arrows = true;
+        tagged(ChapterTag);
         const int pressed = BbRows::Row("chapter", T("Chapter"), practice_note, view, nullptr, nullptr);
         if (pressed == 2) {
-            open_chapters = true;
+            actions.Chosen(ChapterTag); // the chapters as a list in the pane
         } else if (pressed != 0 && chapter_at + pressed >= 0 && chapter_at + pressed < int(chapters.size())) {
             chapter = list[chapters[chapter_at + pressed]].chapter;
-        }
-        const int picked = ListPopup("##chapters", T("Chapter"), int(chapters.size()), chapter_at, chapter_name,
-                                     open_chapters);
-        if (picked >= 0) {
-            chapter = list[chapters[picked]].chapter;
         }
     }
     BbRows::Group(T("Checkpoints"));
@@ -819,12 +872,21 @@ void CheckpointsPage(float bottom) {
     }
     actions.EndRows();
 
-    // The pane's buttons: Go there for a checkpoint (never for the one the player is at: from El Dorado, michelle,
-    // the game's task reset there leaves the scene without its characters), Keep this progress in practice mode.
-    // Each asks first, in the buttons' place.
+    // The pane: the chapters as a list for the Chapter row; the buttons Go there for a checkpoint (never for the one
+    // the player is at: from El Dorado, michelle, the game's task reset there leaves the scene without its
+    // characters) and Keep this progress in practice mode, each asking first, in the buttons' place.
     BbRows::End([&] {
         const int tag = actions.Shown();
-        if (tag == KeepTag && practising) {
+        if (tag == ChapterTag && !chapters.empty()) {
+            const int picked = actions.List(tag, int(chapters.size()), chapter_at, [&](int k) {
+                PaneActions::Entry entry;
+                entry.name = chapter_name(k);
+                return entry;
+            });
+            if (picked >= 0) {
+                chapter = list[chapters[picked]].chapter;
+            }
+        } else if (tag == KeepTag && practising) {
             const PaneActions::Action keep[] = {
                 {TI("Keep this progress"), TI("Yes, keep it"),
                  T("Keep the practice save as a new game? The game restarts and Continue starts there. Your other "
@@ -1478,7 +1540,7 @@ void ControlsTableRows(const char* section) {
     for (int i = 0; i < BbOptions::Count(); ++i) {
         const BbOptions::Option& o = BbOptions::At(i);
         if (o.page == page && std::strcmp(o.section, section) == 0 && (!game || (o.games & (1 << (game - 1))))) {
-            OptionRow(o);
+            OptionRow(i);
         }
     }
 }
@@ -1488,6 +1550,7 @@ void ControlsPage(float bottom) {
         ControlsLoad();
     }
     bool changed = false;
+    option_lists.Begin();
     BbRows::Begin("##controls", base_scale, bottom);
     if (controls.path.empty()) {
         BbRows::Text(T("The game was not started from the launcher (no input.ini): changes are not saved."), true);
@@ -1577,27 +1640,28 @@ void ControlsPage(float bottom) {
 
     BbRows::Group(T("Controller"));
     const char* pad_help = T("Which controller button gives each PS4 button (Xbox / PlayStation names).");
-    for (int a = 0; a < PadActionCount; ++a) {
+    const auto pad_button = [&](int a) { // the controller button of the action, as its place in PadButtons
         int current = PadButtonCount - 1; // "none"
         for (int b = 0; b < PadButtonCount; ++b) {
             if (controls.pad[a] == PadButtons[b].name) {
                 current = b;
             }
         }
+        return current;
+    };
+    for (int a = 0; a < PadActionCount; ++a) {
+        const int current = pad_button(a);
         BbRows::View view;
         view.value = T(PadButtons[current].title);
         view.arrows = true;
         view.is_default = controls.pad[a] == KeyActions[a].pad;
         const std::string id = std::string("pad.") + KeyActions[a].name;
+        option_lists.Tagged(PadListTag + a);
         const int pressed = BbRows::Row(id.c_str(), T(KeyActions[a].title), pad_help, view, nullptr, nullptr);
-        int next = pressed == 1 || pressed == -1 ? current + pressed : -1;
-        ImGui::PushID(id.c_str());
-        const int picked = ListPopup("##button", T(KeyActions[a].title), PadButtonCount, current,
-                                     [](int b) { return std::string(T(PadButtons[b].title)); }, pressed == 2);
-        ImGui::PopID();
-        if (picked >= 0) {
-            next = picked;
+        if (pressed == 2) {
+            option_lists.Chosen(PadListTag + a); // the buttons as a list in the pane
         }
+        const int next = pressed == 1 || pressed == -1 ? current + pressed : -1;
         if (next >= 0 && next < PadButtonCount && next != current) {
             controls.pad[a] = PadButtons[next].name;
             changed = true;
@@ -1627,7 +1691,25 @@ void ControlsPage(float bottom) {
     BbRows::Group(T("Menu"));
     binding_row(MenuAction, T("The key that opens and closes this menu; L3 + R3 on the controller always does. Cross "
                               "(A), Enter or a click, then press the key; Esc cancels."));
-    BbRows::End();
+    option_lists.EndRows();
+    // The pane: the controller buttons as a list for a controller row, else what a row of the table has there.
+    BbRows::End([&] {
+        const int tag = option_lists.Shown();
+        if (tag < PadListTag || tag >= PadListTag + PadActionCount) {
+            OptionPane(tag);
+            return;
+        }
+        const int a = tag - PadListTag, current = pad_button(a);
+        const int picked = option_lists.List(tag, PadButtonCount, current, [](int b) {
+            PaneActions::Entry entry;
+            entry.name = T(PadButtons[b].title);
+            return entry;
+        });
+        if (picked >= 0 && picked != current) {
+            controls.pad[a] = PadButtons[picked].name;
+            changed = true;
+        }
+    });
 
     // A binding that waits for its key: Circle (B) cancels as Esc does (the keyboard's keys go to the binding).
     if (controls.capture_action >= 0 && ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)) {
@@ -1702,6 +1784,13 @@ int menu_tab = 0;           // the page shown
 int menu_tab_request = -1;  // a page to switch to on the next frame
 bool menu_focus_first = false; // the page's first row takes the cursor (the menu opened, the page changed)
 bool save_failed = false;
+// The footer's question, standing in the footer line instead of its buttons: 1 Restart now?, 2 Quit?; 0 none.
+int footer_ask = 0;
+// The footer's item the cursor goes to when it is next drawn: 1 Apply and restart the game, 2 Quit game, 3 the
+// question's Cancel; 0 none. footer_cursor_shown: the cursor shows there (false: the mouse is in use, it stays
+// hidden).
+int footer_cursor = 0;
+bool footer_cursor_shown = true;
 
 /// Why a value of a list cannot be chosen on this PC (null: it can).
 const char* ValueProblem(const BbOptions::Option& o, int index) {
@@ -1738,8 +1827,23 @@ const char* ValueWaits(const BbOptions::Option& o, int index) {
     return nullptr;
 }
 
-/// One option of the table as a row; its list or text box when the row asks for it.
-void OptionRow(const BbOptions::Option& o) {
+// The text row being typed in (OptionRow): its option's index in the table (-1 none), the text, the frame it was
+// last drawn, and whether its text box has started.
+int text_row = -1, text_row_frame = -10;
+bool text_row_started = false;
+char text_row_text[64];
+
+/// One option of the table (its index there) as a row. A list's values are in the description pane (OptionPane):
+/// left and right step through them, Cross, Enter or a click moves the cursor there. A text is typed in the row
+/// itself, where its value stands (BbRows::EditValue): Cross, Enter or a click starts, Enter saves, Esc or Circle
+/// keeps the old text.
+void OptionRow(int index) {
+    const BbOptions::Option& o = BbOptions::At(index);
+    const int frame = ImGui::GetFrameCount();
+    if (text_row >= 0 && frame - text_row_frame > 1) { // (its page was left meanwhile)
+        text_row = -1;
+    }
+    const bool typing = text_row == index;
     const std::string value = BbOptions::Value(o);
     const char* fixed = BbOptions::FixedBy(o);
     const std::string fixed_note =
@@ -1781,25 +1885,38 @@ void OptionRow(const BbOptions::Option& o) {
         view.arrows = true;
         break;
     case BbOptions::Text:
-        view.value = value.empty() ? "-" : value.c_str();
+        view.value = typing ? "" : value.empty() ? "-" : value.c_str(); // (typed: the text box stands there)
         break;
     }
+    option_lists.Tagged(index);
     const int step = BbRows::Row(o.key, T(o.label), desc.c_str(), view, left, fixed ? fixed_note.c_str() : nullptr);
-    bool open_list = false, open_text = false;
+    if (typing) {
+        text_row_frame = page_keys_frame = frame; // (Esc, Circle and the letters are the text's)
+        const int ended = BbRows::EditValue(text_row_text, sizeof(text_row_text), !text_row_started);
+        text_row_started = true;
+        if (ended != 0) {
+            text_row = -1;
+            if (ended > 0) {
+                BbOptions::Set(o, text_row_text);
+            }
+            BbMenuSound::Play(ended > 0 ? BbMenuSound::Select : BbMenuSound::Back);
+        }
+        return;
+    }
     if (step) {
         switch (o.type) {
         case BbOptions::Toggle:
             BbOptions::Set(o, value == "1" ? "0" : "1");
             break;
         case BbOptions::Choice:
-            if (step == 2 && o.count > 3) {
-                open_list = true; // a long list: picked from the whole list
+            if (step == 2) {
+                option_lists.Chosen(index); // the cursor goes to the values in the pane
             } else if (o.count > 0) {
-                // Cross / a click: the next value, round to the first; left and right stop at the ends. Values this PC
-                // cannot use are passed over.
+                // Left and right: the next value that way, stopping at the ends. Values this PC cannot use are
+                // passed over.
                 int next = current;
                 for (int tries = 0; tries < o.count; ++tries) {
-                    next = step == 2 ? (next + 1) % o.count : next + step;
+                    next += step;
                     if (next < 0 || next >= o.count) {
                         next = current;
                         break;
@@ -1825,67 +1942,54 @@ void OptionRow(const BbOptions::Option& o) {
             break;
         }
         case BbOptions::Text:
-            open_text = step == 2;
+            if (step == 2) { // typed in the row from the next frame on
+                text_row = index;
+                text_row_frame = frame;
+                text_row_started = false;
+                std::snprintf(text_row_text, sizeof(text_row_text), "%s", value.c_str());
+                option_lists.Leave();
+            }
             break;
         }
     }
-    // The row's list or text box: a popup over the menu (Circle / Esc closes it).
-    ImGui::PushID(o.key);
-    static char text[64];
-    if (open_list) {
-        ImGui::OpenPopup("##list");
+}
+
+/// The description pane of the options table's row `index` (PaneActions::Shown of option_lists; -1 or another
+/// page's tag: nothing): a list's values, each with what holds for it on this PC (ValueProblem: it cannot be chosen;
+/// ValueWaits), the one in use marked; for a text how it is typed.
+void OptionPane(int index) {
+    if (index < 0 || index >= BbOptions::Count()) {
+        return;
     }
-    if (open_text) {
-        std::snprintf(text, sizeof(text), "%s", value.c_str());
-        ImGui::OpenPopup("##text");
+    const BbOptions::Option& o = BbOptions::At(index);
+    if (o.type == BbOptions::Text) {
+        ImGui::Dummy(ImVec2(0.0f, 8.0f * base_scale));
+        ImGui::PushTextWrapPos(0.0f);
+        ImGui::TextColored(BbMenuStyle::Dim, "%s", T("Type on the keyboard: Enter saves, Esc cancels."));
+        ImGui::PopTextWrapPos();
+        return;
     }
-    const ImGuiViewport* viewport = ImGui::GetMainViewport();
-    const ImVec2 centre(viewport->WorkPos.x + viewport->WorkSize.x * 0.5f,
-                        viewport->WorkPos.y + viewport->WorkSize.y * 0.5f);
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(12.0f * base_scale, 8.0f * base_scale));
-    ImGui::SetNextWindowPos(centre, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSizeConstraints(ImVec2(420.0f * base_scale, 0.0f),
-                                        ImVec2(viewport->WorkSize.x * 0.8f, viewport->WorkSize.y * 0.8f));
-    if (ImGui::BeginPopup("##list")) {
-        ImGui::TextColored(BbMenuStyle::Accent, "%s", T(o.label));
-        ImGui::Separator();
-        for (int i = 0; i < o.count; ++i) {
-            const char* problem = ValueProblem(o, i);
-            ImGui::BeginDisabled(problem != nullptr);
-            const char* waits = problem ? problem : ValueWaits(o, i);
-            const std::string name = waits ? std::string(T(o.names[i])) + "  " + waits : std::string(T(o.names[i]));
-            ImGui::PushID(i);
-            if (ImGui::Selectable(name.c_str(), i == current)) {
-                BbOptions::Set(o, o.values[i]);
-            }
-            ImGui::PopID();
-            if (i == current && ImGui::IsWindowAppearing()) {
-                ImGui::SetItemDefaultFocus();
-            }
-            ImGui::EndDisabled();
-        }
-        ImGui::EndPopup();
+    if (o.type != BbOptions::Choice || o.count <= 0 || BbOptions::FixedBy(o)) {
+        return;
     }
-    ImGui::SetNextWindowPos(centre, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    if (ImGui::BeginPopup("##text")) {
-        ImGui::TextColored(BbMenuStyle::Accent, "%s", T(o.label));
-        if (ImGui::IsWindowAppearing()) {
-            ImGui::SetKeyboardFocusHere();
+    const std::string& value = BbOptions::Value(o);
+    int current = -1;
+    for (int i = 0; i < o.count; ++i) {
+        if (value == o.values[i]) {
+            current = i;
         }
-        ImGui::SetNextItemWidth(360.0f * base_scale);
-        const bool entered = ImGui::InputText("##value", text, sizeof(text), ImGuiInputTextFlags_EnterReturnsTrue);
-        if (ImGui::Button(TI("OK")) || entered) {
-            BbOptions::Set(o, text);
-            ImGui::CloseCurrentPopup();
-        }
-        ImGui::SameLine();
-        if (ImGui::Button(TI("Cancel"))) {
-            ImGui::CloseCurrentPopup();
-        }
-        ImGui::EndPopup();
     }
-    ImGui::PopStyleVar();
-    ImGui::PopID();
+    const int picked = option_lists.List(index, o.count, current, [&](int i) {
+        PaneActions::Entry entry;
+        entry.name = T(o.names[i]);
+        const char* problem = ValueProblem(o, i);
+        entry.off = problem != nullptr;
+        entry.note = problem ? problem : ValueWaits(o, i);
+        return entry;
+    });
+    if (picked >= 0) {
+        BbOptions::Set(o, o.values[picked]);
+    }
 }
 
 /// One page of the options table: its sections and rows for the running game, then what the page has besides.
@@ -1895,6 +1999,7 @@ void OptionsPage(int page, float bottom) {
     static const int hdr_page = BbOptions::Find("hdr")->page;
     static const int graphics_page = BbOptions::Find("render_resolution")->page;
     ImGui::PushID(page);
+    option_lists.Begin();
     BbRows::Begin("##options", base_scale, bottom);
     if (page == graphics_page) {
         const std::string rendering = fmt::format(fmt::runtime(T("Rendering {}")), RenderSizeText());
@@ -1911,8 +2016,9 @@ void OptionsPage(int page, float bottom) {
             section = o.section;
             BbRows::Group(T(section));
         }
-        OptionRow(o);
+        OptionRow(i);
     }
+    option_lists.EndRows();
     if (page == antialiasing_page) {
         if (const char* problem = s.dlss_problem.load(); problem && s.upscaler == BbSettings::UpscalerDlss) {
             ImGui::TextColored(BbMenuStyle::Bad, "DLSS: %s", T(problem));
@@ -1935,48 +2041,8 @@ void OptionsPage(int page, float bottom) {
     if (page == hdr_page) {
         HdrSection(s);
     }
-    BbRows::End();
+    BbRows::End([] { OptionPane(option_lists.Shown()); });
     ImGui::PopID();
-}
-
-/// A question over the menu with Cancel under the cursor first (yes_first: the other button); true when the other
-/// button was chosen.
-bool Confirm(const char* id, const char* question, const char* yes, bool yes_first) {
-    bool chosen = false;
-    const ImGuiViewport* viewport = ImGui::GetMainViewport();
-    ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x * 0.5f,
-                                   viewport->WorkPos.y + viewport->WorkSize.y * 0.5f),
-                            ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    if (ImGui::BeginPopupModal(id, nullptr,
-                               ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_AlwaysAutoResize |
-                                   ImGuiWindowFlags_NoSavedSettings)) {
-        ImGui::PushTextWrapPos(520.0f * base_scale);
-        ImGui::TextUnformatted(question);
-        ImGui::PopTextWrapPos();
-        ImGui::Spacing();
-        if (ImGui::Button(TI("Cancel"))) {
-            ImGui::CloseCurrentPopup();
-        }
-        if (ImGui::IsWindowAppearing() && !yes_first) {
-            ImGui::SetItemDefaultFocus();
-            ImGui::SetKeyboardFocusHere(-1);
-        }
-        ImGui::SameLine();
-        if (ImGui::Button(yes)) {
-            chosen = true;
-            ImGui::CloseCurrentPopup();
-        }
-        if (ImGui::IsWindowAppearing() && yes_first) {
-            ImGui::SetItemDefaultFocus();
-            ImGui::SetKeyboardFocusHere(-1);
-        }
-        // (ImGui leaves a modal open on its cancel keys: Circle and Esc answer Cancel)
-        if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)) {
-            ImGui::CloseCurrentPopup();
-        }
-        ImGui::EndPopup();
-    }
-    return chosen;
 }
 
 void Menu() {
@@ -1997,11 +2063,11 @@ void Menu() {
     // The styles with the page list are in the game's own font where the game files gave it (TakeMenuStyle).
     const bool page_list = BbMenuStyle::PageList();
     ImGui::PushFont(page_list ? game_font : nullptr, 22.0f);
-    // A popup (a row's list, a question) takes Circle, Esc and the tab keys while it is open.
-    const bool popup = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
-    // (a key binding waits for its key, or a row's actions have the cursor: Circle and Esc belong to the page)
+    // Circle, Esc and the page keys are not the menu's while something of it has them: a text is typed, a key
+    // binding waits for its key, a row's buttons or list have the cursor (page_keys_frame), the footer asks.
+    const int frame = ImGui::GetFrameCount();
     const bool typing = ImGui::GetIO().WantTextInput || controls.capture_action >= 0 ||
-                        ImGui::GetFrameCount() - pane_actions_frame <= 1;
+                        frame - page_keys_frame <= 1 || footer_ask != 0;
 
     // The sheet's edges (the title line, the footer) are the paper's darkest parts in the Journal style: what stands
     // there is written in the rows' dark ink, not in the accent or the faded colour of the dark styles.
@@ -2045,7 +2111,7 @@ void Menu() {
     if (controls_tab_request.exchange(false)) {
         menu_tab_request = controls_tab; // (the games' Options > Controls > Keyboard / Mouse)
     }
-    if (!popup && !typing) {
+    if (!typing) {
         const int step = ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false) || ImGui::IsKeyPressed(ImGuiKey_E, false)   ? 1
                          : ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false) || ImGui::IsKeyPressed(ImGuiKey_Q, false) ? -1
                                                                                                                      : 0;
@@ -2127,51 +2193,120 @@ void Menu() {
         controls.capture_action = -1; // (the Controls page was left while a binding waited for its key)
     }
 
-    // The bottom row: what waits for a restart on the left, Continue and Quit on the right.
+    // The bottom row: what waits for a restart on the left, Continue and Quit on the right. Apply and restart the
+    // game and Quit game ask first, in this line: the question with Cancel (under the cursor) and the other button
+    // stands in the pressed button's place, Restart's from the left edge, Quit's up to the right edge, and the rest
+    // of the line is away meanwhile. Cancel, Circle or Esc bring the line back, the cursor on the button pressed.
     ImGui::Spacing();
     const float y = ImGui::GetCursorPosY();
     const int pending = BbOptions::PendingCount();
-    if (save_failed) {
-        ImGui::SetCursorPosY(y + style.FramePadding.y);
-        ImGui::TextColored(BbMenuStyle::Bad, "%s", T("The settings file could not be written: changes hold until the game ends."));
-    } else if (pending) {
-        if (ImGui::Button(TI("Apply and restart the game"))) {
-            ImGui::OpenPopup("##restart");
+    static int footer_frame = -10;
+    if (frame - footer_frame > 1 || (footer_ask == 1 && (save_failed || !pending))) {
+        footer_ask = 0; // (the menu was closed meanwhile; nothing waits for a restart any more)
+    }
+    footer_frame = frame;
+    const auto cursor_here = [&](int item) { // the next item is the footer's `item`: the cursor goes there if asked
+        if (footer_cursor != item) {
+            return;
+        }
+        if (footer_cursor_shown) {
+            CursorHere();
+        } else {
+            ImGui::SetKeyboardFocusHere();
+            cursor_placed_frame = frame;
+        }
+    };
+    bool close = false;
+    int ask = 0;    // the button pressed that asks first: 1 Apply and restart the game, 2 Quit game
+    int answer = 0; // the question's: 1 its other button, -1 Cancel
+    if (footer_ask) {
+        const bool quitting = footer_ask == 2;
+        const char* question = quitting ? T("Quit the game? Progress since the last checkpoint is lost.")
+                                        : T("Restart now? Continue goes on from your last checkpoint.");
+        const char* cancel = TI("Cancel");
+        const char* yes = quitting ? TI("Quit game") : TI("Restart");
+        const float buttons = ImGui::CalcTextSize(cancel, nullptr, true).x + ImGui::CalcTextSize(yes, nullptr, true).x +
+                              style.FramePadding.x * 4.0f + style.ItemSpacing.x * 2.0f;
+        const float left = style.WindowPadding.x, right = ImGui::GetWindowWidth() - style.WindowPadding.x;
+        // (a question longer than the line is cut at its end, the buttons stay)
+        const float text_width = std::max(0.0f, std::min(ImGui::CalcTextSize(question).x, right - left - buttons));
+        ImGui::SetCursorPos(ImVec2(quitting ? right - buttons - text_width : left, y));
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        ImGui::Dummy(ImVec2(text_width, ImGui::GetFrameHeight()));
+        const ImVec4 clip(at.x, at.y, at.x + text_width, at.y + ImGui::GetFrameHeight());
+        ImGui::GetWindowDrawList()->AddText(ImGui::GetFont(), ImGui::GetFontSize(),
+                                            ImVec2(at.x, at.y + style.FramePadding.y),
+                                            BbMenuStyle::U32(BbMenuStyle::Warn), question, nullptr, 0.0f, &clip);
+        ImGui::SameLine();
+        ImGui::PushID("##ask"); // (Quit game is the footer's button and the question's: two widgets)
+        cursor_here(3);
+        if (ImGui::Button(cancel)) {
+            answer = -1;
         }
         ImGui::SameLine();
-        const std::string waiting =
-            fmt::format(fmt::runtime(pending == 1 ? T("{} change applies after restarting the game")
-                                                  : T("{} changes apply after restarting the game")),
-                        pending);
-        ImGui::TextColored(BbMenuStyle::Warn, "%s", waiting.c_str());
+        if (ImGui::Button(yes)) {
+            answer = 1;
+        }
+        ImGui::PopID();
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)) {
+            answer = -1;
+            BbMenuSound::Play(BbMenuSound::Back); // (back without a choice)
+        }
     } else {
-        ImGui::SetCursorPosY(y + style.FramePadding.y);
-        ImGui::TextColored(edge_colour, "%s",
-                           T("L1 / R1 or Q / E: page    Left / Right: change    Circle (B) or Esc: close"));
+        if (save_failed) {
+            ImGui::SetCursorPosY(y + style.FramePadding.y);
+            ImGui::TextColored(BbMenuStyle::Bad, "%s",
+                               T("The settings file could not be written: changes hold until the game ends."));
+        } else if (pending) {
+            cursor_here(1);
+            if (ImGui::Button(TI("Apply and restart the game"))) {
+                ask = 1;
+            }
+            ImGui::SameLine();
+            const std::string waiting =
+                fmt::format(fmt::runtime(pending == 1 ? T("{} change applies after restarting the game")
+                                                      : T("{} changes apply after restarting the game")),
+                            pending);
+            ImGui::TextColored(BbMenuStyle::Warn, "%s", waiting.c_str());
+        } else {
+            ImGui::SetCursorPosY(y + style.FramePadding.y);
+            ImGui::TextColored(edge_colour, "%s",
+                               T("L1 / R1 or Q / E: page    Left / Right: change    Circle (B) or Esc: close"));
+        }
+        const char* resume = TI("Continue");
+        const char* quit = TI("Quit game");
+        const float button =
+            std::max(ImGui::CalcTextSize(resume, nullptr, true).x, ImGui::CalcTextSize(quit, nullptr, true).x) +
+            style.FramePadding.x * 4.0f;
+        ImGui::SetCursorPos(
+            ImVec2(ImGui::GetWindowWidth() - style.WindowPadding.x - button * 2.0f - style.ItemSpacing.x, y));
+        close = ImGui::Button(resume, ImVec2(button, 0.0f));
+        ImGui::SameLine();
+        cursor_here(2);
+        if (ImGui::Button(quit, ImVec2(button, 0.0f))) {
+            ask = 2;
+        }
     }
-    const char* resume = TI("Continue");
-    const char* quit = TI("Quit game");
-    const float button = std::max(ImGui::CalcTextSize(resume, nullptr, true).x, ImGui::CalcTextSize(quit, nullptr, true).x) +
-                         style.FramePadding.x * 4.0f;
-    ImGui::SetCursorPos(ImVec2(ImGui::GetWindowWidth() - style.WindowPadding.x - button * 2.0f - style.ItemSpacing.x, y));
-    bool close = ImGui::Button(resume, ImVec2(button, 0.0f));
-    ImGui::SameLine();
-    if (ImGui::Button(quit, ImVec2(button, 0.0f))) {
-        ImGui::OpenPopup("##quit");
-    }
-    if (Confirm("##restart", T("Restart the game now? It starts again with the new settings; Continue goes on from "
-                               "your last checkpoint."),
-                TI("Restart"))) {
+    footer_cursor = 0; // (taken, or its item is not in the line)
+    if (ask) {
+        footer_ask = ask;
+        footer_cursor = 3;
+        footer_cursor_shown = true;
+    } else if (answer < 0) {
+        footer_cursor = footer_ask;
+        footer_cursor_shown = ImGui::GetCurrentContext()->NavCursorVisible;
+        footer_ask = 0;
+    } else if (answer > 0 && footer_ask == 1) {
         BbOptions::Restart();
-    }
-    if (Confirm("##quit", T("Quit the game? Progress since the last checkpoint is lost."), TI("Quit game"))) {
+    } else if (answer > 0) {
         // On a thread of its own, like the games' own Quit: it first saves the shader files still waiting, while
         // this thread goes on showing frames (the window's title says how many are left).
+        footer_ask = 0;
         BbOptions::SaveTick(true);
         std::thread([] { runtime_quit(0); }).detach();
         close = true;
     }
-    if (!popup && !typing &&
+    if (!typing &&
         (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false))) {
         close = true;
     }
@@ -2183,27 +2318,23 @@ void Menu() {
     }
     save_failed = !BbOptions::SaveTick(false);
     // The menu's sounds (bbport_menusound.h), from what ImGui itself knows, so every row, button and list entry of
-    // every page has them: the cursor on another item, an item activated (Cross, Enter, a click), a list or a
-    // question closed without a choice, another page. A stepped value is BbRows' (it knows the step); opening and
-    // closing are SetOpen's. One sound per frame: BbMenuSound prefers the more telling one.
+    // every page has them: the cursor moved to another item by the player (not put there by the menu: into the
+    // pane, back on the row), an item activated (Cross, Enter, a click: a row, a button, a value chosen), another
+    // page. Back is asked for where it happens: Circle or Esc from a row's buttons, list or question, from the
+    // footer's question, from a text typed (PaneActions, the footer, OptionRow). A stepped value is BbRows' (it
+    // knows the step); opening and closing are SetOpen's. One sound per frame: BbMenuSound prefers the more telling
+    // one.
     {
         const ImGuiContext& g = *ImGui::GetCurrentContext();
         static ImGuiID focus = 0;
-        static int page_shown = -1, activated_frame = -10;
-        static bool popup_was = false;
-        if (g.NavCursorVisible && g.NavId != 0 && focus != 0 && g.NavId != focus) {
+        static int page_shown = -1;
+        if (g.NavCursorVisible && g.NavId != 0 && focus != 0 && g.NavId != focus && frame - cursor_placed_frame > 1) {
             BbMenuSound::Play(BbMenuSound::Move);
         }
         focus = g.NavId;
         if (g.NavActivateId != 0 || (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && g.HoveredId != 0)) {
             BbMenuSound::Play(BbMenuSound::Select);
-            activated_frame = ImGui::GetFrameCount();
         }
-        const bool popup_now = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
-        if (popup_was && !popup_now && ImGui::GetFrameCount() - activated_frame > 2) {
-            BbMenuSound::Play(BbMenuSound::Back); // (closed by Circle or Esc, not by a choice)
-        }
-        popup_was = popup_now;
         if (page_shown >= 0 && page_shown != menu_tab) {
             BbMenuSound::Play(BbMenuSound::Page);
         }
@@ -3669,6 +3800,11 @@ void NotePresent() {
 //   set <key> <value>       an option of the table, as its row does (BbOptions::Set)
 //   key <name>              one press of up, down, left, right, enter, escape, q, e, cross, circle: through ImGui's
 //                           own input, so the rows, lists and questions answer as to a player
+//   restart | quit          the cursor on the footer's Apply and restart the game (only there while a change waits
+//                           for a restart) or Quit game; then `key enter` asks, the cursor on Cancel, and
+//                           `key right`, `key enter` answer Restart / Quit game (`key escape`: Cancel)
+// A value from a row's list: `key enter` on the row (the cursor goes to the value in use, in the pane), `key up` /
+// `key down`, `key enter` (chooses; the cursor is on the row again) or `key escape` (back, nothing changed).
 //   journal <a|b|c>         the Journal style's contrast (the option journal_look)
 //   wait <frames>           nothing for that many frames
 void MenuScript() {
@@ -3743,6 +3879,13 @@ void MenuScript() {
                 release = k.key;
                 ok = true;
             }
+        }
+    } else if (command == "restart" || command == "quit") {
+        const bool quit = command == "quit";
+        ok = menu_open && footer_ask == 0 && (quit || (BbOptions::PendingCount() > 0 && !save_failed));
+        if (ok) {
+            footer_cursor = quit ? 2 : 1;
+            footer_cursor_shown = true;
         }
     } else if (command == "journal") { // (the menu's Journal look, as its row sets it)
         const BbOptions::Option* option = BbOptions::Find("journal_look");

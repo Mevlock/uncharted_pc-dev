@@ -107,8 +107,9 @@ struct View {
 /// The rows pane of a page; `bottom`: the height kept free under the panes (the menu's bottom row).
 void Begin(const char* id, float scale, float bottom);
 /// Closes the rows pane and draws the description pane.
-/// `below`: drawn in the description pane under the text (a row's own buttons); the pane then takes the
-/// controller's cursor like a window of its own (the caller moves the cursor there and back).
+/// `below`: drawn in the description pane under the text (the described row's own buttons, the list of its
+/// values); the pane then takes the controller's cursor like a window of its own (the caller moves the cursor there
+/// and back).
 void End(const std::function<void()>& below = {});
 /// The next page's first row takes the cursor (opening the menu, switching tabs).
 void FocusFirst();
