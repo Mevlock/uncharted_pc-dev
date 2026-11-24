@@ -1,5 +1,5 @@
 // The golden menu cursor by antikmewzik (github.com/antikmewzik/uncharted_pc_controls_qol, branch u2-mkb-qol,
-// gpu/shim/bbport_cursor_data.inc; GPL-2.0-or-later, as this port). Used by window.cpp (BuildMenuCursors).
+// gpu/shim/bbport_cursor_data.inc; GPL-2.0-or-later, as this port). Used by bbport_golden_cursor.cpp only.
 // Generated: the golden arrow cursor (normal, hover, pressed), 96x96 straight-alpha RGBA, hotspot at the tip.
 constexpr int CursorMasterSize = 96;
 constexpr int CursorHotX = 15;

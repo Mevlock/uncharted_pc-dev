@@ -32,6 +32,7 @@
 #include <windows.h>
 #endif
 #include "bbport_gamefont.h"
+#include "bbport_golden_cursor.h"
 #include "bbport_hdr.h"
 #include "bbport_i18n.h"
 #include "bbport_menu_rows.h"
@@ -4077,6 +4078,67 @@ void MenuScript() {
     std::fflush(stdout);
 }
 
+namespace {
+// The cursor the overlay draws while its menu or the save list is open (Render chooses it every frame).
+enum class OverlayCursor { None, Golden, ImGuiArrow };
+OverlayCursor overlay_cursor = OverlayCursor::None;
+
+// The golden cursor's three pictures (bbport_golden_cursor.h) side by side in one texture, each in a cell of the
+// largest size, at the size they are drawn (golden_cursor_size px: one pixel of the texture is one of the screen).
+ImTextureData* golden_cursor_texture = nullptr;
+int golden_cursor_size = 0;
+
+/// Draws the golden cursor at the mouse's place, over everything else. Called inside the frame after its last item
+/// (the present thread: the texture is made and rewritten here). Its size follows the window's height alone (26 px at
+/// 1080 lines, as the system cursor of the game's menus), not the menu's Menu size. Pressed while a mouse button is
+/// down; the hover picture over an item that answers a click (not a disabled one); else the plain arrow.
+void DrawGoldenCursor() {
+    const ImGuiIO& io = ImGui::GetIO();
+    if (!ImGui::IsMousePosValid(&io.MousePos)) {
+        return; // (no mouse position yet: ImGui's own cursor is not drawn then either)
+    }
+    constexpr int cell = BbGoldenCursor::MaxSize;
+    constexpr int width = cell * BbGoldenCursor::States;
+    const int size = BbGoldenCursor::SizeFor(static_cast<int>(io.DisplaySize.y));
+    if (size != golden_cursor_size) {
+        const bool created = golden_cursor_texture == nullptr;
+        if (created) {
+            golden_cursor_texture = IM_NEW(ImTextureData)(); // kept for the session
+            golden_cursor_texture->Create(ImTextureFormat_RGBA32, width, cell);
+            golden_cursor_texture->UseColors = true;
+        }
+        std::memset(golden_cursor_texture->Pixels, 0, size_t(width) * cell * 4);
+        for (int s = 0; s < BbGoldenCursor::States; ++s) {
+            const std::vector<unsigned char> rgba = BbGoldenCursor::Pixels(static_cast<BbGoldenCursor::State>(s), size);
+            for (int y = 0; y < size; ++y) {
+                std::memcpy(golden_cursor_texture->GetPixelsAt(s * cell, y), &rgba[size_t(y) * size * 4],
+                            size_t(size) * 4);
+            }
+        }
+        if (created) {
+            ImGui::RegisterUserTexture(golden_cursor_texture);
+        } else {
+            golden_cursor_texture->UpdateRect = {0, 0, u16(width), u16(cell)};
+            golden_cursor_texture->Updates.push_back(golden_cursor_texture->UpdateRect);
+            golden_cursor_texture->Status = ImTextureStatus_WantUpdates;
+        }
+        golden_cursor_size = size;
+        std::printf("Overlay: golden cursor at %d px\n", size);
+    }
+    const BbGoldenCursor::State state =
+        ImGui::IsAnyMouseDown() ? BbGoldenCursor::Pressed
+        : ImGui::IsAnyItemHovered() && !ImGui::GetCurrentContext()->HoveredIdIsDisabled ? BbGoldenCursor::Hover
+                                                                                         : BbGoldenCursor::Normal;
+    const BbGoldenCursor::Point hot = BbGoldenCursor::Hotspot(size);
+    // (whole pixels: the picture is not filtered a second time)
+    const ImVec2 min(std::floor(io.MousePos.x) - float(hot.x), std::floor(io.MousePos.y) - float(hot.y));
+    const float u = float(state * cell) / float(width);
+    ImGui::GetForegroundDrawList()->AddImage(golden_cursor_texture->GetTexRef(), min,
+                                             ImVec2(min.x + float(size), min.y + float(size)), ImVec2(u, 0.0f),
+                                             ImVec2(u + float(size) / float(width), float(size) / float(cell)));
+}
+} // namespace
+
 void Render(vk::CommandBuffer cmdbuf, vk::ImageView view, vk::Extent2D extent) {
     MenuScript();
     const float ms = last_present_ms;
@@ -4102,12 +4164,21 @@ void Render(vk::CommandBuffer cmdbuf, vk::ImageView view, vk::Extent2D extent) {
         ImGui::GetStyle() = scaled;
         base_scale = scale;
     }
-    // ImGui draws its own cursor while the menu or the save list is open (antikmewzik's SetOpen): it shows in
+    // The overlay draws its own cursor while the menu or the save list is open (antikmewzik's SetOpen): it shows in
     // exclusive fullscreen too, where the system cursor may not; window.cpp hides the system one meanwhile
-    // (DrawsCursor). Set from the state every frame, not where the state changes.
-    if (const bool cursor = menu_open || choice_active; io.MouseDrawCursor != cursor) {
-        io.MouseDrawCursor = cursor;
-        std::printf("Overlay: cursor %s (%s)\n", cursor ? "shown" : "hidden",
+    // (DrawsCursor). It is the golden arrow of the game's menus (DrawGoldenCursor, at the end of the frame), or
+    // ImGui's arrow when the golden one is off (BB_MENU_CURSOR=0). Chosen from the state every frame, not where the
+    // state changes.
+    const OverlayCursor cursor = !(menu_open || choice_active) ? OverlayCursor::None
+                                 : BbGoldenCursor::On()        ? OverlayCursor::Golden
+                                                               : OverlayCursor::ImGuiArrow;
+    io.MouseDrawCursor = cursor == OverlayCursor::ImGuiArrow;
+    if (cursor != overlay_cursor) {
+        overlay_cursor = cursor;
+        std::printf("Overlay: cursor %s (%s)\n",
+                    cursor == OverlayCursor::Golden       ? "shown, the golden one"
+                    : cursor == OverlayCursor::ImGuiArrow ? "shown, ImGui's"
+                                                          : "hidden",
                     menu_open ? "the menu is open" : choice_active ? "the save list is open" : "menu and save list closed");
     }
 
@@ -4132,6 +4203,9 @@ void Render(vk::CommandBuffer cmdbuf, vk::ImageView view, vk::Extent2D extent) {
     }
     TrophyToast();
     ShaderPreparation();
+    if (cursor == OverlayCursor::Golden) {
+        DrawGoldenCursor(); // (last: over everything, and every item of the frame is known)
+    }
     ImGui::Render();
 
     const vk::RenderingAttachmentInfo attachment{
