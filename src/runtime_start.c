@@ -75,13 +75,14 @@ static const ContinueBuild builds[]={
      0x5ccad0,0x27fc,{0x8b,0x83,0xfc,0x27,0x00,0x00,0xff,0xc8},
      0x5cb0e6,0x5cb0ef,0x5cb5d9,TITLE_START,CONTINUE_ID,13,1},
     /* Uncharted 1 1.02: the menu host's handler (0x148e80; the exit menu's hook takes its first 20 bytes): case 9 the
-     * title's start (the same SaveManager request, 0x149e23), case 10 Continue (the save's level checked, then the load
-     * step 0x14ad70 with request 4 at host+0x91c, or a page first). The host: the game's own getter at 0x142c30
+     * title's start (the same SaveManager request, 0x149e23), case 0x13 the main menu's Continue (seen picked with
+     * BB_EXIT_MENU_IDS=1, run u1ids: the title's cross gives 8 then 9, the first main menu row 0x13; case 10 is New Game /
+     * Chapter Select, its load step request 4 asks Yes/No first). The host: the game's own getter at 0x142c30
      * (lea rax, [host]; ret). */
     {1,102,"Uncharted 1 1.02",0x148e80,{0x4c,0x8b,0x25,0xb0,0x1c,0x80,0x00,0x49,0x8b,0x04,0x24,0x48,0x89},
      0xa7f048,0x142c30,{0},
      0x14ad70,0x91c,{0x8b,0x83,0x1c,0x09,0x00,0x00,0xff,0xc8},
-     0,0,0x149e23,9,10,25,0},
+     0,0,0x149e23,9,0x13,25,0},
     /* The 1.00 code (EU and US 1.00), found by the same code patterns in the 1.00 images: the same handler cases, host,
      * load step and request fields; the save manager from a lea of it in the handler (U1 and U3 1.00: lea rbx). */
     {3,100,"Uncharted 3 1.00",0x1e54b0,{0x48,0x81,0xec,0x08,0x03,0x00,0x00,0x89,0x95,0xfc,0xfc,0xff,0xff},
@@ -95,7 +96,7 @@ static const ContinueBuild builds[]={
     {1,100,"Uncharted 1 1.00",0x148a30,{0x4c,0x8b,0x25,0x60,0xde,0x83,0x00,0x49,0x8b,0x04,0x24,0x48,0x89},
      0xabb148,0x1429b0,{0},
      0x14a8b0,0x91c,{0x8b,0x83,0x1c,0x09,0x00,0x00,0xff,0xc8},
-     0,0,0x149e04,9,10,25,0},
+     0,0,0x149e04,9,0x13,25,0},
 };
 
 static double now_s(void) {

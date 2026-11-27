@@ -345,6 +345,17 @@ extern "C" void bbport_start_game_frame(int game, int code, uint64_t image) {
             return;
         }
         if (!s.boot) {
+            // A release with the boot route waits for it (the boot's save reads), not for the title: the start item
+            // made at the first frame hook opens the main menu page, which counts as the title (Uncharted 1 1.02:
+            // the title's Continue came 1.1 s in, before the boot had read the save, and loaded nothing; run u1a).
+            // The fallback to the title route stays (no play 30 s after a boot start).
+            const bool boot_route = !via_title && !s.title_route && runtime_start_boot_ready(game, code, image) >= 0;
+            if (boot_route) {
+                if (Seconds(now - s.first_ns) > WaitMax) {
+                    Fail("the boot did not read its saves within 300 s", now);
+                }
+                return;
+            }
             if (!runtime_title_shown || !BbOverlay::PreparationFinished()) {
                 if (Seconds(now - s.first_ns) > WaitMax) {
                     Fail("the title did not come within 300 s", now);
