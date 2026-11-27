@@ -1181,16 +1181,6 @@ class Launcher:
             self.vars[key] = v
         return self.vars[key]
 
-    @staticmethod
-    def fullscreen_choices():
-        """The Fullscreen resolution list, its Desktop entry naming the desktop's size (3440 x 1440)."""
-        mode = port_options.display_mode()
-        if not mode:
-            return port_options.fullscreen_resolutions()
-        size = f'{mode[0]} × {mode[1]}'
-        return [(v, f'{_(n)} · {size}' if v == 'desktop' else n)
-                for v, n in port_options.fullscreen_resolutions(desktop=tuple(mode[:2]))]
-
     def choice(self, parent, key, options, width=36, on_change=None):
         var = self.var(key)
         values = [v for v, _t in options]
@@ -1908,7 +1898,7 @@ class Launcher:
                    '(best for 4-8 thread CPUs) and is just as smooth.'))
         self.section(f, _('Resolution'))
         self.row(f, _('Fullscreen resolution'),
-                 self.choice(f, 'fullscreen_resolution', self.fullscreen_choices(), 34),
+                 self.choice(f, 'fullscreen_resolution', port_options.fullscreen_resolutions(), 34),
                  _("Fullscreen is borderless at your desktop's resolution. A lower one makes the whole picture (menus "
                    'and HUD too) at that size and scales it to the screen, keeping its shape: no display mode change, '
                    'so Alt+Enter and Alt+Tab stay instant. Desktop: the screen itself.'))

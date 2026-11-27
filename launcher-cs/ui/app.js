@@ -244,9 +244,6 @@ function fillOptRow(o, r) {
   if (o.key === 'upscaler') values = values.filter(([x]) => ST.aa.includes(x));
   // (the sizes this desktop can show, in the launcher's order: smallest to largest)
   if (o.key === 'fullscreen_resolution' && ST.fsres) values = ST.fsres.map(x => values.find(v => v[0] === x)).filter(Boolean);
-  // (Desktop names the desktop's own size, which is not listed again below it)
-  if (o.key === 'fullscreen_resolution' && ST.display && ST.display.w)
-    values = values.map(([x, n]) => x === 'desktop' ? [x, `${n} · ${ST.display.w} × ${ST.display.h}`] : [x, n]);
   if (o.kind === 'toggle') c.append(toggle(v === '1', on => set(on ? '1' : '0')));
   else if (o.kind === 'choice') c.append(select(values, v, set));
   else if (o.kind === 'slider') {
