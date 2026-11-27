@@ -28,4 +28,26 @@ void Draw(float scale, ::ImFont* game_font);
 /// The display is on in the look that uses the games' own font: the overlay reads the font (bbport_gamefont.h).
 bool WantsGameFont();
 
+/// The benchmark's panel (bbport_benchmark.h): the display's own panel, look, corner and size (the menu's Performance
+/// display rows), with the run's numbers in place of the last second's. Drawn whatever the Performance display is
+/// set to (off too: then in the look and corner stored for it).
+struct BenchView {
+    bool results = false;     ///< the end: the run's averages; else the live numbers
+    float fps = 0, frame_ms = 0, low1 = -1, low01 = -1, worst_ms = 0;
+    unsigned over33 = 0;
+    const char* game = "";     ///< "Uncharted 3: Drake's Deception"
+    const char* scene = "";    ///< "Market street"
+    const char* status = "";   ///< "Measuring", "Loading the scene", ...
+    const char* status_value = ""; ///< "38 s left"
+    float progress = -1.0f;    ///< 0..1 (negative: no bar)
+    const char* compare = "";  ///< "+3.2 % average ... vs last run"
+    bool compare_worse = false;
+    const char* closing = "";  ///< "The game closes in 6 s"
+    const char* failure = "";  ///< why the run stopped (results only)
+    const char* gpu = "";      ///< the graphics card and its driver (results)
+    const float* frames = nullptr; ///< the graph's frame times, oldest first
+    int frame_count = 0;
+};
+void DrawBenchmark(const BenchView& view, float scale, ::ImFont* game_font);
+
 } // namespace BbPerfHud

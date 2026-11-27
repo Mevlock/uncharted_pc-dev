@@ -2,6 +2,7 @@
 // bbport: the performance display (bbport_perfhud.h).
 
 #include "bbport_perfhud.h"
+#include "bbport_benchmark.h"
 
 #include <algorithm>
 #include <cctype>
@@ -118,8 +119,10 @@ struct Line {
         Graph,   ///< the frame times
         Note,    ///< one dim line (a device name)
         Text,    ///< one plain line (the compact counter)
+        Bar,     ///< a progress bar (`value` 0..1; the benchmark)
     } kind = Text;
     Cell cells[4];
+    float value = 0.0f;
 };
 
 struct Panel {
@@ -454,6 +457,8 @@ float LineHeight(const Line& line, const Style& style, const BbPerfMon::Config& 
         return style.graph_height * config.graph_height + 8.0f;
     case Line::Section:
         return style.row + 6.0f;
+    case Line::Bar:
+        return style.row * 0.6f;
     default:
         return style.row;
     }
@@ -592,9 +597,13 @@ void DrawPanel(const Panel& panel, const BbPerfMon::Stats& s, const BbPerfMon::C
     const float margin = style.margin * scale;
     const bool right = corner == BbSettings::PerfTopRight || corner == BbSettings::PerfBottomRight;
     const bool bottom = corner == BbSettings::PerfBottomLeft || corner == BbSettings::PerfBottomRight;
-    const ImVec2 min(right ? viewport->WorkPos.x + viewport->WorkSize.x - margin - size.x : viewport->WorkPos.x + margin,
-                     bottom ? viewport->WorkPos.y + viewport->WorkSize.y - margin - size.y
-                            : viewport->WorkPos.y + margin);
+    // (corner -1: the middle of the picture, the benchmark's results)
+    const ImVec2 min = corner < 0 ? ImVec2(std::floor(viewport->WorkPos.x + (viewport->WorkSize.x - size.x) * 0.5f),
+                                           std::floor(viewport->WorkPos.y + (viewport->WorkSize.y - size.y) * 0.5f))
+                       : ImVec2(right ? viewport->WorkPos.x + viewport->WorkSize.x - margin - size.x
+                                      : viewport->WorkPos.x + margin,
+                                bottom ? viewport->WorkPos.y + viewport->WorkSize.y - margin - size.y
+                                       : viewport->WorkPos.y + margin);
     const ImVec2 max(min.x + size.x, min.y + size.y);
     if (config.look == BbSettings::PerfLookUncharted) {
         Scrim(c.list, min, max, 44.0f * scale, 104); // (about 40 % in the middle; still no card)
@@ -657,6 +666,15 @@ void DrawPanel(const Panel& panel, const BbPerfMon::Stats& s, const BbPerfMon::C
         case Line::Note:
             c.Text(left, y + text_top, 0, cell[0].color, cell[0].text, style.font_small);
             break;
+        case Line::Bar: {
+            const float h = std::max(3.0f, 4.0f * scale), top = y + (line_height - h) * 0.5f;
+            c.list->AddRectFilled(ImVec2(left, top), ImVec2(right_edge, top + h),
+                                  IM_COL32(0, 0, 0, int(90.0f * backing + 0.5f)), h * 0.5f);
+            c.list->AddRectFilled(ImVec2(left, top),
+                                  ImVec2(left + (right_edge - left) * std::clamp(line.value, 0.0f, 1.0f), top + h),
+                                  style.accent, h * 0.5f);
+            break;
+        }
         case Line::Text: {
             c.Text(left, y + text_top, 0, cell[0].color, cell[0].text, style.font);
             if (cell[1].text[0]) {
@@ -674,7 +692,8 @@ void DrawPanel(const Panel& panel, const BbPerfMon::Stats& s, const BbPerfMon::C
 } // namespace
 
 bool Shown() {
-    return BbSettings::PerfDisplayMode() != BbSettings::PerfOff;
+    // (a benchmark run shows its own window instead: bbport_benchmark.h)
+    return BbSettings::PerfDisplayMode() != BbSettings::PerfOff && !BbBench::Shown();
 }
 
 bool WantsGameFont() {
@@ -704,6 +723,126 @@ void Draw(float scale, ImFont* game_font) {
         BuildFull(panel, stats, config);
     } else {
         BuildFps(panel, stats);
+    }
+    DrawPanel(panel, stats, config, scale * config.size, game_font);
+}
+
+void DrawBenchmark(const BenchView& view, float scale, ImFont* game_font) {
+    // The display's settings as the menu has them, as the full panel (the compact counter and the Minimal look have
+    // no room for the run's lines: those take the Classic card).
+    BbPerfMon::Config config = BbPerfMon::Current();
+    const auto& settings = BbSettings::Get();
+    if (config.mode == BbPerfMon::Off) {
+        // (the display is off: the corner, size and look stored for it)
+        config.corner = settings.perf_corner.load(std::memory_order_relaxed);
+        config.size = settings.perf_size.load(std::memory_order_relaxed);
+        config.opacity = settings.perf_opacity.load(std::memory_order_relaxed);
+        config.look = settings.perf_look.load(std::memory_order_relaxed);
+        config.sepia = settings.perf_sepia.load(std::memory_order_relaxed);
+        config.graph_height = settings.perf_graph_height.load(std::memory_order_relaxed);
+    }
+    config.mode = BbPerfMon::Full;
+    if (config.look == BbSettings::PerfLookMinimal) {
+        config.look = BbSettings::PerfLookClassic;
+    }
+    g_style = MakeStyle(config);
+    const Style& style = g_style;
+    static BbPerfMon::Stats stats; // the present thread's: the graph's frames
+    BbPerfMon::Snapshot(stats);
+    std::memset(stats.frame_ms, 0, sizeof(stats.frame_ms));
+    const int frames = std::clamp(view.frame_count, 0, BbPerfMon::GraphFrames);
+    config.graph_frames = std::max(2, frames);
+    for (int i = 0; i < frames; ++i) {
+        stats.frame_ms[i] = view.frames[i];
+    }
+    Panel panel;
+    Line& head = panel.Add(Line::Head);
+    head.cells[0].Set(style.text, view.results ? "%.1f" : "%.0f", double(view.fps));
+    head.cells[1].Set(style.accent, "FPS");
+    if (view.results) {
+        head.cells[2].Set(style.text, "%s", T("average"));
+    } else {
+        head.cells[2].Set(style.text, "%.1f ms", double(view.frame_ms));
+    }
+    head.cells[3].Set(style.accent, "%s", T("BENCHMARK"));
+    if (!view.failure[0]) {
+        Line& lows = panel.Add(Line::Table);
+        lows.cells[0].Set(style.dim, "%s", T("Lows"));
+        lows.cells[1].Number("1%%  %.0f", view.low1);
+        lows.cells[2].Number("0.1%%  %.0f", view.low01);
+        lows.cells[3].Set(style.text, T("max %.1f ms"), double(view.worst_ms));
+    }
+    if (frames >= 2) {
+        panel.Add(Line::Graph);
+    }
+    panel.Add(Line::Section).cells[0].Set(style.accent, "%s", T("BENCHMARK"));
+    panel.Add(Line::Note).cells[0].Set(style.dim, "%.64s", view.game);
+    Line& scene = panel.Add(Line::Pair);
+    scene.cells[0].Set(style.dim, "%s", T("Scene"));
+    scene.cells[1].Set(style.text, "%s", view.scene);
+    if (view.status[0]) {
+        Line& status = panel.Add(Line::Pair);
+        status.cells[0].Set(style.dim, "%s", view.status);
+        status.cells[1].Set(style.text, "%s", view.status_value);
+    }
+    if (view.progress >= 0.0f) {
+        panel.Add(Line::Bar).value = view.progress;
+    }
+    if (view.failure[0]) {
+        panel.Add(Line::Note).cells[0].Set(style.alert, "%.70s", view.failure);
+    }
+    if (view.results && !view.failure[0]) {
+        Line& over = panel.Add(Line::Pair);
+        over.cells[0].Set(style.dim, "%s", T("Frames over 33 ms"));
+        over.cells[1].Set(style.text, "%u", view.over33);
+        if (view.compare[0]) {
+            panel.Add(Line::Note).cells[0].Set(view.compare_worse ? style.alert : style.text, "%.70s", view.compare);
+        }
+        // the picture's settings, as the full panel's PICTURE lines
+        panel.Add(Line::Section).cells[0].Set(style.accent, "%s", T("PICTURE"));
+        const Picture& p = ThePicture();
+        char upscaler[24];
+        UpscalerName(upscaler, sizeof(upscaler), settings.upscaler);
+        Line& aa = panel.Add(Line::Pair);
+        aa.cells[0].Set(style.dim, "%s", T("Anti-aliasing"));
+        aa.cells[1].Set(style.text, "%s  \xC2\xB7  %s%s", upscaler, T(p.mode), p.before_post ? " (before post)" : "");
+        Line& render = panel.Add(Line::Pair);
+        render.cells[0].Set(style.dim, "%s", T("Render size"));
+        if (p.output.empty()) {
+            render.cells[1].Set(style.text, "%s", p.render.c_str());
+        } else {
+            render.cells[1].Set(style.text, "%s \xE2\x86\x92 %s", p.render.c_str(), p.output.c_str());
+        }
+        Line& frame_gen = panel.Add(Line::Pair);
+        frame_gen.cells[0].Set(style.dim, "%s", T("Frame generation"));
+        if (settings.frame_gen == BbSettings::FrameGenOff) {
+            frame_gen.cells[1].Set(style.dim, "%s", T("off"));
+        } else {
+            frame_gen.cells[1].Set(style.text, "%s %dx", BbSettings::FrameGenName(settings.frame_gen), Multiplier());
+        }
+        Line& present = panel.Add(Line::Pair);
+        present.cells[0].Set(style.dim, "%s", T("Presentation"));
+        const char* latency = Vulkan::LowLatency::Name();
+        static const char* const hz = std::getenv("BB_VBLANK_HZ");
+        const char* mode = stats.present_mode ? stats.present_mode : "";
+        if (latency) {
+            present.cells[1].Set(style.text, "%s Hz  \xC2\xB7  %s  \xC2\xB7  %s", hz ? hz : "60", mode, latency);
+        } else {
+            present.cells[1].Set(style.text, "%s Hz  \xC2\xB7  %s", hz ? hz : "60", mode);
+        }
+        if (view.gpu[0]) {
+            panel.Add(Line::Note).cells[0].Set(style.dim, "%.70s", view.gpu);
+        }
+    }
+    if (view.closing[0]) {
+        panel.Add(Line::Note).cells[0].Set(style.dim, "%s", view.closing);
+    }
+    config.corner = BbSettings::PerfTopLeft; // during the run: top left (the normal display's corner stays free)
+    if (view.results) {
+        // the results: in the middle of the picture, larger (a benchmark's end, set apart from the corner display)
+        config.corner = -1;
+        config.size = std::max(config.size, 1.0f) * 1.6f;
+        config.opacity = std::max(config.opacity, 0.85f);
     }
     DrawPanel(panel, stats, config, scale * config.size, game_font);
 }

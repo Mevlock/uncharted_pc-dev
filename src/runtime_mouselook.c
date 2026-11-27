@@ -168,8 +168,21 @@ static double trace_seconds(void) { return (double)now_us()*1e-6; }
 static float dir_heading(const float *dir) { return dir ? atan2f(dir[0],dir[2])*57.29578f : 0.0f; }
 static float dir_pitch(const float *dir) { return dir ? atan2f(dir[1],sqrtf(dir[0]*dir[0]+dir[2]*dir[2]))*57.29578f : 0.0f; }
 static _Thread_local float trace_extra[2];
+/* The newest follow camera's heading (degrees) and a count of its updates: the benchmark steers its turn by it
+ * (gpu/shim/bbport_benchmark.cpp). The follow cameras' hooks only (u1f, u2f, u3f), not the aim and cover cameras'. */
+static volatile float follow_heading;
+static volatile unsigned follow_heading_count;
+unsigned runtime_mouselook_heading(float *degrees) {
+    const unsigned count=__atomic_load_n(&follow_heading_count,__ATOMIC_ACQUIRE);
+    *degrees=follow_heading;
+    return count;
+}
 static void mouse_trace(const char *hook, const void *camera, int newest, float heading, float pitch, float dx, float dy,
                         char mode) {
+    if (newest && hook[0]=='u' && hook[2]=='f' && !hook[3] && isfinite(heading)) {
+        follow_heading=heading;
+        __atomic_add_fetch(&follow_heading_count,1,__ATOMIC_RELEASE);
+    }
     if (!trace_file) return;
     uintptr_t vtable=camera ? *(const uintptr_t *)camera : 0;
     vtable=vtable>(uintptr_t)image && vtable<(uintptr_t)image+image_size ? vtable-(uintptr_t)image : 0;

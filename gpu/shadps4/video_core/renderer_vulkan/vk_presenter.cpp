@@ -16,7 +16,9 @@
 #include "bbport_hdr.h"
 #include "bbport_live.h"
 #include "bbport_overlay.h"
+#include "bbport_benchmark.h"
 #include "bbport_perfmon.h"
+#include "bbport_start.h"
 #include "bbport_thumbnail.h"
 #include "video_core/renderer_vulkan/vk_temporal_upscaler.h"
 #include "video_core/renderer_vulkan/vk_presenter.h"
@@ -778,6 +780,7 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
 
     // bbport: a widened gameplay frame fills the window (runtime_ultrawide.c).
     const bool scene = rasterizer->TakeSceneFrame();
+    BbStart::SceneFrame(scene); // bbport: play began (a start straight into play, the benchmark)
     {
         // bbport: the final picture's scaling and sharpening (the launcher's and the in-game menu's Upscaling and
         // Sharpening), the frame's values (BbLive, taken over in TakeSceneFrame just above).
@@ -1368,6 +1371,9 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame,
         last_game_present = start;
         BbOverlay::NoteGameFrame();
         BbPerfMon::GameFrame(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(start.time_since_epoch()).count());
+        // bbport: the benchmark's frames (BB_BENCHMARK), the same times
+        BbBench::GameFrame(
             std::chrono::duration_cast<std::chrono::nanoseconds>(start.time_since_epoch()).count());
     }
     const auto step = std::chrono::duration_cast<std::chrono::steady_clock::duration>(
