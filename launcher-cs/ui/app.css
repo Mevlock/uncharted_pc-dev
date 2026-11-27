@@ -221,6 +221,9 @@ pre.log{background:#0b0a08;border:1px solid var(--line);border-radius:6px;paddin
 .faq summary{cursor:pointer;font-size:14px;color:#efe2c5}.faq .a{margin-top:6px;font-size:13px;color:#a6987d;user-select:text}
 .bench{display:flex;gap:26px;padding:4px 16px 14px}.bench div{text-align:center}.bench b{display:block;font:24px Georgia,serif;color:#d8b36c}
 .bench span{font-size:11px;letter-spacing:.12em;color:#8d8069;text-transform:uppercase}
+.benchhist{padding:2px 16px 12px;font-size:12.5px;color:#a6987d}.benchhist .hh{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:#8d8069;margin:6px 0 4px}
+.benchhist .hr{display:flex;gap:14px;padding:3px 0;border-bottom:1px solid #221c15;white-space:nowrap}.benchhist .hr .n{color:#d8c39a;min-width:70px}
+.benchhist .hr .d{overflow:hidden;text-overflow:ellipsis;min-width:0;color:#8d8069}.benchhist .hr .t{min-width:130px}
 .bc .cv.slow{transition:transform .15s,opacity .6s ease-out}
 .bc:focus,.tog:focus,.key:focus,.gsel b:focus,.rail a:focus{outline:none}.kbnav .bc:focus,.kbnav .tog:focus,.kbnav .key:focus,.kbnav .gsel b:focus,.kbnav .rail a:focus{outline:2px solid #d8b36c;outline-offset:2px}
 .actl{position:absolute;top:0;right:92px;display:flex;z-index:60}

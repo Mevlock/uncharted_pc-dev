@@ -935,6 +935,34 @@ static class T
         }
     }
 
+    static void TestTheBenchmarkResults()
+    {
+        var user = P("bench", "user"); var dir = Benchmarks.Folder(user); Directory.CreateDirectory(dir);
+        void Write(string name, string time, string scene, string key, double avg, string result = "done") =>
+            File.WriteAllText(Path.Combine(dir, name), $$$"""{"result":"{{{result}}}","time":"{{{time}}}","scene":"{{{scene}}}","task_id":"t","settings_key":"{{{key}}}","game":{"number":3},"avg_fps":{{{avg}}},"low1_fps":100,"frames_not_gameplay":0,"settings":{"render_size":"1920x1080","upscaler":"DLSS","frame_generation":"off","fps_limit":"0"}}""");
+        Write("2026-11-27_100000_u3.json", "2026-11-27T10:00:00", "u3-market", "A", 180);
+        Write("2026-11-27_110000_u3.json", "2026-11-27T11:00:00", "u3-market", "B", 150);   // other settings
+        Write("2026-11-27_115000_u3.json", "2026-11-27T11:50:00", "u3-market", "A", 170, "aborted");
+        Write("2026-11-27_120000_u3.json", "2026-11-27T12:00:00", "u3-market", "A", 190);
+        File.WriteAllText(Path.Combine(dir, "broken.json"), "{ not json");
+        var runs = Benchmarks.Runs(user);
+        True(runs.Count == 4 && Path.GetFileName(runs[0].File) == "2026-11-27_120000_u3.json", "newest first, the broken file left out");
+        var prev = Benchmarks.Previous(runs, runs[0]);
+        True(prev != null && Path.GetFileName(prev.File) == "2026-11-27_100000_u3.json", "previous: same scene and settings, finished: " + prev?.File);
+        True(Benchmarks.Previous(runs, runs.First(r => r.SettingsKey == "B")) == null, "no earlier run with those settings");
+        var sum = Benchmarks.Summary(runs[0]);
+        True((double)sum["avg"]! == 190 && (string)sum["settings"]! == "1920x1080 · DLSS" && (string)sum["time"]! == "2026-11-27 12:00:00", "summary: " + sum.ToJsonString());
+        True(Benchmarks.Since(user, 3, DateTime.UtcNow.AddMinutes(-1)) != null && Benchmarks.Since(user, 1, DateTime.UtcNow.AddMinutes(-1)) == null, "the run of this start and game");
+        True(Benchmarks.ExitText(0) == null && Benchmarks.ExitText(60)!.Contains("prepared") && Benchmarks.ExitText(99)!.Contains("code 99"), "exit texts");
+        // a port with the benchmark: its program files name BB_BENCHMARK
+        var port = P("bench", "port"); Directory.CreateDirectory(Path.Combine(port, "bin"));
+        File.WriteAllBytes(Path.Combine(port, "bin", "bb-probe.exe"), Encoding.ASCII.GetBytes("MZ....getenv BB_BENCHMARK ...."));
+        var oldPort = P("bench", "old"); Directory.CreateDirectory(Path.Combine(oldPort, "bin"));
+        File.WriteAllBytes(Path.Combine(oldPort, "bin", "bb-probe.exe"), Encoding.ASCII.GetBytes("MZ....BB_FPS_LOG ...."));
+        True(Benchmarks.Supported(new Paths(port, new Dictionary<string, string>())) && !Benchmarks.Supported(new Paths(oldPort, new Dictionary<string, string>())), "benchmark found in the port's program files");
+        True(Benchmarks.Supported(new Paths(oldPort, new Dictionary<string, string> { ["UNCHARTED_BENCHMARK"] = "1" })), "UNCHARTED_BENCHMARK=1 forces it (tests)");
+    }
+
     static void TestTheLauncherDataFolder()
     {
         var install = P("ldata", "install"); var user = Path.Combine(install, "user");

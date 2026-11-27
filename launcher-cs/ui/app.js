@@ -516,6 +516,7 @@ function saveWhen(date) {
   const [ymd, hm] = String(date || '').split(' ');
   return ymd === day(d) ? `today ${hm}` : ymd === day(y) ? `yesterday ${hm}` : date || '';
 }
+handlers.cont = m => { if (!ST) return; ST.cont = m.cont; renderContinue(); };
 function renderContinue() {
   const c = ST.cont && ST.cont.game === ST.start ? ST.cont : null;
   $('#playWord').textContent = c ? 'CONTINUE' : 'PLAY';
