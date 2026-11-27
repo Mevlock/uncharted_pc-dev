@@ -49,6 +49,10 @@ typedef struct {
      * four request slots the game's own 'saving' test reads (status at +0x40, 0x70 apart; busy: 1, 2 or above 5;
      * only while manager+0x1d8 is set; 1.02 image+0x631a60, the menus' save/load items). */
     uint64_t savemgr_lea;
+    /* The title's start item and the main menu's Continue, as the handler gets them (U2/U3: the menus' id hashes; U1
+     * builds its menus in code: its own small ids), and where handler_after is checked (after the menu hook's bytes). */
+    uint32_t title_start, continue_id;
+    int after_at;
 } ContinueBuild;
 
 #define LOAD_PROLOGUE {0x55,0x48,0x89,0xe5,0x41,0x57,0x41,0x56,0x53,0x48,0x83,0xec,0x78,0x48,0x89,0xfb}
@@ -58,11 +62,19 @@ static const ContinueBuild builds[]={
     {3,102,"Uncharted 3 1.02",0x64ce90,{0x48,0x81,0xec,0xe8,0x02,0x00,0x00,0x89,0x95,0x24,0xfd,0xff,0xff},
      0x17bd080,0x76da2b,{0x48,0x8d,0x3d,0x4e,0xf6,0x04,0x01,0x31,0xd2,0xe8},
      0x6526a0,0x2980,{0x8b,0x83,0x80,0x29,0x00,0x00,0xff,0xc8},
-     0x650d9d,0x650de7,0x6516c4},
+     0x650d9d,0x650de7,0x6516c4,TITLE_START,CONTINUE_ID,13},
     {2,102,"Uncharted 2 1.02",0x5c8840,{0x48,0x81,0xe4,0xe0,0xff,0xff,0xff,0x48,0x81,0xec,0x40,0x02,0x00},
      0x1136640,0x5eba46,{0},
      0x5ccad0,0x27fc,{0x8b,0x83,0xfc,0x27,0x00,0x00,0xff,0xc8},
-     0x5cb0e6,0x5cb0ef,0x5cb5d9},
+     0x5cb0e6,0x5cb0ef,0x5cb5d9,TITLE_START,CONTINUE_ID,13},
+    /* Uncharted 1 1.02: the menu host's handler (0x148e80; the exit menu's hook takes its first 20 bytes): case 9 the
+     * title's start (the same SaveManager request, 0x149e23), case 10 Continue (the save's level checked, then the load
+     * step 0x14ad70 with request 4 at host+0x91c, or a page first). The host: the game's own getter at 0x142c30
+     * (lea rax, [host]; ret). */
+    {1,102,"Uncharted 1 1.02",0x148e80,{0x4c,0x8b,0x25,0xb0,0x1c,0x80,0x00,0x49,0x8b,0x04,0x24,0x48,0x89},
+     0xa7f048,0x142c30,{0},
+     0x14ad70,0x91c,{0x8b,0x83,0x1c,0x09,0x00,0x00,0xff,0xc8},
+     0,0,0x149e23,9,10,25},
 };
 
 static double now_s(void) {
@@ -95,12 +107,12 @@ static int32_t rel32(uint64_t image, uint64_t at) { int32_t v; memcpy(&v,(const 
  * has no boot route. */
 int runtime_start_boot_ready(int game, int code, uint64_t image) {
     const ContinueBuild *b=find_build(game,code);
-    if (!b || !b->iface_load) return -1;
+    if (!b || !b->savemgr_lea) return -1;
     static const unsigned char load_rdi[3]={0x48,0x8b,0x3d};
     static const unsigned char call_seq[11]={0x48,0x8b,0x07,0xbe,0xc8,0x01,0x00,0x00,0x48,0x03,0x35};
     static const unsigned char call_tail[3]={0xff,0x50,0x40};
-    if (!code_at(image,b->iface_load,load_rdi,3) || !code_at(image,b->subnode_call,call_seq,11) ||
-        !code_at(image,b->subnode_call+15,call_tail,3)) return -1;
+    if (b->iface_load && (!code_at(image,b->iface_load,load_rdi,3) || !code_at(image,b->subnode_call,call_seq,11) ||
+        !code_at(image,b->subnode_call+15,call_tail,3))) return -1;
     /* The save in play read at the boot: the port saw a campaign save of this game mounted read-only and closed
      * (runtime_savedata.c). (GetRestoreTaskSubnode is no test of it: without a saved task it returns a default one.) */
     if (!runtime_savedata_campaign_reads()) return 0;
@@ -124,11 +136,10 @@ int runtime_start_boot_ready(int game, int code, uint64_t image) {
 int runtime_start_continue(int game, int code, uint64_t image, int boot, const char **why) {
     const ContinueBuild *b=find_build(game,code);
     if (!b) {
-        *why=game==1 ? "Uncharted 1: the title's Continue is not located yet"
-                     : "this game's 1.00 code: the title's Continue is not located yet";
+        *why="this game's 1.00 code: the title's Continue is not located yet";
         return -1;
     }
-    if (!code_at(image,b->handler+13,b->handler_after,sizeof(b->handler_after))) {
+    if (!code_at(image,b->handler+b->after_at,b->handler_after,sizeof(b->handler_after))) {
         *why="the menu handler is not where expected";
         return -1;
     }
@@ -152,7 +163,11 @@ int runtime_start_continue(int game, int code, uint64_t image, int boot, const c
     /* The host's own load request (the default; BB_START_DIRECT=0 or BB_START_VIA_TITLE=1: the main menu's Continue
      * item). 2026-11-27 run s1: the direct load's picture is fine; the black pictures of runs 8/9 were stale captures. */
     const char *direct_env=getenv("BB_START_DIRECT");
-    const int direct=(boot || !(direct_env && direct_env[0]=='0')) && !(via && via[0]=='1') && !title_route && load_ok;
+    /* Uncharted 2: always the main menu's Continue item. Its case checks the save's level first and, when that check
+     * fails, opens its own page (0x954cb513) before the load; the bare request 5 + load step left the picture black in
+     * play (2026-11-27 run m4; the item: run u2b, picture fine). */
+    const int direct=b->game==3 && (boot || !(direct_env && direct_env[0]=='0')) && !(via && via[0]=='1') && !title_route &&
+                     load_ok;
     if (!load_ok && step==0) printf("Start: %s: the host's load step is not where expected: the main menu's Continue item\n",b->name);
     if (step==2) step=0;   /* (the fallback after the direct load: from the start item again) */
     if (boot==2 && step!=0) return 0;
@@ -162,7 +177,7 @@ int runtime_start_continue(int game, int code, uint64_t image, int boot, const c
          * Stats are not available when offline" notice (2026-11-27 run 7). */
         printf("Start: %s: the title's start item, the session set-up (menu host %p)\n",b->name,host);
         fflush(stdout);
-        handler(host,TITLE_START,0);
+        handler(host,b->title_start,0);
         step=1; step_at=t;
         return 0;
     }
@@ -180,7 +195,7 @@ int runtime_start_continue(int game, int code, uint64_t image, int boot, const c
     }
     printf("Start: %s: the main menu's Continue\n",b->name);
     fflush(stdout);
-    handler(host,CONTINUE_ID,0);
+    handler(host,b->continue_id,0);
     step=2;
     *why="the title's start item, then the main menu's Continue";
     return 1;
