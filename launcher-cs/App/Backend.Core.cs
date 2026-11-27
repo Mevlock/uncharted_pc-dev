@@ -271,7 +271,6 @@ public sealed partial class Backend
 
     // ---------------- controller (bb-probe --controller-info / --controller-test N) ----------------
     // ---------------- the controller: probed at start, on the Controls page, and when a device comes or goes ----------------
-    string? controllerKnown;   // the name of the controller found last ("" none, null not probed yet)
     readonly object probeGate = new();
     CancellationTokenSource? deviceDebounce;
 
@@ -283,9 +282,6 @@ public sealed partial class Backend
         lock (probeGate) info = Controllers.Probe(paths, test, strength);
         var name = info.Connected ? info.Name : "";
         Log.Write($"controller: {(info.Connected ? info.Name : "none")} ({info.Status})");
-        if (controllerKnown != null && name != controllerKnown && !test)
-            Toast(name.Length > 0 ? $"Controller connected: {name}" : "Controller disconnected", "gold");
-        controllerKnown = name;
         SendController(info.Name, info.Status, info.CanTest, info.Connected);
     }
 

@@ -52,7 +52,9 @@ handlers.logset = m => { $('#log').textContent = m.text; };
 handlers.crashed = () => show('log');
 handlers.controller = m => { const n = $('#ctlName'), s = $('#ctlStatus'), t = $('#ctlTest');
   if (n) n.textContent = m.name; if (s) s.textContent = m.status; if (t) t.disabled = !m.canTest;
-  controllerName = m.connected ? m.name + ' · connected' : '—'; renderFacts(); };
+  const was = controllerName; controllerName = m.connected ? m.name + ' · connected' : '—'; renderFacts();
+  // (a change shows as a short glow on the quick fact; no message)
+  const f = $('#facts span:last-child'); if (was && was !== controllerName && f) f.classList.add('changed'); };
 handlers.run = m => {
   if (!ST) return;
   ST.status = m.status ? { text: m.status, kind: 'gold' } : ST.status; ST.entered = m.entered;

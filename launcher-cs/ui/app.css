@@ -87,6 +87,8 @@ h1{font:400 46px/1 Georgia,'Times New Roman',serif;letter-spacing:.12em;margin:6
 .prepbar i{display:block;height:100%;width:100%;background:linear-gradient(90deg,#8a6a3a,#d8b36c);transform-origin:left;transform:scaleX(0);transition:transform .25s}
 .facts{margin-top:auto;margin-bottom:0;padding-top:12px;display:flex;gap:28px;color:#8d8069;font-size:12.5px;max-width:680px}
 .facts span b{color:var(--ink);font-weight:500;display:block;font-size:14px}
+.facts span.changed{animation:factglow 1.6s ease-out}
+@keyframes factglow{0%{color:var(--gold,#d9b36c);text-shadow:0 0 10px rgba(217,179,108,.55)}100%{text-shadow:0 0 0 transparent}}
 .news{position:relative;flex:none;align-self:flex-end;width:340px;max-height:100%;overflow:hidden;border:1px solid #3a2f22;border-radius:6px;background:rgba(15,12,9,.88);padding:14px 16px;z-index:4}
 .news .h{font:600 11px 'Segoe UI';letter-spacing:.22em;color:var(--brass);margin-bottom:6px}
 .news .t{font:17px Georgia,serif;color:#efe2c5;margin-bottom:8px}
