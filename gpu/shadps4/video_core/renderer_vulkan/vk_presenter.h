@@ -121,6 +121,12 @@ public:
     void Present(Frame* frame, bool is_reusing_frame = false, bool is_game_frame = true,
                  s64 flip_arg = -1);
     Frame* PrepareLastFrame();
+    /// bbport: the present thread, while the game stands still behind the port's menu: the last frame shown, to be
+    /// shown again as it is (Present with is_reusing_frame), kept out of the free list until ReleasePausedFrame (or
+    /// the next frame presented) so the GPU thread cannot prepare a frame in it meanwhile. nullptr: none to show
+    /// (none yet, or the GPU thread already took it for a new frame).
+    Frame* PreparePausedFrame();
+    void ReleasePausedFrame();
 
 private:
     Frame* GetRenderFrame(bool fill = false);
@@ -183,7 +189,8 @@ private:
     vk::UniqueCommandPool command_pool;
     std::vector<Frame> present_frames;
     std::queue<Frame*> free_queue;
-    Frame* last_submit_frame;
+    Frame* last_submit_frame = nullptr;
+    Frame* paused_frame = nullptr; ///< (the present thread) PreparePausedFrame's, out of the free list
     std::mutex free_mutex;
     std::condition_variable free_cv;
     std::condition_variable_any frame_cv;

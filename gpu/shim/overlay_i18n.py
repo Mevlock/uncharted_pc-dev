@@ -1557,6 +1557,16 @@ TRANSLATIONS = {
         'Automático', 'Automático', 'Automatique', 'Automatisch', 'Automatico', '自動'),
     'Bundled': L(
         'Incluida', 'Incluída', 'Fournie', 'Mitgeliefert', 'Incluso', '同梱'),
+    'Pause while the menu is open': L(
+        'Pausar con el menú abierto', 'Pausar com o menu aberto', 'Pause quand le menu est ouvert',
+        'Pausieren, solange das Menü offen ist', 'Pausa con il menu aperto', 'メニューを開いている間は一時停止'),
+    'The game stands still while this menu is open, its sound too, and goes on from the same moment when you close it. Changes to the picture show once the game runs again.': L(
+        'El juego se detiene mientras este menú está abierto, también su sonido, y continúa desde el mismo momento cuando lo cierras. Los cambios en la imagen se ven cuando el juego vuelve a correr.',
+        'O jogo fica parado enquanto este menu está aberto, o som também, e continua do mesmo momento quando você o fecha. As mudanças na imagem aparecem quando o jogo volta a rodar.',
+        'Le jeu s’arrête tant que ce menu est ouvert, son son aussi, et reprend au même instant quand tu le fermes. Les changements de l’image se voient quand le jeu tourne à nouveau.',
+        'Das Spiel hält an, solange dieses Menü offen ist, auch sein Ton, und läuft beim Schließen vom selben Moment an weiter. Änderungen am Bild sind zu sehen, sobald das Spiel wieder läuft.',
+        'Il gioco si ferma mentre questo menu è aperto, anche il suono, e riprende dallo stesso momento quando lo chiudi. Le modifiche all’immagine si vedono quando il gioco riparte.',
+        'このメニューを開いている間はゲームが音も含めて止まり、閉じると止まったところから再開します。画面の変更はゲームが再び動き出してから表示されます。'),
     'Menu style': L(
         'Estilo del menú', 'Estilo do menu', 'Style du menu', 'Menüstil', 'Stile del menu', 'メニューのスタイル'),
     "How this menu looks. Uncharted: as the games' own menus, the pages in a list on the left, in the game's own font (read from your game files). Drake's journal: the same on a sheet of paper, in ink. Classic: a dark window with gold accents and the pages as tabs along the top.": L(
@@ -2017,6 +2027,8 @@ RUSSIAN = {
     'Crimson Pro': 'Crimson Pro',
     'Auto': 'Авто',
     'Bundled': 'Встроенный',
+    'Pause while the menu is open': 'Пауза, пока открыто меню',
+    'The game stands still while this menu is open, its sound too, and goes on from the same moment when you close it. Changes to the picture show once the game runs again.': 'Пока открыто это меню, игра стоит на месте, и её звук тоже; когда вы его закрываете, она продолжается с того же момента. Изменения изображения видны, когда игра снова пойдёт.',
     'Menu style': 'Стиль меню',
     'Journal look': 'Вид дневника',
     "How strongly the text of Drake's journal stands out from its paper: the paper as it is, a lighter wash behind the text, or stronger ink on a lighter sheet.": 'Насколько текст дневника Дрейка выделяется на бумаге: бумага как есть, более светлый фон за текстом или более тёмные чернила на более светлом листе.',

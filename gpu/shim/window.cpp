@@ -289,6 +289,24 @@ static void BackgroundPause(bool away) {
     }
 }
 
+// bbport: the game stands still while the port's own menu is open (the option pause_in_menu, on by default; "Pause
+// while the menu is open"), the same freeze as the background pause (another reason bit: either one ending never
+// releases the other). The game's threads and clocks stop, and with them its sound (its output thread waits at the
+// freeze point); the presenter keeps showing the game's last frame with the menu over it (driver.cpp) and the menu's
+// own sounds play on their own streams. Closing the menu goes on from the same moment; the game's pause menu is not
+// opened (that is the background pause's return). Checked at the end of every event poll of this thread (the menu
+// key's own poll, a few ms apart), so the option changed in the open menu applies at once, and an opening or closing
+// from another thread (the menu's own rows, a checkpoint jump, the games' Keyboard / Mouse row) is seen at the next.
+static void MenuPause() {
+    const bool pause = BbOverlay::MenuOpen() && BbLive::Window().pause_in_menu;
+    static bool frozen = false;
+    if (pause == frozen) {
+        return;
+    }
+    frozen = pause;
+    runtime_freeze_reason(8, pause ? 1 : 0, "the port's menu is open");
+}
+
 namespace Frontend {
 
 WindowSDL::WindowSDL(s32 width_, s32 height_, const char* title) : width{width_}, height{height_} {
@@ -713,6 +731,7 @@ bool WindowSDL::PollEvents() {
         const bool* keys = SDL_GetKeyboardState(nullptr);
         if (!keys || (!keys[SDL_SCANCODE_RETURN] && !keys[SDL_SCANCODE_KP_ENTER])) enter_swallowed = false;
     }
+    MenuPause(); // (after the events: the menu key's own poll)
     return is_open;
 }
 

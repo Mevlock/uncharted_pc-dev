@@ -75,6 +75,8 @@ bool CapturesInput();
 void OpenControls();
 /// ImGui draws its own cursor (the menu or the save list is open): the system cursor is hidden meanwhile (window.cpp).
 bool DrawsCursor();
+/// Any thread: the port's own menu is open (not the save list or the text dialog, which are the game's).
+bool MenuOpen();
 
 /// Window thread: the game's text dialog (sceImeDialog). Shown as a box on screen until
 /// `active` is false; typing goes to the window (sdl_window), the box only displays it.

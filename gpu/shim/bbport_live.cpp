@@ -115,13 +115,14 @@ bool Parse(Values& v, std::string_view key, std::string_view value) {
             return false;
         }
         v.present_mode = mode;
-    } else if (key == "fullscreen" || key == "pause_in_background" || key == "pad_background" ||
-               key == "skip_friends_notice") {
+    } else if (key == "fullscreen" || key == "pause_in_background" || key == "pause_in_menu" ||
+               key == "pad_background" || key == "skip_friends_notice") {
         if (value != "0" && value != "1") {
             return false;
         }
         (key == "fullscreen"            ? v.fullscreen
          : key == "pause_in_background" ? v.pause_in_background
+         : key == "pause_in_menu"       ? v.pause_in_menu
          : key == "pad_background"      ? v.pad_background
                                         : v.offline_npid) = value == "1";
     } else if (key == "button_prompts") {
@@ -188,6 +189,9 @@ State& Get() {
         };
         flag("fullscreen", "BB_FULLSCREEN");
         flag("pause_in_background", "BB_PAUSE_ON_FOCUS_LOST");
+        // (on unless BB_PAUSE_IN_MENU=0)
+        const char* menu_pause = env("BB_PAUSE_IN_MENU");
+        start("pause_in_menu", "BB_PAUSE_IN_MENU", menu_pause && menu_pause[0] == '0' ? "0" : "1");
         flag("pad_background", "BB_PAD_BACKGROUND");
         flag("skip_friends_notice", "BB_OFFLINE_NPID");
         // BB_BUTTON_PROMPTS: unset or auto follows the device used last; 0 (or off, playstation) keeps the game's own
@@ -230,7 +234,7 @@ void Take(State& state, View& view) {
 bool Handles(std::string_view key) {
     static constexpr std::string_view keys[] = {"fov", "depth_of_field", "bloom", "dlss_model", "scaler", "sharpening",
                                               "anisotropy", "fps_limit", "present_mode", "fullscreen",
-                                              "pause_in_background", "pad_background", "button_prompts",
+                                              "pause_in_background", "pause_in_menu", "pad_background", "button_prompts",
                                               "skip_friends_notice"};
     for (const std::string_view known : keys) {
         if (key == known) {

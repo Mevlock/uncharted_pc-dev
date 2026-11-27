@@ -73,7 +73,8 @@ void runtime_freeze_wait(void) {
 }
 void runtime_guest_clock_pause(int on); /* runtime_kernel.c */
 /* The reasons the game stands still (bits: 1 the shader preparation page or hold, 2 its window in the background,
- * BB_PAUSE_ON_FOCUS_LOST=1); it runs again when none is left, so one ending never releases another (from El Dorado
+ * BB_PAUSE_ON_FOCUS_LOST=1, 4 the shader files saved at the exit, 8 the port's menu open, BB_PAUSE_IN_MENU, on by
+ * default; gpu/shim/window.cpp); it runs again when none is left, so one ending never releases another (from El Dorado
  * 2bc14455). */
 static unsigned freeze_reasons;
 void runtime_freeze_reason(unsigned reason,int on,const char *why) {
