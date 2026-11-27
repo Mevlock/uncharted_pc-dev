@@ -21,9 +21,10 @@ Set `BB_BENCHMARK` and start the game as usual (launcher, `Play Uncharted.exe u3
 1. The shader cache is checked first. A cache that is not prepared for this game (no shader list for the
    release, no preparation marker for the list, pack and cache versions, or prepared without the object motion
    shaders) ends the game at once with exit code **60** and a `Benchmark: REFUSED: ...` line.
-2. The game boots; as soon as its title is up and the shader warm-up has finished it jumps to the scene's
-   checkpoint the way the in-game Checkpoints page does, in **practice mode** (the campaign saves are not written).
-   A black cover hides the title meanwhile; the controls are held (nothing pressed).
+2. The game boots and jumps to the scene's checkpoint the way the in-game Checkpoints page does, in **practice
+   mode** (the campaign saves are not written): at the boot, before the title (Uncharted 3 1.02: once the boot has
+   read its saves, about 0.6 s after the first frame), else when the title is up and the shader warm-up has finished
+   (`START.md`). A black cover hides the picture meanwhile; the controls are held (nothing pressed).
 3. It waits for two seconds of gameplay frames, then for **10 s of steady play** (gameplay frames, none over 100 ms;
    at most 40 s, else `settle_timeout` is true in the results).
 4. **The turn, 60 s:** the right stick turns the camera once round on the spot. The stick is steered to a schedule

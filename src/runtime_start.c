@@ -25,6 +25,7 @@
 #define CONTINUE_ID 0x161522f1u
 
 uint64_t runtime_menumouse_u2_host_now(void); /* runtime_menumouse.c */
+int runtime_savedata_campaign_reads(void);     /* runtime_savedata.c */
 
 typedef void (__attribute__((sysv_abi)) *MenuHandler)(void *host, uint32_t id, int index);
 typedef void (__attribute__((sysv_abi)) *LoadStep)(void *host, int flag);
@@ -40,6 +41,14 @@ typedef struct {
     uint64_t load_step;               /* the host's load step (host, 0) */
     uint32_t request;                 /* the host's load request field */
     unsigned char load_read[8];       /* mov eax, [rbx+request]; dec eax: at load_step+30 */
+    /* The Continue case's own check of the save in play: mov rdi, [rip+iface] (the save data interface) at
+     * iface_load, and mov rax,[rdi]; mov esi,0x1c8; add rsi,[rip+state]; call [rax+0x40] (GetRestoreTaskSubnode of
+     * the game state's save stream) at subnode_call. The globals are read from these instructions. */
+    uint64_t iface_load, subnode_call;
+    /* lea rdi, [rip+manager] of the title item's SaveManager request (its one-time set-up): the save manager, whose
+     * four request slots the game's own 'saving' test reads (status at +0x40, 0x70 apart; busy: 1, 2 or above 5;
+     * only while manager+0x1d8 is set; 1.02 image+0x631a60, the menus' save/load items). */
+    uint64_t savemgr_lea;
 } ContinueBuild;
 
 #define LOAD_PROLOGUE {0x55,0x48,0x89,0xe5,0x41,0x57,0x41,0x56,0x53,0x48,0x83,0xec,0x78,0x48,0x89,0xfb}
@@ -48,10 +57,12 @@ static const unsigned char load_prologue[16]=LOAD_PROLOGUE;
 static const ContinueBuild builds[]={
     {3,102,"Uncharted 3 1.02",0x64ce90,{0x48,0x81,0xec,0xe8,0x02,0x00,0x00,0x89,0x95,0x24,0xfd,0xff,0xff},
      0x17bd080,0x76da2b,{0x48,0x8d,0x3d,0x4e,0xf6,0x04,0x01,0x31,0xd2,0xe8},
-     0x6526a0,0x2980,{0x8b,0x83,0x80,0x29,0x00,0x00,0xff,0xc8}},
+     0x6526a0,0x2980,{0x8b,0x83,0x80,0x29,0x00,0x00,0xff,0xc8},
+     0x650d9d,0x650de7,0x6516c4},
     {2,102,"Uncharted 2 1.02",0x5c8840,{0x48,0x81,0xe4,0xe0,0xff,0xff,0xff,0x48,0x81,0xec,0x40,0x02,0x00},
      0,0,{0},
-     0x5ccad0,0x27fc,{0x8b,0x83,0xfc,0x27,0x00,0x00,0xff,0xc8}},
+     0x5ccad0,0x27fc,{0x8b,0x83,0xfc,0x27,0x00,0x00,0xff,0xc8},
+     0,0,0},
 };
 
 static double now_s(void) {
@@ -66,11 +77,52 @@ static int code_at(uint64_t image, uint64_t at, const unsigned char *bytes, size
 
 /* bbport_start.cpp: the direct load gave no play in time: the title's items next (the fallback). */
 static int title_route;
-void runtime_start_use_title_route(void) { title_route=1; }
+static int step;          /* 0: the start item next, 1: the load next (0.5 s after it), 2: made */
+static double step_at;
+void runtime_start_use_title_route(void) { title_route=1; step=0; }
 
-int runtime_start_continue(int game, int code, uint64_t image, const char **why) {
-    const ContinueBuild *b=NULL;
-    for (size_t i=0;i<sizeof(builds)/sizeof(builds[0]);++i) if (builds[i].game==game && builds[i].code==code) b=&builds[i];
+static const ContinueBuild *find_build(int game, int code) {
+    for (size_t i=0;i<sizeof(builds)/sizeof(builds[0]);++i) if (builds[i].game==game && builds[i].code==code) return &builds[i];
+    return NULL;
+}
+
+static int32_t rel32(uint64_t image, uint64_t at) { int32_t v; memcpy(&v,(const void *)(uintptr_t)(image+at),4); return v; }
+
+
+/* The boot route (bbport_start.cpp): whether the start can be made now, before the title: the boot has read the save in
+ * play and its save manager is idle. The Continue case's code is checked first (its save data interface load and
+ * GetRestoreTaskSubnode call; the host's load step restores from that interface). 1 ready, 0 not yet, -1 this release
+ * has no boot route. */
+int runtime_start_boot_ready(int game, int code, uint64_t image) {
+    const ContinueBuild *b=find_build(game,code);
+    if (!b || !b->iface_load) return -1;
+    static const unsigned char load_rdi[3]={0x48,0x8b,0x3d};
+    static const unsigned char call_seq[11]={0x48,0x8b,0x07,0xbe,0xc8,0x01,0x00,0x00,0x48,0x03,0x35};
+    static const unsigned char call_tail[3]={0xff,0x50,0x40};
+    if (!code_at(image,b->iface_load,load_rdi,3) || !code_at(image,b->subnode_call,call_seq,11) ||
+        !code_at(image,b->subnode_call+15,call_tail,3)) return -1;
+    /* The save in play read at the boot: the port saw a campaign save of this game mounted read-only and closed
+     * (runtime_savedata.c). (GetRestoreTaskSubnode is no test of it: without a saved task it returns a default one.) */
+    if (!runtime_savedata_campaign_reads()) return 0;
+    /* The boot's own save reads (the profile, the collection's, the save in play) are done: the save manager is idle,
+     * by the game's own test. A start made while they still ran waited 10-12 s for its first save (runs s3, s5, s6). */
+    static const unsigned char lea_rdi[3]={0x48,0x8d,0x3d};
+    if (!b->savemgr_lea || !code_at(image,b->savemgr_lea,lea_rdi,3)) return -1;
+    const uint8_t *mgr=(const uint8_t *)(uintptr_t)(image+b->savemgr_lea+7+rel32(image,b->savemgr_lea+3));
+    if (*(const volatile uint64_t *)(mgr+0x1d8)) {
+        for (int i=0;i<4;++i) {
+            const uint32_t st=*(const volatile uint32_t *)(mgr+0x40+i*0x70);
+            if (st>5 || ((6u>>st)&1)) return 0;
+        }
+    }
+    return 1;
+}
+
+/* boot: 0 at the title; 1 the boot route (the menu host's own load, never the main menu's item); 2 the boot route's
+ * start item only, at the first frame hook (its set-up runs while the boot reads its saves: the load, at boot 1, then
+ * comes before the title task asks for its title level; made after the reads, that came first, runs s11-s13). */
+int runtime_start_continue(int game, int code, uint64_t image, int boot, const char **why) {
+    const ContinueBuild *b=find_build(game,code);
     if (!b) {
         *why=game==1 ? "Uncharted 1: the title's Continue is not located yet"
                      : "this game's 1.00 code: the title's Continue is not located yet";
@@ -88,19 +140,18 @@ int runtime_start_continue(int game, int code, uint64_t image, const char **why)
         host=(void *)(uintptr_t)runtime_menumouse_u2_host_now();
         if (!host) return 0;   /* (the menus are not built yet) */
     }
-    static int step;
-    static double step_at;
     const double t=now_s();
     const char *via=getenv("BB_START_VIA_TITLE");
     const int load_ok=code_at(image,b->load_step,load_prologue,sizeof(load_prologue)) &&
                       code_at(image,b->load_step+30,b->load_read,sizeof(b->load_read));
     const MenuHandler handler=(MenuHandler)(uintptr_t)(image+b->handler);
-    /* BB_START_DIRECT=1: the host's load request instead of the Continue item (2026-11-27 runs 8, 9: it reaches play
-     * by the log, but the picture stayed black with no game frames counted: not the default until that is found). */
+    /* The host's own load request (the default; BB_START_DIRECT=0 or BB_START_VIA_TITLE=1: the main menu's Continue
+     * item). 2026-11-27 run s1: the direct load's picture is fine; the black pictures of runs 8/9 were stale captures. */
     const char *direct_env=getenv("BB_START_DIRECT");
-    const int direct=direct_env && direct_env[0]=='1' && !(via && via[0]=='1') && !title_route && load_ok;
+    const int direct=(boot || !(direct_env && direct_env[0]=='0')) && !(via && via[0]=='1') && !title_route && load_ok;
     if (!load_ok && step==0) printf("Start: %s: the host's load step is not where expected: the main menu's Continue item\n",b->name);
     if (step==2) step=0;   /* (the fallback after the direct load: from the start item again) */
+    if (boot==2 && step!=0) return 0;
     if (step==0) {
         /* The title item's case: the session's one-time set-up (the NP context with the player's NP ID, the profile
          * save, the friends' data request). The load needs it: without it the load request stopped on the "Friend
@@ -111,7 +162,8 @@ int runtime_start_continue(int game, int code, uint64_t image, const char **why)
         step=1; step_at=t;
         return 0;
     }
-    if (t-step_at<0.5) return 0;   /* (the friends' data request answers) */
+    /* (the friends' data request answers; the load at once after the item stayed at the title: run s13) */
+    if (boot==2 || t-step_at<0.5) return 0;
     if (direct) {
         /* What the Continue item's case does, without the item: the host's load request and load step. */
         printf("Start: %s: the host's Continue load (request 5, load step)\n",b->name);

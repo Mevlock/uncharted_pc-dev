@@ -23,7 +23,10 @@ int runtime_savedata_mounted(void);      // runtime_savedata.c
 int runtime_checkpoint_practice(void);   // runtime_checkpoint.c
 /// runtime_start.c: the game's own Continue, at the title, on the game's thread: 1 made, 0 not yet (the title is
 /// not ready for it), -1 not in this release (`why` says).
-int runtime_start_continue(int game, int code, uint64_t image, const char** why);
+int runtime_start_continue(int game, int code, uint64_t image, int boot, const char** why);
+/// runtime_start.c: the Continue can be made before the title (the save in play is read): 1 yes, 0 not yet, -1 no boot
+/// route in this release.
+int runtime_start_boot_ready(int game, int code, uint64_t image);
 void runtime_start_use_title_route(void); // runtime_start.c: the title's items from here on (the fallback)
 }
 
@@ -61,6 +64,10 @@ struct Start {
     s64 first_ns = 0, title_ns = 0, phase_ns = 0;
     std::atomic<s64> gameplay_ns{0};
     bool title_route = false; ///< the Continue fell back to the title's items
+    bool boot = false;        ///< the start is made at the boot, before the title (BB_START_VIA_TITLE=1: never)
+    s64 boot_ns = 0;
+    s64 ready_ns = 0;
+    bool item_made = false; ///< the boot route's Continue start item was run
 };
 Start s;
 
@@ -114,7 +121,7 @@ void ReadRequest() {
         return;
     }
     s.target = s.kind == Kind::Continue ? "Continue" : "checkpoint " + s.id;
-    std::printf("Start: straight into play: %s (when the title is up)\n", s.target.c_str());
+    std::printf("Start: straight into play: %s (at the boot; else when the title is up)\n", s.target.c_str());
     std::fflush(stdout);
     Enter(Phase::Waiting, NowNs());
 }
@@ -156,7 +163,12 @@ bool Covering() {
 }
 
 void Draw(float scale, ImFont* game_font) {
-    if (!Covering()) {
+    // BB_START_COVER=0 (diagnosis): no cover, the picture under it shows (the controls are still held)
+    static const bool cover = [] {
+        const char* v = std::getenv("BB_START_COVER");
+        return !(v && v[0] == '0');
+    }();
+    if (!cover || !Covering()) {
         return;
     }
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
@@ -194,19 +206,72 @@ extern "C" void bbport_start_game_frame(int game, int code, uint64_t image) {
         s.first_ns = now;
     }
     if (phase == Phase::Waiting) {
-        if (!runtime_title_shown || !BbOverlay::PreparationFinished()) {
-            if (Seconds(now - s.first_ns) > WaitMax) {
-                Fail("the title did not come within 300 s", now);
+        // The boot route: the start as soon as the game has read the save in play (its own Continue test), before
+        // its title task builds the title: no title picture, title music or menu sounds. Else (no boot route in this
+        // release, BB_START_VIA_TITLE=1, or the boot route's fallback) at the title, as before.
+        static const bool via_title = [] {
+            const char* v = std::getenv("BB_START_VIA_TITLE");
+            return v && v[0] == '1';
+        }();
+        if (s.kind == Kind::Continue && !via_title && !s.title_route && !s.item_made &&
+            runtime_start_boot_ready(game, code, image) >= 0) {
+            // The Continue's start item (the session set-up) at once, at the first frame hook; the load once the
+            // boot's save reads are done (below).
+            const char* why = "";
+            s.item_made = runtime_start_continue(game, code, image, 2, &why) >= 0;
+        }
+        if (!s.title_route && !s.boot && !runtime_savedata_mounted() && BbOverlay::PreparationFinished()) {
+            // ready (the save in play read, the save manager idle) for half a second in a row
+            const bool ready = !via_title && runtime_start_boot_ready(game, code, image) == 1;
+            if (!ready) {
+                s.ready_ns = 0;
+            } else if (!s.ready_ns) {
+                s.ready_ns = now;
+            }
+            if (ready && Seconds(now - s.ready_ns) >= 0.5) {
+                s.boot = true;
+                s.boot_ns = now;
+                std::printf("Start: the save in play is read, the saves idle (%.1f s after the first frame hook): the %s at the "
+                            "boot, before the title%s\n",
+                            Seconds(now - s.first_ns), s.kind == Kind::Continue ? "Continue" : "jump",
+                            runtime_title_shown ? " (the title is up already)" : "");
+                std::fflush(stdout);
+            }
+        }
+        if (s.boot && s.kind == Kind::Continue) {
+            const char* why = "";
+            const int r = runtime_start_continue(game, code, image, 1, &why);
+            if (r < 0) {
+                s.boot = false; // (the title route)
+                std::printf("Start: no boot route (%s): at the title\n", why);
+            } else if (r > 0) {
+                std::printf("Start: the Continue made at the boot (%s)\n", why);
+                std::fflush(stdout);
+                s.gameplay_ns.store(0);
+                Enter(Phase::Loading, now);
+            } else if (Seconds(now - s.boot_ns) > ContinueTry) {
+                s.boot = false;
+                s.title_route = true;
+                runtime_start_use_title_route();
+                std::printf("Start: the boot Continue was not taken in %.0f s: at the title (fallback)\n", ContinueTry);
             }
             return;
         }
-        if (!s.title_ns) {
-            s.title_ns = now;
-            std::printf("Start: title on screen, shaders ready (%.1f s after the first frame)\n",
-                        Seconds(now - s.first_ns));
-        }
-        if (Seconds(now - s.title_ns) < TitleWait || runtime_savedata_mounted()) {
-            return;
+        if (!s.boot) {
+            if (!runtime_title_shown || !BbOverlay::PreparationFinished()) {
+                if (Seconds(now - s.first_ns) > WaitMax) {
+                    Fail("the title did not come within 300 s", now);
+                }
+                return;
+            }
+            if (!s.title_ns) {
+                s.title_ns = now;
+                std::printf("Start: title on screen, shaders ready (%.1f s after the first frame)\n",
+                            Seconds(now - s.first_ns));
+            }
+            if (Seconds(now - s.title_ns) < TitleWait || runtime_savedata_mounted()) {
+                return;
+            }
         }
         if (s.kind == Kind::Checkpoint) {
             BbSaves::Checkpoint target;
@@ -232,7 +297,7 @@ extern "C" void bbport_start_game_frame(int game, int code, uint64_t image) {
             return;
         }
         const char* why = "";
-        const int r = runtime_start_continue(game, code, image, &why);
+        const int r = runtime_start_continue(game, code, image, 0, &why);
         if (r < 0) {
             Fail(why, now);
         } else if (r > 0) {
@@ -258,12 +323,13 @@ extern "C" void bbport_start_game_frame(int game, int code, uint64_t image) {
             return;
         }
     }
-    if (s.kind == Kind::Continue && !s.title_route && Seconds(now - s.phase_ns) > DirectMax &&
+    if ((s.kind == Kind::Continue || s.boot) && !s.title_route && Seconds(now - s.phase_ns) > DirectMax &&
         GameplaySeconds() < PlayFor) {
-        std::printf("Start: no play %.0f s after the direct Continue load: the title's items instead (fallback)\n",
-                    DirectMax);
+        std::printf("Start: no play %.0f s after the %s: at the title instead (fallback)\n", DirectMax,
+                    s.boot ? "start at the boot" : "direct Continue load");
         std::fflush(stdout);
         s.title_route = true;
+        s.boot = false;
         runtime_start_use_title_route();
         s.title_ns = 0;
         Enter(Phase::Waiting, now);

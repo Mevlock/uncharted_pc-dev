@@ -351,6 +351,10 @@ void bbport_saves_mounted(const char *dir, int read_only);
 static pthread_once_t pending_once=PTHREAD_ONCE_INIT;
 static void apply_pending_once(void) { pthread_once(&pending_once,bbport_saves_apply_pending); }
 int runtime_savedata_dir(char *out, size_t size) { root(last_user,NULL,out,size); return 0; }
+/* Campaign saves of the running game closed after a read-only mount (the boot reads the save in play: the start
+ * straight into play waits for it, runtime_start.c). */
+static int campaign_reads;
+int runtime_savedata_campaign_reads(void) { return __atomic_load_n(&campaign_reads,__ATOMIC_ACQUIRE); }
 int runtime_savedata_mounted(void) {
     pthread_mutex_lock(&lock);
     int n=0;
@@ -456,6 +460,11 @@ static ABI int32_t save_umount(const MountPoint *point) {
         /* (BilalReloaded, PR #349 by the-best-is-best) a save the game wrote gets the last picture of the game in
          * play as thumb.png beside its param, shown in the save list (bbport_thumbnail.cpp). */
         if (slots[slot].writable) snprintf(picture,sizeof(picture),"%s/thumb.png",slots[slot].meta);
+        const char *name=strrchr(host,'/');
+        name=name ? name+1 : host;
+        const char *exe=getenv("BB_EXE");
+        const int game=!exe ? 0 : strstr(exe,"big3") ? 3 : strstr(exe,"big2") ? 2 : !strcmp(exe,"eboot.bin") ? 1 : 0;
+        if (!slots[slot].writable && campaign_name(name,game)) __atomic_add_fetch(&campaign_reads,1,__ATOMIC_RELEASE);
     }
     pthread_mutex_unlock(&lock);
     /* No picture for it (none of its game's play yet, or not saved by hand yet): it keeps the one it has. */
