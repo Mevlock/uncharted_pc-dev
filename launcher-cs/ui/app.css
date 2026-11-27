@@ -92,7 +92,7 @@ h1{font:400 46px/1 Georgia,'Times New Roman',serif;letter-spacing:.12em;margin:6
 .news ul{margin:0 0 10px;padding-left:18px;color:#c4b598;font-size:13px}.news li{margin:3px 0}
 .foot{position:absolute;left:0;right:0;bottom:0;z-index:5;padding:9px 60px;border-top:1px solid #211b14;background:rgba(10,8,6,.85);display:flex;justify-content:space-between;font-size:12px;color:#7d705c}
 .foot .lnk{color:var(--brass);cursor:pointer}.foot .lnk:hover{text-decoration:underline}
-.banner{display:flex;gap:12px;align-items:center;background:rgba(120,40,30,.35);border:1px solid #9a4a3a;border-radius:6px;padding:8px 14px;margin:14px 0 0;font-size:14px;color:#f1d9cf;max-width:780px}
+.banner{display:flex;gap:12px;align-items:center;background:rgba(120,40,30,.35);border:1px solid #9a4a3a;border-radius:6px;padding:8px 14px;margin:14px 0 0;font-size:14px;max-width:700px!important;color:#f1d9cf;max-width:780px}
 .banner b{color:#ffb4a0}.banner .btn{margin-left:auto;flex:none}
 
 /* ---------- pages ---------- */

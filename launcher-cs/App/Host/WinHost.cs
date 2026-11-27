@@ -94,8 +94,11 @@ public sealed class WinHost : IHost
             // (Uncharted) a screenshot run draws off-screen: Chromium must not stop drawing a window it thinks is hidden
             var hidden = Environment.GetEnvironmentVariable("UNCHARTED_SHOT") is { Length: > 0 } ? ",CalculateNativeWinOcclusion --disable-renderer-backgrounding --disable-backgrounding-occluded-windows" : "";
             var opt = new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required --disable-features=msSmartScreenProtection" + hidden);
+            Log.Write("webview: creating the environment in " + dataDir);
             env = await CoreWebView2Environment.CreateAsync(null, dataDir, opt);
+            Log.Write("webview: environment " + env.BrowserVersionString);
             ctl = await env.CreateCoreWebView2ControllerAsync(hwnd);
+            Log.Write("webview: controller made");
             ctl.DefaultBackgroundColor = System.Drawing.Color.FromArgb(255, 15, 13, 10);
             Resize();
             web = ctl.CoreWebView2;
@@ -121,6 +124,8 @@ public sealed class WinHost : IHost
                 if (!e.Uri.StartsWith(Origin, StringComparison.OrdinalIgnoreCase)) { e.Cancel = true; OpenUrl(e.Uri); }
             };
             web.ProcessFailed += (_, e) => Log.Write("webview process failed: " + e.ProcessFailedKind);
+            web.NavigationCompleted += (_, e) => Log.Write($"webview: page loaded (ok {e.IsSuccess}, {e.WebErrorStatus})");
+            Log.Write("webview: navigating");
             web.Navigate(Origin + "ui/index.html" + Environment.GetEnvironmentVariable("UNCHARTED_START"));
             ctl.MoveFocus(CoreWebView2MoveFocusReason.Programmatic);
         }
@@ -132,10 +137,13 @@ public sealed class WinHost : IHost
         }
     }
 
+    bool servedAny;
     void OnRequest(object? sender, CoreWebView2WebResourceRequestedEventArgs e)
     {
         var path = new Uri(e.Request.Uri).AbsolutePath;
         var got = content.Get(path);
+        if (!servedAny || got == null) Log.Write($"webview: served {path} ({(got == null ? "404" : got.Value.data.Length + " bytes")})");
+        servedAny = true;
         e.Response = got is { } g
             ? env!.CreateWebResourceResponse(new MemoryStream(g.data), 200, "OK", "Content-Type: " + g.mime + "\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *")
             : env!.CreateWebResourceResponse(null, 404, "Not Found", "Cache-Control: no-store");
@@ -202,6 +210,7 @@ public sealed class WinHost : IHost
     {
         if (shown) return;
         shown = true;
+        Log.Write("window: shown" + (pageReady ? " (page ready)" : " (page NOT ready: the 5 s fallback)"));
         if (Environment.GetEnvironmentVariable("UNCHARTED_SHOT") is { Length: > 0 })
         {
             // (Uncharted) a screenshot run (tests): far off the screens and never activated, so it takes nobody's focus
@@ -210,12 +219,23 @@ public sealed class WinHost : IHost
             SetWindowLongPtr(hwnd, -20, (IntPtr)(GetWindowLongPtr(hwnd, -20).ToInt64() | 0x80000 | 0x20 | 0x80));   // WS_EX_LAYERED | TRANSPARENT | TOOLWINDOW
             SetLayeredWindowAttributes(hwnd, 0, 1, 2);   // LWA_ALPHA
             ShowWindow(hwnd, 4);   // SW_SHOWNOACTIVATE
+            if (ctl != null) { ctl.IsVisible = true; Resize(); }
             return;
         }
         ShowWindow(hwnd, 5);
         UpdateWindow(hwnd);
         SetForegroundWindow(hwnd);
-        ctl?.MoveFocus(CoreWebView2MoveFocusReason.Programmatic);
+        // (Uncharted) the controller was made while the window was still hidden (it shows only once the page has drawn):
+        // WebView2 keeps such a view hidden and the window stayed black (2026-11-27, the first real start). Shown here
+        // with the window, sized again, told where it is.
+        if (ctl != null)
+        {
+            ctl.IsVisible = true;
+            Resize();
+            ctl.NotifyParentWindowPositionChanged();
+            ctl.MoveFocus(CoreWebView2MoveFocusReason.Programmatic);
+        }
+        Log.Write($"window: webview visible {ctl?.IsVisible}, bounds {ctl?.Bounds}");
     }
 
     public void Minimize() => Invoke(() => ShowWindow(hwnd, 6));

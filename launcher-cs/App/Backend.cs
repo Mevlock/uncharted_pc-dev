@@ -38,6 +38,7 @@ public sealed partial class Backend
         }
         catch (Exception e) { Log.Write("switch repair: " + e.Message); }
         ls = LauncherSettings.Load(paths);
+        Log.Write("settings read");
         StartGameArt();
         content.PageFilter = PageFilter;
         content.Local = LocalFile;
@@ -49,7 +50,7 @@ public sealed partial class Backend
         if (ls.On("check_updates")) Task.Run(() => CheckUpdate(false));
         // (start-up, as the Python launcher: the cleared caches deleted, the card's memory asked, the old update folder)
         Task.Run(() => Shaders.DeleteClearedCaches(paths));
-        Task.Run(() => { vramMib = SystemInfo.DetectVram(paths); SendState(); });
+        Task.Run(() => { vramMib = SystemInfo.DetectVram(paths); Log.Write($"graphics card memory: {vramMib} MiB"); SendState(); });
         Task.Run(() =>
         {
             try
@@ -71,7 +72,7 @@ public sealed partial class Backend
         if (m == null) return;
         switch ((string?)m["t"])
         {
-            case "ready": OnReady(); break;
+            case "ready": Log.Write("page: ready"); OnReady(); break;
             case "win":
                 switch ((string?)m["a"])
                 {

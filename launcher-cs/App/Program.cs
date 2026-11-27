@@ -58,7 +58,9 @@ static class Program
             }
         host = new LinuxHost(content, Path.Combine(dataDir, "webview"), dev);
 #endif
+        Log.Write($"port {paths.PortDir} (packaged: {paths.Frozen}), settings {paths.ConfigFile}");
         var app = new Backend(host, content, paths, dataDir);
+        Log.Write("backend ready; opening the window");
         host.Message += app.OnMessage;
         host.Run();
         app.Shutdown();
