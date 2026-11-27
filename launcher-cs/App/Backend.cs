@@ -27,6 +27,16 @@ public sealed partial class Backend
         this.host = host; this.content = content; this.paths = paths;
         artCache = Path.Combine(launcherData, "art");
         version = Headless.PortVersion(paths);
+        // (a version change stopped halfway is undone before anything else reads the installation)
+        try
+        {
+            repaired = Versions.RepairInterrupted(paths.PortDir);
+            // started from a kept backup (versions/<release>/UnchartedLauncher.exe) after a switch stopped halfway: the
+            // installation it belongs to is two folders up
+            var up = Directory.GetParent(paths.PortDir);
+            if (repaired == null && up?.Name == "versions" && up.Parent != null) repaired = Versions.RepairInterrupted(up.Parent.FullName);
+        }
+        catch (Exception e) { Log.Write("switch repair: " + e.Message); }
         ls = LauncherSettings.Load(paths);
         StartGameArt();
         content.PageFilter = PageFilter;
@@ -95,8 +105,11 @@ public sealed partial class Backend
     }
     void Go(string page) => Send(new JsonObject { ["t"] = "go", ["page"] = page });
 
+    string? repaired;
+
     void OnReady()
     {
+        if (repaired != null) { Toast(repaired, repaired.Contains("could not") ? "error" : "gold"); repaired = null; }
         var schema = (JsonObject)JsonNode.Parse(Tables.OptionsText())!;
         schema["t"] = "schema";
         var L = Tables.Launcher;

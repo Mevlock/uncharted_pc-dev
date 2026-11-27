@@ -392,39 +392,107 @@ public static class Versions
         }
         var keep = SwitchKeep;
         // Uncharted.exe moves last: a backup a stopped switch left half made has none.
-        static (bool, string) Last(string n) => (n == "Uncharted.exe", n);
-        var order = Comparer<string>.Create((a, b) => { var x = Last(a); var y = Last(b); var c = x.Item1.CompareTo(y.Item1); return c != 0 ? c : string.CompareOrdinal(x.Item2, y.Item2); });
+        // (new) This launcher's exe leaves second to last and comes in first: whenever a switch stops halfway (the
+        // process killed, the power gone) a launcher that can repair it is in the installation (RepairInterrupted).
+        static int Rank(string n, bool leavingList) => n == "Uncharted.exe" ? 2 : n == "UnchartedLauncher.exe" ? (leavingList ? 1 : -1) : 0;
+        Comparer<string> Order(bool leavingList) => Comparer<string>.Create((a, b) =>
+        { var c = Rank(a, leavingList).CompareTo(Rank(b, leavingList)); return c != 0 ? c : string.CompareOrdinal(a, b); });
         var incoming = Directory.EnumerateFileSystemEntries(source).Select(Path.GetFileName).Cast<string>().Where(n => !keep.Contains(n)).ToList();
-        incoming.Sort(order);
+        incoming.Sort(Order(false));
         var leaving = ProgramFiles.Concat(incoming).Distinct()
             .Where(n => !keep.Contains(n) && (File.Exists(Path.Combine(target, n)) || Directory.Exists(Path.Combine(target, n)))).ToList();
-        leaving.Sort(order);
+        leaving.Sort(Order(true));
         if (Directory.Exists(backup)) RemoveTree(backup);
         Directory.CreateDirectory(backup);
         var moved = new List<string>(); var arrived = new List<string>();
+        WriteJournal(target, source, backup, leaving, incoming);
         try
         {
             foreach (var n in leaving) { Rename(Path.Combine(target, n), Path.Combine(backup, n)); moved.Add(n); }
             foreach (var n in incoming) { Rename(Path.Combine(source, n), Path.Combine(target, n)); arrived.Add(n); }
+            DeleteJournal(target);
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
         {
-            var newStuck = Enumerable.Reverse(arrived).Where(n => !RenameRetried(Path.Combine(target, n), Path.Combine(source, n))).ToList();
-            var oldStuck = Enumerable.Reverse(moved).Where(n => !RenameRetried(Path.Combine(backup, n), Path.Combine(target, n))).ToList();
-            if (newStuck.Count > 0 || oldStuck.Count > 0)
-            {
-                Dictionary<string, List<string>> Where(params (string folder, IEnumerable<string> names)[] parts) =>
-                    parts.Select(p => (p.folder, list: p.names.OrderBy(x => x, StringComparer.Ordinal).ToList())).Where(p => p.list.Count > 0).ToDictionary(p => p.folder, p => p.list);
-                throw new SwitchIncompleteException(failure,
-                    Where((target, leaving.Where(n => !oldStuck.Contains(n))), (backup, oldStuck)),
-                    Where((target, newStuck), (source, incoming.Where(n => !newStuck.Contains(n)))));
-            }
-            try { Directory.Delete(backup); } catch { }   // empty again (never a tree delete: it held the release a moment ago)
+            // (a rollback that cannot move everything back throws SwitchIncomplete and keeps the journal: the next
+            // start of this launcher tries again, RepairInterrupted)
+            SwitchFilesRollback(target, source, backup, leaving, incoming, moved, arrived, failure);
+            DeleteJournal(target);
             throw;
         }
         try { TouchBackup(backup); }
         catch (Exception e) { SwitchLog($"could not set the time of {backup}: {e.Message}"); }
         try { Directory.Delete(source); } catch { }
+    }
+
+    static void SwitchFilesRollback(string target, string source, string backup, List<string> leaving, List<string> incoming,
+                                    List<string> moved, List<string> arrived, Exception failure)
+    {
+        var newStuck = Enumerable.Reverse(arrived).Where(n => !RenameRetried(Path.Combine(target, n), Path.Combine(source, n))).ToList();
+        var oldStuck = Enumerable.Reverse(moved).Where(n => !RenameRetried(Path.Combine(backup, n), Path.Combine(target, n))).ToList();
+        if (newStuck.Count > 0 || oldStuck.Count > 0)
+        {
+            Dictionary<string, List<string>> Where(params (string folder, IEnumerable<string> names)[] parts) =>
+                parts.Select(p => (p.folder, list: p.names.OrderBy(x => x, StringComparer.Ordinal).ToList())).Where(p => p.list.Count > 0).ToDictionary(p => p.folder, p => p.list);
+            throw new SwitchIncompleteException(failure,
+                Where((target, leaving.Where(n => !oldStuck.Contains(n))), (backup, oldStuck)),
+                Where((target, newStuck), (source, incoming.Where(n => !newStuck.Contains(n)))));
+        }
+        try { Directory.Delete(backup); } catch { }   // empty again (never a tree delete: it held the release a moment ago)
+    }
+
+    // ---- the switch journal: what a switch moves, kept until it is done, so one stopped halfway can be undone ----
+    public const string JournalName = ".switch-journal.json";
+    static string JournalPath(string target) => Path.Combine(target, "versions", JournalName);
+
+    static void WriteJournal(string target, string source, string backup, List<string> leaving, List<string> incoming)
+    {
+        var j = new JsonObject
+        {
+            ["target"] = target, ["source"] = source, ["backup"] = backup,
+            ["leaving"] = new JsonArray(leaving.Select(n => (JsonNode)n).ToArray()), ["incoming"] = new JsonArray(incoming.Select(n => (JsonNode)n).ToArray()),
+        };
+        Directory.CreateDirectory(Path.Combine(target, "versions"));
+        File.WriteAllText(JournalPath(target), j.ToJsonString());
+    }
+
+    static void DeleteJournal(string target) { try { File.Delete(JournalPath(target)); } catch { } }
+
+    /// <summary>A switch that stopped halfway (the process killed, the power gone, or files held so that not all could
+    /// be moved back) is undone from its journal: what came in goes back to where it came from, what left comes back
+    /// from the backup. Run at the launcher's start. Returns a line for the player, or null when there was nothing.</summary>
+    public static string? RepairInterrupted(string target)
+    {
+        var path = JournalPath(target);
+        if (!File.Exists(path)) return null;
+        JsonObject j;
+        try { j = (JsonObject)JsonNode.Parse(File.ReadAllText(path))!; }
+        catch (Exception e) { SwitchLog($"unreadable switch journal {path}: {e.Message}"); return null; }
+        string src = (string)j["source"]!, bak = (string)j["backup"]!;
+        var stuck = new List<string>();
+        bool Exists(string p) => File.Exists(p) || Directory.Exists(p);
+        foreach (var n in j["incoming"]!.AsArray().Select(x => (string)x!).Reverse())
+        {
+            var at = Path.Combine(target, n); var home = Path.Combine(src, n);
+            if (!Exists(at) || Exists(home)) continue;
+            Directory.CreateDirectory(src);
+            if (!RenameRetried(at, home)) stuck.Add(at);
+        }
+        foreach (var n in j["leaving"]!.AsArray().Select(x => (string)x!).Reverse())
+        {
+            var at = Path.Combine(bak, n); var home = Path.Combine(target, n);
+            if (!Exists(at) || Exists(home)) continue;
+            if (!RenameRetried(at, home)) stuck.Add(at);
+        }
+        if (stuck.Count > 0)
+        {
+            SwitchLog("repair of a stopped switch left: " + string.Join(", ", stuck));
+            return "A version change that stopped halfway could not be undone completely: " + string.Join(", ", stuck);
+        }
+        try { if (FolderEmpty(bak)) Directory.Delete(bak); } catch { }
+        DeleteJournal(target);
+        SwitchLog($"a version change that stopped halfway was undone in {target}");
+        return "A version change that stopped halfway was undone: the version you had is back.";
     }
 
     /// <summary>change_version's last step: a copy of this launcher in &lt;update dir&gt;/switcher (outside the

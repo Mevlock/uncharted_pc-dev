@@ -339,6 +339,32 @@ static class T
         Eq(Versions.VersionBackups(Path.Combine(install, "versions")).Count, 0, "no backup counts");
     }
 
+    static void TestASwitchKilledHalfwayIsUndoneAtTheNextStart()
+    {
+        foreach (var stopAt in new[] { 3, 9, 14 })   // (leaving, the turn, coming in)
+        {
+            SetUpInstall();
+            File.WriteAllText(Path.Combine(install, "UnchartedLauncher.exe"), "new launcher");
+            var original = Tree(install);
+            var old = MakeRelease(P("download" + stopAt), "0.3.6.64");
+            var incoming = Tree(old);
+            var real = Versions.Rename; int calls = 0;
+            Versions.Rename = (s, d) => { if (++calls == stopAt) throw new Stopped(); real(s, d); };
+            Throws<Stopped>(() => Versions.SwitchFiles(install, old, Path.Combine(install, "versions", "0.3.6.65")), "stopped");
+            Versions.Rename = real;
+            // stopped while the old release leaves: this launcher is still in the installation; while the new one comes
+            // in (a release without it): it is in the backup, and repairs the installation from there
+            True(File.Exists(Path.Combine(install, "UnchartedLauncher.exe")) || File.Exists(Path.Combine(install, "versions", "0.3.6.65", "UnchartedLauncher.exe")),
+                 $"stopped at {stopAt}: a launcher that repairs it is there");
+            var msg = Versions.RepairInterrupted(install);
+            True(msg != null && !msg.Contains("could not"), "repaired: " + msg);
+            TreeEq(Tree(install), original, $"stopped at {stopAt}: the installation as before");
+            TreeEq(Tree(old), incoming, $"stopped at {stopAt}: the download as before");
+            Eq(Versions.RepairInterrupted(install), (string?)null, "nothing left to repair");
+            Versions.RemoveTree(install, true);
+        }
+    }
+
     static void TestASourceWithoutTheLauncherIsRefused()
     {
         SetUpInstall();

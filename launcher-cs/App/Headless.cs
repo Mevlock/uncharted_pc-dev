@@ -24,6 +24,7 @@ static class Headless
     /// there is one and to &lt;saves folder&gt;/last_run.log.</summary>
     public static int Play(Paths p, string[] args)
     {
+        if (Versions.RepairInterrupted(p.PortDir) is { } repaired && repaired.Contains("could not")) Message(repaired);
         var ls = LauncherSettings.Load(p);
         var s = ls.S;
         var after = args.SkipWhile(a => a != "--play").Skip(1).Select(a => a.TrimStart('/', '-').ToLowerInvariant());
