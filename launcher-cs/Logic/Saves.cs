@@ -118,11 +118,10 @@ public static class Saves
         return list;
     }
 
-    /// <summary>The home page's Continue: the most recently saved of your games and practice saves (by the save's own
-    /// time, param.bin), or null when the game has none.</summary>
-    public static (GameSave Save, bool Practice)? Latest(string savedata, int g) =>
-        Games(savedata, g).Select(s => (s, false)).Concat(Practice(savedata, g).Select(s => (s, true)))
-            .OrderByDescending(x => x.s.When).Cast<(GameSave, bool)?>().FirstOrDefault();
+    /// <summary>The home page's Continue: the most recently saved of your games (by the save's own time, param.bin);
+    /// practice saves and the Undo copy never count. Null when the game has none.</summary>
+    public static GameSave? Latest(string savedata, int g) =>
+        Games(savedata, g).OrderByDescending(s => s.When).FirstOrDefault();
 
     public static string PracticeDir(string savedata, int g) => Path.Combine(Backups(savedata, g), "practice");
 

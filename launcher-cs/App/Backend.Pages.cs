@@ -13,13 +13,14 @@ public sealed partial class Backend
     {
         On("saves", m => SendSaves(Game(m)));
         On("saves.load", m => LoadSave(Game(m), (string?)m["kind"] ?? "game", (int?)m["digit"] ?? -1, ""));
-        // The home page's Continue: the selected game's latest save (your games and practice saves), as Load does it.
+        // The home page's Continue: the selected game's latest save (your games only, never practice saves or the
+        // Undo copy), as Load does it.
         On("continue", m =>
         {
             var g = Game(m);
             string? dir; lock (gate) dir = Saves.SavedataDir(paths, ls.S, g);
             if (dir == null || Saves.Latest(dir, Saves.GameNumber(g)) is not { } latest) { Play(g, false, false); return; }
-            LoadSave(g, latest.Practice ? "practice" : "game", latest.Save.Digit, " (Continue on the home page)");
+            LoadSave(g, "game", latest.Digit, " (Continue on the home page)");
         });
         On("checkpoints.play", m =>
         {
@@ -113,12 +114,12 @@ public sealed partial class Backend
         {
             var dir = Saves.SavedataDir(paths, s, g);
             if (dir == null || Saves.Latest(dir, Saves.GameNumber(g)) is not { } l) return null;
-            var c = l.Save.Checkpoint;
+            var c = l.Checkpoint;
             return new JsonObject
             {
-                ["game"] = g, ["practice"] = l.Practice, ["digit"] = l.Save.Digit, ["known"] = c.Known,
+                ["game"] = g, ["digit"] = l.Digit, ["known"] = c.Known,
                 ["chapter"] = c.Known ? c.Chapter : null, ["chapterTitle"] = c.ChapterTitle,
-                ["date"] = l.Save.When.ToString("yyyy-MM-dd HH:mm"),
+                ["date"] = l.When.ToString("yyyy-MM-dd HH:mm"),
             };
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
