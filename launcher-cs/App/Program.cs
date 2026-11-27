@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The start follows the Triforce launcher's Program.cs (GPL-3.0-or-later); the roles are the Uncharted launcher's.
+using System.Text.Json.Nodes;
+using Uncharted.Launcher.Host;
+using Uncharted.Logic;
+
+namespace Uncharted.Launcher;
+
+static class Program
+{
+    /// <summary>Roles (as the Python launcher's Uncharted.exe):
+    ///   (none)                 the window
+    ///   --play [u1|u2|u3]      the game with the saved settings, no window (shortcuts, Steam, front ends)
+    ///   --print-env FILE [--start uN] [--collection] [--prepare] [--vram MIB]
+    ///                          testing: the environment, input.ini and log header Play would use, as JSON
+    /// Exit 3: no WebView2 on this PC.</summary>
+    [STAThread]
+    static int Main(string[] args)
+    {
+        var dataDir = DataDir();
+        Directory.CreateDirectory(dataDir);
+        Log.FilePath = Path.Combine(dataDir, "launcher.log");
+        Log.Write("start " + string.Join(' ', args));
+        var paths = new Paths();
+
+        if (args.Length >= 2 && args[0] == "--print-env") return PrintEnv(paths, args);
+        if (args.Contains("--play")) return Headless.Play(paths, args);
+
+        var dev = args.Contains("--devtools") || Environment.GetEnvironmentVariable("UNCHARTED_DEVTOOLS") == "1";
+        var content = new Content();
+        IHost host;
+#if WINDOWS
+        if (WinHost.RuntimeVersion() == null)
+        {
+            Log.Write("no WebView2 runtime");
+            Headless.Message("The Uncharted launcher needs Microsoft Edge WebView2, which is not on this PC. " +
+                             "Install it from microsoft.com/edge/webview2 (Evergreen runtime), or use Uncharted.exe.");
+            return 3;
+        }
+        host = new WinHost(content, Path.Combine(dataDir, "webview"), dev);
+#else
+        foreach (var lib in new[] { "libgtk-3.so.0", "libwebkit2gtk-4.1.so.0" })
+            if (!System.Runtime.InteropServices.NativeLibrary.TryLoad(lib, out _))
+            {
+                Log.Write("missing " + lib);
+                Console.Error.WriteLine("The Uncharted launcher needs " + lib + " (GTK 3 and WebKitGTK 4.1).");
+                return 4;
+            }
+        host = new LinuxHost(content, Path.Combine(dataDir, "webview"), dev);
+#endif
+        var app = new Backend(host, content, paths);
+        host.Message += app.OnMessage;
+        host.Run();
+        app.Shutdown();
+        Log.Write("end");
+        return 0;
+    }
+
+    /// <summary>The launcher's own working data (web view cache, log). Under UNCHARTED_TEST_ROOT everything stays there.</summary>
+    static string DataDir()
+    {
+        var test = Environment.GetEnvironmentVariable("UNCHARTED_TEST_ROOT");
+        if (!string.IsNullOrEmpty(test)) return Path.Combine(Path.GetFullPath(test), "launcher");
+        if (OperatingSystem.IsWindows())
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Uncharted", "launcher");
+        var xdg = Environment.GetEnvironmentVariable("XDG_CACHE_HOME");
+        return Path.Combine(string.IsNullOrEmpty(xdg) ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cache") : xdg, "uncharted-launcher");
+    }
+
+    static int PrintEnv(Paths paths, string[] args)
+    {
+        string? Arg(string name) { var i = Array.IndexOf(args, name); return i >= 0 && i + 1 < args.Length ? args[i + 1] : null; }
+        var ls = LauncherSettings.Load(paths);
+        var s = ls.S;
+        if (Arg("--start") is { Length: > 0 } st) s["start"] = st;
+        int vram = int.TryParse(Arg("--vram"), out var v) ? v : 0;
+        var env = GameEnv.Build(paths, s, null, vram);
+        if (args.Contains("--collection")) env.Remove("BB_SKIP_COLLECTION_MENU");
+        if (args.Contains("--prepare"))
+        {
+            env["BB_PREPARE_ONLY"] = "1";
+            if (Shaders.List(paths, GameFiles.Str(s, "start")) is { } lists) env.TryAdd("BB_VARIANT_SHIP", lists.Ship);
+        }
+        string ini = "";
+        // (read as the Python test side reads it: text mode, newlines as "\n")
+        try { ini = File.ReadAllText(paths.InputIniPath).Replace("\r\n", "\n"); } catch { }
+        var o = new JsonObject
+        {
+            ["env"] = new JsonObject(env.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value))),
+            ["input_ini"] = ini,
+            ["log_header"] = GameEnv.LogHeader(paths, s, Headless.PortVersion(paths)),
+        };
+        File.WriteAllText(args[1], o.ToJsonString());
+        return 0;
+    }
+}

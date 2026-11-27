@@ -1,0 +1,299 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+using System.Diagnostics;
+using System.Text.Json.Nodes;
+using Uncharted.Logic;
+
+namespace Uncharted.Launcher;
+
+/// <summary>The settings, the pages' state and their small commands.</summary>
+public sealed partial class Backend
+{
+    void RegisterCore()
+    {
+        // A launcher setting (settings.json, the launcher's own names): {key, value}
+        On("set", m =>
+        {
+            var key = (string?)m["key"] ?? "";
+            lock (gate)
+            {
+                if (key == "portable") { SetPortable((bool?)m["value"] ?? false); return; }
+                if (Store.ByLauncher.TryGetValue(key, out var opt)) { SetOption(opt, Store.Plain(m["value"])); return; }
+                ls.S[key] = m["value"]?.DeepClone();
+                ls.SaveQuiet();
+            }
+            SendState();
+        });
+        // An option of the store (bbport.ini key): {key, value}
+        On("opt", m =>
+        {
+            lock (gate)
+            {
+                if (!Store.ByKey.TryGetValue((string?)m["key"] ?? "", out var opt)) return;
+                SetOption(opt, Store.Plain(m["value"]));
+            }
+            SendState();
+        });
+        On("pickFolder", m =>
+        {
+            var key = (string?)m["key"] ?? "";
+            if (!key.StartsWith("game_dir") && key != "user_dir") return;
+            host.Invoke(() =>
+            {
+                var path = host.PickFolder(key == "user_dir" ? "Where saves and the shader cache are kept" : "The folder with eboot.bin");
+                if (path == null) return;
+                Task.Run(() =>
+                {
+                    lock (gate) { ls.S[key] = path; ls.SaveQuiet(); }
+                    SendState();
+                });
+            });
+        });
+        On("open", m =>
+        {
+            var what = (string?)m["what"] ?? "";
+            string path;
+            lock (gate)
+            {
+                if (what == "log")
+                {
+                    var (folder, file) = GameEnv.LogLocation(paths, ls.S);
+                    try { OpenFolder(folder, file); } catch (Exception e) { Toast(e.Message, "error"); }
+                    return;
+                }
+                path = GameFiles.Str(ls.S, what);
+                if (what == "user_dir" && path.Length == 0) path = paths.UserDir;
+                if (path.Length == 0) path = paths.DataDir;
+            }
+            try { OpenFolder(path); } catch (Exception e) { Toast(e.Message, "error"); }
+        });
+        On("url", m => OpenUrl((string?)m["url"] ?? ""));
+        On("reset", _ =>
+        {
+            lock (gate) { ls.Reset(); ls.SaveQuiet(); try { Controls.WriteInputIni(paths, ls.S); } catch { } }
+            SendState();
+            Toast("All settings are back to their defaults.", "gold");
+        });
+        On("clearCache", _ =>
+        {
+            if (run != null) return;
+            try { Shaders.ClearCache(paths); }
+            catch (Exception e) { Toast(e.Message, "error"); return; }
+            Toast("Shader cache cleared. The next start stutters for a while as it is rebuilt.");
+            SendState();
+        });
+        On("shortcut", _ => MakeShortcut());
+        On("notes", _ => SendNotes(Notes.Read(paths), false));
+        On("refresh", _ => { lock (gate) ls.ReadStore(); SendState(); });
+        On("controller", m => DetectController((bool?)m["test"] ?? false));
+    }
+
+    /// <summary>One option changed on a page: written to the store at once (with the members of a preset it sets), and
+    /// its copy under the launcher's name kept in settings.json for older versions of the launcher.</summary>
+    void SetOption(Option opt, object? value)
+    {
+        if (opt.Key == "hdr" && value is string hs) value = hs is "on" or "1" ? "1" : "0";
+        if (opt.Key == "perf_display" && value is bool pb) value = pb ? "fps" : "off";
+        var v = opt.Normal(value);
+        if (v == null) return;
+        var updates = new Dictionary<string, string> { [opt.Key] = v };
+        if (opt.Sets.TryGetValue(v, out var members)) foreach (var (k, mv) in members) updates[k] = mv;
+        // A member of a preset moved away from it: the preset says Custom (the in-game menu's rule).
+        foreach (var preset in Store.Options.Where(o => o.Sets.Count > 0 && o.Key != opt.Key))
+        {
+            var cur = Store.Load(paths.IniPath).GetValueOrDefault(preset.Key, preset.Default);
+            if (preset.Sets.TryGetValue(cur, out var set) && set.TryGetValue(opt.Key, out var want) && want != v && preset.Values.Any(x => x.Value == "custom"))
+                updates[preset.Key] = "custom";
+        }
+        Store.WriteIni(paths.IniPath, updates);
+        foreach (var (k, uv) in updates) ls.StoreSeen[k] = uv;
+        foreach (var (k, node) in Store.ToLauncher(updates, LauncherSettings.AppDefaults)) ls.S[k] = node?.DeepClone();
+        try { ls.Save(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    void SetPortable(bool on)
+    {
+        try { ls.SetPortable(on); }
+        catch (Exception e) { Toast("Could not move the launcher settings: " + e.Message, "error"); }
+        SendState();
+    }
+
+    // ---------------- the state the pages show ----------------
+    public void SendState()
+    {
+        try { Send(BuildState()); }
+        catch (Exception e) { Log.Write("state: " + e); }
+    }
+
+    JsonObject BuildState()
+    {
+        JsonObject s; Dictionary<string, string> store;
+        lock (gate) { s = (JsonObject)ls.S.DeepClone(); store = Store.Load(paths.IniPath); }
+        var start = GameFiles.Str(s, "start");
+        if (!Tables.GameKeys.Contains(start)) start = "u1";
+        bool unset = !Tables.GameKeys.Any(k => GameFiles.GameFolder(s, k).Length > 0);
+        var games = new JsonArray();
+        foreach (var g in Tables.Games)
+        {
+            var info = GameFiles.Info(GameFiles.GameFolder(s, g.Key));
+            var prepared = Shaders.Prepared(paths, s, g.Key);
+            var art = GameFiles.Str(s, "art_" + g.Key);
+            games.Add(new JsonObject
+            {
+                ["key"] = g.Key, ["title"] = g.Title, ["subtitle"] = g.Subtitle,
+                ["available"] = unset || GameFiles.Available(s, g.Key),
+                ["id"] = info?.Id, ["version"] = info?.Version, ["code"] = info != null ? GameFiles.GameCode(s, g.Key) : null,
+                ["prepared"] = prepared, ["unsupported"] = GameFiles.UnsupportedVersion(s, g.Key),
+                ["scan"] = GameFiles.NeedsIndexScan(s, g.Key), ["knownNoIndex"] = GameFiles.KnownCodeWithoutIndex(s, g.Key),
+                ["art"] = art.Length > 0 && File.Exists(art) ? $"/local/art_{g.Key}?{File.GetLastWriteTimeUtc(art).Ticks}" : $"img/{g.Key}.jpg",
+            });
+        }
+        var display = SystemInfo.DisplayMode();
+        var o = new JsonObject
+        {
+            ["t"] = "state",
+            ["version"] = version, ["portable"] = paths.Portable, ["frozen"] = paths.Frozen,
+            ["settings"] = s, ["store"] = new JsonObject(store.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value))),
+            ["games"] = games, ["start"] = start,
+            ["ready"] = ReadyText(s, start), ["prepStatus"] = PrepStatus(s, start),
+            ["vram"] = vramMib, ["display"] = display is { } d ? new JsonObject { ["w"] = d.W, ["h"] = d.H, ["hz"] = d.Hz } : null,
+            ["chain"] = Chain(store, display), ["vramNote"] = VramNote(store, display),
+            ["aa"] = new JsonArray(Upscalers.AvailableModes(paths).Select(x => (JsonNode)x).ToArray()),
+            ["fsr4"] = Upscalers.Fsr4Status(paths),
+            ["running"] = run != null, ["preparing"] = watch?.Preparing ?? false, ["entered"] = watch?.Entered ?? false,
+            ["fixedEnv"] = new JsonArray(Store.Options.Where(op => op.Env.Any(n => Environment.GetEnvironmentVariable(n) != null)).Select(op => (JsonNode)op.Key).ToArray()),
+        };
+        if (run == null) o["status"] = new JsonObject { ["text"] = statusText ?? (GameFiles.Info(GameFiles.GameFolder(s, start)) != null ? "Ready: " + Tables.GameTitle(start) : "No game folder yet."), ["kind"] = statusKind ?? "muted" };
+        else if (statusText != null) o["status"] = new JsonObject { ["text"] = statusText, ["kind"] = statusKind ?? "gold" };
+        return o;
+    }
+
+    /// <summary>The line under the covers (refresh()).</summary>
+    string ReadyText(JsonObject s, string start)
+    {
+        var info = GameFiles.Info(GameFiles.GameFolder(s, start));
+        if (info == null) return "Choose the game folder (the one with eboot.bin) on the Game page.";
+        bool unset = !Tables.GameKeys.Any(k => GameFiles.GameFolder(s, k).Length > 0);
+        var missing = Tables.Games.Where(g => !(unset || GameFiles.Available(s, g.Key))).Select(g => g.Title).ToList();
+        var ready = $"{info.Title} · {info.Id} · version {info.Version}";
+        if (missing.Count > 0) ready += "\nNot in this folder: " + string.Join(", ", missing);
+        if (GameFiles.UnsupportedVersion(s, start).Length > 0)
+        {
+            ready += $"\nShader preparation is off for this copy of the game (version {info.Version}): the port does not know where its shaders are yet.";
+            if (GameFiles.KnownCodeWithoutIndex(s, start)) ready += " Advanced > Shader preparation can turn it on for this version.";
+        }
+        else if (GameFiles.NeedsIndexScan(s, start) && Shaders.Prepared(paths, s, start) != true)
+            ready += $"\nNo shader index ships for this copy ({info.Id}): the first shader preparation reads all the game files once. This can take a very long time: leave it running, a progress bar shows how far it is.";
+        return ready;
+    }
+
+    /// <summary>The Shader preparation line for a game (update_prep_status).</summary>
+    JsonObject PrepStatus(JsonObject s, string key)
+    {
+        if (watch is { Preparing: true } && prepText != null) return new JsonObject { ["text"] = prepText, ["kind"] = "gold", ["percent"] = watch.PrepPercent };
+        if (prepText != null) return new JsonObject { ["text"] = prepText, ["kind"] = "gold" };
+        var title = Tables.GameTitle(key);
+        var version = GameFiles.UnsupportedVersion(s, key);
+        var prepared = Shaders.Prepared(paths, s, key);
+        var (text, kind) = version.Length > 0 ? ($"{title}: off for this game version ({version}).", "muted")
+            : prepared == null ? ($"{title}: no shader list for this game yet.", "muted")
+            : prepared == true ? ($"{title}: shaders prepared.", "gold")
+            : ($"{title}: not prepared yet (a few minutes, once).", "text");
+        return new JsonObject { ["text"] = text, ["kind"] = kind };
+    }
+
+    /// <summary>"render → output → screen" (equal steps once): what the game will draw and show.</summary>
+    JsonObject Chain(Dictionary<string, string> store, (int W, int H, int Hz)? display)
+    {
+        var output = RenderSizes.OutputSize(store, display);
+        var sizes = RenderSizes.Compute(store.GetValueOrDefault("render_resolution"), output, () => vramMib > 0 && vramMib < SystemInfo.SmallCardMib);
+        var render = sizes?.Render ?? "1920x1080";
+        var outSize = sizes?.Output ?? "1920x1080";
+        var screen = store.GetValueOrDefault("fullscreen") == "1" && display is { } d ? $"{d.W}x{d.H}" : $"{output.W}x{output.H}";
+        var steps = new List<string> { render };
+        if (outSize != steps[^1]) steps.Add(outSize);
+        if (screen != steps[^1]) steps.Add(screen);
+        return new JsonObject
+        {
+            ["text"] = string.Join(" → ", steps.Select(x => x.Replace("x", " × "))),
+            ["render"] = render, ["output"] = outSize, ["screen"] = screen,
+            ["fullscreenScreen"] = display is { } dd ? $"{dd.W} × {dd.H}" : null,
+        };
+    }
+
+    string VramNote(Dictionary<string, string> store, (int W, int H, int Hz)? display)
+    {
+        if (!(vramMib > 0 && vramMib < SystemInfo.SmallCardMib)) return "";
+        var sizes = RenderSizes.Compute(store.GetValueOrDefault("render_resolution"), RenderSizes.OutputSize(store, display), () => true);
+        var (w, h) = sizes is { } sz ? (int.Parse(sz.Render.Split('x')[0]), int.Parse(sz.Render.Split('x')[1])) : (1920, 1080);
+        if (w * h <= 1920 * 1080) return "";
+        return $"Your graphics card has {Math.Round(vramMib / 1024.0)} GB of video memory: above 1920 × 1080 the game may not fit in it and can run at half speed or stutter. 1920 × 1080, Automatic or Performance is recommended; FSR needs about 350 MB less video memory than DLSS.";
+    }
+
+    void SendNotes(List<(string Version, string Text)> notes, bool afterUpdate)
+    {
+        var arr = new JsonArray();
+        foreach (var (v, t) in notes) arr.Add(new JsonObject { ["version"] = v, ["text"] = t });
+        Send(new JsonObject { ["t"] = "notes", ["notes"] = arr, ["afterUpdate"] = afterUpdate });
+    }
+
+    // ---------------- desktop shortcut ----------------
+    void MakeShortcut()
+    {
+        // Uncharted.lnk to this launcher (the Python launcher's points at Uncharted.exe; this one replaces it).
+        var exe = Environment.ProcessPath ?? Path.Combine(paths.PortDir, "UnchartedLauncher.exe");
+        string Q(string x) => x.Replace("'", "''");
+        var script = "$s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Desktop')+'\\Uncharted.lnk');" +
+                     $"$s.TargetPath='{Q(exe)}';$s.WorkingDirectory='{Q(paths.PortDir)}';$s.IconLocation='{Q(exe)},0';$s.Save()";
+        try
+        {
+            using var p = Process.Start(new ProcessStartInfo("powershell", new[] { "-NoProfile", "-Command", script })
+            { CreateNoWindow = true, UseShellExecute = false, RedirectStandardError = true })!;
+            var err = p.StandardError.ReadToEnd();
+            p.WaitForExit();
+            if (p.ExitCode == 0) Toast("Shortcut created on the desktop.", "gold");
+            else Toast(err.Length > 400 ? err[..400] : err, "error");
+        }
+        catch (Exception e) { Toast(e.Message, "error"); }
+    }
+
+    // ---------------- controller (bb-probe --controller-info / --controller-test N) ----------------
+    void DetectController(bool test)
+    {
+        if (run != null) { SendController("", "Unavailable while the game is running.", false); return; }
+        var probe = new[] { paths.GetEnv("BB_PROBE"), Path.Combine(paths.PortDir, "bin", "bb-probe.exe"), Path.Combine(paths.PortDir, "out", "bb-probe.exe") }
+            .FirstOrDefault(x => !string.IsNullOrEmpty(x) && File.Exists(x));
+        if (probe == null) { SendController("Not available", "bb-probe.exe was not found.", false); return; }
+        int strength; lock (gate) strength = Controls.VibrationStrength(ls.S);
+        try
+        {
+            var psi = new ProcessStartInfo(probe, test ? $"--controller-test {strength}" : "--controller-info")
+            { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+            if (!File.Exists(Path.Combine(Path.GetDirectoryName(probe)!, "SDL3.dll")))
+            {
+                var clang = Path.Combine(paths.GetEnv("MSYS2_ROOT") ?? @"C:\msys64", "clang64", "bin");
+                if (Directory.Exists(clang)) psi.Environment["PATH"] = clang + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH");
+            }
+            using var p = Process.Start(psi)!;
+            var outTask = p.StandardOutput.ReadToEndAsync(); var errTask = p.StandardError.ReadToEndAsync();
+            if (!p.WaitForExit(5000)) { try { p.Kill(true); } catch { } throw new TimeoutException("the controller probe did not answer"); }
+            if (p.ExitCode != 0) throw new IOException(errTask.Result.Trim() is { Length: > 0 } e ? e : "controller probe failed");
+            var v = outTask.Result.Split('\n').Where(l => l.Contains('=')).Select(l => l.Split('=', 2))
+                .GroupBy(a => a[0].Trim()).ToDictionary(g => g.Key, g => g.Last()[1].Trim());
+            bool connected = v.GetValueOrDefault("connected") == "1", rumble = v.GetValueOrDefault("rumble") == "1", tested = v.GetValueOrDefault("tested") == "1";
+            if (!connected) { SendController("No controller detected", "Connect a controller, then detect again.", false); return; }
+            var name = v.GetValueOrDefault("name") is { Length: > 0 } n ? n : "Game controller";
+            var status = !rumble ? "Connected · Vibration not supported"
+                : test ? (tested ? "Connected · Vibration test completed" : "Connected · Vibration test failed")
+                : "Connected · Vibration supported";
+            SendController(name, status, rumble);
+        }
+        catch (Exception e)
+        {
+            var msg = e.Message.Length > 120 ? e.Message[..120] : e.Message;
+            SendController("Not available", "Could not detect the controller: " + msg, false);
+        }
+    }
+
+    void SendController(string name, string status, bool canTest) =>
+        Send(new JsonObject { ["t"] = "controller", ["name"] = name, ["status"] = status, ["canTest"] = canTest });
+}

@@ -1,0 +1,163 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The message pattern (page commands {t:'cmd', c:name}, state parts back) follows the Triforce launcher's Backend.cs
+// (GPL-3.0-or-later); the commands and state are the Uncharted launcher's.
+using System.Diagnostics;
+using System.Text.Json.Nodes;
+using Uncharted.Launcher.Host;
+using Uncharted.Logic;
+
+namespace Uncharted.Launcher;
+
+/// <summary>The launcher's side of the page. Page -> launcher: {t:'ready'}, {t:'win', a:'min'|'close'}, {t:'log', s},
+/// {t:'cmd', c, ...}. Launcher -> page: {t:'schema'} once, {t:'state', ...parts}, {t:'log', text}, {t:'toast', text,
+/// kind}, {t:'ask', ...}. Commands run on a worker thread; the settings are guarded by `gate`.</summary>
+public sealed partial class Backend
+{
+    readonly IHost host;
+    readonly Content content;
+    readonly Paths paths;
+    readonly object gate = new();
+    readonly Dictionary<string, Action<JsonNode>> cmds = new();
+    LauncherSettings ls;
+    int vramMib;
+    readonly string version;
+
+    public Backend(IHost host, Content content, Paths paths)
+    {
+        this.host = host; this.content = content; this.paths = paths;
+        version = Headless.PortVersion(paths);
+        ls = LauncherSettings.Load(paths);
+        content.PageFilter = PageFilter;
+        content.Local = LocalFile;
+        RegisterCore();
+        RegisterPlay();
+        // (start-up, as the Python launcher: the cleared caches deleted, the card's memory asked, the old update folder)
+        Task.Run(() => Shaders.DeleteClearedCaches(paths));
+        Task.Run(() => { vramMib = SystemInfo.DetectVram(paths); SendState(); });
+        Task.Run(() =>
+        {
+            try
+            {
+                var update = paths.UpdateDir;
+                if (paths.Frozen && Directory.Exists(update) && !paths.PortDir.StartsWith(update, StringComparison.OrdinalIgnoreCase))
+                    Directory.Delete(update, true);
+            }
+            catch { }
+        });
+    }
+
+    void On(string name, Action<JsonNode> handler) => cmds[name] = handler;
+
+    public void OnMessage(string json, string[] files)
+    {
+        JsonNode? m;
+        try { m = JsonNode.Parse(json); } catch { Log.Write("bad message " + json); return; }
+        if (m == null) return;
+        switch ((string?)m["t"])
+        {
+            case "ready": OnReady(); break;
+            case "win":
+                switch ((string?)m["a"])
+                {
+                    case "min": host.Minimize(); break;
+                    case "close": RequestClose(); break;
+                }
+                break;
+            case "log": Log.Write("page: " + (string?)m["s"]); break;
+            case "cmd":
+                var c = (string?)m["c"] ?? "";
+                if (cmds.TryGetValue(c, out var h))
+                    Task.Run(() =>
+                    {
+                        try { h(m); }
+                        catch (Exception e) { Log.Write("cmd " + c + ": " + e); Toast("Something went wrong: " + e.Message, "error"); }
+                    });
+                else Log.Write("unhandled cmd " + c);
+                break;
+        }
+    }
+
+    // ---------------- talking to the page ----------------
+    void Send(JsonObject o) => host.Post(o.ToJsonString());
+    public void Toast(string text, string kind = "info") => Send(new JsonObject { ["t"] = "toast", ["text"] = text, ["kind"] = kind });
+    /// <summary>A question with buttons; the pressed button's id comes back as the command `reply` with {id, ctx}.</summary>
+    public void Ask(string title, string text, string reply, IEnumerable<(string id, string label, bool main)> buttons, string? ctx = null)
+    {
+        var arr = new JsonArray();
+        foreach (var (id, label, main) in buttons) arr.Add(new JsonObject { ["id"] = id, ["label"] = label, ["main"] = main });
+        Send(new JsonObject { ["t"] = "ask", ["title"] = title, ["text"] = text, ["reply"] = reply, ["buttons"] = arr, ["ctx"] = ctx });
+    }
+    void Go(string page) => Send(new JsonObject { ["t"] = "go", ["page"] = page });
+
+    void OnReady()
+    {
+        var schema = (JsonObject)JsonNode.Parse(Tables.OptionsText())!;
+        schema["t"] = "schema";
+        var L = Tables.Launcher;
+        foreach (var k in new[] { "button_actions", "stick_actions", "menu_action", "pad_buttons", "games", "ui_languages",
+                                  "switch_cheats", "switch_cheat_titles", "hdr_modes", "app_defaults" })
+            schema["l_" + k] = L[k]!.DeepClone();
+        Send(schema);
+        SendState();
+        // This version's release notes, once (the first start after an update).
+        lock (gate)
+        {
+            if (GameFiles.Str(ls.S, "notes_seen") != version && !ls.On("notes_hide_after_update"))
+            {
+                ls.S["notes_seen"] = version;
+                ls.SaveQuiet();
+                var current = Notes.Read(paths, 1).Where(n => Py.CompareTuples(Py.VersionTuple(n.Version), Py.VersionTuple(version)) == 0).ToList();
+                if (current.Count > 0) SendNotes(current, true);
+            }
+        }
+    }
+
+    string PageFilter(string html)
+    {
+        lock (gate)
+        {
+            if (ls.On("rail_wide")) html = html.Replace("<div class=\"win\"", "<div class=\"win rwide\"");
+            var scale = GameFiles.Str(ls.S, "launcher_text_size");
+            if (scale is "large" or "larger") html = html.Replace("<html lang=\"en\"", $"<html lang=\"en\" class=\"text-{scale}\"");
+        }
+        return html;
+    }
+
+    /// <summary>local/art_u1 etc.: the player's own cover pictures (settings art_u1..3, art_banner).</summary>
+    (byte[] data, string mime)? LocalFile(string name)
+    {
+        string path;
+        lock (gate) path = GameFiles.Str(ls.S, Path.GetFileNameWithoutExtension(name));
+        if (!name.StartsWith("art_") || path.Length == 0 || !File.Exists(path)) return null;
+        var ext = Path.GetExtension(path).ToLowerInvariant();
+        return (File.ReadAllBytes(path), ext switch { ".png" => "image/png", ".webp" => "image/webp", _ => "image/jpeg" });
+    }
+
+    void RequestClose()
+    {
+        lock (gate) { try { ls.Save(); } catch (Exception e) { Log.Write("save at close: " + e.Message); } }
+        closed = true;
+        host.Close();
+    }
+    volatile bool closed;
+
+    public void Shutdown()
+    {
+        lock (gate) { try { ls.Save(); } catch { } }
+        // A game still running: its reader thread (a foreground thread) keeps this process alive until it exits, so
+        // last_run.log gets the whole run and the scripts never print into a pipe nobody reads.
+    }
+
+    static void OpenUrl(string url)
+    {
+        if (!url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) && !url.StartsWith("http://", StringComparison.OrdinalIgnoreCase)) return;
+        try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
+    }
+
+    static void OpenFolder(string path, string? select = null)
+    {
+        if (select != null && File.Exists(select)) { Process.Start("explorer.exe", $"/select,\"{Path.GetFullPath(select)}\""); return; }
+        Directory.CreateDirectory(path);
+        Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+    }
+}

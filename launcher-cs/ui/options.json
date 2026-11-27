@@ -57,6 +57,31 @@
   "BB_TILING_LIST",
   "BB_COMPUTE_LIST"
  ],
+ "render": {
+  "4k": [
+   "3840x1600",
+   "3840x2160"
+  ],
+  "4k_upscaled": {
+   "4k-quality": 1.5,
+   "4k-balanced": 1.7,
+   "4k-performance": 2.0
+  },
+  "supersampled": {
+   "ss-quality": 1.0,
+   "ss-performance": 0.75
+  },
+  "supersampled_pixels_max": 11145600,
+  "scales": {
+   "native": 1.0,
+   "quality": 1.5,
+   "balanced": 1.7,
+   "performance": 2.0
+  },
+  "pixels_max": 4953600,
+  "pixels_max_big": 8294400,
+  "small_card_mib": 7168
+ },
  "options": [
   {
    "key": "fullscreen",

@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The launcher's logic without a window: settings (settings.json, bbport.ini, input.ini), the game folders, the
+       shader preparation status, the game's environment and starting it. Ported from launcher/uncharted_launcher.py and
+       scripts/port_options.py (their tables come from ui/options.json and ui/launcher_tables.json, generated from the
+       Python by tools/export_options.py). Nothing here draws. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Uncharted.Logic</RootNamespace>
+    <AssemblyName>Uncharted.Logic</AssemblyName>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <LauncherVersion Condition="'$(LauncherVersion)' == ''">dev</LauncherVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\ui\options.json" LogicalName="options.json" />
+    <EmbeddedResource Include="..\ui\launcher_tables.json" LogicalName="launcher_tables.json" />
+  </ItemGroup>
+
+  <!-- BuildInfo.Version as a const, from the LauncherVersion property (build.ps1 -Version) -->
+  <Target Name="LauncherVersionFile" BeforeTargets="CoreCompile">
+    <PropertyGroup>
+      <LauncherVersionFile>$(IntermediateOutputPath)LauncherVersion.g.cs</LauncherVersionFile>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(LauncherVersionFile)" Overwrite="true" WriteOnlyWhenDifferent="true"
+                      Lines="// generated from the LauncherVersion property (Uncharted.Logic.csproj): do not edit;namespace Uncharted.Logic%3B;public static partial class BuildInfo { public const string Version = &quot;$(LauncherVersion)&quot;%3B }" />
+    <ItemGroup>
+      <Compile Include="$(LauncherVersionFile)" />
+      <FileWrites Include="$(LauncherVersionFile)" />
+    </ItemGroup>
+  </Target>
+
+</Project>

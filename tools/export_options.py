@@ -36,6 +36,11 @@ def table():
         'games': [list(g) for g in po.GAMES],
         'pages': [list(p) for p in po.PAGES],
         'preparation_lists': list(po.PREPARATION_LISTS),
+        # render_sizes()' numbers (the launcher shows the render -> output -> screen chain with them)
+        'render': {'4k': sorted(po.RENDER_4K), '4k_upscaled': po.RENDER_4K_UPSCALED, 'supersampled': po.SUPERSAMPLED,
+                   'supersampled_pixels_max': po.SUPERSAMPLED_PIXELS_MAX, 'scales': po.RENDER_SCALES,
+                   'pixels_max': po.RENDER_PIXELS_MAX, 'pixels_max_big': po.RENDER_PIXELS_MAX_BIG,
+                   'small_card_mib': po.SMALL_CARD_MIB},
         'options': options,
     }
 
@@ -93,8 +98,9 @@ def dump(data):
 def main():
     files = ((OUT, dump(table())), (OUT_LAUNCHER, dump(launcher_tables())))
     if '--check' in sys.argv:
+        # (compared without regard to CRLF: a Windows checkout with core.autocrlf has them)
         stale = [path for path, new in files
-                 if (path.read_text(encoding='utf-8') if path.is_file() else '') != new]
+                 if (path.read_text(encoding='utf-8').replace('\r\n', '\n') if path.is_file() else '') != new]
         for path in stale:
             print(f'{path} is out of date: run python tools/export_options.py')
         if not stale:
