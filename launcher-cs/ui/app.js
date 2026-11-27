@@ -71,13 +71,15 @@ handlers.versions = m => {
     : [[m.installed, m.installed + ' (installed)' + (m.loading ? ' · loading the list…' : '')]];
   if (!items.some(i => i[0] === m.installed)) items.unshift([m.installed, m.installed + ' (installed)']);
   const s = select(items, m.installed, v => { $('#verNote').textContent = v === m.installed ? '' : 'This version may prepare its shaders once more.'; $('#verNote').className = 'line gold'; });
-  const go = el('button', 'btn sm', 'Change version'); go.disabled = m.updating;
+  // (a version change that stopped halfway and is not undone: no other change, no Remove backups, only the undo again)
+  const go = el('button', 'btn sm', 'Change version'); go.disabled = m.updating || m.stuck;
   go.onclick = () => cmd('versions.change', { name: s.value });
   w.append(s, go); c.append(w);
   const kr = $('#keptRow'), kc = $('.ctl', kr); kc.innerHTML = '';
-  kr.hidden = !m.kept.length && !m.removable;
+  kr.hidden = !m.kept.length && !m.removable && !m.stuck;
   const kw = el('div', 'folder');
-  for (const k of m.kept) { const b = el('button', 'btn sm', esc('Back to ' + k.version)); b.disabled = m.updating; b.onclick = () => cmd('versions.back', { path: k.path }); kw.append(b); }
+  if (m.stuck) { const u = el('button', 'btn sm', 'Undo the stopped change again'); u.disabled = m.updating; u.onclick = () => cmd('versions.repair'); kw.append(u); }
+  for (const k of m.kept) { const b = el('button', 'btn sm', esc('Back to ' + k.version)); b.disabled = m.updating || m.stuck; b.onclick = () => cmd('versions.back', { path: k.path }); kw.append(b); }
   if (m.removable) { const r = el('button', 'btn sm ghost', esc('Remove backups' + (m.mb != null ? ` (${m.mb} MB)` : ''))); r.onclick = () => cmd('versions.remove'); kw.append(r); }
   kc.append(kw);
   if (m.note != null) { $('#verNote').textContent = m.note; $('#verNote').className = 'line ' + (m.kind === 'error' ? 'gold' : m.kind || ''); }

@@ -347,6 +347,59 @@ class SwitchFileTests(unittest.TestCase):
         self.assertFalse((self.install / 'user' / 'stray.txt').exists())
 
 
+class StuckSwitchTests(unittest.TestCase):
+    """A version change the C# launcher could not undo (its journal stays in versions/): no switch, prune or Remove
+    backups touches versions/ until it is undone."""
+    def setUp(self):
+        self.temp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.temp, True)
+        self.install = make_release(self.temp / 'install', '0.3.6.65')
+        self.backup = make_release(self.install / 'versions' / '0.3.6.64', '0.3.6.64')
+        (self.install / 'versions' / LAUNCHER.SWITCH_JOURNAL).write_text('{}')
+
+    def test_nothing_switches_or_deletes_while_stuck(self):
+        before = tree(self.install)
+        other = make_release(self.temp / 'other', '0.3.6.63')
+        with patch.object(LAUNCHER, 'PORT_DIR', self.install):
+            self.assertTrue(LAUNCHER.switch_stuck())
+            with self.assertRaises(OSError):
+                LAUNCHER.switch_files(self.install, other, self.install / 'versions' / '0.3.6.65')
+            with self.assertRaises(OSError):
+                LAUNCHER.remove_backups(self.install / 'versions')
+            LAUNCHER.prune_backups(self.install / 'versions', keep=0)
+        self.assertEqual(tree(self.install), before)
+
+    def test_the_source_is_never_the_backup(self):
+        (self.install / 'versions' / LAUNCHER.SWITCH_JOURNAL).unlink()
+        before = tree(self.backup)
+        with self.assertRaises(OSError):
+            LAUNCHER.switch_files(self.install, self.backup, self.backup)
+        self.assertEqual(tree(self.backup), before)
+
+
+class InstanceTests(unittest.TestCase):
+    """The roles on one installation (the C# launcher's Logic/Instances, the same names)."""
+    def test_names_as_the_csharp_launcher_makes_them(self):
+        # (launcher-cs/Tests TestInstanceNamesMatchThePythonLaunchers prints the same name)
+        self.assertEqual(LAUNCHER.instance_name('window', r'C:\Games\Uncharted'), 'Local\\Uncharted-window-647568894f1fdf07')
+        self.assertEqual(LAUNCHER.instance_name('switch', 'D:/Port/'), LAUNCHER.instance_name('switch', r'd:\port'))
+
+    @unittest.skipUnless(os.name == 'nt', 'Windows named mutexes')
+    def test_a_role_is_held_once(self):
+        port = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, port, True)
+        self.assertFalse(LAUNCHER.held('game', port))
+        lease = LAUNCHER.claim('game', port)
+        self.assertTrue(lease and LAUNCHER.held('game', port))
+        self.assertIsNone(LAUNCHER.claim('game', port))
+        joined = LAUNCHER.join('game', port)
+        lease.release()
+        self.assertTrue(LAUNCHER.held('game', port))   # (the hand-over to a switcher: never free in between)
+        joined.release()
+        self.assertFalse(LAUNCHER.held('game', port))
+        self.assertEqual(LAUNCHER.installation_dir(port / 'versions' / '0.3.6.60'), port)
+
+
 class BackupTests(unittest.TestCase):
     def setUp(self):
         self.versions = Path(tempfile.mkdtemp())
@@ -522,7 +575,7 @@ class ChangeVersionTests(unittest.TestCase):
             return made
         thread = type('Thread', (), {'__init__': lambda t, target, daemon: setattr(t, 'run', target),
                                      'start': lambda t: t.run()})
-        with patch.object(LAUNCHER, 'FROZEN', True), patch.object(LAUNCHER, 'PORT_DIR', self.port),                 patch.object(LAUNCHER, 'UPDATE_DIR', self.temp / 'update'),                 patch.object(LAUNCHER, 'download_release', download),                 patch.object(LAUNCHER.threading, 'Thread', thread),                 patch.object(LAUNCHER.subprocess, 'Popen', lambda args, **_k: self.started.append(args)):
+        with patch.object(LAUNCHER, 'FROZEN', True), patch.object(LAUNCHER, 'PORT_DIR', self.port), patch.object(LAUNCHER, 'READY_WAIT', 0),                 patch.object(LAUNCHER, 'UPDATE_DIR', self.temp / 'update'),                 patch.object(LAUNCHER, 'download_release', download),                 patch.object(LAUNCHER.threading, 'Thread', thread),                 patch.object(LAUNCHER.subprocess, 'Popen', lambda args, **_k: self.started.append(args)):
             self.launcher.change_version('0.3.6.64', 'https://example/v0.3.6.64.zip')
             while not self.launcher.ui_calls.empty():
                 self.launcher.ui_calls.get()()
@@ -560,6 +613,8 @@ class ChangeVersionTests(unittest.TestCase):
     def test_saves_next_to_the_launcher_are_fine(self):
         for fine in (self.port / 'user', self.port / 'saves', self.temp / 'elsewhere'):
             self.started.clear()
+            if getattr(self.launcher, 'switch_lease', None):   # (the switch role a closed window held to its end)
+                self.launcher.switch_lease.release()
             self.launcher.app, self.launcher.closed, self.launcher.updating = {'user_dir': str(fine)}, False, False
             self.change()
             self.assertEqual(self.started[0][1], '--switch-version', fine)

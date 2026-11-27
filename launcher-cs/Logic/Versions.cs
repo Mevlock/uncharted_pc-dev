@@ -81,6 +81,8 @@ public static class Versions
     }
 
     static readonly HttpClient http = new() { Timeout = TimeSpan.FromSeconds(60) };
+    /// <summary>A download that gets nothing for this long stops (Python's urlopen(timeout=60) per read).</summary>
+    public static TimeSpan DownloadIdle = TimeSpan.FromSeconds(60);
     static Versions() { http.DefaultRequestHeaders.UserAgent.ParseAdd("uncharted-launcher"); }
 
     /// <summary>The JSON answer of a GitHub API request (15 s); any failure is an IOException.</summary>
@@ -123,9 +125,15 @@ public static class Versions
             using (input)
             using (var output = File.Create(archive))
             {
+                // (each read within 60 s: HttpClient.Timeout ends at the headers, a stalled body would hang forever)
                 var buf = new byte[1 << 20]; int n;
-                while ((n = await input.ReadAsync(buf)) > 0)
+                using var idle = new CancellationTokenSource();
+                while (true)
                 {
+                    idle.CancelAfter(DownloadIdle);
+                    try { n = await input.ReadAsync(buf, idle.Token); }
+                    catch (OperationCanceledException) { throw new IOException($"the download stalled (nothing for {DownloadIdle.TotalSeconds:0} s)"); }
+                    if (n <= 0) break;
                     output.Write(buf, 0, n); done += n;
                     var percent = total > 0 ? (int)(done * 100 / total) : 0;
                     if (percent != shown) { shown = percent; progress(percent); }
@@ -218,6 +226,7 @@ public static class Versions
     /// <summary>Deletes all but the `keep` most recent backups in versions/, and anything else in it that is no backup.</summary>
     public static void PruneBackups(string versionsDir, int? keep = null)
     {
+        if (File.Exists(Path.Combine(versionsDir, JournalName))) return;   // (a stopped switch: nothing in it deleted)
         var kept = VersionBackups(versionsDir).Take(keep ?? KeepBackups).Select(b => Norm(b.Path)).ToHashSet();
         string[] entries;
         try { entries = Directory.GetFileSystemEntries(versionsDir); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return; }
@@ -287,7 +296,19 @@ public static class Versions
         return total;
     }
 
-    public static void RemoveBackups(string versionsDir) { if (Directory.Exists(versionsDir)) RemoveTree(versionsDir); }
+    /// <summary>Deletes versions/ with every release kept in it. Refused while a version change that stopped halfway
+    /// has not been undone (its journal is there): versions/ then holds the only copy of the old release's files.</summary>
+    public static void RemoveBackups(string versionsDir)
+    {
+        if (File.Exists(Path.Combine(versionsDir, JournalName))) throw new IOException(StuckText);
+        if (Directory.Exists(versionsDir)) RemoveTree(versionsDir);
+    }
+
+    /// <summary>The player's line while a stopped version change is not undone.</summary>
+    public const string StuckText = "A version change that stopped halfway has not been undone yet: the versions folder holds files of the version you had. Close what may hold them and try the undo again.";
+
+    /// <summary>Whether a version change on the installation in target stopped halfway and is not undone yet.</summary>
+    public static bool SwitchStuck(string target) => File.Exists(JournalPath(target));
 
     /// <summary>Whether a and b are on one volume (a rename between them moves nothing).</summary>
     public static bool SameDrive(string a, string b)
@@ -385,6 +406,10 @@ public static class Versions
     /// back fails too, SwitchIncompleteException says where each release's files are and nothing is deleted.</summary>
     public static void SwitchFiles(string target, string source, string backup)
     {
+        // (a switch that stopped halfway and is not undone: its journal and its backup are the only record of where
+        // the old release's files are; a new switch would overwrite the one and delete the other)
+        if (SwitchStuck(target)) throw new IOException(StuckText);
+        if (Norm(source) == Norm(backup)) throw new IOException($"{source} is the folder the installed version would be kept in");
         if (!IsWholeRelease(source))
         {
             var missing = WholeRelease.Where(n => !File.Exists(Path.Combine(source, n)) && !Directory.Exists(Path.Combine(source, n))).ToList();
@@ -453,7 +478,14 @@ public static class Versions
             ["leaving"] = new JsonArray(leaving.Select(n => (JsonNode)n).ToArray()), ["incoming"] = new JsonArray(incoming.Select(n => (JsonNode)n).ToArray()),
         };
         Directory.CreateDirectory(Path.Combine(target, "versions"));
-        File.WriteAllText(JournalPath(target), j.ToJsonString());
+        // (on the disk before the first move: a power loss must never leave the moves without their record)
+        var path = JournalPath(target); var tmp = path + ".tmp";
+        using (var f = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            f.Write(System.Text.Encoding.UTF8.GetBytes(j.ToJsonString()));
+            f.Flush(true);
+        }
+        File.Move(tmp, path, true);
     }
 
     static void DeleteJournal(string target) { try { File.Delete(JournalPath(target)); } catch { } }
@@ -467,7 +499,11 @@ public static class Versions
         if (!File.Exists(path)) return null;
         JsonObject j;
         try { j = (JsonObject)JsonNode.Parse(File.ReadAllText(path))!; }
-        catch (Exception e) { SwitchLog($"unreadable switch journal {path}: {e.Message}"); return null; }
+        catch (Exception e)
+        {
+            SwitchLog($"unreadable switch journal {path}: {e.Message}");
+            return $"A version change that stopped halfway could not be undone: its record ({path}) could not be read ({e.Message}). If the port does not start, download it again; your saves and settings are not in its program files.";
+        }
         string src = (string)j["source"]!, bak = (string)j["backup"]!;
         var stuck = new List<string>();
         bool Exists(string p) => File.Exists(p) || Directory.Exists(p);
@@ -545,6 +581,8 @@ public static class Versions
     {
         sleep ??= Thread.Sleep;
         waitPid_(waitPid);
+        // (a stopped switch not undone: nothing staged (.incoming may hold its files), nothing moved)
+        if (SwitchStuck(target)) { message($"Could not change the version: {StuckText}"); StartLauncher(target, start); return 1; }
         var backup = Path.Combine(target, "versions", BackupFolderName(version));
         Exception? error = null; string? staged = null;
         try { staged = StageRelease(source, Path.Combine(target, "versions")); }

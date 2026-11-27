@@ -13,7 +13,9 @@ static class Program
     ///   --play [u1|u2|u3]      the game with the saved settings, no window (shortcuts, Steam, front ends)
     ///   --print-env FILE [--start uN] [--collection] [--prepare] [--vram MIB]
     ///                          testing: the environment, input.ini and log header Play would use, as JSON
-    /// Exit 3: no WebView2 on this PC.</summary>
+    /// Exit 3: no WebView2 on this PC (or it could not start).
+    /// One window per installation: a second start brings the first one forward. While a version change or an update
+    /// runs (Logic/Instances "switch") no window opens and no game starts.</summary>
     [STAThread]
     static int Main(string[] args)
     {
@@ -41,16 +43,47 @@ static class Program
 
         if (args.Length >= 2 && args[0] == "--print-env") return PrintEnv(paths, args);
         if (args.Length == 5 && args[0] == "--switch-version")
-            return Versions.SwitchVersion(args[1], args[2], args[3], int.TryParse(args[4], out var pid) ? pid : 0,
-                t => Headless.Message(t), StartInstalled, WaitForProcess);
-        if (args.Contains("--play")) return Headless.Play(paths, args);
+        {
+            // The switch role, from the window that started this (it holds the role until it is gone, so there is no
+            // moment without it): nothing else touches the installation until the files are in place. Let go just
+            // before the launcher in the target starts.
+            var lease = Instances.Join("switch", args[1]);
+            var parent = int.TryParse(args[4], out var pid) ? pid : 0;
+            Instances.SignalReady("switch", args[1], parent);
+            return Versions.SwitchVersion(args[1], args[2], args[3], parent,
+                t => Headless.Message(t), t => { lease.Dispose(); StartInstalled(t); }, WaitForProcess);
+        }
+        var installation = Instances.Installation(paths.PortDir);
+        const string busy = "A version change or an update of the port is in progress. The launcher opens by itself when it is done.";
+        if (args.Contains("--play"))
+        {
+            if (Instances.Held("switch", installation)) { Log.Write("--play: a switch is in progress"); Headless.Message(busy); return 1; }
+            return Headless.Play(paths, args);
+        }
         // --repair [FOLDER]: undo a version change that stopped halfway (the window does it at its start, too)
         if (args.Length >= 1 && args[0] == "--repair")
         {
-            var msg = Versions.RepairInterrupted(args.Length > 1 ? Path.GetFullPath(args[1]) : paths.PortDir);
+            var folder = args.Length > 1 ? Path.GetFullPath(args[1]) : installation;
+            if (Instances.Held("switch", folder)) { Console.Out.WriteLine(busy); return 1; }
+            var msg = Versions.RepairInterrupted(folder);
             Console.Out.WriteLine(msg ?? "nothing to repair");
             return msg == null || !msg.Contains("could not") ? 0 : 1;
         }
+
+        // Started by Uncharted.exe's hand-over (UNCHARTED_HANDOVER_PID): it waits until this window is up, and opens
+        // its own window when this one exits 3 (no WebView2).
+        var handover = int.TryParse(Environment.GetEnvironmentVariable("UNCHARTED_HANDOVER_PID"), out var hp) ? hp : 0;
+        Environment.SetEnvironmentVariable("UNCHARTED_HANDOVER_PID", null);   // (not for the game, the switcher)
+        var windowLease = Instances.Claim("window", installation);
+        if (windowLease == null)
+        {
+            Log.Write("another launcher window is open on this installation: brought forward");
+#if WINDOWS
+            WinHost.ActivateExisting(installation);
+#endif
+            return 0;
+        }
+        if (Instances.Held("switch", installation)) { Log.Write("a switch or update is in progress: no window"); Headless.Message(busy, false); return 0; }
 
         var dev = args.Contains("--devtools") || Environment.GetEnvironmentVariable("UNCHARTED_DEVTOOLS") == "1";
         var content = new Content();
@@ -59,11 +92,17 @@ static class Program
         if (WinHost.RuntimeVersion() == null)
         {
             Log.Write("no WebView2 runtime");
-            Headless.Message("The Uncharted launcher needs Microsoft Edge WebView2, which is not on this PC. " +
-                             "Install it from microsoft.com/edge/webview2 (Evergreen runtime), or use Uncharted.exe.");
+            // (handed over: Uncharted.exe opens its own window on exit 3)
+            if (handover == 0)
+                Headless.Message("The Uncharted launcher needs Microsoft Edge WebView2, which is not on this PC. " +
+                                 "Install it from microsoft.com/edge/webview2 (Evergreen runtime), or start Uncharted.exe --python-launcher.");
             return 3;
         }
-        host = new WinHost(content, Path.Combine(dataDir, "webview"), dev);
+        host = new WinHost(content, Path.Combine(dataDir, "webview"), dev)
+        {
+            FallbackDataDir = Path.Combine(LauncherData.Fallback(), "webview"), HandedOver = handover != 0,
+            WindowUp = handover != 0 ? () => Instances.SignalReady("window", installation, handover) : null,
+        };
 #else
         foreach (var lib in new[] { "libgtk-3.so.0", "libwebkit2gtk-4.1.so.0" })
             if (!System.Runtime.InteropServices.NativeLibrary.TryLoad(lib, out _))
@@ -82,6 +121,7 @@ static class Program
         Log.Write("backend ready; opening the window");
         host.Message += app.OnMessage;
         host.Run();
+        windowLease.Dispose();   // (the window is gone; a game still running keeps this process a while)
         app.Shutdown();
         Log.Write("end");
         return 0;

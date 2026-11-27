@@ -14,6 +14,7 @@ needs no Python installation.
 """
 import copy
 import ctypes
+import hashlib
 import http.client
 import json
 import os
@@ -307,6 +308,48 @@ def load_json(path, default):
         return json.loads(Path(path).read_text(encoding='utf-8-sig'))
     except (OSError, ValueError):
         return default
+
+
+# Why the launcher's settings file could not be read at the start (None: read, or there was none): this session then
+# never writes it, so the defaults it shows are not saved over the player's settings (the C# launcher's
+# LauncherSettings.Unreadable).
+SETTINGS_UNREADABLE = None
+
+
+def read_settings_file(path, tries=10):
+    """settings.json: {} when there is none. One that cannot be read now (held by another program) is tried again for
+    half a second, then OSError; one that is no JSON object: ValueError."""
+    for attempt in range(1, tries + 1):
+        try:
+            text = Path(path).read_text(encoding='utf-8-sig')
+        except (FileNotFoundError, NotADirectoryError):
+            return {}
+        except OSError:
+            if attempt >= tries:
+                raise
+            time.sleep(0.05)
+            continue
+        value = json.loads(text)
+        if not isinstance(value, dict):
+            raise ValueError('not a JSON object')
+        return value
+
+
+def load_settings_file(path):
+    """settings.json as load_settings takes it: unreadable (SETTINGS_UNREADABLE set) or no JSON (kept aside as
+    <file>.broken-<time>, the defaults used) give {}."""
+    global SETTINGS_UNREADABLE
+    try:
+        return read_settings_file(path)
+    except OSError as error:
+        SETTINGS_UNREADABLE = str(error)
+        return {}
+    except ValueError:
+        try:
+            shutil.copy2(path, f"{path}.broken-{time.strftime('%Y%m%d-%H%M%S')}")
+        except OSError:
+            pass
+        return {}
 
 
 def ini_path():
@@ -943,7 +986,7 @@ def load_settings():
     mouse look, whose camera turned about 2.8 times as far per count: their sensitivity is scaled to keep that feel,
     the aiming multiplier by 0.6 so aiming stays as it was, and the normal camera's up and down gets 2.0 (the new
     defaults: 2.8, 0.6, 2.0)."""
-    saved = load_json(CONFIG_FILE, {})
+    saved = load_settings_file(CONFIG_FILE)
     if saved and 'mouse_camera_vertical' not in saved:
         def scaled(key, factor, low, high):
             try:
@@ -967,7 +1010,7 @@ def load_settings():
         stored = {}
     settings = {**APP_DEFAULTS, **saved, **stored}
     settings['portable'] = CONFIG_FILE == PORTABLE_FILE
-    if import_game_controls(settings):   # the in-game menu's Controls page changed them in the last game
+    if import_game_controls(settings) and not SETTINGS_UNREADABLE:   # the in-game menu's Controls page changed them
         try:
             CONFIG_DIR.mkdir(parents=True, exist_ok=True)
             write_atomic(CONFIG_FILE, json.dumps(settings, indent=2) + '\n')
@@ -1002,6 +1045,7 @@ class Launcher:
         self.update_box = None
         self.update_offer = self.update_text = None  # shown again after a language change
         self.updating = False
+        self.game_lease = self.switch_lease = None
         self.releases, self.releases_loading = None, False  # GitHub's release list (Advanced > Version), once loaded
         self.backups_mb = None  # the size of versions/ in MB, measured when the Advanced page first shows
         self.reader = None
@@ -2574,6 +2618,9 @@ class Launcher:
         """Deletes versions/ (the kept releases) after a confirmation that says the space it frees."""
         if self.updating or self.refuse_player_folders([VERSIONS_DIR]):
             return
+        if switch_stuck():
+            self.messagebox.showerror(NAME, _(STUCK_TEXT))
+            return
         if self.backups_mb is None:
             self.backups_mb = round(folder_size(VERSIONS_DIR) / (1 << 20))
         if not self.messagebox.askyesno(NAME, _('Delete the kept versions? This frees {} MB. The installed version '
@@ -2590,6 +2637,26 @@ class Launcher:
         self.version_backup_buttons, self.remove_backups_button = [], None
         self.version_note.configure(text=_('Backups removed: {} MB freed.').format(self.backups_mb), fg=MUTED)
         self.backups_mb = 0
+
+    def claim_update(self):
+        """A version change or an update claimed: no game runs (here or started elsewhere), and the installation's
+        switch role is held from the download on (nothing else cleans UPDATE_DIR or repairs meanwhile)."""
+        if self.updating:
+            return False
+        if self.process or held('game'):
+            self.messagebox.showinfo(NAME, _('Close the game first.'))
+            return False
+        self.switch_lease = claim('switch')
+        if self.switch_lease is None:
+            self.messagebox.showinfo(NAME, _('A version change or an update is already in progress.'))
+            return False
+        self.updating = True
+        return True
+
+    def release_update(self):
+        if self.switch_lease:
+            self.switch_lease.release()
+        self.switch_lease, self.updating = None, False
 
     def refresh_backups(self):
         """The Back to buttons and the size on Remove backups from versions/ as it is now: after a Remove backups that
@@ -2672,6 +2739,9 @@ class Launcher:
             return
         if self.refuse_player_folders([PORT_DIR / name for name in PROGRAM_FILES] + [PORT_DIR / 'versions']):
             return
+        if switch_stuck():
+            self.messagebox.showerror(NAME, _(STUCK_TEXT))
+            return
         question = _('Change to version {}? The launcher closes, changes the version and opens again. Saves, '
                      'settings and the shader cache are kept. Version {} is kept in the versions folder, so you can '
                      'come back to it.').format(version, installed_release())
@@ -2681,7 +2751,8 @@ class Launcher:
                                     'version.').format(version)
         if not self.messagebox.askyesno(NAME, question):
             return
-        self.updating = True
+        if not self.claim_update():
+            return
         # Update too: a second download would share UPDATE_DIR with this one.
         buttons = [self.version_button, *self.version_backup_buttons]
         if self.update_box and self.update_box.winfo_exists():
@@ -2696,7 +2767,7 @@ class Launcher:
             self.status.configure(text=text, fg=GOLD)
 
         def failed(error):
-            self.updating = False
+            self.release_update()
             for button in buttons:
                 if button.winfo_exists():
                     button.configure(state='normal')
@@ -2710,13 +2781,17 @@ class Launcher:
             if self.process:
                 failed(_('Close the game before changing the version.'))
                 return
+            ready = ReadySignal('switch')
             try:
                 subprocess.Popen([str(helper / 'Uncharted.exe'), '--switch-version', str(PORT_DIR), str(source),
                                   installed_release(), str(os.getpid())], cwd=str(helper), stdin=subprocess.DEVNULL,
                                  creationflags=NO_WINDOW)
             except OSError as error:
+                ready.close()
                 failed(error)
                 return
+            ready.wait(READY_WAIT)   # the switcher holds the switch role too: this window may close (the role stays held)
+            ready.close()
             self.close()
 
         def work():
@@ -2873,12 +2948,15 @@ class Launcher:
             self.app[key] = v.get()
         if getattr(self, 'pad_vars', None):
             self.app['pad_bindings'] = {a: v.get() for a, v in self.pad_vars.items()}
-        CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-        write_atomic(CONFIG_FILE, json.dumps(self.app, indent=2) + '\n')
         try:
-            self.write_store()
+            self.write_store()   # (the store is its own file: written also when settings.json is not)
         except OSError:
             pass
+        if SETTINGS_UNREADABLE:
+            raise OSError(f'the launcher settings were not read at the start, so they are not written over: '
+                          f'{SETTINGS_UNREADABLE}')
+        CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+        write_atomic(CONFIG_FILE, json.dumps(self.app, indent=2) + '\n')
 
     def write_store(self):
         """The options changed here go to the store (bbport.ini). The others stay as the store has them: the
@@ -3037,6 +3115,12 @@ class Launcher:
     def play(self, prepare=False, collection=False):
         if self.process:
             return
+        if self.updating:
+            return
+        if held('game'):   # started by a shortcut's --play or another launcher on this installation
+            self.messagebox.showinfo(NAME, _('The game is already running (started from a shortcut or another '
+                                             'launcher).'))
+            return
         if collection:  # Uncharted 1's executable with its collection menu (the skip stays off this once)
             self.var('start').set('u1')
         if prepare and not shader_list(self.current()['start']):
@@ -3080,6 +3164,13 @@ class Launcher:
                 output = log
             except OSError:
                 output = subprocess.DEVNULL
+        self.game_lease = claim('game')
+        if self.game_lease is None:
+            if log:
+                log.close()
+            self.messagebox.showinfo(NAME, _('The game is already running (started from a shortcut or another '
+                                             'launcher).'))
+            return
         try:
             self.process = subprocess.Popen(run_command(), cwd=PORT_DIR, env=env,
                                             stdin=subprocess.DEVNULL, stdout=output,
@@ -3087,6 +3178,7 @@ class Launcher:
         except OSError as error:
             self.append(_('Could not start: {}').format(error) + '\n')
             self.process = None
+            self.game_lease.release()
             return
         finally:
             if log:
@@ -3156,6 +3248,8 @@ class Launcher:
                     code = item[0]
                     self.append(_('\n— the game exited (code {}) —\n').format(code))
                     self.process = None
+                    if self.game_lease:
+                        self.game_lease.release()
                     if self.job:
                         self.job.close()
                     self.play_button.configure(state='normal')
@@ -3488,15 +3582,17 @@ class Launcher:
                 'Install version {} now? The launcher closes, installs it and opens again. Saves and settings '
                 'are kept.').format(version)):
             return
+        if not self.claim_update():
+            return
         self.update_button.configure(state='disabled')
-        self.updating = True
 
         def progress(percent):
             self.update_text = _('Downloading version {}… {}%').format(version, percent)
             self.update_label.configure(text=self.update_text)
 
         def failed(error):
-            self.updating, self.update_text = False, None
+            self.release_update()
+            self.update_text = None
             self.update_button.configure(state='normal')
             self.update_label.configure(text=_('Version {} is available.').format(version))
             self.messagebox.showerror(NAME, _('Update failed: {}').format(error))
@@ -3507,12 +3603,16 @@ class Launcher:
                 failed(_('Close the game before updating.'))
                 return
             # The new launcher copies itself over this installation once this one has closed.
+            ready = ReadySignal('switch')
             try:
                 subprocess.Popen([str(new / 'Uncharted.exe'), '--install-update', str(PORT_DIR), str(os.getpid())],
                                  cwd=str(new), stdin=subprocess.DEVNULL, creationflags=NO_WINDOW)
             except OSError as error:
+                ready.close()
                 failed(error)
                 return
+            ready.wait(READY_WAIT)   # (an installer of an older release does not say so: closed after READY_WAIT)
+            ready.close()
             self.close()
 
         def work():
@@ -3822,6 +3922,8 @@ def whole_release(folder):
 def prune_backups(folder=None, keep=KEEP_BACKUPS):
     """Deletes all but the keep most recent backups in versions/, and anything else in it that is no backup."""
     folder = Path(folder or VERSIONS_DIR)
+    if (folder / SWITCH_JOURNAL).exists():   # (a stopped switch not undone: nothing in versions/ deleted)
+        return
     kept = {path for _v, path in version_backups(folder)[:keep]}
     try:
         entries = list(folder.iterdir())
@@ -3886,10 +3988,132 @@ def folder_size(folder):
 
 
 def remove_backups(folder=None):
-    """Deletes versions/ with every release kept in it; raises when something in it could not be deleted."""
+    """Deletes versions/ with every release kept in it; raises when something in it could not be deleted. Refused
+    while a version change that stopped halfway is not undone (the C# launcher's journal): versions/ then holds the
+    only copy of the old release's files."""
     folder = Path(folder or VERSIONS_DIR)
+    if (folder / SWITCH_JOURNAL).exists():
+        raise OSError(STUCK_TEXT)
     if folder.exists():
         remove_tree(folder)
+
+
+# The C# launcher's record of a version change under way (Logic/Versions.cs JournalName): while it is there, a switch
+# stopped halfway and is not undone yet; nothing then switches again or deletes a backup.
+SWITCH_JOURNAL = '.switch-journal.json'
+STUCK_TEXT = ('A version change that stopped halfway has not been undone yet: the versions folder holds files of the '
+              'version you had. Close what may hold them and try the undo again.')
+
+
+def switch_stuck(target=None):
+    return (Path(target or installation_dir()) / 'versions' / SWITCH_JOURNAL).exists()
+
+
+# ---------------------------------------------------------------------------------------------
+# One installation, several processes: named mutexes per installation folder, the C# launcher's Logic/Instances (the
+# same names, so the two launchers see each other). 'window': the launcher's window; 'game': a game started by a
+# launcher; 'switch': a version change or an update installing (no clean-up, repair, window or game meanwhile). A role
+# is held while a process has the mutex open.
+
+def installation_dir(port_dir=None):
+    """The installation a launcher in port_dir belongs to: port_dir, or two folders up for one in versions/<release>."""
+    port_dir = Path(os.path.abspath(str(port_dir or PORT_DIR)))
+    return port_dir.parent.parent if port_dir.parent.name.lower() == 'versions' else port_dir
+
+
+def instance_name(role, port_dir=None):
+    folder = os.path.abspath(str(port_dir or installation_dir())).rstrip('\\/').replace('/', '\\').lower()
+    return f"Local\\Uncharted-{role}-{hashlib.sha256(folder.encode('utf-8')).hexdigest()[:16]}"
+
+
+def _kernel32():
+    if os.name != 'nt':
+        return None
+    k = ctypes.WinDLL('kernel32', use_last_error=True)
+    handle, text = ctypes.c_void_p, ctypes.c_wchar_p
+    for name, args, result in (('CreateMutexW', (handle, ctypes.c_int, text), handle),
+                               ('OpenMutexW', (ctypes.c_uint32, ctypes.c_int, text), handle),
+                               ('CreateEventW', (handle, ctypes.c_int, ctypes.c_int, text), handle),
+                               ('OpenEventW', (ctypes.c_uint32, ctypes.c_int, text), handle),
+                               ('SetEvent', (handle,), ctypes.c_int),
+                               ('WaitForSingleObject', (handle, ctypes.c_uint32), ctypes.c_uint32),
+                               ('CloseHandle', (handle,), ctypes.c_int)):
+        function = getattr(k, name)
+        function.argtypes, function.restype = args, result
+    return k
+
+
+class Lease:
+    """A role held: the mutex open until release()."""
+    def __init__(self, handle):
+        self.handle = handle
+
+    def release(self):
+        handle, self.handle = self.handle, None
+        if handle:
+            _kernel32().CloseHandle(handle)
+
+
+def claim(role, port_dir=None):
+    """The role for this process alone: None when another process holds it."""
+    k = _kernel32()
+    if not k:
+        return Lease(None)
+    handle = k.CreateMutexW(None, False, instance_name(role, port_dir))
+    error = ctypes.get_last_error()
+    if not handle:
+        return None if error == 5 else Lease(None)   # (access denied: it exists in another context, so it is held)
+    if error == 183:   # ERROR_ALREADY_EXISTS
+        k.CloseHandle(handle)
+        return None
+    return Lease(handle)
+
+
+def join(role, port_dir=None):
+    """The role held as well (the switcher and the installer: opened while their parent still holds it)."""
+    k = _kernel32()
+    return Lease(k.CreateMutexW(None, False, instance_name(role, port_dir)) if k else None)
+
+
+def held(role, port_dir=None):
+    k = _kernel32()
+    if not k:
+        return False
+    handle = k.OpenMutexW(0x00100000, False, instance_name(role, port_dir))   # SYNCHRONIZE
+    if handle:
+        k.CloseHandle(handle)
+        return True
+    return ctypes.get_last_error() == 5
+
+
+class ReadySignal:
+    """The parent's side of a hand-over: made before the child starts; wait() for the child's signal_ready."""
+    def __init__(self, role, port_dir=None):
+        k = _kernel32()
+        self.handle = k.CreateEventW(None, True, False, f'{instance_name(role, port_dir)}-ready-{os.getpid()}') if k else None
+
+    def wait(self, seconds):
+        return bool(self.handle) and _kernel32().WaitForSingleObject(self.handle, int(seconds * 1000)) == 0
+
+    def close(self):
+        handle, self.handle = self.handle, None
+        if handle:
+            _kernel32().CloseHandle(handle)
+
+
+def signal_ready(role, port_dir, parent_pid):
+    """The child's side, once it holds the role: the parent may go."""
+    k = _kernel32()
+    if not k:
+        return
+    handle = k.OpenEventW(0x0002, False, f'{instance_name(role, port_dir)}-ready-{parent_pid}')   # EVENT_MODIFY_STATE
+    if handle:
+        k.SetEvent(handle)
+        k.CloseHandle(handle)
+
+
+SWITCH_BUSY = ('A version change or an update of the port is in progress. The launcher opens by itself when it is '
+               'done.')
 
 
 def same_drive(a, b):
@@ -3956,6 +4180,11 @@ def switch_files(target, source, backup):
     is raised, so target holds one whole release either way; when a move back fails too, SwitchIncomplete says where
     each release's files are, and nothing is deleted. source is removed once empty."""
     target, source, backup = Path(target), Path(source), Path(backup)
+    # (a switch that stopped halfway and is not undone: its journal and backup are the only record of the old files)
+    if switch_stuck(target):
+        raise OSError(STUCK_TEXT)
+    if os.path.normcase(os.path.abspath(source)) == os.path.normcase(os.path.abspath(backup)):
+        raise OSError(f'{source} is the folder the installed version would be kept in')
     if not whole_release(source):
         missing = [name for name in WHOLE_RELEASE if not (source / name).exists()]
         raise OSError(f"{', '.join(missing) or 'Uncharted.exe'} is missing from {source}")
@@ -4005,7 +4234,13 @@ def switch_version(target, source, version, wait_pid):
     the launcher in TARGET. The saves, settings and shader cache are not touched. A download on another drive is
     copied next to the installation first (stage_release), so that the switch itself only renames."""
     target = Path(target)
+    lease = join('switch', target)   # (from the window that started this: never a moment without the role)
+    signal_ready('switch', target, wait_pid)
     wait_for_process(wait_pid)
+    if switch_stuck(target):   # (nothing staged: .incoming may hold the stopped switch's files)
+        ctypes.windll.user32.MessageBoxW(None, _('Could not change the version: {}').format(_(STUCK_TEXT)), NAME, 0x10)
+        start_launcher(target, lease)
+        return 1
     backup = target / 'versions' / backup_folder_name(version)
     error = None
     try:
@@ -4032,14 +4267,14 @@ def switch_version(target, source, version, wait_pid):
         if staged and Path(staged) != Path(source):
             shutil.rmtree(staged, ignore_errors=True)
         ctypes.windll.user32.MessageBoxW(None, _('Could not change the version: {}').format(error), NAME, 0x10)
-        start_launcher(target)
+        start_launcher(target, lease)
         return 1
     # The switch is done: what fails from here on is logged and changes neither the restart nor the result.
     try:
         prune_backups(target / 'versions')
     except OSError as error:
         switch_log(f'could not remove the older backups: {error}')
-    start_launcher(target)
+    start_launcher(target, lease)
     return 0
 
 
@@ -4052,8 +4287,10 @@ def switch_log(text):
         pass
 
 
-def start_launcher(target):
-    """The switcher's last step: the launcher in target started (a failure only logged)."""
+def start_launcher(target, lease=None):
+    """The switcher's last step: the switch role let go, the launcher in target started (a failure only logged)."""
+    if lease:
+        lease.release()
     try:
         subprocess.Popen([str(target / 'Uncharted.exe')], cwd=str(target))
     except OSError as error:
@@ -4076,6 +4313,8 @@ def install_update(target, wait_pid):
     waits for the old launcher to close, copies this version over TARGET (never the saves,
     settings or art) and starts it."""
     target = Path(target)
+    lease = join('switch', target)   # (from the launcher that started this: never a moment without the role)
+    signal_ready('switch', target, wait_pid)
     wait_for_process(wait_pid)
     ignore = shutil.ignore_patterns(*USER_FILES)
     if not (PORT_DIR / RELEASE_FILE).exists():  # the copy-over would leave the old release's one
@@ -4093,7 +4332,9 @@ def install_update(target, wait_pid):
         ctypes.windll.user32.MessageBoxW(None, _('Could not install the update. Download it from the '
                                                  'releases page.'), NAME, 0x10)
         webbrowser.open(RELEASES_PAGE)
+        lease.release()
         return 1
+    lease.release()
     subprocess.Popen([str(target / 'Uncharted.exe')], cwd=str(target))
     return 0
 
@@ -4160,6 +4401,18 @@ def play_without_window(settings):
     """--play [u1|u2|u3]: the game with the saved settings (shortcuts, Steam); output to the console
     when there is one and to <saves folder>/last_run.log."""
     attach_stdio()
+    lease = claim('game')
+    if lease is None:
+        ctypes.windll.user32.MessageBoxW(None, _('The game is already running (started from a shortcut or another '
+                                                 'launcher).'), NAME, 0x40)
+        return 1
+    try:
+        return _play_without_window(settings)
+    finally:
+        lease.release()
+
+
+def _play_without_window(settings):
     with open_run_log(log_location(settings)[0]) as log:
         log.write(log_header(settings))
         process = subprocess.Popen(run_command(), cwd=PORT_DIR, env=game_environment(settings),
@@ -4237,11 +4490,32 @@ def hand_over_to_new_launcher(args):
     new = PORT_DIR / NEW_LAUNCHER
     if not (FROZEN or os.environ.get('UNCHARTED_TEST_HANDOVER') == '1') or not new.is_file():
         return False
+    # It says when its window is up (UNCHARTED_HANDOVER_PID: the 'window' role's ready signal). Until then this one
+    # waits: an exit 3 or 4 (no WebView2, or it could not start) opens this launcher's window instead, so a PC without
+    # the runtime still gets a launcher. Any other exit (a window already open was brought forward) ends this one.
+    ready = ReadySignal('window')
     try:
-        subprocess.Popen([str(new)], cwd=str(PORT_DIR), creationflags=NO_WINDOW)
+        child = subprocess.Popen([str(new)], cwd=str(PORT_DIR), creationflags=NO_WINDOW,
+                                 env={**os.environ, 'UNCHARTED_HANDOVER_PID': str(os.getpid())})
     except OSError:
+        ready.close()
         return False   # (it could not start: this launcher opens as before)
-    return True
+    try:
+        until = time.monotonic() + HANDOVER_WAIT
+        while time.monotonic() < until:
+            if ready.wait(0.2):
+                return True
+            code = child.poll()
+            if code is not None:
+                return code not in (3, 4)
+        return True   # (still starting after that long: it is running, this one is not needed)
+    finally:
+        ready.close()
+
+
+HANDOVER_WAIT = 60
+# How long a window that started the switcher or the installer waits for it to hold the switch role before closing.
+READY_WAIT = 15
 
 
 def main():
@@ -4252,8 +4526,17 @@ def main():
         sys.exit(install_update(args[1], args[2]))
     if args[:1] == ['--switch-version'] and len(args) == 5:
         sys.exit(switch_version(*args[1:]))
+    if held('switch') and ('--play' in args or not held('window')):
+        # A version change or an update works on the installation (its switcher has no window): nothing here touches
+        # it, no game starts from its files. (A window still downloading it holds both: the hand-over below brings
+        # that window forward.)
+        ctypes.windll.user32.MessageBoxW(None, _(SWITCH_BUSY), NAME, 0x40)
+        sys.exit(1 if '--play' in args else 0)
     if FROZEN and UPDATE_DIR not in PORT_DIR.parents:
-        shutil.rmtree(UPDATE_DIR, ignore_errors=True)  # what a finished update left behind
+        lease = claim('switch')   # (only with the role: never under a download or an installer running from it)
+        if lease:
+            shutil.rmtree(UPDATE_DIR, ignore_errors=True)  # what a finished update left behind
+            lease.release()
     if '--play' not in args and hand_over_to_new_launcher(args):
         sys.exit(0)
     settings = load_settings()
@@ -4270,21 +4553,39 @@ def main():
             # the launcher's window. Cancelled: nothing starts.
             if not ask_game_folder(settings, settings['start']):
                 sys.exit(0)
+            # The folders kept, merged into the file as it is now (a window open meanwhile keeps its changes); never
+            # over a file that could not be read.
             try:
+                if SETTINGS_UNREADABLE:
+                    raise OSError(SETTINGS_UNREADABLE)
+                current = read_settings_file(CONFIG_FILE)
+                for name in ('game_dir', f"game_dir_{settings['start']}"):
+                    current[name] = settings.get(name, '')
                 CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-                write_atomic(CONFIG_FILE, json.dumps({**settings, 'start': saved_start}, indent=2) + '\n')
-            except OSError:   # (a locked settings file: this start has the folder, the next one asks again)
+                write_atomic(CONFIG_FILE, json.dumps({**current, 'start': current.get('start', saved_start)},
+                                                     indent=2) + '\n')
+            except (OSError, ValueError):   # (a locked settings file: this start has the folder, the next one asks again)
                 pass
         sys.exit(play_without_window(settings))
     try:
         ctypes.windll.shcore.SetProcessDpiAwareness(1)
     except (AttributeError, OSError):
         pass
+    window = claim('window')   # (one launcher window per installation, this one or the C# one)
+    if window is None:
+        ctypes.windll.user32.MessageBoxW(None, _('The launcher is already open.'), NAME, 0x40)
+        sys.exit(0)
     import tkinter as tk
     from tkinter import filedialog, messagebox, ttk
     root = tk.Tk()
     launcher = Launcher(root, tk, ttk, filedialog, messagebox)
+    if SETTINGS_UNREADABLE:
+        root.after(500, lambda: messagebox.showerror(NAME, _("The launcher's settings could not be read ({}): they "
+                                                             'are not saved this time, so nothing is written over '
+                                                             'them. Close the launcher and start it again.'
+                                                             ).format(SETTINGS_UNREADABLE)))
     root.mainloop()
+    window.release()
     launcher.wait_for_game()
 
 

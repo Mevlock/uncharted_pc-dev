@@ -36,14 +36,12 @@ static class Headless
         {
             // The game is not where the settings say: a folder picker instead of the launcher's window.
             if (!AskGameFolder(s, start)) return 0;
-            try
-            {
-                var copy = (System.Text.Json.Nodes.JsonObject)s.DeepClone();
-                copy["start"] = savedStart;
-                Directory.CreateDirectory(Path.GetDirectoryName(p.ConfigFile)!);
-                Store.WriteAtomic(p.ConfigFile, LauncherSettings.Serialize(copy));
-            }
+            // (the chosen folder kept, merged into the file as it is now: a window open meanwhile keeps its changes;
+            // the start chosen for this run is not saved)
+            s["start"] = savedStart;
+            try { ls.Save(); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            s["start"] = start;
         }
         var (folder, _) = GameEnv.LogLocation(p, s);
         using var log = GameEnv.OpenRunLog(folder);
