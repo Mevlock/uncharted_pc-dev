@@ -22,11 +22,13 @@ public sealed partial class Backend
     int vramMib;
     readonly string version;
 
-    public Backend(IHost host, Content content, Paths paths)
+    public Backend(IHost host, Content content, Paths paths, string launcherData)
     {
         this.host = host; this.content = content; this.paths = paths;
+        artCache = Path.Combine(launcherData, "art");
         version = Headless.PortVersion(paths);
         ls = LauncherSettings.Load(paths);
+        StartGameArt();
         content.PageFilter = PageFilter;
         content.Local = LocalFile;
         RegisterCore();
@@ -131,6 +133,7 @@ public sealed partial class Backend
     (byte[] data, string mime)? LocalFile(string name)
     {
         if (name.StartsWith("save/") || name.StartsWith("trophy/")) return PagePicture(name);
+        if (name.StartsWith("gameart/")) return GameArtFile(name);
         string path;
         lock (gate) path = GameFiles.Str(ls.S, Path.GetFileNameWithoutExtension(name));
         if (!name.StartsWith("art_") || path.Length == 0 || !File.Exists(path)) return null;

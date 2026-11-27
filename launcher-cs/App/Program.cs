@@ -51,7 +51,7 @@ static class Program
             }
         host = new LinuxHost(content, Path.Combine(dataDir, "webview"), dev);
 #endif
-        var app = new Backend(host, content, paths);
+        var app = new Backend(host, content, paths, dataDir);
         host.Message += app.OnMessage;
         host.Run();
         app.Shutdown();

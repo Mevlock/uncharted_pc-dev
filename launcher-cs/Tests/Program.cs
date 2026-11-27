@@ -718,6 +718,22 @@ static class T
         True(calls.Contains($"args --install-update | {P("install")} | 1234"), "Uncharted.exe --install-update PORT PID: " + calls);
     }
 
+    // ---------------- covers from the player's own game files (read only; nothing kept unless asked, locally) ----------------
+    static void TestCoversFromMenuPak()
+    {
+        var game = @"D:\Uncharted\EU CUSA02343 v1.02";
+        if (GameArt.MenuPak(game) == null) { Console.WriteLine("     (no game folder: skipped)"); return; }
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var files = GameArt.Covers(game, P("art"));
+        True(files != null && files.Values.All(File.Exists), "three covers made");
+        Console.WriteLine($"     made in {sw.ElapsedMilliseconds} ms");
+        sw.Restart();
+        GameArt.Covers(game, P("art"));
+        Console.WriteLine($"     cached: {sw.ElapsedMilliseconds} ms");
+        if (Environment.GetEnvironmentVariable("UNCHARTED_KEEP_ART") is { Length: > 0 } keep)
+            foreach (var (g, f) in files!) File.Copy(f, Path.Combine(keep, $"cover_{g}_LOCAL_ONLY.png"), true);
+    }
+
     // ---------------- folders inside (refuse_player_folders) ----------------
     static void TestPlayerFoldersInsideTheProgramFilesAreFound()
     {

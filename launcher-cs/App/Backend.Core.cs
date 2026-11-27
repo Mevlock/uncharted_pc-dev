@@ -125,7 +125,7 @@ public sealed partial class Backend
     // ---------------- the state the pages show ----------------
     public void SendState()
     {
-        try { Send(BuildState()); }
+        try { StartGameArt(); Send(BuildState()); }   // (the covers follow a changed game folder)
         catch (Exception e) { Log.Write("state: " + e); }
     }
 
@@ -149,7 +149,8 @@ public sealed partial class Backend
                 ["id"] = info?.Id, ["version"] = info?.Version, ["code"] = info != null ? GameFiles.GameCode(s, g.Key) : null,
                 ["prepared"] = prepared, ["unsupported"] = GameFiles.UnsupportedVersion(s, g.Key),
                 ["scan"] = GameFiles.NeedsIndexScan(s, g.Key), ["knownNoIndex"] = GameFiles.KnownCodeWithoutIndex(s, g.Key),
-                ["art"] = art.Length > 0 && File.Exists(art) ? $"/local/art_{g.Key}?{File.GetLastWriteTimeUtc(art).Ticks}" : $"img/{g.Key}.jpg",
+                ["art"] = art.Length > 0 && File.Exists(art) ? $"/local/art_{g.Key}?{File.GetLastWriteTimeUtc(art).Ticks}"
+                    : gameArt != null ? $"/local/gameart/{g.Key}?{gameArtStamp}" : gameArtPending ? null : $"img/{g.Key}.jpg",
             });
         }
         var display = SystemInfo.DisplayMode();
@@ -158,7 +159,7 @@ public sealed partial class Backend
             ["t"] = "state",
             ["version"] = version, ["portable"] = paths.Portable, ["frozen"] = paths.Frozen,
             ["settings"] = s, ["store"] = new JsonObject(store.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value))),
-            ["games"] = games, ["start"] = start,
+            ["games"] = games, ["start"] = start, ["artFresh"] = gameArtFresh,
             ["ready"] = ReadyText(s, start), ["prepStatus"] = PrepStatus(s, start),
             ["vram"] = vramMib, ["display"] = display is { } d ? new JsonObject { ["w"] = d.W, ["h"] = d.H, ["hz"] = d.Hz } : null,
             ["chain"] = Chain(store, display), ["vramNote"] = VramNote(store, display),

@@ -480,10 +480,19 @@ function renderHome() {
     c.classList.toggle('on', g.key === ST.start);
     c.classList.toggle('missing', !g.available);
     $('.reset', c).hidden = !ST.settings['art_' + g.key];
-    if (cv.dataset.art !== g.art) {
+    // (null: the covers from the game files are still being made: the frame stays empty until they come)
+    if (g.art && cv.dataset.art !== g.art) {
       cv.dataset.art = g.art;
       const img = new Image();
-      img.onload = () => { cv.style.backgroundImage = `url("${g.art}")`; setTimeout(() => cv.classList.remove('wait'), i * 110); };
+      // first time from the game files: a slow fade, one cover after the other; known pictures: a quick one
+      const slow = ST.artFresh && g.art.includes('/gameart/');
+      img.onload = () => {
+        cv.classList.toggle('slow', slow);
+        if (!cv.classList.contains('wait')) { cv.classList.add('wait'); void cv.offsetWidth; }
+        cv.style.backgroundImage = `url("${g.art}")`;
+        setTimeout(() => cv.classList.remove('wait'), slow ? i * 110 : 0);
+      };
+      img.onerror = () => { cv.style.backgroundImage = `url("img/${g.key}.jpg")`; cv.classList.remove('wait'); };
       img.src = g.art;
     }
     $('.bp', c).textContent = !g.available ? 'Not in this folder' : g.id ? `${g.id} · ${g.version}` : '';
