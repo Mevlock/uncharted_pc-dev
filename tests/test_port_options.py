@@ -149,9 +149,35 @@ class SizeTests(unittest.TestCase):
         self.assertEqual(port_options.fullscreen_size('desktop', (3440, 1440)), (3440, 1440))
         self.assertEqual(port_options.fullscreen_size('1920x1080', (3440, 1440)), (1920, 1080))
         self.assertEqual(port_options.fullscreen_size('3840x2160', (3440, 1440)), (3440, 1440))  # above: the desktop
+        # every listed size that fits (no display-mode filter: borderless, the presenter scales), the desktop's
+        # shape first; the display modes no longer matter
         values = port_options.fullscreen_resolutions(modes=[(1280, 720), (1920, 1080), (3440, 1440)],
                                                      desktop=(3440, 1440))
-        self.assertEqual([v for v, _n in values], ['desktop', '1280x720', '1920x1080'])
+        self.assertEqual([v for v, _n in values],
+                         ['desktop', '1720x720', '2560x1080', '2880x1200', '1280x720', '1280x800', '1366x768',
+                          '1600x900', '1680x1050', '1920x1080', '1920x1200', '2560x1440'])
+        self.assertEqual(dict(values)['2560x1080'], '2560 × 1080 (21:9)')
+        values = [v for v, _n in port_options.fullscreen_resolutions(desktop=(1920, 1080))]
+        self.assertEqual(values[:4], ['desktop', '1280x720', '1366x768', '1600x900'])   # 16:9 first on a 16:9 screen
+        self.assertNotIn('1920x1080', values)   # the desktop itself is Desktop
+        names = dict(port_options.FULLSCREEN_RESOLUTIONS)
+        for size in ('1720x720', '2560x1080', '2880x1200', '3440x1440', '3840x1600', '5120x2160'):
+            self.assertTrue(names[size].endswith('(21:9)'), size)
+
+    def test_fullscreen_sizes_render_natively(self):
+        # Native at each fullscreen size: the output stays exactly the chosen size. The render size follows the game's
+        # rule (width a multiple of 16, height of 4: 1366 -> 1360, 1720 -> 1712, 1050 -> 1048) and Native's pixel
+        # limit (the largest sizes render smaller, upscaled to the chosen size); every other size renders exactly
+        rounded = {}
+        for value, _n in port_options.FULLSCREEN_RESOLUTIONS[1:]:
+            size = port_options.parse_size(value)
+            render, output = port_options.render_sizes('native', size, lambda: False) or (value, value)
+            self.assertEqual(output, value)
+            if render != value:
+                rounded[value] = render
+        self.assertEqual(rounded, {'1366x768': '1360x768', '1680x1050': '1680x1048', '1720x720': '1712x720',
+                                   '3840x1600': '3440x1436', '3840x2160': '2960x1668', '5120x1440': '4192x1180',
+                                   '5120x2160': '3424x1444'})
 
     def test_fullscreen_resolution_reaches_the_game(self):
         values = port_options.defaults()

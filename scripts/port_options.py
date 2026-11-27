@@ -122,16 +122,19 @@ WINDOW_SIZES = [('1280x720', '1280 × 720'), ('1600x900', '1600 × 900'),
                 ('5120x1440', '5120 × 1440 (32:9)')]
 # Fullscreen output resolution: fullscreen is always borderless at the desktop's mode (no display mode change: Alt+Enter,
 # Alt+Tab and a second monitor stay smooth). A size below it is what the game makes its picture at (menus and HUD
-# too); the presenter scales that to the screen, keeping its shape. The launcher offers the sizes the main
-# monitor has display modes for (fullscreen_resolutions); the game takes any of these that fits the desktop.
+# too); the presenter scales that to the screen, keeping its shape. As the monitor never changes mode, every listed
+# size that fits the desktop is offered, the desktop's own shape first (fullscreen_resolutions); the game takes any
+# size that fits. Each name says its shape. Native render sizes follow the game's rule (width a multiple of 16):
+# 1366 x 768 renders at 1360 x 768 and 1720 x 720 at 1712 x 720, scaled to the chosen size; the others stay exact.
 FULLSCREEN_RESOLUTIONS = [('desktop', "Desktop (the screen's own resolution)"),
-                          ('1280x720', '1280 × 720'), ('1280x800', '1280 × 800 (16:10)'),
-                          ('1366x768', '1366 × 768'), ('1600x900', '1600 × 900'),
-                          ('1680x1050', '1680 × 1050 (16:10)'), ('1920x1080', '1920 × 1080'),
-                          ('1920x1200', '1920 × 1200 (16:10)'), ('2560x1080', '2560 × 1080 (21:9)'),
-                          ('2560x1440', '2560 × 1440'), ('2560x1600', '2560 × 1600 (16:10)'),
+                          ('1280x720', '1280 × 720 (16:9)'), ('1280x800', '1280 × 800 (16:10)'),
+                          ('1366x768', '1366 × 768 (16:9)'), ('1600x900', '1600 × 900 (16:9)'),
+                          ('1680x1050', '1680 × 1050 (16:10)'), ('1720x720', '1720 × 720 (21:9)'),
+                          ('1920x1080', '1920 × 1080 (16:9)'), ('1920x1200', '1920 × 1200 (16:10)'),
+                          ('2560x1080', '2560 × 1080 (21:9)'), ('2560x1440', '2560 × 1440 (16:9)'),
+                          ('2560x1600', '2560 × 1600 (16:10)'), ('2880x1200', '2880 × 1200 (21:9)'),
                           ('3440x1440', '3440 × 1440 (21:9)'), ('3840x1080', '3840 × 1080 (32:9)'),
-                          ('3840x1600', '3840 × 1600 (21:9)'), ('3840x2160', '3840 × 2160 (4K)'),
+                          ('3840x1600', '3840 × 1600 (21:9)'), ('3840x2160', '3840 × 2160 (16:9, 4K)'),
                           ('5120x1440', '5120 × 1440 (32:9)'), ('5120x2160', '5120 × 2160 (21:9)')]
 RENDER_RESOLUTIONS = [('1080', "1920 × 1080 (the game's own)"),
                       ('auto', 'Automatic (native; 1920 × 1080 on cards with 6 GB or less)'),
@@ -726,22 +729,34 @@ def fullscreen_size(choice, desktop):
     return tuple(desktop[:2])
 
 
+def screen_shape(width, height):
+    """'16:9', '16:10', '21:9' (the 2.33-2.4 ultrawides) or '32:9' for a size, else ''."""
+    r = width / max(1, height)
+    for name, low, high in (('16:10', 1.55, 1.65), ('16:9', 1.7, 1.8), ('21:9', 2.3, 2.45), ('32:9', 3.4, 3.7)):
+        if low <= r <= high:
+            return name
+    return ''
+
+
 def fullscreen_resolutions(modes=None, desktop=None):
-    """The Fullscreen resolution values to offer on this PC: Desktop and each listed size below the desktop's that
-    the main display has a display mode for (every listed size below it when the modes are not known)."""
-    modes = display_modes() if modes is None else modes
+    """The Fullscreen resolution values to offer on this PC: Desktop, then each listed size that fits within the
+    desktop (both axes; the desktop's own size is Desktop), those of the desktop's shape first (21:9 on a 21:9
+    screen), each group small to large. No display-mode filter: fullscreen is borderless and the presenter scales
+    the frame, the monitor never changes mode (modes: accepted for older callers, not used). Desktop not known:
+    every listed size, in the list's order."""
     if desktop is None:
         mode = display_mode()
         desktop = tuple(mode[:2]) if mode else None
-    out = [FULLSCREEN_RESOLUTIONS[0]]
+    sizes = []
     for value, name in FULLSCREEN_RESOLUTIONS[1:]:
         size = parse_size(value)
-        if modes and size not in modes:
+        if desktop and (size[0] > desktop[0] or size[1] > desktop[1] or size == tuple(desktop[:2])):
             continue
-        if desktop and (size[0] > desktop[0] or size[1] > desktop[1] or size == tuple(desktop)):
-            continue
-        out.append((value, name))
-    return out
+        sizes.append((value, name, size))
+    if desktop:
+        shape = screen_shape(*desktop[:2])
+        sizes.sort(key=lambda x: (screen_shape(*x[2]) != shape or not shape, x[2][0] * x[2][1], x[2][0]))
+    return [FULLSCREEN_RESOLUTIONS[0]] + [(value, name) for value, name, _size in sizes]
 
 
 def output_size(values):
