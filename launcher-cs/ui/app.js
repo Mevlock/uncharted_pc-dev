@@ -93,6 +93,7 @@ function show(p) {
   if (p !== 'play') lastPage = p;
   if (p === 'controls') cmd('controller', { test: false });
   if (p === 'advanced') cmd('versions.load');
+  if (p === 'play') fitHome();
   if (['saves', 'checkpoints', 'trophies', 'cheats'].includes(p)) { trLast = ''; refreshGamePage(); }
 }
 $$('.rail a').forEach(a => a.addEventListener('click', () => show(a.dataset.p)));
@@ -532,7 +533,24 @@ function renderHome() {
   $('#footVer').textContent = ST.version;
   renderRun();
   renderFacts();
+  fitHome();
 }
+/* The covers' size: 250 px, smaller (down to 140) while the part below them does not fit the page's height: the play
+   controls on the left or the What's new card on the right would be cut off. */
+function fitHome() {
+  const page = $('#p-play'); if (!page.classList.contains('on')) return;
+  const low = $('.homelow'), left = $('.homeleft'), news = $('#news'), root = document.documentElement;
+  let size = 250;
+  root.style.setProperty('--cover', size + 'px');
+  const covers = $('#covers');
+  const tooTall = () => left.scrollHeight > low.clientHeight + 1 || (!news.hidden && news.scrollHeight > low.clientHeight + 1) || covers.scrollWidth > covers.clientWidth + 1;
+  $('#facts').hidden = false;
+  while (size > 140 && tooTall()) { size -= 10; root.style.setProperty('--cover', size + 'px'); }
+  // still too tall (the largest text with the labels shown): the quick facts make way, they repeat the Display page
+  if (tooTall()) $('#facts').hidden = true;
+}
+addEventListener('resize', fitHome);
+
 function banner(html, label, fn) { const d = el('div', 'banner', '&#9888; <span>' + html + '</span>'); const btn = el('button', 'btn sm', esc(label)); btn.onclick = fn; d.append(btn); return d; }
 function renderRun() {
   $('#playBtn').disabled = !!ST.running;
@@ -590,8 +608,9 @@ function fillNews(n) {
   const pts = lines.filter(l => /^\s*[-*] /.test(l)).slice(0, 3).map(l => l.replace(/^\s*[-*] /, '').replace(/\*\*|\*|`/g, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1'));
   $('#newsH').textContent = "WHAT'S NEW · " + n.version;
   $('#newsT').textContent = head || 'Version ' + n.version;
-  $('#newsL').innerHTML = pts.map(p => '<li>' + esc(p.length > 110 ? p.slice(0, 107) + '…' : p) + '</li>').join('');
+  $('#newsL').innerHTML = pts.map(p => '<li><span>' + esc(p) + '</span></li>').join('');
   $('#news').hidden = false;
+  fitHome();
 }
 $('#notesHide').addEventListener('click', () => { const on = !$('#notesHide').classList.contains('on'); $('#notesHide').classList.toggle('on', on); cmd('set', { key: 'notes_hide_after_update', value: on }); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !capturing) $$('.modal.on').forEach(m => m.classList.remove('on')); });

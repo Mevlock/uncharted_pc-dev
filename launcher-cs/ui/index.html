@@ -27,12 +27,15 @@
   <div class="page on" id="p-play">
    <canvas id="motes"></canvas>
    <div class="rose"><i style="rotate:0deg"></i><i style="rotate:45deg"></i><i style="rotate:90deg"></i><i style="rotate:135deg"></i></div>
-   <div class="news" id="news" hidden><div class="h" id="newsH"></div><div class="t serif" id="newsT"></div><ul id="newsL"></ul><button class="btn sm" data-act="notes">Read all changes</button></div>
    <div class="content">
     <div class="eyebrow">THE NATHAN DRAKE COLLECTION</div>
     <h1>UNCHARTED</h1>
     <div class="subtitle">Native on Windows</div>
     <div class="bigrow" id="covers"></div>
+    <!-- below the covers: the play controls on the left, the What's new card in its own column on the right (in the
+         page's flow: it can never cover the covers, at any window or text size) -->
+    <div class="homelow">
+     <div class="homeleft">
     <div class="playrow">
      <span class="orn">✦ ✦</span><button class="play" id="playBtn" data-act="play">▶ PLAY</button><span class="orn">✦ ✦</span>
      <button class="btn" id="stopBtn" data-act="stop" hidden>Stop</button>
@@ -44,6 +47,9 @@
     <div class="runline" id="runline"></div>
     <div class="prepbar" id="prepbar" hidden><i id="prepfill"></i></div>
     <div class="facts" id="facts"></div>
+     </div>
+     <div class="news" id="news" hidden><div class="h" id="newsH"></div><div class="t serif" id="newsT"></div><ul id="newsL"></ul><button class="btn sm" data-act="notes">Read all changes</button></div>
+    </div>
    </div>
    <div class="foot"><span><span id="footVer"></span> · <span class="lnk" data-act="notes">what's new</span></span><span id="footRight"></span></div>
   </div>
