@@ -12,8 +12,13 @@ New-Item -ItemType Directory -Force $tmp | Out-Null
 try {
     $env:APPDATA = "$tmp\appdata"; $env:BB_DATA_DIR = "$tmp\data"; $env:UNCHARTED_TEST_ROOT = "$tmp\root"
     $env:UNCHARTED_PORT_DIR = $PortDir; $env:UNCHARTED_OFFLINE = '1'; $env:BB_PROBE = 'none'
-    $env:UNCHARTED_SHOT = "$tmp\end.png@20000"
-    $env:UNCHARTED_SHOT_JS = Get-Content (Join-Path $here 'page_checks.js') -Raw
+    $env:UNCHARTED_SHOT = "$tmp\end.png@30000"
+    # a picture of the player's own for the picture editor's checks: 400 x 200, red left half, blue right half
+    Add-Type -AssemblyName System.Drawing
+    $bmp = New-Object System.Drawing.Bitmap 400, 200; $g = [System.Drawing.Graphics]::FromImage($bmp)
+    $g.FillRectangle([System.Drawing.Brushes]::Red, 0, 0, 200, 200); $g.FillRectangle([System.Drawing.Brushes]::Blue, 200, 0, 200, 200)
+    $bmp.Save("$tmp\mine.png", [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $bmp.Dispose()
+    $env:UNCHARTED_SHOT_JS = "window.PAGE_ART = " + (ConvertTo-Json "$tmp\mine.png") + ";`n" + (Get-Content (Join-Path $here 'page_checks.js') -Raw)
     $p = Start-Process -FilePath $Exe -PassThru
     if (-not $p.WaitForExit(60000)) { Stop-Process -Id $p.Id -Force }
     $lines = Get-Content "$tmp\root\launcher\launcher.log" -ErrorAction SilentlyContinue | Select-String 'page: CHECK|page: .*Error' | ForEach-Object { $_.Line -replace '^.*page: ', '' }

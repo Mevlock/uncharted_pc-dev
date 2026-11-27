@@ -513,7 +513,7 @@ function renderHome() {
     for (const g of ST.games) {
       const c = el('div', 'bc'); c.dataset.g = g.key; c.tabIndex = 0;
       const cv = el('div', 'cv wait'); c.append(cv, el('div', 'bt', esc(g.title)), el('div', 'bs', esc(g.subtitle)), el('div', 'bp'));
-      const ed = el('button', 'edit', '&#9998; Change picture'); ed.onclick = e => { e.stopPropagation(); cmd('art', { key: g.key }); };
+      const ed = el('button', 'edit', '&#9998; Change picture'); ed.onclick = e => { e.stopPropagation(); openArtEditor(g.key); };
       const rs = el('button', 'edit reset', 'Ours'); rs.title = "Back to the port's own picture"; rs.onclick = e => { e.stopPropagation(); cmd('art', { key: g.key, reset: true }); };
       cv.append(ed, rs);
       c.addEventListener('click', () => cmd('set', { key: 'start', value: g.key }));
@@ -529,8 +529,11 @@ function renderHome() {
     c.classList.toggle('missing', !g.available);
     $('.reset', c).hidden = !ST.settings['art_' + g.key];
     // (null: the covers from the game files are still being made: the frame stays empty until they come)
-    if (g.art && cv.dataset.art !== g.art) {
-      cv.dataset.art = g.art;
+    // (the player's own picture shows with its zoom and focus point from the picture editor)
+    const custom = !!ST.settings['art_' + g.key], crop = custom ? (ST.settings.art_crops || {})[g.key] : null;
+    const artKey = g.art + '|' + JSON.stringify(crop || {});
+    if (g.art && cv.dataset.art !== artKey) {
+      cv.dataset.art = artKey;
       const img = new Image();
       // first time from the game files: a slow fade, one cover after the other; known pictures: a quick one
       const slow = ST.artFresh && g.art.includes('/gameart/');
@@ -538,6 +541,7 @@ function renderHome() {
         cv.classList.toggle('slow', slow);
         if (!cv.classList.contains('wait')) { cv.classList.add('wait'); void cv.offsetWidth; }
         cv.style.backgroundImage = `url("${g.art}")`;
+        if (custom) cropStyle(cv, img.naturalWidth, img.naturalHeight, crop); else cv.style.backgroundSize = cv.style.backgroundPosition = '';
         setTimeout(() => cv.classList.remove('wait'), slow ? i * 110 : 0);
       };
       img.onerror = () => { cv.style.backgroundImage = `url("img/${g.key}.jpg")`; cv.classList.remove('wait'); };
@@ -600,6 +604,75 @@ function renderFacts() {
   if (wide) facts[0][1] += ' ' + wide;
   $('#facts').innerHTML = facts.map(([k, v]) => `<span><b>${esc(k)}</b>${esc(v)}</span>`).join('');
 }
+
+/* ---------------- the cover picture editor (the Python launcher's edit_art) ----------------
+   A picture of the player's own (never copied; the file stays where it is) with a zoom 1-3 and a focus point 0-1,
+   saved in art_crops as uncharted_art.crop_image reads them. The crop is drawn with background-size/-position in
+   percent, so it is the same at every cover size. */
+function cropStyle(node, iw, ih, crop) {
+  const w = node.clientWidth || 1, h = node.clientHeight || 1, c = crop || {};
+  const zoom = Math.min(3, Math.max(1, +c.zoom || 1));
+  const f01 = (v, d) => { const n = parseFloat(v); return isFinite(n) ? Math.min(1, Math.max(0, n)) : d; };
+  const scale = Math.max(w / iw, h / ih) * zoom, kx = iw * scale / w, ky = ih * scale / h;
+  const pos = (f, k) => k > 1.0001 ? Math.min(1, Math.max(0, (f * k - 0.5) / (k - 1))) * 100 : 50;
+  node.style.backgroundSize = `${kx * 100}% ${ky * 100}%`;
+  node.style.backgroundPosition = `${pos(f01(c.x, 0.5), kx)}% ${pos(f01(c.y, 0.5), ky)}%`;
+}
+const AE = { key: null, source: 'current', url: null, crop: null, iw: 0, ih: 0 };
+function artEdDraw() {
+  const pic = $('#artEdPic');
+  $('#artEdOrig').hidden = !!AE.url;
+  for (const i of document.querySelectorAll('#artEdCtl input')) i.disabled = !AE.url;
+  if (!AE.url) {
+    const g = ST.games.find(x => x.key === AE.key);
+    pic.style.backgroundImage = g && g.art && !ST.settings['art_' + AE.key] ? `url("${g.art}")` : `url("img/${AE.key}.jpg")`;
+    pic.style.backgroundSize = 'cover'; pic.style.backgroundPosition = 'center';
+    return;
+  }
+  if (AE.iw) cropStyle(pic, AE.iw, AE.ih, AE.crop);
+}
+function artEdLoad() {
+  AE.iw = AE.ih = 0;
+  if (!AE.url) { artEdDraw(); return; }
+  const img = new Image(), url = AE.url;
+  img.onload = () => { if (url !== AE.url) return; AE.iw = img.naturalWidth; AE.ih = img.naturalHeight; $('#artEdPic').style.backgroundImage = `url("${url}")`; artEdDraw(); };
+  img.onerror = () => { if (url !== AE.url) return; AE.url = null; artEdDraw(); };
+  img.src = url;
+}
+function artEdControls() {
+  const ctl = $('#artEdCtl'); ctl.innerHTML = '';
+  for (const [k, label, lo, hi] of [['zoom', 'Zoom', 1, 3], ['x', 'Horizontal position', 0, 1], ['y', 'Vertical position', 0, 1]]) {
+    const r = el('div', 'aes'); r.dataset.k = k; r.append(el('div', 'l', esc(label)));
+    const s = slider(lo, hi, 0.01, AE.crop[k], x => x.toFixed(2), x => { AE.crop[k] = +x.toFixed(4); artEdDraw(); });
+    $('input[type=range]', s).addEventListener('input', e => { AE.crop[k] = +e.target.value; artEdDraw(); });
+    r.append(s); ctl.append(r);
+  }
+}
+function openArtEditor(key) {
+  const g = ST.games.find(x => x.key === key); if (!g) return;
+  AE.key = key; AE.source = 'current';
+  AE.url = ST.settings['art_' + key] ? `/local/art_${key}?${Date.now()}` : null;
+  AE.crop = Object.assign({ zoom: 1, x: 0.5, y: 0.5 }, (ST.settings.art_crops || {})[key] || {});
+  $('#artEdTitle').textContent = g.title;
+  artEdControls();
+  const acts = $('#artEdActs'); acts.innerHTML = '';
+  const choose = el('button', 'btn ghost', 'Choose image'); choose.onclick = () => cmd('art.pick', { key });
+  const restore = el('button', 'btn ghost', 'Restore');
+  restore.onclick = () => { AE.source = 'ours'; AE.url = null; AE.crop = { zoom: 1, x: 0.5, y: 0.5 }; artEdControls(); artEdLoad(); };
+  const cancel = el('button', 'btn ghost', 'Cancel'); cancel.onclick = () => $('#artEd').classList.remove('on');
+  const save = el('button', 'btn', 'Save changes');
+  save.onclick = () => { $('#artEd').classList.remove('on'); cmd('art.save', { key, source: AE.source, crop: AE.crop }); };
+  acts.append(choose, restore, el('span', 'sp'), cancel, save);
+  $('#artEd').classList.add('on');
+  artEdLoad();
+  choose.focus();
+}
+handlers.artpicked = m => { if (m.key !== AE.key) return; AE.source = 'picked'; AE.url = m.url; artEdLoad(); };
+(() => {
+  const pic = $('#artEdPic');
+  pic.addEventListener('click', () => AE.key && cmd('art.pick', { key: AE.key }));
+  pic.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pic.click(); } });
+})();
 
 /* ---------------- release notes ---------------- */
 let notesCache = null;

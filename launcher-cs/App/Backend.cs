@@ -144,11 +144,18 @@ public sealed partial class Backend
         return html;
     }
 
+    readonly Dictionary<string, string> artPicked = new();   // the picture editor's chosen pictures, not saved yet
+
     /// <summary>local/art_u1 etc.: the player's own cover pictures (settings art_u1..3, art_banner).</summary>
     (byte[] data, string mime)? LocalFile(string name)
     {
         if (name.StartsWith("save/") || name.StartsWith("trophy/")) return PagePicture(name);
         if (name.StartsWith("gameart/")) return GameArtFile(name);
+        if (name.StartsWith("artpick/"))
+        {   // (the picture editor's preview of a picture chosen but not saved yet)
+            string? picked; lock (gate) artPicked.TryGetValue(name["artpick/".Length..], out picked);
+            return picked != null && ArtCrop.ImageKind(picked) is { } kind ? (File.ReadAllBytes(picked), ArtCrop.Mime(kind)) : null;
+        }
         if (name == "music/menu") return musicWav != null && File.Exists(musicWav) ? (File.ReadAllBytes(musicWav), "audio/wav") : null;
         string path;
         lock (gate) path = GameFiles.Str(ls.S, Path.GetFileNameWithoutExtension(name));

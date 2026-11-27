@@ -142,6 +142,16 @@ pre.log{background:#0b0a08;border:1px solid var(--line);border-radius:6px;paddin
 /* ---------- modal, questions, toasts ---------- */
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;z-index:80;align-items:center;justify-content:center;opacity:0;pointer-events:none;transition:opacity .15s}
 .modal.on{opacity:1;pointer-events:auto}
+.arted .box{width:720px}
+.arted .mb{padding:14px 34px 6px}
+.aerow{display:flex;gap:24px;align-items:center;margin-top:14px;flex-wrap:wrap}
+.aepic{width:280px;height:280px;flex:none;border-radius:12px;border:2px solid #8a6a3a;background:#16120d no-repeat center/cover;cursor:pointer;position:relative;display:grid;place-items:center;outline:none}
+.aepic:focus-visible{box-shadow:0 0 0 2px #c9a86a}
+.aepic span{background:rgba(10,8,6,.72);color:#bfb196;padding:4px 10px;border-radius:4px;font-size:12.5px}
+.aectl{flex:1;min-width:260px;display:flex;flex-direction:column;gap:14px}
+.aes .l{font-size:13px;color:#bfb196;margin-bottom:4px}
+.aes input:disabled{opacity:.4}
+.arted .acts{display:flex;gap:8px;padding:16px 34px 22px}.arted .acts .sp{flex:1}
 .modal .box{width:860px;max-height:640px;background:#14110d;border:1px solid #5a4630;border-radius:8px;color:#d9ccb2;font-size:14px;display:flex;flex-direction:column;overflow:hidden}
 .modal .mh{display:flex;align-items:center;justify-content:space-between;padding:16px 22px 14px 34px;border-bottom:1px solid var(--line);background:#17130e}
 .modal .mh h2{margin:0;font:400 24px Georgia,serif;color:#efe2c5}

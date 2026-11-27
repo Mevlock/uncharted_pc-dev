@@ -90,6 +90,39 @@ public sealed partial class Backend
                 Task.Run(() => { lock (gate) { ls.S["art_" + key] = path; ls.SaveQuiet(); } SendState(); });
             });
         });
+        // The picture editor (the page's #artEd, as the Python launcher's edit_art): Choose image picks a picture to
+        // preview (served as local/artpick/<game> until saved; the file stays where it is, never copied); Save keeps the
+        // chosen picture (or the current one, or ours) with its zoom 1-3 and focus point 0-1 in art_crops.
+        On("art.pick", m =>
+        {
+            var key = (string?)m["key"] ?? "";
+            if (!Tables.GameKeys.Contains(key)) return;
+            host.Invoke(() =>
+            {
+                var path = host.PickFile("A picture for " + Tables.GameTitle(key), "Pictures (*.png, *.jpg, *.webp)", "*.png;*.jpg;*.jpeg;*.webp");
+                if (path == null) return;
+                if (ArtCrop.ImageKind(path) == null) { Toast("This image could not be opened: not a PNG, JPEG or WebP picture.", "error"); return; }
+                lock (gate) artPicked[key] = path;
+                Send(new System.Text.Json.Nodes.JsonObject { ["t"] = "artpicked", ["key"] = key, ["url"] = $"/local/artpick/{key}?{DateTime.UtcNow.Ticks}" });
+            });
+        });
+        On("art.save", m =>
+        {
+            var key = (string?)m["key"] ?? "";
+            if (!Tables.GameKeys.Contains(key)) return;
+            var source = (string?)m["source"] ?? "current";   // picked | current | ours
+            lock (gate)
+            {
+                if (source == "picked" && artPicked.TryGetValue(key, out var picked)) ls.S["art_" + key] = picked;
+                else if (source == "ours") ls.S["art_" + key] = "";
+                var crops = ls.S["art_crops"] as System.Text.Json.Nodes.JsonObject ?? new System.Text.Json.Nodes.JsonObject();
+                crops[key] = ArtCrop.Normal(m["crop"]);
+                ls.S["art_crops"] = crops.DeepClone();
+                artPicked.Remove(key);
+                ls.SaveQuiet();
+            }
+            SendState();
+        });
 
         // ---- Prepare all three games: one after the other, prepared ones and ones without a list skipped ----
         On("prepareAll", _ =>

@@ -935,6 +935,22 @@ static class T
         }
     }
 
+    static void TestThePictureEditorsValues()
+    {
+        var n = ArtCrop.Normal(JsonNode.Parse("""{"zoom": 9, "x": -1, "y": "0.25"}"""));
+        True((double)n["zoom"]! == 3 && (double)n["x"]! == 0 && (double)n["y"]! == 0.25, "clamped: " + n.ToJsonString());
+        var d = ArtCrop.Normal(null);
+        True((double)d["zoom"]! == 1 && (double)d["x"]! == 0.5 && (double)d["y"]! == 0.5, "defaults");
+        var dir = P("artkind"); Directory.CreateDirectory(dir);
+        File.WriteAllBytes(Path.Combine(dir, "a.png"), new Rgb(4, 4).ToPng());
+        File.WriteAllBytes(Path.Combine(dir, "b.jpg"), new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 0, 0x10, 0x4A, 0x46, 0x49, 0x46, 0, 1 });
+        File.WriteAllText(Path.Combine(dir, "c.webp"), "RIFF\0\0\0\0WEBPVP8 ");
+        File.WriteAllText(Path.Combine(dir, "d.png"), "not a picture at all");
+        True(ArtCrop.ImageKind(Path.Combine(dir, "a.png")) == "png" && ArtCrop.ImageKind(Path.Combine(dir, "b.jpg")) == "jpeg" &&
+             ArtCrop.ImageKind(Path.Combine(dir, "c.webp")) == "webp" && ArtCrop.ImageKind(Path.Combine(dir, "d.png")) == null &&
+             ArtCrop.ImageKind(Path.Combine(dir, "missing.png")) == null, "picture kinds from the first bytes");
+    }
+
     static void TestAnOptionWrittenIntoAFolderNotMadeYet()
     {
         var ini = P("freshdata", "not", "yet", "bbport.ini");

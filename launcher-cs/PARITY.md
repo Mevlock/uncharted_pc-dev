@@ -55,9 +55,9 @@ compared.
 - [x] E3 Languages: Automatic = Windows UI language, 8 languages (launcher/uncharted_i18n*.py tables); change applies at once.
 - [x] E4 Window (new: borderless 1280x800, see N).
 - [x] E5 Navigation: mouse, wheel, keyboard focus (new: controller, see N).
-- [~] E6 Add to Steam: steam folder (registry), userdata/*/config/shortcuts.vdf binary add/update (`Uncharted.exe --play`), close Steam first (confirm, -shutdown, wait 30 s), grid artwork from the box art, restart steam://open/games.
+- [x] E6 Add to Steam: steam folder (registry), userdata/*/config/shortcuts.vdf binary add/update (`Uncharted.exe --play`), close Steam first (confirm, -shutdown, wait 30 s), grid artwork from the box art, restart steam://open/games.
 - [x] E7 Desktop shortcut Uncharted.lnk.
-- [~] E8 Art editor: choose image (png/jpg/webp), zoom 1-3, x/y 0-1, Restore, Cancel, Save -> art_banner/art_u?/art_crops.
+- [x] E8 Art editor: choose image (png/jpg/webp), zoom 1-3, x/y 0-1, Restore, Cancel, Save -> art_banner/art_u?/art_crops.
 - [x] E9 VRAM detection (bb-gpu-capabilities --live-resolution), display refresh rate in hints.
 - [x] E10 Errors as messages (page dialogs instead of message boxes).
 - [x] E11 VERSION SWITCHER 1:1: release list (GitHub, newest 100, oldest 0.3.6.57, test builds switch), installed release (release.txt), Change version (confirm text, older than 0.3.6.65 note), backup in versions/<name> (one kept), Back to <kept>, Remove backups (<size>), refuse a player folder inside what moves, stage on the installation's drive, rename-only switch, move back on failure, SwitchIncomplete message, prune, restart. Port tests/test_launcher_versions.py.
@@ -124,3 +124,16 @@ compared.
   kept in versions/ stays; harmless, noted in docs/releases/v0.4.0_DRAFT_launcher.md.
 - Fullscreen resolution (feature/fullscreen 7df14710, e085f818, 9318366d): the Python side taken over unchanged;
   the C# RenderSizes matches port_options.py on 562 answers; env test 170/170 against that Python launcher.
+
+## Status notes (2026-11-27, evening)
+- D3 the display Hz hint: "Your display runs at N Hz." after the Frame rate and Frame generation hints.
+- D4 typed entry: the value beside every slider is a box (Enter / leaving it: clamped, rounded to the step; Escape
+  or not a number: back), the Controls page's log sliders included.
+- E6 Steam artwork: Logic/SteamArt.cs (no Pillow: PNG reading, resampling, blur), from the player's own
+  sce_sys/icon0.png (+ pic1.png), written only into Steam's grid folder; mean difference to the Python pictures ~1/255.
+- E8 picture editor for the three covers (art_u1..3 + art_crops; zoom 1-3, focus 0-1, Choose image / click the
+  picture, Restore, Cancel, Save), the crop shown on the covers. The banner picture (art_banner) has no place in this
+  launcher's home page, so it is not offered.
+- Tests/page_checks.ps1: the page's own checks in a hidden launcher with temporary folders (14 checks: Hz hint,
+  slider entry, picture editor). Found and fixed on the way: an option changed on a fresh installation was lost
+  (the data folder was not made).
