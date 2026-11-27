@@ -16,6 +16,18 @@ public sealed partial class Backend
     void RegisterPlay()
     {
         On("play", m => Play((string?)m["game"], (bool?)m["prepare"] ?? false, (bool?)m["collection"] ?? false, (bool?)m["bench"] ?? false));
+        // The Help page's speed check: the game's own benchmark when this port has it (no save needed), else the
+        // frame-rate-line check while the player plays ("quick": that one on purpose).
+        On("bench", m =>
+        {
+            if ((bool?)m["quick"] != true && Benchmarks.Supported(paths)) Play(null, false, false, benchmark: true);
+            else
+            {
+                if ((bool?)m["quick"] != true) Send(new JsonObject { ["t"] = "bench", ["note"] = "This version of the port has no built-in benchmark yet: the quick speed check runs instead (play or stand still, then close the game)." });
+                Play(null, false, false, bench: true);
+            }
+        });
+        On("bench.history", _ => SendBenchHistory(null));
         On("stop", _ => run?.Stop());
         On("prepAgain", _ =>
         {
@@ -30,13 +42,15 @@ public sealed partial class Backend
 
     // The speed check (Help page): the game started with BB_FPS_LOG=1, its 5-second frame rate lines (Logic/SpeedCheck).
     SpeedCheck? speed;
+    // The benchmark run (BB_BENCHMARK=1): its game and start, for the results file and the exit code.
+    (string Game, DateTime StartUtc)? benchRun;
 
     /// <summary>A start straight into play, for one start only (the game side: gpu/shim/bbport_start.cpp): the save
     /// Load made active (BB_START_CONTINUE=1, the title's own Continue) or a checkpoint in practice mode
     /// (BB_START_CHECKPOINT=&lt;task id&gt;). Text names it in the log header.</summary>
     public sealed record StartInto(string Env, string Value, string Text);
 
-    void Play(string? game, bool prepare, bool collection, bool bench = false, StartInto? into = null)
+    void Play(string? game, bool prepare, bool collection, bool bench = false, StartInto? into = null, bool benchmark = false)
     {
         JsonObject s; string start;
         lock (gate)
@@ -69,15 +83,23 @@ public sealed partial class Backend
                 env.TryAdd("BB_VARIANT_SHIP", Shaders.List(paths, start)!.Value.Ship);
             }
             if (bench) env["BB_FPS_LOG"] = "1";
+            if (benchmark && !prepare && !collection)
+            {
+                env.Remove("BB_START_CONTINUE"); env.Remove("BB_START_CHECKPOINT");
+                env["BB_BENCHMARK"] = "1";
+                into = null;
+            }
+            else benchmark = false;
             if (into != null && !prepare && !collection)
             {
                 env.Remove("BB_START_CONTINUE"); env.Remove("BB_START_CHECKPOINT");
                 env[into.Env] = into.Value;
             }
             else into = null;
-            closing = ls.On("close_on_play") && !prepare && !bench;
+            closing = ls.On("close_on_play") && !prepare && !bench && !benchmark;
             header = GameEnv.LogHeader(paths, s, version);
             if (into != null) header += "start: " + into.Text + "\n";
+            if (benchmark) header += $"start: benchmark (BB_BENCHMARK=1: {Benchmarks.SceneName(start)}, practice mode, 60 s)\n";
         }
         var (logDir, _) = GameEnv.LogLocation(paths, s);
         string? logFile = null;
@@ -109,6 +131,8 @@ public sealed partial class Backend
         Status(prepare ? "Preparing shaders…" : "Preparing the game; it opens in its own window…");
         AppendLog(header);
         speed = bench ? new SpeedCheck() : null;
+        benchRun = benchmark ? (start, DateTime.UtcNow) : null;
+        if (benchmark) Send(new JsonObject { ["t"] = "bench", ["running"] = true, ["scene"] = Benchmarks.SceneName(start) });
         run.OnLine += OnGameLine;
         run.OnExit += code => OnGameExit(code, start);
         run.Begin();
@@ -148,6 +172,12 @@ public sealed partial class Backend
             Send(new JsonObject { ["t"] = "bench", ["done"] = true, ["windows"] = r.Windows, ["avg"] = r.Avg, ["low"] = r.Low, ["worst"] = r.Worst });
         }
         var stopping = run?.Stopping ?? false;
+        var benchCode = benchRun != null && code is >= 60 and <= 63 ? code : (int?)null;   // (the benchmark's own ends: no crash)
+        if (benchRun is { } br)
+        {
+            benchRun = null;
+            BenchFinished(br.Game, br.StartUtc, code, stopping);
+        }
         try { runLog?.Dispose(); } catch { }
         runLog = null;
         run?.Dispose(); run = null;
@@ -156,6 +186,7 @@ public sealed partial class Backend
         var exit = w.ExitStatus(code, stopping, out var crashed);
         Status(exit?.Text, exit?.Kind ?? "muted");
         if (exit == null) statusText = null;
+        if (benchCode is { } bc) { crashed = false; Status(Benchmarks.ExitText(bc), "error"); }
         prepText = null;
         lock (gate)
         {
@@ -177,4 +208,36 @@ public sealed partial class Backend
     }
 
     void AppendLog(string text) => Send(new JsonObject { ["t"] = "log", ["text"] = text, ["max"] = MaxLogLines });
+
+    string BenchUserDir() { lock (gate) { var u = GameFiles.Str(ls.S, "user_dir").Trim(); return u.Length > 0 ? u : paths.UserDir; } }
+
+    /// <summary>The benchmark ended: its results (with the comparison) or what stopped it.</summary>
+    void BenchFinished(string game, DateTime startUtc, int code, bool stopped)
+    {
+        var user = BenchUserDir();
+        var made = code == 0 ? Benchmarks.Since(user, Saves.GameNumber(game), startUtc) : null;
+        if (made != null) { SendBenchHistory(made); return; }
+        var o = new JsonObject { ["t"] = "bench", ["failed"] = true, ["code"] = code, ["game"] = game };
+        o["text"] = stopped ? "The benchmark was stopped: nothing was measured."
+            : code == 0 ? "The game ended without writing benchmark results."
+            : Benchmarks.ExitText(code);
+        if (code == 60 && !stopped) o["offer"] = "prepare";          // shaders not prepared: Prepare, then again
+        else if (code is 62 or 63 && !stopped) o["offer"] = "quick";  // no scene for this game or version: the quick check
+        Send(o);
+        SendBenchHistory(null);
+    }
+
+    /// <summary>The Help page's results: the run just made (with the previous run of the same scene and settings) and
+    /// the last earlier runs.</summary>
+    void SendBenchHistory(BenchRun? latest)
+    {
+        var runs = Benchmarks.Runs(BenchUserDir());
+        var o = new JsonObject { ["t"] = "benchHistory", ["history"] = new JsonArray(runs.Take(8).Select(r => (JsonNode)Benchmarks.Summary(r)).ToArray()) };
+        if (latest != null)
+        {
+            o["latest"] = Benchmarks.Summary(latest);
+            if (Benchmarks.Previous(runs, latest) is { } prev) o["previous"] = Benchmarks.Summary(prev);
+        }
+        Send(o);
+    }
 }

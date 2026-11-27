@@ -187,7 +187,11 @@ public sealed partial class Backend
         {
             if (t.IsCanceled || run != null) return;
             if (savesShown is { } g) SendSaves(g);
-            SendState();   // (the home page's Continue line)
+            // (the home page's Continue line only: a full state would also clear the one-shot status line, e.g. what
+            // the game's exit said, a second after it)
+            JsonObject st; lock (gate) st = (JsonObject)ls.S.DeepClone();
+            var start = GameFiles.Str(st, "start") is { } k && Tables.GameKeys.Contains(k) ? k : "u1";
+            Send(new JsonObject { ["t"] = "cont", ["cont"] = ContinueInfo(st, start) });
         }, TaskScheduler.Default);
     }
 
