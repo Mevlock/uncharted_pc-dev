@@ -410,6 +410,11 @@ std::atomic<s64> shown_interval{0}; ///< presenter -> frame thread: smoothed pre
 std::atomic<u64> shown_id{0};       ///< presenter: the last frame whose showing is known
 std::atomic<s64> shown_at{0};       ///< and when it was shown (its release)
 std::atomic<u32> unheld_history{0}; ///< presenter: the last 16 shown frames, bit set = not held
+/// presenter: the gpu_own_epoch the four above (and gpu_bound) belong to. Stop starts a new one;
+/// until the presenter has dropped its old values for it (GpuTimes), PacedClock uses none. Only the
+/// presenter writes them: Stop zeroing them itself could be undone by a store of the presenter's
+/// that read them before (a load and a store each, not one step).
+std::atomic<u64> shown_epoch{0};
 s64 clock_last = 0, clock_last_raw = 0; ///< frame thread: the last frame's clock and target
 s64 clock_last_start = 0; ///< frame thread: the last frame's start (its lead: clock_last - this)
 std::array<std::atomic<u64>, Ring> clock_id{};
@@ -422,10 +427,13 @@ std::atomic<u64> clock_unheld{0}; ///< frames whose clock followed the present c
 s64 PacedClock(u64 id, s64 raw, s64 period, s64 jump) {
     s64 clock = raw;
     if (clock_last && std::abs(raw - clock_last_raw) < 100'000'000) {
-        const bool unheld = gpu_bound.load(std::memory_order_relaxed) ||
-                            std::popcount(unheld_history.load(std::memory_order_relaxed) & 0xffffu) > 8;
-        const s64 interval = shown_interval.load(std::memory_order_relaxed);
-        const u64 known = shown_id.load(std::memory_order_acquire);
+        // the presenter's cadence of this paced stretch only (none yet right after a Stop)
+        const bool current = shown_epoch.load(std::memory_order_acquire) ==
+                             gpu_own_epoch.load(std::memory_order_relaxed);
+        const bool unheld = current && (gpu_bound.load(std::memory_order_relaxed) ||
+                                        std::popcount(unheld_history.load(std::memory_order_relaxed) & 0xffffu) > 8);
+        const s64 interval = current ? shown_interval.load(std::memory_order_relaxed) : 0;
+        const u64 known = current ? shown_id.load(std::memory_order_acquire) : 0;
         if (unheld && interval > 0 && known && known < id && id - known <= 8) {
             const s64 expected = shown_at.load(std::memory_order_relaxed) + s64(id - known) * interval;
             const s64 next = clock_last + interval;
@@ -469,9 +477,8 @@ s64 UnpacedClock(s64 start) {
 
 void Stop() {
     last_wake = 0;
-    shown_interval.store(0, std::memory_order_relaxed);
-    shown_id.store(0, std::memory_order_relaxed);
-    unheld_history.store(0, std::memory_order_relaxed);
+    // The present cadence (shown_*, unheld_history) starts afresh: the presenter drops it when it
+    // sees the new epoch (GpuTimes), PacedClock uses none until then (shown_epoch).
     gpu_bound.store(false, std::memory_order_relaxed);
     gpu_own_epoch.fetch_add(1, std::memory_order_release);
     offset = offset_goal = 0;
@@ -876,6 +883,10 @@ void GpuTimes(u64 id, s64 ready, s64 release) {
     if (const u64 epoch = gpu_own_epoch.load(std::memory_order_acquire); epoch != gpu_own_epoch_seen) {
         gpu_own_epoch_seen = epoch; // a new paced stretch: its own history
         gpu_own_count = 0;
+        // and its own present cadence (Stop leaves these to this thread, their only writer)
+        shown_interval.store(0, std::memory_order_relaxed);
+        shown_id.store(0, std::memory_order_relaxed);
+        unheld_history.store(0, std::memory_order_relaxed);
         // Stop turned it off; within its stay it stays on (a load does not make the GPU faster)
         if (bound_local && Now() - bound_since < bound_stay) {
             gpu_bound.store(true, std::memory_order_relaxed);
@@ -883,6 +894,7 @@ void GpuTimes(u64 id, s64 ready, s64 release) {
             bound_local = false;
             bound_left = Now();
         }
+        shown_epoch.store(epoch, std::memory_order_release); // PacedClock: these are this stretch's
     }
     if (gpu_bound_check && !release_queue.load(std::memory_order_relaxed) &&
         times_id[(id - 1) % Ring] == id - 1 && flip_id[id % Ring].load(std::memory_order_acquire) == id) {
