@@ -373,6 +373,26 @@ uint64_t PackFile::ReadId(const std::filesystem::path& path) {
     return ok ? header.id : 0;
 }
 
+std::filesystem::path PackFile::SetAsidePath(const std::filesystem::path& path, uint32_t version) {
+    auto aside = path;
+    aside += ".v" + std::to_string(version);
+    return aside;
+}
+
+namespace {
+/// The header of a pack file: -1 no file (or not openable), else CheckHeader's state (version set for 0 and 2).
+int PeekHeader(const std::filesystem::path& path, uint32_t* version) {
+    Native h = OpenNative(path, false, false, false);
+    if (h == NoFile) {
+        return -1;
+    }
+    FileHeader header{};
+    const bool read = ReadNative(h, 0, &header, sizeof(header), false);
+    CloseNative(h);
+    return read ? CheckHeader(header, version) : 1;
+}
+} // namespace
+
 std::string PackFile::IdText() const {
     char text[17];
     std::snprintf(text, sizeof(text), "%016llx", static_cast<unsigned long long>(id_));
@@ -405,6 +425,19 @@ bool PackFile::OpenHandles(bool writable) {
     }
 #endif
     return true;
+}
+
+bool PackFile::OpenHandlesRetrying(bool writable) {
+    for (int attempt = 0;; ++attempt) {
+        if (OpenHandles(writable)) {
+            return true;
+        }
+        if (attempt == 40) {
+            CloseHandles();
+            return false;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(25));
+    }
 }
 
 void PackFile::CloseHandles() {
@@ -465,6 +498,9 @@ OpenStats PackFile::Open(const std::filesystem::path& path, bool want_writer, bo
     dead_bytes_ = 0;
     same_skipped_ = 0;
     damaged_ = false;
+    lost_handles_ = false;
+    compact_lost_ = 0;
+    unsynced_bytes_.store(0, std::memory_order_relaxed);
     id_ = 0;
     end_ = HeaderSize;
     const auto finish = [&](bool ok) {
@@ -494,6 +530,9 @@ OpenStats PackFile::Open(const std::filesystem::path& path, bool want_writer, bo
 #endif
     }
 
+    if (writer_ && !SetAsideOtherVersions(stats)) {
+        return finish(false);
+    }
     std::error_code ec;
     const bool exists = std::filesystem::is_regular_file(path, ec);
     if (!exists) {
@@ -508,8 +547,8 @@ OpenStats PackFile::Open(const std::filesystem::path& path, bool want_writer, bo
         }
         stats.created = true;
     }
-    if (!OpenHandles(writer_)) {
-        stats.error = "the pack could not be opened";
+    if (!OpenHandlesRetrying(writer_)) {
+        stats.error = "the pack could not be opened (another program holds it?)";
         return finish(false);
     }
     FileHeader header{};
@@ -552,7 +591,9 @@ OpenStats PackFile::Open(const std::filesystem::path& path, bool want_writer, bo
         stats.old_version = header_state == 2 ? version : 0;
         stats.file_bytes = SizeNative(READ_H);
         if (!Clear()) {
-            stats.error = "the pack could not be replaced";
+            stats.error = lost_handles_ ? "the pack could not be opened again after it was made new (another program "
+                                          "holds it?)"
+                                        : "the pack could not be replaced";
             return finish(false);
         }
         return finish(true);
@@ -581,9 +622,18 @@ OpenStats PackFile::Open(const std::filesystem::path& path, bool want_writer, bo
         }
         const bool many_dead = stats.dead_bytes > 32ull * 1024 * 1024 && stats.dead_bytes * 4 > stats.file_bytes;
         if (compact && (stats.bad_records || many_dead)) {
-            std::unique_lock lk{mutex_};
-            std::scoped_lock wl{write_mutex_};
-            stats.compacted = CompactLocked();
+            {
+                std::scoped_lock wl{write_mutex_};
+                std::unique_lock lk{mutex_};
+                stats.compacted = CompactLocked();
+            }
+            if (lost_handles_) {
+                stats.error = "the pack could not be opened again after its compaction (another program holds it?)";
+                return finish(false);
+            }
+            // Records that failed their check during the copy (a read error, the file changed since the scan) are
+            // gone: the copy got a new id (the prepared markers no longer count).
+            stats.bad_records += compact_lost_;
         }
         if (stats.bad_records && !stats.compacted) {
             // Not compacted (not asked for, or it failed: no room for the copy): the bad bytes stay (skipped at every
@@ -600,6 +650,35 @@ OpenStats PackFile::Open(const std::filesystem::path& path, bool want_writer, bo
         damaged_ = true;
     }
     return finish(true);
+}
+
+bool PackFile::SetAsideOtherVersions(OpenStats& stats) {
+    // A pack of a newer format version is a newer build's (a downgrade, or an older build run beside it): kept as
+    // <pack>.v<version> rather than made new, so going back to that build finds its preparation. This build's own
+    // pack, set aside the same way by an older build, is put back over the older build's (which this build would make
+    // new anyway). A pack of an older format version is made new as before (Open: Clear): no build that can still read
+    // it is newer than this one.
+    uint32_t version = 0;
+    if (PeekHeader(path_, &version) == 2 && version > FormatVersion) {
+        if (!RenameOver(path_, SetAsidePath(path_, version))) {
+            stats.error = "it is a newer build's (format version " + std::to_string(version) +
+                          ") and could not be set aside: left as it is";
+            return false;
+        }
+        stats.set_aside_version = version;
+    }
+    const auto mine = SetAsidePath(path_, FormatVersion);
+    uint32_t mine_version = 0;
+    if (PeekHeader(mine, &mine_version) != 0) {
+        return true; // none (or not a sound pack of this version: left alone)
+    }
+    std::error_code ec;
+    uint32_t now_version = 0;
+    const int now = PeekHeader(path_, &now_version);
+    if ((!std::filesystem::exists(path_, ec) || (now == 2 && now_version < FormatVersion)) && RenameOver(mine, path_)) {
+        stats.restored = true;
+    }
+    return true;
 }
 
 bool PackFile::Scan(OpenStats& stats) {
@@ -717,6 +796,11 @@ void PackFile::Close() {
     if (open_ && writer_) {
         Sync();
     }
+    // Under both locks: no read or write of another thread is inside a system call on a handle closed here (Windows
+    // can give its value to the next file opened, which a late write would then go to).
+    std::scoped_lock wl{write_mutex_};
+    std::unique_lock lk{mutex_};
+    open_ = false;
     CloseHandles();
 #ifdef _WIN32
     if (lock_handle_ && lock_handle_ != INVALID_HANDLE_VALUE) {
@@ -726,9 +810,7 @@ void PackFile::Close() {
 #else
     CloseNative(lock_fd_);
 #endif
-    std::unique_lock lk{mutex_};
     index_.clear();
-    open_ = false;
     writer_ = false;
 }
 
@@ -752,6 +834,9 @@ bool PackFile::AppendRecord(uint16_t type, uint16_t flags, std::string_view name
         std::memcpy(buf.data() + RecordHeaderSize + name.size(), data, size);
     }
     std::scoped_lock wl{write_mutex_};
+    if (!open_) {
+        return false; // closed meanwhile (Close, or the handles were lost)
+    }
     const uint64_t at = end_.load(std::memory_order_relaxed);
     if (!WriteAt(at, buf.data(), rec)) {
         // Disk full or refused: whatever part was written is cut off again (if that fails too, the next record
@@ -817,7 +902,7 @@ bool PackFile::Find(uint16_t type, std::string_view name, uint64_t* size, uint64
 bool PackFile::Get(uint16_t type, std::string_view name, std::vector<uint8_t>& out) const {
     std::shared_lock lk{mutex_};
     const auto it = index_.find(Key(type, name));
-    if (it == index_.end()) {
+    if (it == index_.end() || !open_) {
         return false;
     }
     const Entry e = it->second;
@@ -855,8 +940,14 @@ bool PackFile::Sync() {
         return false;
     }
     std::scoped_lock wl{write_mutex_};
-    if (synced_end_ == end_.load(std::memory_order_relaxed)) {
-        return true; // nothing written since the last flush (a flush of an unchanged file still costs the drive)
+    if (!open_) {
+        return false;
+    }
+    if (unsynced_bytes_.load(std::memory_order_relaxed) == 0) {
+        // Nothing appended since the last flush (a flush of an unchanged file still costs the drive). Counted in
+        // bytes, not by the end offset: after a Clear the end starts again at the header and could meet an old
+        // flushed end with unflushed records before it.
+        return true;
     }
     if (test_sync_delay_ms_per_mb) {
         // A slow flush (test hook): as long as a drive of that speed takes for what is not on it yet.
@@ -866,21 +957,34 @@ bool PackFile::Sync() {
     if (!SyncNative(WRITE_H)) {
         return false;
     }
-    synced_end_ = end_.load(std::memory_order_relaxed);
     unsynced_bytes_.store(0, std::memory_order_relaxed);
     return true;
 }
 
-bool PackFile::ReplaceWith(const std::filesystem::path& tmp) {
+bool PackFile::ReplaceWith(const std::filesystem::path& tmp, bool* reopened) {
     CloseHandles();
-    synced_end_ = 0;
+    if (test_before_replace) {
+        test_before_replace();
+    }
     const bool renamed = RenameOver(tmp, path_);
     if (!renamed) {
         std::error_code ec;
         std::filesystem::remove(tmp, ec);
     }
-    // Reopened either way (the old pack when the rename failed).
-    return OpenHandles(writer_) && renamed;
+    // Reopened either way (the old pack when the rename failed), tried again for a moment: a backup tool or an
+    // antivirus may hold the file without sharing it right then.
+    *reopened = OpenHandlesRetrying(writer_);
+    if (!*reopened) {
+        // Neither file can be opened: closed for the session (every Get and Put fails at once, the storage layer
+        // says so), never left open with no handles and an index of a file it cannot read. Callers hold both locks.
+        lost_handles_ = true;
+        open_ = false;
+        index_.clear();
+        dead_bytes_ = 0;
+        end_ = HeaderSize;
+        unsynced_bytes_.store(0, std::memory_order_relaxed);
+    }
+    return renamed;
 }
 
 bool PackFile::Clear() {
@@ -890,11 +994,19 @@ bool PackFile::Clear() {
         index_.clear();
         return true;
     }
-    std::unique_lock lk{mutex_};
     std::scoped_lock wl{write_mutex_};
+    std::unique_lock lk{mutex_};
+    if (lost_handles_) {
+        return false;
+    }
     const uint64_t new_id = NewId();
     const auto tmp = TmpPath(path_);
-    if (!WriteHeaderFile(tmp, new_id, nullptr) || !ReplaceWith(tmp)) {
+    bool reopened = true;
+    const bool renamed = WriteHeaderFile(tmp, new_id, nullptr) && ReplaceWith(tmp, &reopened);
+    if (!reopened) {
+        return false; // closed for the session (ReplaceWith)
+    }
+    if (!renamed) {
         // No rename over the pack (a FAT32/exFAT drive while another process reads it, or no room for the new
         // file): emptied in place. First cut to nothing, then the new header: a crash in between leaves a file
         // without a header, which the next open makes new. Readers elsewhere then fail their checksums (treated as
@@ -917,9 +1029,9 @@ bool PackFile::Compact() {
     if (!writer_) {
         return false;
     }
-    std::unique_lock lk{mutex_};
     std::scoped_lock wl{write_mutex_};
-    return CompactLocked();
+    std::unique_lock lk{mutex_};
+    return !lost_handles_ && CompactLocked();
 }
 
 bool PackFile::CompactLocked() {
@@ -935,11 +1047,10 @@ bool PackFile::CompactLocked() {
         order.emplace_back(&key, &entry);
     }
     std::ranges::sort(order, {}, [](const auto& p) { return p.second->offset; });
-    const FileHeader header = MakeHeader(id_);
+    // The header is written last, once it is known whether every record came through (its place is kept here).
     std::vector<uint8_t> chunk;
     chunk.reserve(8u << 20);
-    chunk.insert(chunk.end(), reinterpret_cast<const uint8_t*>(&header),
-                 reinterpret_cast<const uint8_t*>(&header) + sizeof(header));
+    chunk.resize(sizeof(FileHeader));
     uint64_t written = 0;
     bool ok = true;
     std::vector<std::pair<const std::string*, uint64_t>> moved;
@@ -980,12 +1091,18 @@ bool PackFile::CompactLocked() {
              WriteNative(out, written, chunk.data(), chunk.size());
         written += chunk.size();
     }
+    // A record that failed its check is not in the copy: what was prepared from it may be missing, so the copy gets
+    // a new id (the prepared markers, tied to the id, no longer count). Otherwise the same id: nothing was lost.
+    const uint64_t new_id = lost.empty() ? id_ : NewId();
+    const FileHeader header = MakeHeader(new_id);
+    ok = ok && WriteNative(out, 0, &header, sizeof(header));
     ok = ok && SyncNative(out);
     CloseNative(out);
-    if (!ok || !ReplaceWith(tmp)) {
+    bool reopened = true;
+    if (!ok || !ReplaceWith(tmp, &reopened)) {
         std::error_code ec;
         std::filesystem::remove(tmp, ec);
-        return false;
+        return false; // the old file as it was (reopened), or closed for the session (!reopened: LostHandles)
     }
     for (const auto& [key, offset] : moved) {
         index_[*key].offset = offset;
@@ -994,6 +1111,8 @@ bool PackFile::CompactLocked() {
         const std::string copy = *key; // not a reference into the node being erased
         index_.erase(copy);
     }
+    id_ = new_id;
+    compact_lost_ = lost.size();
     end_ = written;
     unsynced_bytes_.store(0, std::memory_order_relaxed); // the new file was flushed before the rename
     dead_bytes_ = 0;
