@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -244,6 +245,9 @@ Values& Get() {
     return values;
 }
 
+// The keys Load took from an environment variable (env_keys): Snapshot leaves them out, so the file keeps its own.
+static std::vector<std::string> environment_keys;
+
 void Load() {
     auto& v = Get();
     for (int e = 0; e < EffectCount; ++e) {
@@ -290,6 +294,7 @@ void Load() {
     for (const auto& [env, key] : env_keys) {
         if (const char* value = std::getenv(env)) {
             Set(v, key, value);
+            environment_keys.emplace_back(key);
         }
     }
     v.startup_preset = v.preset;
@@ -366,20 +371,49 @@ bool ResolutionNeedsRestart() {
          (v.upscaler == UpscalerTaa) != (v.startup_upscaler == UpscalerTaa));
 }
 
+namespace {
+
+/// The file's lines, of any length, without their line ends; false without a file.
+bool ReadLines(std::vector<std::string>& lines) {
+    std::ifstream in(Path(), std::ios::binary);
+    if (!in) {
+        return false;
+    }
+    std::string text;
+    while (std::getline(in, text)) {
+        text.erase(text.find_last_not_of('\r') + 1);
+        lines.push_back(std::move(text));
+    }
+    return true;
+}
+
+std::string Trim(const std::string& text) {
+    const auto first = text.find_first_not_of(" \t");
+    return first == std::string::npos ? std::string{} : text.substr(first, text.find_last_not_of(" \t") - first + 1);
+}
+
+/// A `key=value` line as the launcher reads it (Options.cs ReadIni): key and value trimmed, a '#' line a comment.
+bool ParseLine(const std::string& line, std::string& key, std::string& value) {
+    const auto eq = line.find('=');
+    if (eq == std::string::npos || Trim(line).rfind('#', 0) == 0) {
+        return false;
+    }
+    key = Trim(line.substr(0, eq));
+    value = Trim(line.substr(eq + 1));
+    return true;
+}
+
+} // namespace
+
 std::vector<std::pair<std::string, std::string>> ReadFile() {
     std::vector<std::pair<std::string, std::string>> pairs;
-    if (FILE* file = std::fopen(Path(), "r")) {
-        char line[512];
-        while (std::fgets(line, sizeof(line), file)) {
-            std::string text{line};
-            text.erase(text.find_last_not_of(" \t\r\n") + 1);
-            const auto eq = text.find('=');
-            if (text.empty() || text[0] == '#' || eq == std::string::npos) {
-                continue;
-            }
-            pairs.emplace_back(text.substr(0, eq), text.substr(eq + 1));
+    std::vector<std::string> lines;
+    ReadLines(lines);
+    std::string key, value;
+    for (const std::string& line : lines) {
+        if (ParseLine(line, key, value)) {
+            pairs.emplace_back(key, value);
         }
-        std::fclose(file);
     }
     return pairs;
 }
@@ -396,6 +430,7 @@ bool Apply(const std::string& key, const std::string& value) {
 std::vector<std::pair<std::string, std::string>> Snapshot() {
     const auto& v = Get();
     std::vector<std::pair<std::string, std::string>> pairs;
+    // (the keys a variable set at start are left out, below: a test's or a script's values are not the player's)
     const auto flag = [&](const char* key, bool value) { pairs.emplace_back(key, value ? "1" : "0"); };
     const auto whole = [&](const char* key, int value) { pairs.emplace_back(key, std::to_string(value)); };
     const auto real = [&](const char* key, float value, const char* format = "%.2f") {
@@ -448,31 +483,24 @@ std::vector<std::pair<std::string, std::string>> Snapshot() {
     real("hdr_knee", v.hdr_knee);
     real("hdr_strength", v.hdr_strength);
     flag("hdr_hud_vivid", v.hdr_hud_vivid);
+    std::erase_if(pairs, [](const auto& pair) {
+        return std::find(environment_keys.begin(), environment_keys.end(), pair.first) != environment_keys.end();
+    });
     return pairs;
 }
 
 bool WriteFile(const std::vector<std::pair<std::string, std::string>>& pairs) {
     // The file's other lines stay as they are (comments, keys of the launcher this build does not know).
     std::vector<std::string> lines;
-    if (FILE* file = std::fopen(Path(), "r")) {
-        char line[512];
-        while (std::fgets(line, sizeof(line), file)) {
-            std::string text{line};
-            text.erase(text.find_last_not_of("\r\n") + 1);
-            lines.push_back(std::move(text));
-        }
-        std::fclose(file);
-    } else {
+    if (!ReadLines(lines)) {
         lines.emplace_back("# Uncharted PC settings (the launcher and the in-game menu, Insert or L3+R3)");
     }
     std::vector<bool> written(pairs.size(), false);
+    std::string key, value;
     for (std::string& line : lines) {
-        const auto eq = line.find('=');
-        if (line.empty() || line[0] == '#' || eq == std::string::npos) {
+        if (!ParseLine(line, key, value)) {
             continue;
         }
-        std::string key = line.substr(0, eq);
-        key.erase(key.find_last_not_of(" \t") + 1);
         for (size_t i = 0; i < pairs.size(); ++i) {
             if (pairs[i].first == key) {
                 line = key + "=" + pairs[i].second;

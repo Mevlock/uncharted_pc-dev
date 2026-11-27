@@ -261,7 +261,8 @@ std::vector<std::pair<std::string, std::string>> ReadFile();
 /// (bbport_options.h). The options of bbport_live.h (field of view, depth of field, bloom, ...) go there: in use
 /// from the next frame boundary. False: the running game cannot take this value over (it waits for a restart).
 bool Apply(const std::string& key, const std::string& value);
-/// The settings as the file's keys and values.
+/// The settings as the file's keys and values, except those an environment variable set at start (BB_HDR_*,
+/// BB_REACTIVE*, ...: a test's or a script's values, not the player's; the file keeps its lines).
 std::vector<std::pair<std::string, std::string>> Snapshot();
 /// Sets these keys in the file: a key's line is rewritten in place, new keys go to the end, every other line stays
 /// (the launcher writes the same file). Through a temporary file and a rename. False when it could not be written.

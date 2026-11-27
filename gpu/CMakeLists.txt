@@ -345,6 +345,10 @@ add_executable(psarc-test EXCLUDE_FROM_ALL ../tests/test_psarc.cpp shim/bbport_p
 target_compile_options(psarc-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 target_include_directories(psarc-test PRIVATE ..)
 target_link_libraries(psarc-test PRIVATE miniz::miniz)
+add_executable(settings-file-test EXCLUDE_FROM_ALL ../tests/test_settings_file.cpp shim/bbport_settings.cpp
+    shim/bbport_live.cpp)
+target_compile_options(settings-file-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+target_include_directories(settings-file-test PRIVATE shim)
 add_executable(ui-composition-test EXCLUDE_FROM_ALL ../tests/test_ui_composition.cpp)
 target_compile_options(ui-composition-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 target_include_directories(ui-composition-test PRIVATE ..)
