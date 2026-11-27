@@ -60,6 +60,15 @@ Created CreateCompute(const Instance& instance, vk::PipelineCache cache, const v
 /// since the start: the driver's cache data changed and is to be saved.
 u64 DriverCacheMisses();
 
+/// Every pipeline the driver compiled since the start: the misses in the VkPipelineCache (DriverCacheMisses) and, with
+/// the binaries on, every pipeline compiled with the capture flag (none of its binaries stored, or refused). What the
+/// "the driver's cache was cold" judgements count (the motion twins rebuilt, the twins' compiled stat).
+u64 Compiles();
+
+/// After Storage::DataBase::Clear (an incompatible cache made new, the tag with it): this driver's tag is saved again
+/// and nothing stored is loaded any more, so the binaries saved from now on are this driver's at the next start.
+void CacheCleared();
+
 /// One log line with this session's counts (when active): "used, captured, refused, capture failed".
 void PrintStats(const char* when);
 
