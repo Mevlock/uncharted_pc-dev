@@ -15,7 +15,7 @@ compared.
 - [x] A7 write_input_ini (`BB_INPUT_CONFIG` or DATA_DIR/input.ini): header, mouse_look, sensitivities clamped `%.2f`, invert, pad_invert_y, pad_vibration, strength 0..100, walk_speed 50..100, `key.<action>` (late actions rotate_ccw/rotate_cw/walk/menu: a default key already taken stays unbound), `pad.<action>`.
 - [x] A8 Store bbport.ini (`BB_CONFIG` or DATA_DIR/bbport.ini, scripts/port_options.py): migrate once (settings_version 2), load (store over defaults, invalid -> default), write only the options changed in the launcher (store_seen), read back what the in-game menu changed after the game exits. Schema generated from port_options.py (tools/export_options.py -> launcher-cs/ui/options.json, `--check`).
 - [~] A9 Roles: `--play [u1|u2|u3, also /u2 -u2 --u2]` (no window, log to last_run.log; ask for the game folder when it is missing). `--run`, `--script`, `--install-update`, `--switch-version` stay with the frozen Uncharted.exe for now (the new launcher starts the game through `Uncharted.exe --run`, i.e. run.py, until the game reads its own settings).
-- [ ] A10 Start-up cleanup: leftover `%TEMP%/uncharted-update` removed (not when running from it); `user/cache.cleared-*` deleted on a thread.
+- [x] A10 Start-up cleanup: leftover `%TEMP%/uncharted-update` removed (not when running from it); `user/cache.cleared-*` deleted on a thread.
 - [x] A11 Reset all settings: two-step confirm; keeps RESET_KEEP (folders, start, languages, player name, art, trophy_game, notes_hide_after_update).
 - [x] A12 Saved on every play, close, language change, art change, Steam add; close never blocked by a save error.
 
@@ -25,7 +25,7 @@ compared.
 - [x] B3 Shader lists: BB_VARIANT_SHIP, BB_KEY_LIST, BB_SHADER_LOCATIONS (title id + game code = SHA-1 of the loaded segments), BB_TILING_LIST, BB_COMPUTE_LIST; none for an unsupported version unless prep_unknown_versions with a known code.
 - [x] B4 extra_env `NAME=value` split on whitespace (over everything), then PYTHONUNBUFFERED/PYTHONIOENCODING/PYTHONUTF8.
 - [x] B5 Prepare-only run: BB_PREPARE_ONLY=1, BB_VARIANT_SHIP default.
-- [ ] B6 Equivalence test: tests/test_launcher_cs_env.py runs Python's load_settings()+game_environment() and `UnchartedLauncher --print-env` on the same folders, compares env, input.ini, settings.json, log header (as test_native_launcher_env.py did).
+- [x] B6 Equivalence test: tests/test_launcher_cs_env.py runs Python's load_settings()+game_environment() and `UnchartedLauncher --print-env` on the same folders, compares env, input.ini, settings.json, log header (as test_native_launcher_env.py did).
 
 ## C. Starting the game
 - [x] C1 Checks: no shader list / unsupported version for Prepare; game folder exists; game available (own folder with eboot.bin, not a collection folder) -> message + Game page.
@@ -42,7 +42,7 @@ compared.
 - [~] D0 Sidebar: emblem, pages, version + what's new link, update offer box, side note. (New: icon rail + labels toggle, see N.)
 - [~] D1 Play: covers u1/u2/u3 (custom art + crop; selected ring; hover; dimmed when missing; Change image), banner (click = change), ready line (title, id, version, missing games, prep off / scan notes), Fullscreen toggle, Add to Steam, Desktop shortcut, Collection menu.
 - [x] D2 Game: game_dir, user_dir (Browse / Open), portable; separate folders game_dir_u1/u2/u3; Console: language (23), player_name, skip_intro, unlock_chapters, unlock_rewards, skip_friends_notice. (rows from options.json where they are options)
-- [x] D3 Display: fullscreen, pause_in_background, present_mode, frame_rate (+ display Hz hint), fps_limit, frame_pacing, job_threads; Resolution: window_size, render_resolution (+ small-card VRAM note), ultrawide, fov, anisotropy, full_res_textures, hires_shadows, bloom, depth_of_field, scaler, sharpening; HDR: hdr, hdr_tone, peak nits, paper white; Anti-aliasing: anti_aliasing (FSR 4 only when downloaded, FSR 4.1.1 with assets, XeSS with libxess.dll), FSR 4 files status + Download, dlss_model, aa_sharpness, character_motion; Frame generation: frame_generation, multiplier, low_latency, show_fps (perf_display); Audio: speakers.
+- [~] D3 Display: fullscreen, pause_in_background, present_mode, frame_rate (+ display Hz hint), fps_limit, frame_pacing, job_threads; Resolution: window_size, render_resolution (+ small-card VRAM note), ultrawide, fov, anisotropy, full_res_textures, hires_shadows, bloom, depth_of_field, scaler, sharpening; HDR: hdr, hdr_tone, peak nits, paper white; Anti-aliasing: anti_aliasing (FSR 4 only when downloaded, FSR 4.1.1 with assets, XeSS with libxess.dll), FSR 4 files status + Download, dlss_model, aa_sharpness, character_motion; Frame generation: frame_generation, multiplier, low_latency, show_fps (perf_display); Audio: speakers.
 - [~] D4 Controls: mouse_look, 4 log sliders with entry (sensitivity 0.1-10, aim 0.25-4, vertical 0.25-4, camera vertical 0.25-8), mouse_invert_y; button_prompts, xbox_style; key table 28 actions x 2 slots (capture key / mouse button / wheel / Mouse 4-5; reserved Left Alt; numpad names; x clears; one action per key), Default keys; walk_speed 50-100; 16 pad dropdowns, pad_invert_y, pad_background, Default controller buttons; Vibration: controller name/status (bb-probe --controller-info / --controller-test N), pad_vibration, strength 0-100, Detect / Test.
 - [x] D5 Cheats: per game infinite health/ammo, No Reload, One-Hit Kills, Infinite Grenades, devmode, devmode_text (indented). (Shared game switcher, see N.)
 - [ ] D6 Trophies: game tabs, Locked/Earned/All, summary (count, %, grades), list with icons (dimmed locked, hidden masked, date), poll 1.5 s; trophy pack prepared by scripts/trophies.py.
@@ -50,18 +50,18 @@ compared.
 - [x] D8 Log: text view, Copy, Open log folder.
 
 ## E. Other
-- [ ] E1 Update check (GitHub releases/latest, 15 s): newer -> offer box (Update + What's new); manual check reports errors / 'latest'; install: download zip to %TEMP%/uncharted-update, extract, new Uncharted.exe --install-update PORT PID, close.
-- [~] E2 Release notes window: notes/ or docs/releases, 5 newest v*.md without DRAFT; Markdown; first start of a new version shows its notes once (notes_seen) unless notes_hide_after_update; toggle; Releases page; Close.
+- [x] E1 Update check (GitHub releases/latest, 15 s): newer -> offer box (Update + What's new); manual check reports errors / 'latest'; install: download zip to %TEMP%/uncharted-update, extract, new Uncharted.exe --install-update PORT PID, close.
+- [x] E2 Release notes window: notes/ or docs/releases, 5 newest v*.md without DRAFT; Markdown; first start of a new version shows its notes once (notes_seen) unless notes_hide_after_update; toggle; Releases page; Close.
 - [ ] E3 Languages: Automatic = Windows UI language, 8 languages (launcher/uncharted_i18n*.py tables); change applies at once.
 - [x] E4 Window (new: borderless 1280x800, see N).
-- [~] E5 Navigation: mouse, wheel, keyboard focus (new: controller, see N).
-- [ ] E6 Add to Steam: steam folder (registry), userdata/*/config/shortcuts.vdf binary add/update (`Uncharted.exe --play`), close Steam first (confirm, -shutdown, wait 30 s), grid artwork from the box art, restart steam://open/games.
+- [x] E5 Navigation: mouse, wheel, keyboard focus (new: controller, see N).
+- [~] E6 Add to Steam: steam folder (registry), userdata/*/config/shortcuts.vdf binary add/update (`Uncharted.exe --play`), close Steam first (confirm, -shutdown, wait 30 s), grid artwork from the box art, restart steam://open/games.
 - [x] E7 Desktop shortcut Uncharted.lnk.
-- [ ] E8 Art editor: choose image (png/jpg/webp), zoom 1-3, x/y 0-1, Restore, Cancel, Save -> art_banner/art_u?/art_crops.
+- [~] E8 Art editor: choose image (png/jpg/webp), zoom 1-3, x/y 0-1, Restore, Cancel, Save -> art_banner/art_u?/art_crops.
 - [x] E9 VRAM detection (bb-gpu-capabilities --live-resolution), display refresh rate in hints.
 - [x] E10 Errors as messages (page dialogs instead of message boxes).
-- [ ] E11 VERSION SWITCHER 1:1: release list (GitHub, newest 100, oldest 0.3.6.57, test builds switch), installed release (release.txt), Change version (confirm text, older than 0.3.6.65 note), backup in versions/<name> (one kept), Back to <kept>, Remove backups (<size>), refuse a player folder inside what moves, stage on the installation's drive, rename-only switch, move back on failure, SwitchIncomplete message, prune, restart. Port tests/test_launcher_versions.py.
-- [ ] E12 FSR 4 opt-in download (launcher/fsr4_opt.py) incl. the cross-drive fix (fix/fsr4-cross-drive 9889e62f).
+- [x] E11 VERSION SWITCHER 1:1: release list (GitHub, newest 100, oldest 0.3.6.57, test builds switch), installed release (release.txt), Change version (confirm text, older than 0.3.6.65 note), backup in versions/<name> (one kept), Back to <kept>, Remove backups (<size>), refuse a player folder inside what moves, stage on the installation's drive, rename-only switch, move back on failure, SwitchIncomplete message, prune, restart. Port tests/test_launcher_versions.py.
+- [~] E12 FSR 4 opt-in download (launcher/fsr4_opt.py) incl. the cross-drive fix (fix/fsr4-cross-drive 9889e62f).
 
 ## N. New launcher extras (brief)
 - [x] N1 Borderless 1280x800, own – / ✕, opens directly at its final size (window shown only once the page has drawn).
@@ -69,12 +69,29 @@ compared.
 - [x] N3 Sidebar: icons; expand shows text labels only, pushes the page (layout once, transform slide + clip reveal); choice saved in the launcher's settings file (`rail_wide`).
 - [x] N4 Smoothness: only transform/opacity animate; text pre-rendered.
 - [ ] N5 Covers/music from the player's own game files (menu.pak BC1/BC4 untile + Drake mask; XVAG ATRAC9 via LibAtrac9; cache; fade-in; fallback our art; user art wins).
-- [~] N6 Window size greyed while Fullscreen is on; render -> output -> screen chain shown.
-- [ ] N7 Help page: FAQ, report-a-problem zip, links as text, benchmark button.
+- [x] N6 Window size greyed while Fullscreen is on; render -> output -> screen chain shown.
+- [~] N7 Help page: FAQ, report-a-problem zip, links as text, benchmark button.
 - [ ] N8 First-start setup.
-- [~] N9 Error banners on the home page.
+- [x] N9 Error banners on the home page.
 - [~] N10 Controller / keyboard navigation of the launcher; launcher size / text size.
-- [ ] N11 Prepare all three games (per-game progress, skip prepared, cancel).
-- [ ] N12 Shared game switcher for per-game pages (Saves, Checkpoints, Cheats, Trophies); Saves and Checkpoints pages.
-- [ ] N13 Offer to roll back after a failed start.
+- [x] N11 Prepare all three games (per-game progress, skip prepared, cancel).
+- [~] N12 Shared game switcher for per-game pages (Saves, Checkpoints, Cheats, Trophies); Saves and Checkpoints pages.
+- [x] N13 Offer to roll back after a failed start.
 - [ ] N14 Cross-launcher rollback test matrix (scripted, fake packages + throwaway copies).
+
+## Status notes (2026-11-27, end of day 1)
+- Verified by test: B1-B6 + A4-A8 (tests/test_launcher_cs_env.py: env, input.ini, settings.json, bbport.ini and log
+  header identical to the Python launcher's: 356 + 170 random/edge cases, and 86 including all six real releases in
+  D:\Uncharted, read only); E11 logic (launcher-cs/Tests: the cases of tests/test_launcher_versions.py that do not need
+  Tk, ported, + the new launcher's own files leaving with their release); E6 shortcuts.vdf writer (round trip).
+- Implemented, NOT exercised (no game start allowed today, no packaged build installed): C2-C9 (Play / Prepare / Stop /
+  close-on-play / a closed window keeps reading), E1 update install, E11 a switch on a real package, N13 the roll-back
+  offer, N11 Prepare all three.
+- Open / partial: A9 --run/--script/--install-update stay with Uncharted.exe (the C# launcher starts run.py through it);
+  D1 no banner picture and no crop/zoom editor (E8), the Fullscreen / Steam / shortcut buttons live on Display and
+  Advanced instead of the home row; D3 FSR 4 download button (status only; E12 needs fsr4_opt.build_opt's SPIR-V rewrite:
+  run it through Uncharted.exe --script or port it, with the cross-drive fix), the display Hz hint; D4 no typed entry
+  beside the sliders; D6 Trophies; D7/E3 launcher language (the 8 translations are not ported yet: all text English);
+  E6 no Steam artwork (Pillow in Python today); N5 covers/music from the game files; N7 Help page (FAQ, report zip,
+  benchmark); N8 first-start setup; N10 text size applies after a restart, controller navigation is basic; N12 Saves and
+  Checkpoints pages; N14 the cross-launcher roll-back matrix.
