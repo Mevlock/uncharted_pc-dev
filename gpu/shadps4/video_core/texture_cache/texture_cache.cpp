@@ -2744,7 +2744,7 @@ bool TextureCache::GarbageCollectSmart(bool urgent_pass) {
     }
     static const u64 protect_ms = [] {
         const char* env = std::getenv("BB_GC_PROTECT_MS");
-        return std::clamp<u64>(env && env[0] ? std::strtoull(env, nullptr, 10) : 2000, 100, 6000);
+        return std::clamp<u64>(env && env[0] ? std::strtoull(env, nullptr, 10) : 2000, 100, 12000);
     }();
     const bool critical = urgent_pass || total_used_memory >= critical_gc_memory;
     const u64 ms = urgent_pass ? std::min<u64>(protect_ms, 250) : critical ? protect_ms / 2 : protect_ms;

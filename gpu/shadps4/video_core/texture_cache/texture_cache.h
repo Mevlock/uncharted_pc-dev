@@ -592,7 +592,7 @@ private:
     u64 gc_second = 0;
     /// bbport: gc_tick at the start of each 50 ms slot (BB_GC_MIN_AGE_MS: images used within
     /// that time stay under memory pressure).
-    std::array<u64, 128> gc_tick_at_slot{};
+    std::array<u64, 256> gc_tick_at_slot{};
     u64 gc_slot = 0;
     // feature/low-vram (texture_cache.cpp, "low VRAM" section).
     /// Keys of images the collector evicted (two generations of up to 4096: the last minutes),
