@@ -9,6 +9,7 @@
 
 #include <array>
 #include <atomic>
+#include <cstdint>
 #include <memory>
 #include <mutex>
 #include <vector>
@@ -250,11 +251,17 @@ public:
     [[nodiscard]] bool LastDrawHadHistory() const noexcept {
         return last_load;
     }
-    /// Pairs the draws PrepareDraw left for later and writes their parameters: before every submission of the draw
-    /// scheduler (the GPU reads them) and before the history goes on to the next frame.
-    void FlushPairing();
+    /// Pairs the draws PrepareDraw left for later and writes their loads: before every submission of the draw
+    /// scheduler (the GPU reads them) and before the history goes on to the next frame. Any thread: the scheduler's
+    /// submit callback runs on whichever thread submits it, which need not be the draw recording thread (code review
+    /// 2026-11-27 #1); the pairing state is behind `pairing_mutex`.
+    void FlushPairing() {
+        std::scoped_lock lk{pairing_mutex};
+        FlushPairingLocked();
+    }
     /// Small skeletons: whether the bone palette changed (Motion::History::Moving).
     bool Moving(const Motion::History::GateKey& key, u64 palette) {
+        std::scoped_lock lk{pairing_mutex};
         return history.Moving(key, palette);
     }
     /// Index range and topology hash of an indexed draw, reused across frames.
@@ -298,7 +305,8 @@ public:
     /// Start of a frame (display pass).
     void OnFrameStart();
     void InvalidateHistory() {
-        FlushPairing();
+        std::scoped_lock lk{pairing_mutex};
+        FlushPairingLocked();
         still.Forget();
         camera_confirmed_frame = ~0ull;
         history.NextFrame();
@@ -322,10 +330,15 @@ public:
     }
 
 private:
+    /// FlushPairing with `pairing_mutex` held. `own`: the deferred entry whose load LastDrawHadHistory reports
+    /// (BB_TWIN_USAGE_LOG pairs each draw at once); none otherwise.
+    void FlushPairingLocked(size_t own = SIZE_MAX);
     void EnsureImage(u32 width, u32 height);
     /// The next parameter of this frame's slot.
     u32 NextParam();
     void WriteParam(u32 index, const Motion::History::Allocation& allocation);
+    /// A parameter WriteParam wrote with load 0: its load and flags only (the rest is what the GPU may already read).
+    void WriteLoad(u32 index, u32 load);
     /// BB_MOTION_HISTORY_CHECK: the keyed pairing for the same draw, compared, and the parameter index the draw got
     /// (`index`, its push constant) with the one the pairing at the draw gave (an index only for a store or a load).
     void CheckAllocation(const DrawInfo& draw, const Motion::History::Allocation& allocation, u32 index);
@@ -340,7 +353,10 @@ private:
     static constexpr u32 FrameSlots = 4;
     static constexpr u32 ParamsPerFrame = 8192;
     // Positions (device local): two halves (current/previous frame) of vec4; element 0 is reserved.
-    static constexpr u32 PositionsPerFrame = 4u << 20;
+    static constexpr u32 PositionsPerFrame = Shader::MotionVectors::PositionsPerFrame;
+    /// The pairing state: `history`, `history_check`, `deferred`, the parameter count and the counters next to them.
+    /// The draw recording thread takes it for each motion draw (uncontended unless another thread submits).
+    std::mutex pairing_mutex;
     Motion::History history{PositionsPerFrame};
     /// BB_MOTION_HISTORY_CHECK=1 (diagnosis): 0.3.6.68's keyed pairing next to `history`, every allocation compared.
     std::unique_ptr<Motion::KeyedHistory> history_check;
@@ -396,7 +412,7 @@ private:
     u64 rule_outside_reported = 0; ///< g_twin_rule_outside at the last motion twin rule line
     u64 twins_reported = 0; ///< twins loaded in play at the last object motion twins line
     u32 params_used = 0;
-    bool last_load = false; ///< LastDrawHadHistory
+    bool last_load = false; ///< LastDrawHadHistory (written by PrepareDraw only)
     VideoCore::UniqueImage image;
     vk::UniqueImageView view;
     u32 image_width = 0, image_height = 0;

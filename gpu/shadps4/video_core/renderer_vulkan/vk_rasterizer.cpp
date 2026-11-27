@@ -5537,8 +5537,15 @@ void Rasterizer::DrawRecord(const GraphicsPipeline* pipeline, const PreparedDraw
                                             palette)) {
             Motion::VertexRange range{base_vertex, regs.num_indices};
             u64 topology = 0;
-            if (is_indexed && stream_records) {
-                range = {0, stream_records}; // the streams' whole length (above)
+            // The streams' whole length (above) only when the draw can reach most of it: at most as many vertices as
+            // it has indices, and a short stream. A submesh of a long stream that others share (a character's parts,
+            // a level's pieces) reserved the whole stream again for each of them, and in dense scenes the frame's
+            // 4 Mi positions ran out (review 2026-11-27 #3: "capacity skips", later draws without vectors, often the
+            // characters). Those draws reserve the range their indices reach (scanned once, cached across frames).
+            constexpr u32 WholeStreamMax = 64u << 10;
+            if (is_indexed && stream_records && regs.num_indices >= stream_records &&
+                stream_records <= WholeStreamMax) {
+                range = {0, stream_records};
             } else if (is_indexed) {
                 range = {};
                 const u64 bytes = u64(regs.num_indices) * index_size;
@@ -5562,6 +5569,14 @@ void Rasterizer::DrawRecord(const GraphicsPipeline* pipeline, const PreparedDraw
                         });
                     range = scanned.range;
                     topology = scanned.topology;
+                    // Indices past the longest stream fetch nothing: not reserved.
+                    if (stream_records && range.count) {
+                        range.count = range.first < stream_records
+                                          ? std::min(range.count, stream_records - range.first)
+                                          : 0;
+                    }
+                } else if (stream_records) {
+                    range = {0, stream_records}; // indices not readable here: the streams' whole length, as before
                 }
             }
             motion_cost_t2 = motion_cost_t0 ? __rdtsc() : 0;

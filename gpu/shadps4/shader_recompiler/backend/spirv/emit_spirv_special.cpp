@@ -132,14 +132,19 @@ static void EmitVertexMotion(EmitContext& ctx) {
             ctx.OpINotEqual(bool_type, ctx.OpBitwiseAnd(u32_type, flags, ctx.ConstU32(bit)),
                             ctx.u32_zero_value));
     };
-    const Id do_store = flag(MotionVectors::FlagStore);
-    const Id do_load = flag(MotionVectors::FlagLoad);
+    // Backstop (code review 2026-11-27 #1): no access outside the position array, whatever the parameter holds.
+    const Id store_index = ctx.OpIAdd(u32_type, store_base, slot);
+    const Id load_index = ctx.OpIAdd(u32_type, load_base, slot);
+    const Id elements = ctx.ConstU32(MotionVectors::PositionElements);
+    const Id do_store = ctx.OpLogicalAnd(bool_type, flag(MotionVectors::FlagStore),
+                                         ctx.OpULessThan(bool_type, store_index, elements));
+    const Id do_load = ctx.OpLogicalAnd(bool_type, flag(MotionVectors::FlagLoad),
+                                        ctx.OpULessThan(bool_type, load_index, elements));
     const Id store_label = ctx.OpLabel();
     const Id store_merge = ctx.OpLabel();
     ctx.OpSelectionMerge(store_merge, spv::SelectionControlMask::MaskNone);
     ctx.OpBranchConditional(do_store, store_label, store_merge);
     ctx.AddLabel(store_label);
-    const Id store_index = ctx.OpIAdd(u32_type, store_base, slot);
     // Indexed draws may invoke the same vertex more than once. Relaxed atomic component
     // stores avoid write/write races; all these invocations produce the same clip position.
     const Id scalar_ptr = ctx.TypePointer(spv::StorageClass::PhysicalStorageBuffer, u32_type);
@@ -159,8 +164,7 @@ static void EmitVertexMotion(EmitContext& ctx) {
     ctx.OpBranchConditional(do_load, load_label, load_merge);
     ctx.AddLabel(load_label);
     const Id loaded = ctx.OpLoad(
-        ctx.F32[4], ctx.OpConvertUToPtr(f32x4_ptr, address(positions_base,
-            ctx.OpIAdd(u32_type, load_base, slot), 16)), spv::MemoryAccessMask::Aligned, 16u);
+        ctx.F32[4], ctx.OpConvertUToPtr(f32x4_ptr, address(positions_base, load_index, 16)), spv::MemoryAccessMask::Aligned, 16u);
     ctx.OpBranch(load_merge);
     ctx.AddLabel(load_merge);
     Id previous = ctx.OpPhi(ctx.F32[4], position, store_merge, loaded, load_label);
