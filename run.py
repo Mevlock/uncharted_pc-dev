@@ -257,7 +257,11 @@ def main():
         # The options as the store has them now (changed in the in-game menu since the last start), as the
         # variables the game reads. `env` itself never takes an option's variable: what is set there came from
         # outside and wins at every start.
-        options = port_options.load(env['BB_CONFIG'])
+        try:
+            options = port_options.load(env['BB_CONFIG'])
+        except port_options.StoreUnreadable as error:
+            # (never the defaults instead: the game would start with them and save them over the player's options)
+            fail(f'The settings could not be read: {error}. Close what holds the file and start again.')
         child, fixed = port_options.environment(env, options, PORT, vram)
         if fixed:
             print('Options fixed by the environment: ' + ', '.join(fixed), flush=True)

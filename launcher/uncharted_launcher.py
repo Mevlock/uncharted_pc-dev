@@ -315,9 +315,10 @@ def ini_path():
 
 def write_atomic(path, text):
     """Writes a whole file through a temporary file and a rename, so a crash or power loss mid-write leaves
-    the old file, never an empty or half-written one (poncho-ajmv's #605)."""
+    the old file, never an empty or half-written one (poncho-ajmv's #605). The temporary name is the launcher's own
+    (port_options.TEMP_SUFFIX), never the game's <file>.tmp."""
     path = Path(path)
-    tmp = path.with_name(path.name + '.tmp')
+    tmp = path.with_name(path.name + port_options.TEMP_SUFFIX)
     with open(tmp, 'w', encoding='utf-8') as f:  # same newlines as the write_text it replaces
         f.write(text)
         f.flush()
@@ -333,22 +334,9 @@ def write_atomic(path, text):
 
 
 def set_ini(key, value):
-    """bbport.ini (read by the game; the in-game menu edits it): one key rewritten in place."""
-    path = ini_path()
-    try:
-        lines = path.read_text(encoding='utf-8').splitlines()
-    except OSError:
-        lines = []
-    out, found = [], False
-    for line in lines:
-        if '=' in line and not line.lstrip().startswith('#') and line.split('=', 1)[0].strip() == key:
-            out.append(f'{key}={value}')
-            found = True
-        else:
-            out.append(line)
-    if not found:
-        out.append(f'{key}={value}')
-    write_atomic(path, '\n'.join(out) + '\n')
+    """bbport.ini (read by the game; the in-game menu edits it): one key rewritten in place (port_options.write_ini:
+    a file that cannot be read is not written over)."""
+    port_options.write_ini(ini_path(), {key: value})
 
 
 def game_info(folder):
@@ -973,7 +961,11 @@ def load_settings():
         port_options.migrate(ini_path(), saved)
     except OSError:
         pass
-    settings = {**APP_DEFAULTS, **saved, **port_options.to_launcher(port_options.load(ini_path()), APP_DEFAULTS)}
+    try:
+        stored = port_options.to_launcher(port_options.load(ini_path()), APP_DEFAULTS)
+    except port_options.StoreUnreadable:   # the saved copies stand; write_store changes only what is changed here
+        stored = {}
+    settings = {**APP_DEFAULTS, **saved, **stored}
     settings['portable'] = CONFIG_FILE == PORTABLE_FILE
     if import_game_controls(settings):   # the in-game menu's Controls page changed them in the last game
         try:
@@ -2899,7 +2891,10 @@ class Launcher:
 
     def read_store(self):
         """What the in-game menu changed in the store since the launcher last looked: taken over and shown."""
-        fresh = port_options.to_launcher(port_options.load(ini_path()), APP_DEFAULTS)
+        try:
+            fresh = port_options.to_launcher(port_options.load(ini_path()), APP_DEFAULTS)
+        except port_options.StoreUnreadable:   # not read now: the next look takes the changes
+            return
         seen = port_options.from_launcher(fresh)
         for key, value in fresh.items():
             option = port_options.BY_LAUNCHER[key]

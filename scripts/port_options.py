@@ -544,24 +544,47 @@ def defaults():
 # ---------------------------------------------------------------------------------------------------------------
 # The store: bbport.ini.
 
+class StoreUnreadable(OSError):
+    """bbport.ini is there but could not be read: never taken for an empty store, never written over."""
+
+
+def read_store_text(path, tries=10):
+    """The store's text, None when there is no file. Any other failure (a sharing violation or access denied while
+    the game replaces the file, an antivirus or backup tool holding it) is tried again for half a second, then raised
+    as StoreUnreadable."""
+    for attempt in range(1, tries + 1):
+        try:
+            return Path(path).read_text(encoding='utf-8', errors='replace')
+        except (FileNotFoundError, NotADirectoryError):
+            return None
+        except OSError as error:
+            if attempt >= tries:
+                raise StoreUnreadable(f'{Path(path).name} could not be read ({error})') from error
+            time.sleep(0.05)
+
+
 def read_ini(path):
-    """Every `key=value` line of the file ({} when there is none)."""
+    """Every `key=value` line of the file ({} when there is none; StoreUnreadable when it cannot be read)."""
     values = {}
-    try:
-        lines = Path(path).read_text(encoding='utf-8', errors='replace').splitlines()
-    except OSError:
+    text = read_store_text(path)
+    if text is None:
         return values
-    for line in lines:
+    for line in text.splitlines():
         if '=' in line and not line.lstrip().startswith('#'):
             key, value = line.split('=', 1)
             values[key.strip()] = value.strip()
     return values
 
 
+# The temporary name of write_atomic: the Python launcher's own, never the game's (bbport_settings.cpp and the
+# in-game Controls page write <file>.tmp) nor the C# launcher's (<file>.launcher.tmp).
+TEMP_SUFFIX = '.pylauncher.tmp'
+
+
 def write_atomic(path, text):
     """Writes a whole file through a temporary file and a rename: a crash mid-write leaves the old file."""
     path = Path(path)
-    tmp = path.with_name(path.name + '.tmp')
+    tmp = path.with_name(path.name + TEMP_SUFFIX)
     with open(tmp, 'w', encoding='utf-8', newline='\n') as f:
         f.write(text)
         f.flush()
@@ -578,12 +601,12 @@ def write_atomic(path, text):
 
 def write_ini(path, updates):
     """Sets keys in the file: a key's line is rewritten in place, new keys go to the end, every other line
-    (comments, the game's own keys) stays as it is."""
+    (comments, the game's own keys) stays as it is. A file that cannot be read is never rewritten (StoreUnreadable):
+    only a missing one starts new."""
     updates = {key: str(value) for key, value in updates.items()}
-    try:
-        lines = Path(path).read_text(encoding='utf-8', errors='replace').splitlines()
-    except OSError:
-        lines = ['# Uncharted PC settings (the launcher and the in-game menu, Insert or L3+R3)']
+    text = read_store_text(path)
+    lines = (text.splitlines() if text is not None
+             else ['# Uncharted PC settings (the launcher and the in-game menu, Insert or L3+R3)'])
     out, seen = [], set()
     for line in lines:
         key = line.split('=', 1)[0].strip() if '=' in line and not line.lstrip().startswith('#') else None
@@ -647,7 +670,8 @@ def migrate(path, settings):
     """Once (a store without settings_version, or an older one): the launcher's saved settings become the store's
     values. Until this version the launcher handed its settings to the game at every start, over whatever the file
     held, so they are what the player had. `settings`: what settings.json held ({}: never used the launcher, the
-    file's own values stay). Returns whether the file was written."""
+    file's own values stay). Returns whether the file was written. A store that cannot be read raises
+    StoreUnreadable: it is not migrated now, and nothing is written over it."""
     stored = read_ini(path)
     try:
         if int(stored.get(VERSION_KEY, '0')) >= STORE_VERSION:

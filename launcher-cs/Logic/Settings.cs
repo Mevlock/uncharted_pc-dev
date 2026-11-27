@@ -14,6 +14,8 @@ public sealed class LauncherSettings
     public JsonObject S;
     /// <summary>The options as the store had them when the launcher last read or wrote it.</summary>
     public Dictionary<string, string> StoreSeen;
+    /// <summary>Why bbport.ini could not be read at Load (null: it was read, or there was none).</summary>
+    public string? StoreProblem { get; private init; }
 
     public static JsonObject AppDefaults => (JsonObject)Tables.Launcher["app_defaults"]!.DeepClone();
 
@@ -54,9 +56,13 @@ public sealed class LauncherSettings
         var defaults = AppDefaults;
         var s = (JsonObject)defaults.DeepClone();
         foreach (var (k, v) in saved) s[k] = v?.DeepClone();
-        foreach (var (k, v) in Store.ToLauncher(Store.Load(p.IniPath), defaults)) s[k] = v?.DeepClone();
+        // (a store that cannot be read: the saved copies stand for this session; nothing is written over the store
+        // but the options changed here, WriteStore)
+        string? storeProblem = null;
+        try { foreach (var (k, v) in Store.ToLauncher(Store.Load(p.IniPath), defaults)) s[k] = v?.DeepClone(); }
+        catch (StoreUnreadableException e) { storeProblem = e.Message; }
         s["portable"] = p.Portable;
-        var ls = new LauncherSettings(p, s);
+        var ls = new LauncherSettings(p, s) { StoreProblem = storeProblem };
         if (Controls.ImportGameControls(p, s).Count > 0)
         {
             try { ls.WriteJson(); Controls.WriteInputIni(p, s); }
@@ -98,7 +104,9 @@ public sealed class LauncherSettings
     /// launcher keys that changed.</summary>
     public List<string> ReadStore()
     {
-        var fresh = Store.ToLauncher(Store.Load(P.IniPath), AppDefaults);
+        JsonObject fresh;
+        try { fresh = Store.ToLauncher(Store.Load(P.IniPath), AppDefaults); }
+        catch (StoreUnreadableException) { return new(); }   // (not read now: the next look takes the changes)
         var seen = Store.FromLauncher(fresh);
         var changed = new List<string>();
         foreach (var (key, value) in fresh)

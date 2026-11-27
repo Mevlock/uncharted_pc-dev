@@ -112,6 +112,7 @@ public sealed partial class Backend
     void OnReady()
     {
         if (repaired != null) { Toast(repaired, repaired.Contains("could not") ? "error" : "gold"); repaired = null; }
+        if (ls.StoreProblem is { } sp) Toast($"The game's settings file could not be read ({sp}): the launcher shows its own copies of the options and changes only the ones you change.", "error");
         var schema = (JsonObject)JsonNode.Parse(Tables.OptionsText())!;
         schema["t"] = "schema";
         var L = Tables.Launcher;

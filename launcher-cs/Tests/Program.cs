@@ -1033,6 +1033,32 @@ static class T
         True(File.Exists(ini) && Store.Load(ini).GetValueOrDefault("menu_size") == "70", "the folder made, the value written");
     }
 
+    static void TestAHeldStoreIsNeverWrittenOverOrReadAsEmpty()
+    {
+        // The moment the game replaces bbport.ini, or an antivirus holds it: neither an empty store (Load, Migrate)
+        // nor a rewrite with only the changed keys (WriteIni).
+        var ini = P("held", "bbport.ini");
+        Directory.CreateDirectory(P("held"));
+        File.WriteAllText(ini, "# a comment\nfov=120\nbloom=0\n");
+        var before = File.ReadAllBytes(ini);
+        using (File.Open(ini, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Throws<StoreUnreadableException>(() => Store.WriteIni(ini, new Dictionary<string, string> { ["fov"] = "90" }), "write");
+            Throws<StoreUnreadableException>(() => Store.Load(ini), "load");
+            Throws<StoreUnreadableException>(() => Store.Migrate(ini, new JsonObject { ["anti_aliasing"] = "dlss" }), "migrate");
+        }
+        True(File.ReadAllBytes(ini).SequenceEqual(before), "the file as it was");
+        // held for a moment only: read and written as usual
+        var holder = File.Open(ini, FileMode.Open, FileAccess.Read, FileShare.None);
+        _ = Task.Delay(120).ContinueWith(_ => holder.Dispose());
+        Store.WriteIni(ini, new Dictionary<string, string> { ["fov"] = "90" });
+        Eq(File.ReadAllText(ini), "# a comment\nfov=90\nbloom=0\n", "written once free");
+        // no file: a new store; the launcher's temporary file is its own (the game writes bbport.ini.tmp)
+        var fresh = P("held", "new", "bbport.ini");
+        Eq(Store.Load(fresh)["fov"], Store.Defaults()["fov"], "no file: the defaults");
+        True(Store.TempSuffix != ".tmp" && Directory.GetFiles(P("held")).Select(Path.GetFileName).SequenceEqual(new[] { "bbport.ini" }), "no temporary file left");
+    }
+
     // ---------------- Saves: practice saves and the Undo copy ----------------
     static void MakeSave(string folder, string name, byte fill, bool picture = true)
     {

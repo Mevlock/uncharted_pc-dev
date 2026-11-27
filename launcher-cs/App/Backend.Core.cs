@@ -98,6 +98,12 @@ public sealed partial class Backend
     /// its copy under the launcher's name kept in settings.json for older versions of the launcher.</summary>
     void SetOption(Option opt, object? value)
     {
+        try { SetOptionIn(opt, value); }
+        catch (StoreUnreadableException e) { Toast($"The option was not changed: {e.Message}. Try again in a moment.", "error"); }
+    }
+
+    void SetOptionIn(Option opt, object? value)
+    {
         if (opt.Key == "hdr" && value is string hs) value = hs is "on" or "1" ? "1" : "0";
         if (opt.Key == "perf_display" && value is bool pb) value = pb ? "fps" : "off";
         var v = opt.Normal(value);
@@ -124,6 +130,8 @@ public sealed partial class Backend
         SendState();
     }
 
+    Dictionary<string, string>? lastStore;
+
     // ---------------- the state the pages show ----------------
     public void SendState()
     {
@@ -140,7 +148,13 @@ public sealed partial class Backend
     JsonObject BuildState()
     {
         JsonObject s; Dictionary<string, string> store;
-        lock (gate) { s = (JsonObject)ls.S.DeepClone(); store = Store.Load(paths.IniPath); }
+        lock (gate)
+        {
+            s = (JsonObject)ls.S.DeepClone();
+            // (a store held this moment: the page shows what it showed last)
+            try { store = lastStore = Store.Load(paths.IniPath); }
+            catch (StoreUnreadableException) { store = lastStore ?? Store.Defaults().Concat(ls.StoreSeen).GroupBy(kv => kv.Key).ToDictionary(g => g.Key, g => g.Last().Value); }
+        }
         var start = GameFiles.Str(s, "start");
         if (!Tables.GameKeys.Contains(start)) start = "u1";
         bool unset = !Tables.GameKeys.Any(k => GameFiles.GameFolder(s, k).Length > 0);
