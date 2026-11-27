@@ -51,6 +51,28 @@ u64 sleep_value = 0; ///< swapchain_mutex
 std::mutex swapchain_mutex;
 VkSwapchainKHR swapchain = VK_NULL_HANDLE;
 
+/// bbport: the game's threads' waits for swapchain_mutex (sleep and markers at the frame start and
+/// the flip) while the presenter held it, for the 5 s line (ReportTimings).
+std::atomic<u64> game_lock_waits{0}, game_lock_wait_ns{0}, game_lock_wait_max_ns{0};
+
+/// swapchain_mutex for the game's threads: a wait for it is counted.
+std::unique_lock<std::mutex> LockForGame() {
+    std::unique_lock lk{swapchain_mutex, std::try_to_lock};
+    if (!lk.owns_lock()) {
+        const auto start = std::chrono::steady_clock::now();
+        lk.lock();
+        const u64 ns = u64(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                               std::chrono::steady_clock::now() - start)
+                               .count());
+        game_lock_waits.fetch_add(1, std::memory_order_relaxed);
+        game_lock_wait_ns.fetch_add(ns, std::memory_order_relaxed);
+        u64 max = game_lock_wait_max_ns.load(std::memory_order_relaxed);
+        while (ns > max && !game_lock_wait_max_ns.compare_exchange_weak(max, ns, std::memory_order_relaxed)) {
+        }
+    }
+    return lk;
+}
+
 /// The runtime found no frame start of the game (SetFrameSource): off from then on.
 std::atomic<bool> no_source{false};
 
@@ -1013,11 +1035,12 @@ u32 MinimumIntervalUs() {
     return limit ? 1'000'000 / limit : 0;
 }
 
-void Marker(VkLatencyMarkerNV marker, u64 id) {
+/// `game`: from the game's threads (frame start, flip), whose waits for the lock are counted.
+void Marker(VkLatencyMarkerNV marker, u64 id, bool game = true) {
     if (!id) {
         return;
     }
-    std::scoped_lock lk{swapchain_mutex};
+    const auto lk = game ? LockForGame() : std::unique_lock{swapchain_mutex};
     if (!swapchain) {
         return;
     }
@@ -1080,10 +1103,15 @@ void ReportTimings() {
     }
     // Each frame from its own start (the game's frame start, before its input is read) to its own
     // present (the same game frame number on every marker).
+    const u64 waits = game_lock_waits.exchange(0, std::memory_order_relaxed);
+    const u64 wait_ns = game_lock_wait_ns.exchange(0, std::memory_order_relaxed);
+    const u64 wait_max = game_lock_wait_max_ns.exchange(0, std::memory_order_relaxed);
     std::printf("Low latency: Reflex %s, %u frames: frame start to present %.1f ms, frame start "
-                "to submit %.1f ms\n",
+                "to submit %.1f ms; the game waited for the swapchain lock %llu times in 5 s, "
+                "%.2f ms (longest %.2f ms)\n",
                 sleep_on ? (boost ? "on + boost" : "on") : "off (markers only)", count,
-                total / count / 1000.0, sim_total / count / 1000.0);
+                total / count / 1000.0, sim_total / count / 1000.0,
+                static_cast<unsigned long long>(waits), double(wait_ns) / 1e6, double(wait_max) / 1e6);
     std::fflush(stdout);
 }
 
@@ -1766,7 +1794,7 @@ void GameFrameStart(u64 frame, u64 kicked) {
         u64 value = 0;
         bool sleeping = false;
         {
-            std::scoped_lock lk{swapchain_mutex};
+            const auto lk = LockForGame();
             if (swapchain) {
                 value = ++sleep_value;
                 const VkLatencySleepInfoNV info{.sType = VK_STRUCTURE_TYPE_LATENCY_SLEEP_INFO_NV,
@@ -1864,7 +1892,7 @@ void PresentStart(u64 id) {
         Trace::Stamp(id, Trace::PresentStart);
     }
     if (kind == Kind::Reflex) {
-        Marker(VK_LATENCY_MARKER_PRESENT_START_NV, id);
+        Marker(VK_LATENCY_MARKER_PRESENT_START_NV, id, false);
     } else if (kind == Kind::AntiLag) {
         AntiLag(VK_ANTI_LAG_STAGE_PRESENT_AMD, id);
     }
@@ -1874,7 +1902,7 @@ void PresentEnd(u64 id) {
     if (!id || kind != Kind::Reflex || !On()) {
         return;
     }
-    Marker(VK_LATENCY_MARKER_PRESENT_END_NV, id);
+    Marker(VK_LATENCY_MARKER_PRESENT_END_NV, id, false);
     if (Trace::on) {
         Trace::Stamp(id, Trace::PresentEnd);
     }

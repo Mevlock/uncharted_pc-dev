@@ -42,6 +42,9 @@ void OnSwapchainDestroy();
 /// Swapchain::AcquireNextImage and Present, around the call: the swapchain is externally
 /// synchronized there, and NVIDIA Reflex's sleep, markers and timings use it from other threads
 /// (the game's frame start, the GPU thread). Their lock (none without Reflex); take it last.
+/// Never held across a wait for the display: with it the acquire is tried with timeout 0 and the
+/// lock let go between tries (Swapchain::AcquireNextImage). The present call keeps it (it holds
+/// the submit lock as well, which every submission waits for anyway).
 [[nodiscard]] std::unique_lock<std::mutex> LockSwapchain();
 
 /// The runtime, once after its code patches (before the game runs): whether the game's frame

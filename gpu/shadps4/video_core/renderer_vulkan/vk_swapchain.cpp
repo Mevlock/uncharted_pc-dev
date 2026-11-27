@@ -5,6 +5,7 @@
 #include <chrono>
 #include <limits>
 #include <string>
+#include <thread>
 #include <array>
 #include <cstdio>
 #include "bbport_hdr.h"
@@ -21,6 +22,10 @@
 #include "video_core/renderer_vulkan/vk_scheduler.h"
 #include "video_core/renderer_vulkan/vk_present_release.h"
 #include "video_core/renderer_vulkan/vk_swapchain.h"
+#ifdef _WIN32
+#include <windows.h>
+#undef MemoryBarrier // winnt.h's macro, not vk::MemoryBarrier
+#endif
 
 namespace Vulkan {
 
@@ -171,14 +176,64 @@ void Swapchain::SetHDR(bool hdr) {
                                                  : surface_format.format);
 }
 
+namespace {
+/// bbport: the wait between two tries of a polled acquire (AcquireNextImage): ~0.2 ms (a
+/// high-resolution timer wakes within ~0.1-0.5 ms of its time; Windows 10 1803 on).
+void AcquirePollWait() {
+#ifdef _WIN32
+    static const HANDLE timer = [] {
+        HANDLE t = CreateWaitableTimerExW(nullptr, nullptr, 0x00000002 /* HIGH_RESOLUTION */,
+                                          TIMER_ALL_ACCESS);
+        return t ? t : CreateWaitableTimerExW(nullptr, nullptr, 0, TIMER_ALL_ACCESS);
+    }();
+    LARGE_INTEGER due;
+    due.QuadPart = -2'000; // 100 ns units, relative
+    if (timer && SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE)) {
+        WaitForSingleObject(timer, INFINITE);
+        return;
+    }
+#endif
+    std::this_thread::sleep_for(std::chrono::microseconds(200));
+}
+} // namespace
+
 bool Swapchain::AcquireNextImage() {
     vk::Device device = instance.GetDevice();
     vk::Result result;
     {
-        const auto reflex_lk = LowLatency::LockSwapchain(); // Reflex uses the swapchain too
-        result = device.acquireNextImageKHR(swapchain, std::numeric_limits<u64>::max(),
-                                            image_acquired[frame_index], VK_NULL_HANDLE,
-                                            &image_index);
+        auto reflex_lk = LowLatency::LockSwapchain(); // Reflex uses the swapchain too
+        if (!reflex_lk.owns_lock()) {
+            result = device.acquireNextImageKHR(swapchain, std::numeric_limits<u64>::max(),
+                                                image_acquired[frame_index], VK_NULL_HANDLE,
+                                                &image_index);
+        } else {
+            // bbport: with Reflex the swapchain lock is not held across a blocking acquire (up to a
+            // refresh with FIFO or a full swapchain): the game's frame start and flip take it for
+            // their sleep and markers, and would wait for the display. No image yet: the lock is
+            // let go and the acquire tried again (timeout 0 never blocks).
+            u32 tries = 0;
+            for (;;) {
+                result = device.acquireNextImageKHR(swapchain, 0, image_acquired[frame_index],
+                                                    VK_NULL_HANDLE, &image_index);
+                if (result != vk::Result::eNotReady && result != vk::Result::eTimeout) {
+                    break;
+                }
+                ++tries;
+                reflex_lk.unlock();
+                AcquirePollWait();
+                reflex_lk.lock();
+            }
+            if (tries) {
+                static bool noted = false;
+                if (!noted) {
+                    noted = true;
+                    std::printf("Swapchain: an acquire waited for an image (Reflex: tried again without "
+                                "the swapchain lock, %u tries)\n",
+                                tries);
+                    std::fflush(stdout);
+                }
+            }
+        }
     }
 
     switch (result) {
