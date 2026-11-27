@@ -935,6 +935,29 @@ static class T
         }
     }
 
+    static void TestTheLauncherDataFolder()
+    {
+        var install = P("ldata", "install"); var user = Path.Combine(install, "user");
+        var fallback = P("ldata", "appdata", "Uncharted", "launcher");
+        var (dir, _) = LauncherData.Choose("", user, fallback);
+        True(dir == Path.Combine(user, "launcher") && Directory.Exists(dir) && !Directory.EnumerateFiles(dir).Any(), "normal: <DataDir>\\user\\launcher, no check file left");
+        var elsewhere = P("ldata", "D-saves");
+        (dir, _) = LauncherData.Choose(elsewhere, user, fallback);
+        True(dir == Path.Combine(elsewhere, "launcher"), "user_dir elsewhere: <user_dir>\\launcher: " + dir);
+        // a folder that cannot be made (its parent is a file): the per-user folder, as before
+        var blocked = P("ldata", "readonly-install"); File.WriteAllText(blocked, "a file, not a folder");
+        var (fb, why) = LauncherData.Choose("", Path.Combine(blocked, "user"), fallback);
+        True(fb == fallback && Directory.Exists(fallback) && why.Contains("cannot be written"), "not writable: the fallback: " + fb);
+        // user_dir read from the settings file before the settings are loaded
+        var settings = P("ldata", "settings.json");
+        File.WriteAllText(settings, "{\"user_dir\": \"E:\\\\Saves\", \"start\": \"u1\"}");
+        True(LauncherData.PeekUserDir(settings) == @"E:\Saves", "user_dir peeked");
+        File.WriteAllText(settings, "{ not json");
+        True(LauncherData.PeekUserDir(settings) == "" && LauncherData.PeekUserDir(P("ldata", "missing.json")) == "", "unreadable or missing: none");
+        // the version switcher keeps user\ (and so user\launcher) as player data
+        True(Versions.SwitchKeep.Contains("user"), "user\\ is kept across version switches");
+    }
+
     static void TestContinueTakesTheLatestSave()
     {
         var sd = P("latest", "savedata", "1", "CUSA02343");
