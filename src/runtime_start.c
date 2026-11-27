@@ -63,6 +63,8 @@ typedef struct {
     /* The title's start item's own set-up in its case (session_setup below), and where the case has the friends' table
      * reset inline (Uncharted 2 and 3 1.02), the game's own functions of it (the reset and the ready flag). */
     uint64_t setup_at, setup_reset, setup_ready;
+    /* Uncharted 3: the start item case's main menu page ("mov esi, page; jmp" to its page push; session_page). */
+    uint64_t page_at;
 } ContinueBuild;
 
 #define LOAD_PROLOGUE {0x55,0x48,0x89,0xe5,0x41,0x57,0x41,0x56,0x53,0x48,0x83,0xec,0x78,0x48,0x89,0xfb}
@@ -72,11 +74,11 @@ static const ContinueBuild builds[]={
     {3,102,"Uncharted 3 1.02",0x64ce90,{0x48,0x81,0xec,0xe8,0x02,0x00,0x00,0x89,0x95,0x24,0xfd,0xff,0xff},
      0x17bd080,0x76da2b,{0x48,0x8d,0x3d,0x4e,0xf6,0x04,0x01,0x31,0xd2,0xe8},
      0x6526a0,0x2980,{0x8b,0x83,0x80,0x29,0x00,0x00,0xff,0xc8},
-     0x650d9d,0x650de7,0x6516c4,TITLE_START,CONTINUE_ID,13,0,0x6516af,0x12cd6c0,0x12cd780},
+     0x650d9d,0x650de7,0x6516c4,TITLE_START,CONTINUE_ID,13,0x2690,0x6516af,0x12cd6c0,0x12cd780,0x65182f},
     {2,102,"Uncharted 2 1.02",0x5c8840,{0x48,0x81,0xe4,0xe0,0xff,0xff,0xff,0x48,0x81,0xec,0x40,0x02,0x00},
      0x1136640,0x5eba46,{0},
      0x5ccad0,0x27fc,{0x8b,0x83,0xfc,0x27,0x00,0x00,0xff,0xc8},
-     0x5cb0e6,0x5cb0ef,0x5cb5d9,TITLE_START,CONTINUE_ID,13,0x27f8,0x5cb5c4,0xd5bd80,0xd5be40},
+     0x5cb0e6,0x5cb0ef,0x5cb5d9,TITLE_START,CONTINUE_ID,13,0x27f8,0x5cb5c4,0xd5bd80,0xd5be40,0},
     /* Uncharted 1 1.02: the menu host's handler (0x148e80; the exit menu's hook takes its first 20 bytes): case 9 the
      * title's start (the same SaveManager request, 0x149e23), case 0x13 the main menu's Continue (seen picked with
      * BB_EXIT_MENU_IDS=1, run u1ids: the title's cross gives 8 then 9, the first main menu row 0x13; case 10 is New Game /
@@ -85,21 +87,21 @@ static const ContinueBuild builds[]={
     {1,102,"Uncharted 1 1.02",0x148e80,{0x4c,0x8b,0x25,0xb0,0x1c,0x80,0x00,0x49,0x8b,0x04,0x24,0x48,0x89},
      0xa7f048,0x142c30,{0},
      0x14ad70,0x91c,{0x8b,0x83,0x1c,0x09,0x00,0x00,0xff,0xc8},
-     0,0,0x149e23,9,0x13,25,0,0x149e12,0,0},
+     0,0,0x149e23,9,0x13,25,0,0x149e12,0,0,0},
     /* The 1.00 code (EU and US 1.00), found by the same code patterns in the 1.00 images: the same handler cases, host,
      * load step and request fields; the save manager from a lea of it in the handler (U1 and U3 1.00: lea rbx). */
     {3,100,"Uncharted 3 1.00",0x1e54b0,{0x48,0x81,0xec,0x08,0x03,0x00,0x00,0x89,0x95,0xfc,0xfc,0xff,0xff},
      0x1441ac0,0x2714bd,{0},
      0x1e99e0,0x2980,{0x8b,0x83,0x80,0x29,0x00,0x00,0xff,0xc8},
-     0,0,0x1e7c3a,TITLE_START,CONTINUE_ID,13,0,0x1e88a3,0,0},
+     0,0,0x1e7c3a,TITLE_START,CONTINUE_ID,13,0x2690,0x1e88a3,0,0,0x1e88da},
     {2,100,"Uncharted 2 1.00",0x29e980,{0x48,0x81,0xec,0x68,0x01,0x00,0x00,0x89,0x95,0x8c,0xfe,0xff,0xff},
      0xf2e350,0x249766,{0},
      0x2a2250,0x27fc,{0x8b,0x83,0xfc,0x27,0x00,0x00,0xff,0xc8},
-     0,0,0x2a0659,TITLE_START,CONTINUE_ID,13,0x27f8,0x2a0e14,0,0},
+     0,0,0x2a0659,TITLE_START,CONTINUE_ID,13,0x27f8,0x2a0e14,0,0,0},
     {1,100,"Uncharted 1 1.00",0x148a30,{0x4c,0x8b,0x25,0x60,0xde,0x83,0x00,0x49,0x8b,0x04,0x24,0x48,0x89},
      0xabb148,0x1429b0,{0},
      0x14a8b0,0x91c,{0x8b,0x83,0x1c,0x09,0x00,0x00,0xff,0xc8},
-     0,0,0x149e04,9,0x13,25,0,0x1499af,0,0},
+     0,0,0x149e04,9,0x13,25,0,0x1499af,0,0,0},
 };
 
 static double now_s(void) {
@@ -116,7 +118,8 @@ static int code_at(uint64_t image, uint64_t at, const unsigned char *bytes, size
 static int title_route;
 static int step;          /* 0: the start item next, 1: the load next (0.5 s after it), 2: made */
 static double step_at;
-void runtime_start_use_title_route(void) { title_route=1; step=0; }
+void runtime_start_release_title_level(void); /* probe.c */
+void runtime_start_use_title_route(void) { title_route=1; step=0; runtime_start_release_title_level(); }
 
 static const ContinueBuild *find_build(int game, int code) {
     for (size_t i=0;i<sizeof(builds)/sizeof(builds[0]);++i) if (builds[i].game==game && builds[i].code==code) return &builds[i];
@@ -215,6 +218,42 @@ static int session_setup(const ContinueBuild *b, uint64_t image) {
     return 1;
 }
 
+/* Uncharted 3: the page the start item's case opens (its main menu, 0x82d5c00b, when there is a save), with the
+ * host's own page push (1.02 0x651940, 1.00 0x1e89f0: host, page, 0, 0; a forward push plays no sound, only going back
+ * does), made just before the host's Continue load, as the game's own Continue from its main menu has it (page stack:
+ * the title, the main menu; run tr3_title). A checkpoint jump at the boot gets it too (its pause menu in play: runs
+ * p3_ckpt, q3_ckpt). Read from the case: mov esi, page; jmp; and there xor edx, edx; xor ecx, ecx; mov rdi, r13; call
+ * push. 1 opened, 0 not this release, -1 the code is not as expected. */
+typedef int (__attribute__((sysv_abi)) *PagePush)(void *host, uint32_t page, int back, int other);
+
+static int session_page(const ContinueBuild *b, uint64_t image, void *host) {
+    if (!b->page_at) return 0;
+    const unsigned char *c=(const unsigned char *)(uintptr_t)(image+b->page_at);
+    static const unsigned char push[8]={0x31,0xd2,0x31,0xc9,0x4c,0x89,0xef,0xe8};
+    if (c[0]!=0xbe || c[5]!=0xe9) return -1;
+    uint32_t page;
+    memcpy(&page,c+1,4);
+    const uint64_t block=rip_at(image,b->page_at+5,1,5);
+    if (page!=0x82d5c00bu || !code_at(image,block,push,sizeof(push))) return -1;
+    const uint64_t fn=rip_at(image,block+7,1,5);
+    ((PagePush)(uintptr_t)(image+fn))(host,page,0,0);
+    return 1;
+}
+
+/* bbport_start.cpp: a checkpoint start at the boot: Uncharted 3's host gets the same page before the jump (its pause
+ * menu in play, as above). 1 opened, 0 nothing to do, -1 the code is not as expected. */
+int runtime_start_menu_page(int game, int code, uint64_t image) {
+    const ContinueBuild *b=find_build(game,code);
+    if (!b || !b->page_at || !b->host) return 0;
+    if (lea_target(image,b->host_lea)!=b->host) return -1;
+    const int r=session_page(b,image,(void *)(uintptr_t)(image+b->host));
+    if (r>0) {
+        printf("Start: %s: the host's main menu page opened (no sound), for its pause menu in play\n",b->name);
+        fflush(stdout);
+    }
+    return r;
+}
+
 /* The boot route (bbport_start.cpp): whether the start can be made now, before the title: the boot has read the save in
  * play and its save manager is idle. The Continue case's code is checked first (its save data interface load and
  * GetRestoreTaskSubnode call; the host's load step restores from that interface). 1 ready, 0 not yet, -1 this release
@@ -303,7 +342,10 @@ int runtime_start_continue(int game, int code, uint64_t image, int boot, const c
         /* The load once the set-up's own save request is done too (the save manager idle by the game's test; the set-up
          * is normally made at the first frame hook, long before the boot's reads end). */
         if (boot==2 || runtime_start_boot_ready(b->game,b->code,image)!=1) return 0;
-        printf("Start: %s: the host's Continue load (request 5, load step)\n",b->name);
+        /* Uncharted 3: first the start item's main menu page above the title page (session_page). */
+        if (session_page(b,image,host)<0) { *why="the start item's main menu page is not where expected"; return -1; }
+        printf("Start: %s: the host's Continue load (request 5, load step)%s\n",b->name,
+               b->page_at ? ", over the start item's main menu page" : "");
         fflush(stdout);
         *(volatile int *)((unsigned char *)host+b->request)=5;
         ((LoadStep)(uintptr_t)(image+b->load_step))(host,0);
@@ -376,6 +418,24 @@ void runtime_start_trace(int game, int code, uint64_t image, double ms) {
     if (memcmp(h,last_host,sizeof(h))) {
         printf("StartTrace %8.1f ms: save manager deferred flag %u, menu host state %u, load request %u\n",ms,h[0],h[1],h[2]);
         memcpy(last_host,h,sizeof(h));
+    }
+    if (game==3 && code==102) {
+        /* Uncharted 3 1.02 menu host (0x17bd080): mode +0xc, page index +0xdb0 and the page there (+0x8b0), the in-game
+         * flag +0xdf4, the title entry count +0x2690 and +0x2694, +0xdbc (pause gates in 0x6534e0) */
+        const uint8_t *host=(const uint8_t *)(uintptr_t)(image+0x17bd080);
+        static uint64_t lv[7]={~0ull,~0ull,~0ull,~0ull,~0ull,~0ull,~0ull};
+        const uint32_t idx=*(const volatile uint32_t *)(host+0xdb0);
+        uint64_t v[7];
+        v[0]=*(const volatile uint32_t *)(host+0xc); v[1]=idx;
+        v[2]=idx<0x80 ? *(const volatile uint64_t *)(host+0x8b0+8*(uint64_t)idx) : 0;
+        v[3]=*(const volatile uint8_t *)(host+0xdf4); v[4]=*(const volatile uint32_t *)(host+0x2690);
+        v[5]=*(const volatile uint32_t *)(host+0x2694); v[6]=*(const volatile uint32_t *)(host+0xdbc);
+        if (memcmp(v,lv,sizeof(v))) {
+            printf("StartTrace %8.1f ms: U3 host mode %llu page index %llu page %#llx in-game %llu entries %llu +2694 %llu "
+                   "+dbc %llu\n",ms,(unsigned long long)v[0],(unsigned long long)v[1],(unsigned long long)v[2],
+                   (unsigned long long)v[3],(unsigned long long)v[4],(unsigned long long)v[5],(unsigned long long)v[6]);
+            memcpy(lv,v,sizeof(v));
+        }
     }
     if (game==2 && code==102) {
         /* Uncharted 2 1.02: the render settings set-black-fade writes through the settings overrides (0x4c5a40): the

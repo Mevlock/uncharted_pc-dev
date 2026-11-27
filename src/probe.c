@@ -1566,6 +1566,11 @@ static int start_into_play(void) {
     for (size_t i=0;i<3;++i) { const char *v=getenv(starts[i]); if (v && v[0] && strcmp(v,"0")) return 1; }
     return 0;
 }
+/* ... at the boot (not BB_START_VIA_TITLE=1, whose start waits for the title with its level). */
+static int start_at_boot(void) {
+    const char *v=getenv("BB_START_VIA_TITLE");
+    return start_into_play() && !(v && v[0]=='1');
+}
 /* Uncharted 2, a start straight into play: its title task's first update does not ask for the title level. The title
  * task (its manager: Enter 1.02 0x4d4a30, the menu host's entry; Update 0x4d48b0 / 1.00 0x8f0e60; Exit 0x4d46b0)
  * asks for "menu-temple" in its first update (task+0x14c clear) with no condition - U3's title update skips it while a
@@ -1577,7 +1582,7 @@ static int start_into_play(void) {
  * lea rbx, [levels]; lea rsi, ["menu-temple"]; mov rdi, rbx; call; mov byte [rbp-0x21], 1. 1.00: the same with rbx /
  * r14 swapped and a short jne. */
 static void patch_u2_title_level(uint64_t image_size) {
-    if (!start_into_play()) return;
+    if (!start_at_boot()) return;
     static const char p102[]="41 80 be 4c 01 00 00 00 0f 85 ?? ?? ?? ?? 48 8d 1d ?? ?? ?? ?? 48 8d 35 ?? ?? ?? ?? "
                              "48 89 df e8 ?? ?? ?? ?? c6 45 df 01";
     static const char p100[]="80 bb 4c 01 00 00 00 75 ?? 4c 8d 35 ?? ?? ?? ?? 48 8d 35 ?? ?? ?? ?? 4c 89 f7 "
@@ -1610,6 +1615,67 @@ static void patch_u2_title_level(uint64_t image_size) {
     memcpy(site+1,&rel,4);
     printf("Start: a start straight into play: Uncharted 2's title task does not ask for its title level (menu-temple) "
            "the first time (its request at %#" PRIx64 ")\n",(uint64_t)(at+call));
+}
+/* Uncharted 3, a start straight into play: its title task's update asks for the title level (title-screen,
+ * sky-desert-teaser: 1.02 0x575690, the level manager's want, every update while no load is under way, gate 0x17d5c61).
+ * A Continue at the boot follows the title task's entry into the menu host (runtime_start.c: before it, that entry
+ * reset the host from its load state to its title state 4 and the pause menu never opened in play, runs tr3_cont /
+ * tr3_title), and the update after the entry asked for title-screen before the load set the gate (run tr4_cont). For a
+ * start those two wants are held (a thunk on each call: return while the hold is on) until the start ends
+ * (runtime_start_release_title_level: in play, or a failure / the title route, which want the title). 1.02: lea rsi,
+ * [name]; mov rdi, r15; call; twice; 1.00: lea rsi, [name]; lea rbx, [levels]; mov rdi, rbx; call; lea rsi, [name];
+ * mov rdi, rbx; call. Both names checked. */
+static volatile unsigned char *title_level_hold;
+void runtime_start_release_title_level(void) {
+    if (title_level_hold && *title_level_hold) {
+        *title_level_hold=0;
+        printf("Start: Uncharted 3's title task may ask for its title level again\n");
+    }
+}
+static void patch_u3_title_level(uint64_t image_size) {
+    if (!start_at_boot()) return;
+    /* each lea rsi, [rip+x] of "title-screen", then the rest of either form (1.02: mov rdi, r15; call; lea rsi; mov rdi,
+     * r15; call - 1.00: lea rbx, [levels]; mov rdi, rbx; call; lea rsi; mov rdi, rbx; call), the second name checked */
+    int64_t at=-1;
+    int name2=0, call1=0, call2=0;
+    for (uint64_t i=0;i+40<image_size && at<0;++i) {
+        if (image[i]!=0x48 || image[i+1]!=0x8d || image[i+2]!=0x35) continue;
+        int32_t r;
+        memcpy(&r,image+i+3,4);
+        const int64_t str=(int64_t)i+7+r;
+        if (str<0 || (uint64_t)str+32>image_size || memcmp(image+str,"title-screen",13)) continue;
+        const unsigned char *c=image+i;
+        if (c[7]==0x4c && c[8]==0x89 && c[9]==0xff && c[10]==0xe8 && c[15]==0x48 && c[16]==0x8d && c[17]==0x35 &&
+            c[22]==0x4c && c[23]==0x89 && c[24]==0xff && c[25]==0xe8) { name2=15; call1=10; call2=25; }
+        else if (c[7]==0x48 && c[8]==0x8d && c[9]==0x1d && c[14]==0x48 && c[15]==0x89 && c[16]==0xdf && c[17]==0xe8 &&
+                 c[22]==0x48 && c[23]==0x8d && c[24]==0x35 && c[29]==0x48 && c[30]==0x89 && c[31]==0xdf && c[32]==0xe8) {
+            name2=22; call1=17; call2=32;
+        } else continue;
+        memcpy(&r,c+name2+3,4);
+        const int64_t str2=(int64_t)i+name2+7+r;
+        if (str2>=0 && (uint64_t)str2+32<image_size && !memcmp(image+str2,"sky-desert-teaser",18)) at=(int64_t)i;
+    }
+    if (at<0) return;   /* (not Uncharted 3) */
+    int32_t rel;
+    unsigned char *const s1=image+at+call1, *const s2=image+at+call2;
+    memcpy(&rel,s1+1,4);
+    unsigned char *const target=s1+5+rel;
+    memcpy(&rel,s2+1,4);
+    if (s2+5+rel!=target) { printf("Start: Uncharted 3's title level wants call two functions: left as they are\n"); return; }
+    unsigned char *t=near_image_memory(32);
+    if (!t) { printf("Start: no thunk memory: Uncharted 3's title task asks for its title level\n"); return; }
+    unsigned char *const flag=t+31;
+    size_t k=0;
+    t[k++]=0x80; t[k++]=0x3d; rel=(int32_t)(flag-(t+k+5)); memcpy(t+k,&rel,4); k+=4; t[k++]=0x00; /* cmp byte [flag], 0 */
+    t[k++]=0x74; t[k++]=0x01;                                                                      /* je the want */
+    t[k++]=0xc3;                                                                                    /* ret (held) */
+    t[k++]=0xe9; rel=(int32_t)(target-(t+k+4)); memcpy(t+k,&rel,4); k+=4;                          /* jmp the want */
+    *flag=1;
+    title_level_hold=flag;
+    rel=(int32_t)(t-(s1+5)); memcpy(s1+1,&rel,4);
+    rel=(int32_t)(t-(s2+5)); memcpy(s2+1,&rel,4);
+    printf("Start: a start straight into play: Uncharted 3's title task does not ask for its title level until the start "
+           "ends (its wants at %#" PRIx64 ", %#" PRIx64 ")\n",(uint64_t)(at+call1),(uint64_t)(at+call2));
 }
 static void patch_collection_skip(uint64_t image_size) {
     const char *skip=getenv("BB_SKIP_COLLECTION_MENU");
@@ -1691,11 +1757,14 @@ static void patch_collection_skip(uint64_t image_size) {
  * the hook (code not found): the stand-in movie of runtime_file.c. */
 volatile int runtime_movie_starts;
 volatile int runtime_logo_skipped; /* the logo movie was not asked for: vk_presenter.cpp shows black until the title */
+/* The logo skip: BB_SKIP_INTRO=1 (the launcher's skip_intro), and always for a start straight into play (a Continue,
+ * a checkpoint, the benchmark: user 2026-11-27; a normal start keeps the setting). */
 static int skip_intro_on(void) {
     static int on=-1;
-    if (on<0) { const char *e=getenv("BB_SKIP_INTRO"); on=e && e[0]=='1'; }
+    if (on<0) { const char *e=getenv("BB_SKIP_INTRO"); on=(e && e[0]=='1') || start_into_play(); }
     return on;
 }
+int runtime_skip_intro(void) { return skip_intro_on(); }   /* runtime_file.c */
 static int __attribute__((ms_abi)) movie_start_called(const char *name, void *manager) {
     (void)manager;
     if (skip_intro_on() && name && !strcmp(name,"sce-ndi-logos")) {
@@ -3571,6 +3640,7 @@ int main(int argc, char **argv) {
         patch_eop_tick_wait(image_end);
         patch_collection_skip(image_end);
         patch_u2_title_level(image_end);
+        patch_u3_title_level(image_end);
         patch_unlock_chapters(image_end);
         patch_u1_sticky(image_end);
         patch_u1_frame_time(image_end);

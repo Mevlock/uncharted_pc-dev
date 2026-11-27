@@ -358,11 +358,8 @@ static int commit_file(const File *f) {
    (m_debugStreamCount <= 10 in UpdateFileStreaming); one picture padded never ended. U3 shows its
    title screen ~8 s after start instead of ~16 s. The music over the logos is its own file
    (shareddata/sound/sce-ndi-logos.xvag): reported missing, it is simply not played. */
-static int skip_intro_enabled(void) {
-    static int enabled=-1;
-    if (enabled<0) { const char *env=getenv("BB_SKIP_INTRO"); enabled=env && env[0]=='1'; }
-    return enabled;
-}
+int runtime_skip_intro(void);   /* probe.c: BB_SKIP_INTRO=1, or a start straight into play */
+static int skip_intro_enabled(void) { return runtime_skip_intro(); }
 static int skip_intro_file(const char *guest,const char *file) {
     const char *name=strrchr(guest,'/');
     return skip_intro_enabled() && name && !strcmp(name+1,file);
