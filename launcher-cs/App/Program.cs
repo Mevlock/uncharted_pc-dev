@@ -24,6 +24,9 @@ static class Program
         var paths = new Paths();
 
         if (args.Length >= 2 && args[0] == "--print-env") return PrintEnv(paths, args);
+        if (args.Length == 5 && args[0] == "--switch-version")
+            return Versions.SwitchVersion(args[1], args[2], args[3], int.TryParse(args[4], out var pid) ? pid : 0,
+                t => Headless.Message(t), StartInstalled, WaitForProcess);
         if (args.Contains("--play")) return Headless.Play(paths, args);
 
         var dev = args.Contains("--devtools") || Environment.GetEnvironmentVariable("UNCHARTED_DEVTOOLS") == "1";
@@ -65,6 +68,20 @@ static class Program
             return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Uncharted", "launcher");
         var xdg = Environment.GetEnvironmentVariable("XDG_CACHE_HOME");
         return Path.Combine(string.IsNullOrEmpty(xdg) ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cache") : xdg, "uncharted-launcher");
+    }
+
+    /// <summary>The switcher's last step: the launcher of the release now in target (this one when it has it, else the
+    /// Python launcher an older release has).</summary>
+    static void StartInstalled(string target)
+    {
+        var cs = Path.Combine(target, "UnchartedLauncher.exe");
+        var exe = File.Exists(cs) ? cs : Path.Combine(target, "Uncharted.exe");
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { WorkingDirectory = target, UseShellExecute = false });
+    }
+
+    static void WaitForProcess(int pid)
+    {
+        try { using var p = System.Diagnostics.Process.GetProcessById(pid); p.WaitForExit(60000); } catch { }
     }
 
     static int PrintEnv(Paths paths, string[] args)

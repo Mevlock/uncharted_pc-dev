@@ -58,6 +58,31 @@ handlers.run = m => {
   renderRun();
 };
 let controllerName = '';
+handlers.versions = m => {
+  const vr = $('#verRow'); if (!vr) return;
+  const c = $('.ctl', vr); c.innerHTML = '';
+  const w = el('div', 'folder');
+  const items = m.list.length ? m.list.map(v => [v.name, v.name + (v.installed ? ' (installed)' : '') + (v.test ? ' (test build)' : '')])
+    : [[m.installed, m.installed + ' (installed)' + (m.loading ? ' · loading the list…' : '')]];
+  if (!items.some(i => i[0] === m.installed)) items.unshift([m.installed, m.installed + ' (installed)']);
+  const s = select(items, m.installed, v => { $('#verNote').textContent = v === m.installed ? '' : 'This version may prepare its shaders once more.'; $('#verNote').className = 'line gold'; });
+  const go = el('button', 'btn sm', 'Change version'); go.disabled = m.updating;
+  go.onclick = () => cmd('versions.change', { name: s.value });
+  w.append(s, go); c.append(w);
+  const kr = $('#keptRow'), kc = $('.ctl', kr); kc.innerHTML = '';
+  kr.hidden = !m.kept.length && !m.removable;
+  const kw = el('div', 'folder');
+  for (const k of m.kept) { const b = el('button', 'btn sm', esc('Back to ' + k.version)); b.disabled = m.updating; b.onclick = () => cmd('versions.back', { path: k.path }); kw.append(b); }
+  if (m.removable) { const r = el('button', 'btn sm ghost', esc('Remove backups' + (m.mb != null ? ` (${m.mb} MB)` : ''))); r.onclick = () => cmd('versions.remove'); kw.append(r); }
+  kc.append(kw);
+  if (m.note != null) { $('#verNote').textContent = m.note; $('#verNote').className = 'line ' + (m.kind === 'error' ? 'gold' : m.kind || ''); }
+};
+handlers.update = m => {
+  $('#footRight').innerHTML = m.progress != null ? `Downloading version ${esc(m.version)}… ${m.progress}%`
+    : `↻ ${esc(m.version)} is ready · <span class="lnk" id="updGo">Update</span> · <span class="lnk" id="updNotes">What's new</span>`;
+  const g = $('#updGo'); if (g) g.onclick = () => cmd('update.install');
+  const n = $('#updNotes'); if (n) n.onclick = () => cmd('update.notes');
+};
 
 /* ---------------- navigation ---------------- */
 function show(p) {
@@ -66,6 +91,7 @@ function show(p) {
   $$('.page').forEach(x => x.classList.toggle('on', x.id === 'p-' + p));
   if (p !== 'play') lastPage = p;
   if (p === 'controls') cmd('controller', { test: false });
+  if (p === 'advanced') cmd('versions.load');
 }
 $$('.rail a').forEach(a => a.addEventListener('click', () => show(a.dataset.p)));
 document.addEventListener('click', e => {
@@ -329,8 +355,14 @@ function buildPages() {
   const upd = section(a, 'Updates and versions');
   lsToggle(upd, 'check_updates', 'Look for a new version when the launcher starts');
   lsToggle(upd, 'show_test_builds', 'Show test builds (pre-releases)');
-  upd.append(el('div', 'line muted', 'Updates and changing to another version of the port come next in this launcher; the Python launcher (Uncharted.exe) still has them.'));
-  const ub = el('div', 'btnrow'); const wn = el('button', 'btn sm', "What's new"); wn.onclick = () => cmd('notes'); ub.append(wn); upd.append(ub);
+  const vr = row('Version', null, 'Another release of the port: go back to an earlier one if this one has a problem, and forward again. Saves, settings and the shader cache stay as they are.');
+  vr.id = 'verRow'; upd.append(vr);
+  const kr = row('Kept versions', null, 'Switches back at once, no download.'); kr.id = 'keptRow'; kr.hidden = true; upd.append(kr);
+  const vnote = el('div', 'line'); vnote.id = 'verNote'; upd.append(vnote);
+  const ub = el('div', 'btnrow');
+  const cu = el('button', 'btn sm', 'Check for updates'); cu.onclick = () => cmd('update.check', { manual: true });
+  const rp = el('button', 'btn sm', 'Releases page'); rp.onclick = () => cmd('url', { url: 'https://github.com/Mevlock/uncharted_pc-dev/releases/latest' });
+  const wn = el('button', 'btn sm', "What's new"); wn.onclick = () => cmd('notes'); ub.append(cu, rp, wn); upd.append(ub);
   const misc = section(a, 'Shortcuts');
   const mb = el('div', 'btnrow'); const sc = el('button', 'btn sm', 'Desktop shortcut'); sc.onclick = () => cmd('shortcut'); mb.append(sc); misc.append(mb);
   const reset = section(a, 'Reset');

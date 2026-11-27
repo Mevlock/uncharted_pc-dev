@@ -16,12 +16,16 @@ public sealed partial class Backend
             var key = (string?)m["key"] ?? "";
             lock (gate)
             {
-                if (key == "portable") { SetPortable((bool?)m["value"] ?? false); return; }
-                if (Store.ByLauncher.TryGetValue(key, out var opt)) { SetOption(opt, Store.Plain(m["value"])); return; }
-                ls.S[key] = m["value"]?.DeepClone();
-                ls.SaveQuiet();
+                if (key == "portable") { SetPortable((bool?)m["value"] ?? false); return; }   // (sends the state itself)
+                if (Store.ByLauncher.TryGetValue(key, out var opt)) SetOption(opt, Store.Plain(m["value"]));
+                else
+                {
+                    ls.S[key] = m["value"]?.DeepClone();
+                    ls.SaveQuiet();
+                }
             }
             SendState();
+            if (key == "show_test_builds") SendVersions(null);
         });
         // An option of the store (bbport.ini key): {key, value}
         On("opt", m =>

@@ -31,6 +31,8 @@ public sealed partial class Backend
         content.Local = LocalFile;
         RegisterCore();
         RegisterPlay();
+        RegisterVersions();
+        if (ls.On("check_updates")) Task.Run(() => CheckUpdate(false));
         // (start-up, as the Python launcher: the cleared caches deleted, the card's memory asked, the old update folder)
         Task.Run(() => Shaders.DeleteClearedCaches(paths));
         Task.Run(() => { vramMib = SystemInfo.DetectVram(paths); SendState(); });

@@ -2,6 +2,7 @@
    an old journal by lamplight, worn brass. Smoothness rule: only transform and opacity animate; the page layout never does. */
 :root{--ink:#e8dcc6;--dim:#9a8b72;--brass:#c9a86a;--brass-d:#8a6a3a;--bg:#0f0d0a;--line:#2c251c;--card:rgba(20,16,11,.7);--warn:#e07a4f;--ok:#a9c58f}
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 html,body{margin:0;height:100%;background:var(--bg);overflow:hidden}
 body{font:15px/1.45 'Segoe UI',system-ui,'Noto Sans',sans-serif;color:var(--ink);user-select:none;-webkit-user-select:none}
 html.text-large body{zoom:1.1}html.text-larger body{zoom:1.2}
@@ -75,7 +76,7 @@ h1{font:400 46px/1 Georgia,'Times New Roman',serif;letter-spacing:.12em;margin:6
 .btn{background:transparent;color:var(--brass);border:1px solid var(--brass-d);border-radius:3px;padding:10px 18px;font:500 14px 'Segoe UI';letter-spacing:.04em;cursor:pointer}
 .btn:hover{background:rgba(120,84,40,.25);border-color:var(--brass)}
 .btn:disabled{opacity:.4;cursor:default}
-.btn.sm{padding:6px 12px;font-size:13px}
+.btn.sm{padding:6px 12px;font-size:13px;white-space:nowrap;flex:none}
 .btn.ghost{border-color:#4a3a28;color:#a6987d}
 .status{margin-top:14px;color:var(--dim);font-size:13px;display:flex;gap:22px;flex-wrap:wrap;max-width:780px}
 .status b{color:var(--ok);font-weight:500}.status b.no{color:#d9b46a}
