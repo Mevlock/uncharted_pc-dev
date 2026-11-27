@@ -54,12 +54,12 @@ typedef struct {
      * builds its menus in code: its own small ids), and where handler_after is checked (after the menu hook's bytes). */
     uint32_t title_start, continue_id;
     int after_at;
-    /* 1: at the boot, the start item when the boot's saves are read (with the load 0.5 s later), not at the first
-     * frame hook. Uncharted 2: its title task (0x4d48b0) asks for its title level at its first update; a Continue
-     * made before that level loaded left the title task alive in play with its render switches on (DAT_01135f89, a
-     * pure black picture: runs m4, u2c-u2n). With the item when ready, the title level loads under the cover first
-     * and the title task ends with the load as at the title (run u2m); no title music, no title picture. */
-    int item_when_ready;
+    /* The menu host's title entry count (0: none): the boot route waits until the title task has entered the menu
+     * host (its Enter, U2 1.02 0x5ccce0 / 1.00 0x2a2485 increments host+0x27f8 and resets the host to its title state
+     * 4, "wait for the title level, draw black"). A Continue made before that entry was undone by it: the host stayed
+     * in state 4 in play, drawing its black full-screen quad over the picture (runs m4, u2c-u2v; the title route's
+     * host ends in state 0, u2w). Made after it, the Continue takes the host to its load state as at the title. */
+    uint32_t entered;
 } ContinueBuild;
 
 #define LOAD_PROLOGUE {0x55,0x48,0x89,0xe5,0x41,0x57,0x41,0x56,0x53,0x48,0x83,0xec,0x78,0x48,0x89,0xfb}
@@ -73,7 +73,7 @@ static const ContinueBuild builds[]={
     {2,102,"Uncharted 2 1.02",0x5c8840,{0x48,0x81,0xe4,0xe0,0xff,0xff,0xff,0x48,0x81,0xec,0x40,0x02,0x00},
      0x1136640,0x5eba46,{0},
      0x5ccad0,0x27fc,{0x8b,0x83,0xfc,0x27,0x00,0x00,0xff,0xc8},
-     0x5cb0e6,0x5cb0ef,0x5cb5d9,TITLE_START,CONTINUE_ID,13,1},
+     0x5cb0e6,0x5cb0ef,0x5cb5d9,TITLE_START,CONTINUE_ID,13,0x27f8},
     /* Uncharted 1 1.02: the menu host's handler (0x148e80; the exit menu's hook takes its first 20 bytes): case 9 the
      * title's start (the same SaveManager request, 0x149e23), case 0x13 the main menu's Continue (seen picked with
      * BB_EXIT_MENU_IDS=1, run u1ids: the title's cross gives 8 then 9, the first main menu row 0x13; case 10 is New Game /
@@ -92,7 +92,7 @@ static const ContinueBuild builds[]={
     {2,100,"Uncharted 2 1.00",0x29e980,{0x48,0x81,0xec,0x68,0x01,0x00,0x00,0x89,0x95,0x8c,0xfe,0xff,0xff},
      0xf2e350,0x249766,{0},
      0x2a2250,0x27fc,{0x8b,0x83,0xfc,0x27,0x00,0x00,0xff,0xc8},
-     0,0,0x2a0659,TITLE_START,CONTINUE_ID,13,1},
+     0,0,0x2a0659,TITLE_START,CONTINUE_ID,13,0x27f8},
     {1,100,"Uncharted 1 1.00",0x148a30,{0x4c,0x8b,0x25,0x60,0xde,0x83,0x00,0x49,0x8b,0x04,0x24,0x48,0x89},
      0xabb148,0x1429b0,{0},
      0x14a8b0,0x91c,{0x8b,0x83,0x1c,0x09,0x00,0x00,0xff,0xc8},
@@ -130,6 +130,7 @@ static uint64_t lea_target(uint64_t image, uint64_t at) {
 }
 
 
+
 /* The boot route (bbport_start.cpp): whether the start can be made now, before the title: the boot has read the save in
  * play and its save manager is idle. The Continue case's code is checked first (its save data interface load and
  * GetRestoreTaskSubnode call; the host's load step restores from that interface). 1 ready, 0 not yet, -1 this release
@@ -157,6 +158,14 @@ int runtime_start_boot_ready(int game, int code, uint64_t image) {
         }
     }
     return 1;
+}
+
+/* The boot route: the title task has entered the menu host (ContinueBuild.entered; 1 when the release has no such wait).
+ * Checked apart from the saves' 0.5 s of idle: the Continue follows the entry at once, before the title level loads. */
+int runtime_start_boot_entered(int game, int code, uint64_t image) {
+    const ContinueBuild *b=find_build(game,code);
+    if (!b || !b->entered || !b->host) return 1;
+    return *(const volatile uint32_t *)(uintptr_t)(image+b->host+b->entered)!=0;
 }
 
 /* boot: 0 at the title; 1 the boot route (the menu host's own load, never the main menu's item); 2 the boot route's
@@ -197,7 +206,7 @@ int runtime_start_continue(int game, int code, uint64_t image, int boot, const c
                      load_ok;
     if (!load_ok && step==0) printf("Start: %s: the host's load step is not where expected: the main menu's Continue item\n",b->name);
     if (step==2) step=0;   /* (the fallback after the direct load: from the start item again) */
-    if (boot==2 && (step!=0 || b->item_when_ready)) return 0;
+    if (boot==2 && step!=0) return 0;
     if (step==0) {
         /* The title item's case: the session's one-time set-up (the NP context with the player's NP ID, the profile
          * save, the friends' data request). The load needs it: without it the load request stopped on the "Friend
@@ -276,7 +285,26 @@ void runtime_start_trace(int game, int code, uint64_t image, double ms) {
         static int last_sw=-1;
         const uint64_t blk2=*(const volatile uint64_t *)(uintptr_t)(image+0x104acd8);
         const int sw=*(const volatile uint8_t *)(uintptr_t)(image+0x1135f89)*2+(blk2>0x10000 ? *(const volatile uint8_t *)(uintptr_t)(blk2+0x5bf8) : 9);
-        if (sw!=last_sw) { printf("StartTrace %8.1f ms: title switches %d %d\n",ms,sw/2,sw%2); last_sw=sw; }
+        /* the title camera's flag (0x1486358: set by the title level's CameraControlFixed spawner 0x4d4560, cleared by
+         * its end 0x4d4500): while it is 0 the title task's update puts the black fade at 1 every frame (0x4d48b0) */
+        static int last_cam=-1;
+        const int cam=*(const volatile uint8_t *)(uintptr_t)(image+0x1486358);
+        if (sw!=last_sw || cam!=last_cam) {
+            printf("StartTrace %8.1f ms: title switches %d %d, title camera flag %d\n",ms,sw/2,sw%2,cam);
+            last_sw=sw; last_cam=cam;
+        }
+        /* the menu host's state (+0x1014), sub-state (+0x1018), fade (+0x101c, +0x1018 as float too) and its page count */
+        {
+            const uint8_t *h=(const uint8_t *)(uintptr_t)(image+0x1136640);
+            static uint32_t lh[4]={~0u,~0u,~0u,~0u};
+            uint32_t hv[4];
+            memcpy(&hv[0],h+0x1014,4); memcpy(&hv[1],h+0x1018,4); memcpy(&hv[2],h+0x101c,4); memcpy(&hv[3],h+0x1010,4);
+            if (memcmp(hv,lh,sizeof(hv))) {
+                float f1,f2; memcpy(&f1,&hv[1],4); memcpy(&f2,&hv[2],4);
+                printf("StartTrace %8.1f ms: U2 menu host state %u sub %u (%.3f) fade %.3f pages %u\n",ms,hv[0],hv[1],f1,f2,hv[3]);
+                memcpy(lh,hv,sizeof(hv));
+            }
+        }
         if (memcmp(v,last,sizeof(v))) {
             printf("StartTrace %8.1f ms: fade settings mul %.3f %.3f %.3f fade %.3f b1 %.3f b2 %.3f\n",ms,v[0],v[1],v[2],v[3],v[4],v[5]);
             memcpy(last,v,sizeof(v));

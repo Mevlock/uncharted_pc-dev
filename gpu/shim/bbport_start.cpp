@@ -29,6 +29,7 @@ int runtime_start_continue(int game, int code, uint64_t image, int boot, const c
 /// runtime_start.c: the Continue can be made before the title (the save in play is read): 1 yes, 0 not yet, -1 no boot
 /// route in this release.
 int runtime_start_boot_ready(int game, int code, uint64_t image);
+int runtime_start_boot_entered(int game, int code, uint64_t image); // runtime_start.c: the title task entered (U2)
 void runtime_start_use_title_route(void); // runtime_start.c: the title's items from here on (the fallback)
 void runtime_start_trace(int game, int code, uint64_t image, double ms); // runtime_start.c: BB_START_TRACE=1
 int runtime_start_slot_status(int game, int code, uint64_t image, int i); // runtime_start.c: BB_START_TRACE=1
@@ -334,7 +335,8 @@ extern "C" void bbport_start_game_frame(int game, int code, uint64_t image) {
             } else if (!s.ready_ns) {
                 s.ready_ns = now;
             }
-            if (ready && Seconds(now - s.ready_ns) >= 0.5) {
+            if (ready && Seconds(now - s.ready_ns) >= 0.5 &&
+                (s.kind != Kind::Continue || runtime_start_boot_entered(game, code, image))) {
                 s.boot = true;
                 s.boot_ns = now;
                 std::printf("Start: the save in play is read, the saves idle (%.1f s after the first frame hook): the %s at the "
