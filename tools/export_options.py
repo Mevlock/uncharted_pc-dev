@@ -111,8 +111,38 @@ def dump(data):
     return json.dumps(data, indent=1, ensure_ascii=False) + '\n'
 
 
+LANGS = ('es', 'pt', 'fr', 'ru', 'de', 'it', 'ja')
+
+
+def translations():
+    """{language: {English: translation}} for the C# launcher: the in-game menu's table (gpu/shim/overlay_i18n.py),
+    the Python launcher's over it (launcher/uncharted_i18n*.py), and the new launcher's own texts over both
+    (launcher-cs/i18n_launcher_cs.py)."""
+    import importlib.util
+    sys.path.insert(0, str(ROOT / 'launcher'))
+    sys.path.insert(0, str(ROOT / 'launcher-cs'))
+    import uncharted_i18n
+    import i18n_launcher_cs
+    spec = importlib.util.spec_from_file_location('overlay_i18n', ROOT / 'gpu' / 'shim' / 'overlay_i18n.py')
+    overlay = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(overlay)
+    out = {lang: {} for lang in LANGS}
+    for english, by in overlay.TRANSLATIONS.items():
+        for lang, text in by.items():
+            out[lang][english] = text
+    for english, text in overlay.RUSSIAN.items():
+        out['ru'][english] = text
+    for lang in LANGS:
+        out[lang].update(uncharted_i18n.TRANSLATIONS.get(lang, {}))
+    for english, by in i18n_launcher_cs.TEXTS.items():
+        for lang, text in by.items():
+            out[lang][english] = text
+    return {lang: dict(sorted(texts.items())) for lang, texts in out.items()}
+
+
 def main():
-    files = ((OUT, dump(table())), (OUT_LAUNCHER, dump(launcher_tables())))
+    files = ((OUT, dump(table())), (OUT_LAUNCHER, dump(launcher_tables())),
+             (ROOT / 'launcher-cs' / 'ui' / 'i18n.json', dump(translations())))
     if '--check' in sys.argv:
         # (compared without regard to CRLF: a Windows checkout with core.autocrlf has them)
         stale = [path for path, new in files

@@ -160,7 +160,7 @@ public sealed partial class Backend
             ["t"] = "state",
             ["version"] = version, ["portable"] = paths.Portable, ["frozen"] = paths.Frozen,
             ["settings"] = s, ["store"] = new JsonObject(store.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value))),
-            ["games"] = games, ["start"] = start, ["artFresh"] = gameArtFresh,
+            ["games"] = games, ["start"] = start, ["artFresh"] = gameArtFresh, ["uiLang"] = UiLanguage(store.GetValueOrDefault("ui_language") ?? ""),
             ["ready"] = ReadyText(s, start), ["prepStatus"] = PrepStatus(s, start),
             ["vram"] = vramMib, ["display"] = display is { } d ? new JsonObject { ["w"] = d.W, ["h"] = d.H, ["hz"] = d.Hz } : null,
             ["chain"] = Chain(store, display), ["vramNote"] = VramNote(store, display),
@@ -304,4 +304,18 @@ public sealed partial class Backend
 
     void SendController(string name, string status, bool canTest) =>
         Send(new JsonObject { ["t"] = "controller", ["name"] = name, ["status"] = status, ["canTest"] = canTest });
+
+    /// <summary>The launcher's language: the chosen one, or (Automatic) the Windows display language when the launcher
+    /// has it (port_options.ui_language), else English.</summary>
+    static string UiLanguage(string chosen)
+    {
+        if (chosen.Length > 0) return chosen;
+        try
+        {
+            var primary = GetUserDefaultUILanguage() & 0x3ff;
+            return primary switch { 0x0a => "es", 0x16 => "pt", 0x0c => "fr", 0x19 => "ru", 0x07 => "de", 0x10 => "it", 0x11 => "ja", _ => "en" };
+        }
+        catch { return "en"; }
+    }
+    [System.Runtime.InteropServices.DllImport("kernel32")] static extern ushort GetUserDefaultUILanguage();
 }

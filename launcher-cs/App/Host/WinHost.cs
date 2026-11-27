@@ -205,8 +205,10 @@ public sealed class WinHost : IHost
         if (Environment.GetEnvironmentVariable("UNCHARTED_SHOT") is { Length: > 0 })
         {
             // (Uncharted) a screenshot run (tests): far off the screens and never activated, so it takes nobody's focus
-            int right = GetSystemMetrics(76) + GetSystemMetrics(78) + 200;   // past the right edge of every screen (not -32000: that is where Windows parks minimized windows)
-            SetWindowPos(hwnd, IntPtr.Zero, right, 0, 0, 0, 0x0001 | 0x0004 | 0x0010);   // NOSIZE | NOZORDER | NOACTIVATE
+            // On the screen (Chromium stops drawing a window it finds hidden or off every screen, and the capture then
+            // waits for a frame that never comes) but invisible: 1/255 opaque, clicks pass through, no taskbar button.
+            SetWindowLongPtr(hwnd, -20, (IntPtr)(GetWindowLongPtr(hwnd, -20).ToInt64() | 0x80000 | 0x20 | 0x80));   // WS_EX_LAYERED | TRANSPARENT | TOOLWINDOW
+            SetLayeredWindowAttributes(hwnd, 0, 1, 2);   // LWA_ALPHA
             ShowWindow(hwnd, 4);   // SW_SHOWNOACTIVATE
             return;
         }
@@ -352,6 +354,9 @@ public sealed class WinHost : IHost
     [DllImport("user32", CharSet = CharSet.Unicode)] static extern IntPtr LoadIcon(IntPtr i, IntPtr id);
     [DllImport("user32")] static extern uint GetDpiForSystem();
     [DllImport("user32")] static extern int GetSystemMetrics(int index);
+    [DllImport("user32", EntryPoint = "GetWindowLongPtrW")] static extern IntPtr GetWindowLongPtr(IntPtr h, int i);
+    [DllImport("user32", EntryPoint = "SetWindowLongPtrW")] static extern IntPtr SetWindowLongPtr(IntPtr h, int i, IntPtr v);
+    [DllImport("user32")] static extern bool SetLayeredWindowAttributes(IntPtr h, uint key, byte alpha, uint flags);
     [DllImport("user32")] static extern bool SetProcessDpiAwarenessContext(IntPtr v);
     [DllImport("user32")] static extern bool SystemParametersInfo(uint a, uint b, ref RECT r, uint c);
     [DllImport("user32")] static extern IntPtr MonitorFromWindow(IntPtr h, uint f);

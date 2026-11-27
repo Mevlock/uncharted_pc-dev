@@ -467,6 +467,7 @@ function render() {
   const pl = $('#prepLine'); if (pl) { pl.textContent = ST.prepStatus.text; pl.className = 'line ' + (ST.prepStatus.kind || ''); }
   $('#notesHide').classList.toggle('on', !!ST.settings.notes_hide_after_update);
   if (typeof musicUpdate === 'function') musicUpdate();
+  if (typeof setLanguage === 'function') setLanguage(ST.uiLang);
 }
 function renderHome() {
   const box = $('#covers');
