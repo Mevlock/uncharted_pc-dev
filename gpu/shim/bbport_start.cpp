@@ -68,16 +68,23 @@ struct Start {
     std::string fail;
     s64 first_ns = 0, title_ns = 0, phase_ns = 0;
     std::atomic<s64> gameplay_ns{0};
+    /// a frame without the 3D scene since the jump or Continue (its loading screen or black): the scene frames after it
+    /// are the level's (a start at the title keeps drawing the title's scene until the load takes over)
+    std::atomic<bool> load_gap{false};
     bool title_route = false; ///< the Continue fell back to the title's items
     bool boot = false;        ///< the start is made at the boot, before the title (BB_START_VIA_TITLE=1: never)
     s64 boot_ns = 0;
     s64 ready_ns = 0;
     bool item_made = false; ///< the boot route's Continue start item was run
+    bool cover_off_logged = false;
 };
 Start s;
 
 void Enter(Phase p, s64 now) {
     s.phase_ns = now;
+    if (p == Phase::Loading) {
+        s.load_gap.store(false, std::memory_order_relaxed);
+    }
     s.phase.store(p, std::memory_order_release);
 }
 
@@ -212,6 +219,9 @@ void SceneFrame(bool gameplay) {
         }
     }
     if (!gameplay) {
+        if (Current() == Phase::Loading) {
+            s.load_gap.store(true, std::memory_order_relaxed);
+        }
         s.gameplay_ns.store(0, std::memory_order_relaxed);
     } else if (!s.gameplay_ns.load(std::memory_order_relaxed)) {
         s.gameplay_ns.store(NowNs(), std::memory_order_relaxed);
@@ -224,6 +234,15 @@ double GameplaySeconds() {
 }
 
 bool Covering() {
+    // The cover goes with the level's first frame (the game's own fade-in shows), not 2 s later when play is
+    // counted as begun: its music and sounds started under the black cover meanwhile (user, 2026-11-27).
+    const Phase p = Current();
+    return p == Phase::Waiting ||
+           (p == Phase::Loading && !(s.load_gap.load(std::memory_order_relaxed) &&
+                                     s.gameplay_ns.load(std::memory_order_relaxed) != 0));
+}
+
+bool HoldsInput() {
     const Phase p = Current();
     return p == Phase::Waiting || p == Phase::Loading;
 }
@@ -433,6 +452,12 @@ extern "C" void bbport_start_game_frame(int game, int code, uint64_t image) {
         Enter(Phase::Waiting, now);
         return;
     }
+    if (!Covering() && !s.cover_off_logged) {
+        s.cover_off_logged = true;
+        std::printf("Start: the level shows (cover off) %.1f s after the %s\n", Seconds(now - s.phase_ns),
+                    s.kind == Kind::Continue ? "Continue" : "jump");
+        std::fflush(stdout);
+    }
     if (GameplaySeconds() >= PlayFor) {
         std::printf("Start: in play %.1f s after the %s\n", Seconds(now - s.phase_ns),
                     s.kind == Kind::Continue ? "Continue" : "jump");
@@ -446,5 +471,5 @@ extern "C" void bbport_start_game_frame(int game, int code, uint64_t image) {
 /// The pad thread: the start holds the controls (nothing pressed) until play begins, so the title and its menus
 /// take no input meanwhile.
 extern "C" int bbport_start_holds_input(void) {
-    return BbStart::Covering();
+    return BbStart::HoldsInput();
 }

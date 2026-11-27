@@ -42,6 +42,8 @@ double GameplaySeconds();
 
 /// The cover is up (the overlay draws it: Draw).
 bool Covering();
+/// The controls are held (nothing pressed) until play is counted as begun.
+bool HoldsInput();
 void Draw(float scale, ImFont* game_font);
 
 } // namespace BbStart
