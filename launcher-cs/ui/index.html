@@ -1,1 +1,67 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Uncharted</title></head><body><div class="win"></div></body></html>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Uncharted</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="app.css"></head>
+<body>
+<div class="win">
+ <nav class="rail" id="rail">
+  <div class="logo"><svg width="40" height="40" viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg"><circle cx="20" cy="20" r="18.5" fill="none" stroke="#8a6a3a" stroke-width="1.2"/><circle cx="20" cy="20" r="14" fill="none" stroke="#8a6a3a" stroke-width=".6" stroke-dasharray="1.5 2" opacity=".7"/><path d="M20 5 L22.6 17.4 L35 20 L22.6 22.6 L20 35 L17.4 22.6 L5 20 L17.4 17.4 Z" fill="#c9a86a"/><path d="M20 11 L21.3 18.7 L29 20 L21.3 21.3 L20 29 L18.7 21.3 L11 20 L18.7 18.7 Z" fill="#0f0d0a" opacity=".55" transform="rotate(45 20 20)"/><circle cx="20" cy="20" r="1.6" fill="#0f0d0a"/></svg></div>
+  <a class="on" data-p="play" data-label="Play" title="Play" tabindex="0">▶</a>
+  <a data-p="game" data-label="Game" title="Game" tabindex="0">◈</a>
+  <a data-p="display" data-label="Display" title="Display" tabindex="0">▢</a>
+  <a data-p="controls" data-label="Controls" title="Controls" tabindex="0">⌖</a>
+  <a data-p="checkpoints" data-label="Checkpoints" title="Checkpoints" tabindex="0">&#10148;</a>
+  <a data-p="saves" data-label="Saves" title="Saves" tabindex="0">❒</a>
+  <a data-p="cheats" data-label="Cheats" title="Cheats" tabindex="0">✧</a>
+  <a data-p="trophies" data-label="Trophies" title="Trophies" tabindex="0">♜</a>
+  <div class="sp"></div>
+  <a data-p="help" data-label="Help" title="Help" tabindex="0" style="font:600 17px Georgia,serif">?</a>
+  <a data-p="advanced" data-label="Advanced" title="Advanced" tabindex="0">⚙</a>
+  <a data-p="log" data-label="Log" title="Log" tabindex="0">≡</a>
+  <div class="rtog" id="rtog" tabindex="0"></div>
+ </nav>
+ <main class="stage" id="stage">
+  <div class="drag"></div>
+  <div class="wctl"><b data-win="min" title="Minimize">&#8211;</b><b class="x" data-win="close" title="Close">&#10005;</b></div>
+  <div class="art"></div>
+
+  <div class="page on" id="p-play">
+   <canvas id="motes"></canvas>
+   <div class="rose"><i style="rotate:0deg"></i><i style="rotate:45deg"></i><i style="rotate:90deg"></i><i style="rotate:135deg"></i></div>
+   <div class="news" id="news" hidden><div class="h" id="newsH"></div><div class="t serif" id="newsT"></div><ul id="newsL"></ul><button class="btn sm" data-act="notes">Read all changes</button></div>
+   <div class="content">
+    <div class="eyebrow">THE NATHAN DRAKE COLLECTION</div>
+    <h1>UNCHARTED</h1>
+    <div class="subtitle">Native on Windows</div>
+    <div class="bigrow" id="covers"></div>
+    <div class="playrow">
+     <span class="orn">✦ ✦</span><button class="play" id="playBtn" data-act="play">▶ PLAY</button><span class="orn">✦ ✦</span>
+     <button class="btn" id="stopBtn" data-act="stop" hidden>Stop</button>
+     <button class="btn" data-act="collection" id="collBtn" title="The collection's own menu: pick any of the three games, as on the PS4">Collection menu</button>
+     <button class="btn" data-go="display">Settings</button>
+    </div>
+    <div id="banner"></div>
+    <div class="status" id="statusRow"></div>
+    <div class="runline" id="runline"></div>
+    <div class="prepbar" id="prepbar" hidden><i id="prepfill"></i></div>
+    <div class="facts" id="facts"></div>
+   </div>
+   <div class="foot"><span><span id="footVer"></span> · <span class="lnk" data-act="notes">what's new</span></span><span id="footRight"></span></div>
+  </div>
+
+  <div class="page" id="p-game"><div class="ptitle">Game</div><div class="plead">Your copy of the collection, and how it starts.</div><div id="gameBody"></div></div>
+  <div class="page" id="p-display"><div class="ptitle">Display</div><div class="plead">Picture, upscaling and frame rate.</div><div class="chain" id="chain"></div><div id="displayBody"></div></div>
+  <div class="page" id="p-controls"><div class="ptitle">Controls</div><div class="plead">Keyboard, mouse and controller. They work together; changes apply when the game starts.</div><div id="controlsBody"></div></div>
+  <div class="page" id="p-checkpoints"><div class="ptitle">Checkpoints</div><div class="plead">Start at any checkpoint of the game you are playing.</div><div class="sec"><div class="soon">This page is not built yet in this test version (the in-game menu has it: Insert or L3+R3).</div></div></div>
+  <div class="page" id="p-saves"><div class="ptitle">Saves</div><div class="plead">Several games per title, like the PS4 save screen.</div><div class="sec"><div class="soon">This page is not built yet in this test version.</div></div></div>
+  <div class="page" id="p-cheats"><div class="ptitle">Cheats</div><div class="plead">Each cheat only affects its own game. In the game it switches at once, while you play.</div><div class="gsel" id="cheatGames"></div><div id="cheatsBody"></div></div>
+  <div class="page" id="p-trophies"><div class="ptitle">Trophies</div><div class="plead">Earned in this port, with an in-game notice.</div><div class="sec"><div class="soon">This page is not built yet in this test version.</div></div></div>
+  <div class="page" id="p-help"><div class="ptitle">Help</div><div class="plead">Answers, reports and a quick speed check.</div><div id="helpBody"></div></div>
+  <div class="page" id="p-advanced"><div class="ptitle">Advanced</div><div class="plead">Maintenance and options for testing.</div><div id="advBody"></div></div>
+  <div class="page" id="p-log"><div class="ptitle">Log</div><div class="plead">The last game start; attach it to a report.</div><pre class="log" id="log"></pre><div class="btnrow" style="margin-left:0"><button class="btn" data-act="copylog">Copy log</button><button class="btn" data-act="openlog">Open log folder</button></div></div>
+ </main>
+</div>
+<div class="modal" id="notes"><div class="box"><div class="mh"><h2 id="notesTitle">What's new</h2><span class="mx" data-close="notes" title="Close">&#10005;</span></div><div class="mb" id="notesBody"></div><div class="mf"><span class="tog" id="notesHide" tabindex="0"></span><span>Don't show this after updates</span></div></div></div>
+<div class="modal ask" id="ask"><div class="box"><h4 id="askTitle"></h4><div id="askText"></div><div class="acts" id="askActs"></div></div></div>
+<div class="toast" id="toast"></div>
+<script src="app.js"></script>
+</body></html>

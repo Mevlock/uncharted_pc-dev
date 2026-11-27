@@ -67,8 +67,9 @@ public sealed partial class Backend
             try { OpenFolder(path); } catch (Exception e) { Toast(e.Message, "error"); }
         });
         On("url", m => OpenUrl((string?)m["url"] ?? ""));
-        On("reset", _ =>
+        On("reset", m =>
         {
+            if ((string?)m["id"] == "no") return;
             lock (gate) { ls.Reset(); ls.SaveQuiet(); try { Controls.WriteInputIni(paths, ls.S); } catch { } }
             SendState();
             Toast("All settings are back to their defaults.", "gold");
@@ -82,7 +83,7 @@ public sealed partial class Backend
             SendState();
         });
         On("shortcut", _ => MakeShortcut());
-        On("notes", _ => SendNotes(Notes.Read(paths), false));
+        On("notes", m => SendNotes(Notes.Read(paths), false, (bool?)m["card"] ?? false));
         On("refresh", _ => { lock (gate) ls.ReadStore(); SendState(); });
         On("controller", m => DetectController((bool?)m["test"] ?? false));
     }
@@ -159,6 +160,7 @@ public sealed partial class Backend
             ["chain"] = Chain(store, display), ["vramNote"] = VramNote(store, display),
             ["aa"] = new JsonArray(Upscalers.AvailableModes(paths).Select(x => (JsonNode)x).ToArray()),
             ["fsr4"] = Upscalers.Fsr4Status(paths),
+            ["keys"] = new JsonObject(Controls.KeyBindings(s).Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value))),
             ["running"] = run != null, ["preparing"] = watch?.Preparing ?? false, ["entered"] = watch?.Entered ?? false,
             ["fixedEnv"] = new JsonArray(Store.Options.Where(op => op.Env.Any(n => Environment.GetEnvironmentVariable(n) != null)).Select(op => (JsonNode)op.Key).ToArray()),
         };
@@ -229,11 +231,11 @@ public sealed partial class Backend
         return $"Your graphics card has {Math.Round(vramMib / 1024.0)} GB of video memory: above 1920 × 1080 the game may not fit in it and can run at half speed or stutter. 1920 × 1080, Automatic or Performance is recommended; FSR needs about 350 MB less video memory than DLSS.";
     }
 
-    void SendNotes(List<(string Version, string Text)> notes, bool afterUpdate)
+    void SendNotes(List<(string Version, string Text)> notes, bool afterUpdate, bool card = false)
     {
         var arr = new JsonArray();
         foreach (var (v, t) in notes) arr.Add(new JsonObject { ["version"] = v, ["text"] = t });
-        Send(new JsonObject { ["t"] = "notes", ["notes"] = arr, ["afterUpdate"] = afterUpdate });
+        Send(new JsonObject { ["t"] = "notes", ["notes"] = arr, ["afterUpdate"] = afterUpdate, ["card"] = card });
     }
 
     // ---------------- desktop shortcut ----------------
