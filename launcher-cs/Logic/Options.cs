@@ -137,6 +137,8 @@ public static class Store
     public static void WriteAtomic(string path, string text)
     {
         var tmp = path + ".tmp";
+        // (a fresh installation: the data folder is made by the first setting written)
+        if (Path.GetDirectoryName(path) is { Length: > 0 } dir) Directory.CreateDirectory(dir);
         using (var f = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
         {
             var b = new UTF8Encoding(false).GetBytes(text);
