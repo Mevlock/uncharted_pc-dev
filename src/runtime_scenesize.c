@@ -32,6 +32,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "gpu/shim/bbport_sizes.h"
 
 #define CONFIG_BYTES 0x98
 #define MAX_TARGETS 256
@@ -237,8 +238,10 @@ void runtime_scenesize_prepare(unsigned char *base, uint64_t size) {
                "output size with FSR 3.1 / FSR 4 or BB_SCALED_BEFORE_POST=1): off\n");
         return;
     }
-    /* as runtime_patch_resolution rounds the game's size (16 wide: the engine's tiles; 8 high: the bloom chain) */
-    scene_w &= ~15u; scene_h &= ~7u; output_w &= ~15u; output_h &= ~7u;
+    /* as runtime_patch_resolution rounds the game's size (gpu/shim/bbport_sizes.h: 16 wide, the engine's tiles; 4 high,
+     * its quarter-size targets) */
+    bb_game_size(&scene_w, &scene_h);
+    bb_game_size(&output_w, &output_h);
     if (getenv("BB_SCENE_OWN_PARTS")) parts = getenv("BB_SCENE_OWN_PARTS");
     image = base;
     /* The target setup's read of the display config: lea r, [config]; mov w, [r + 8]; mov h, [r + 0xc];

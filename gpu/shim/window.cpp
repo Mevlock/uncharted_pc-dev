@@ -13,6 +13,7 @@
 #include "bbport_golden_cursor.h"
 #include "bbport_live.h"
 #include "bbport_overlay.h"
+#include "bbport_sizes.h"
 #include "video_core/renderer_vulkan/vk_frame_capture.h"
 
 namespace {
@@ -55,12 +56,27 @@ int windowed_w = 0, windowed_h = 0;
 // BbWindowCanSwitchFullscreen).
 std::atomic<double> desktop_aspect_seen{0.0}, windowed_aspect_seen{0.0};
 
+// The shape of the picture in fullscreen: the desktop's, or the Fullscreen resolution's when one below it is chosen
+// (BB_FULLSCREEN_RES, bbport_sizes.h: borderless, the picture scaled to the screen).
 double DesktopAspect(SDL_Window* window) {
     const SDL_DisplayMode* mode = SDL_GetDesktopDisplayMode(SDL_GetDisplayForWindow(window));
-    const double aspect = mode && mode->w > 0 && mode->h > 0 ? double(mode->w) / double(mode->h) : 0.0;
+    unsigned w = 0, h = 0;
+    if (mode && mode->w > 0 && mode->h > 0) {
+        bb_fullscreen_size(unsigned(mode->w), unsigned(mode->h), &w, &h);
+    }
+    const double aspect = w && h ? double(w) / double(h) : 0.0;
     desktop_aspect_seen.store(aspect, std::memory_order_relaxed);
     return aspect;
 }
+
+// The picture's area in the window, from the window thread's last view (UpdateOutputSize): the presenter fits the
+// output size into the swapchain (the window's pixels) keeping its shape, centred. Fractions of the window.
+std::atomic<float> picture_x0{0.0f}, picture_y0{0.0f}, picture_w{1.0f}, picture_h{1.0f};
+// The output size and the window's pixels as last seen (the in-game menu's "Rendering" line: BbWindowPicture).
+std::atomic<int> picture_out_w{0}, picture_out_h{0}, picture_screen_w{0}, picture_screen_h{0};
+// Made fullscreen and still hidden: SDL applies fullscreen when the window is shown (its size is the display's
+// already), so until then the window counts as fullscreen here (the window thread).
+bool fullscreen_until_shown = false;
 
 double WindowedAspect() {
     const double aspect = double(windowed_w) / double(windowed_h > 0 ? windowed_h : 1);
@@ -73,7 +89,8 @@ bool ShapeAsAtStart(double target) {
 }
 
 // Window <-> fullscreen while playing (Alt+Enter, the in-game menu's Fullscreen; the launcher's Fullscreen is SDL's
-// borderless fullscreen on the desktop's mode, as here). The swapchain follows the size change through the resize
+// borderless fullscreen on the desktop's mode, as here; a lower Fullscreen resolution is the picture's size, scaled
+// to the screen by the presenter: no display mode change). The swapchain follows the size change through the resize
 // events (the presenter recreates it when the window size differs). Leaving fullscreen gives the window its own size
 // back (BB_WINDOW_SIZE as the game started, or the last window size). Only when the screen and the window have the
 // same shape (within 1%): the game's field of view and render size stay as they were set up at start
@@ -220,8 +237,33 @@ extern "C" int bbgpu_frame_fills_window(void) {
     return runtime_ultrawide_fill && Vulkan::g_last_frame_scene.load(std::memory_order_relaxed) ? 1 : 0;
 }
 
+// The menu mouse (runtime_menumouse.c): a cursor position in the window's coordinates and the window's size become the
+// position in the picture and the picture's size (a fullscreen picture below the screen's size is shown scaled, with
+// bars where its shape differs; otherwise the picture is the whole window and nothing changes).
+extern "C" void bbgpu_window_to_picture(float* x, float* y, int* w, int* h) {
+    const float x0 = picture_x0.load(std::memory_order_relaxed), y0 = picture_y0.load(std::memory_order_relaxed);
+    const float pw = picture_w.load(std::memory_order_relaxed), ph = picture_h.load(std::memory_order_relaxed);
+    if (pw >= 0.9999f && ph >= 0.9999f) {
+        return;
+    }
+    const float ww = float(*w), wh = float(*h);
+    *x -= x0 * ww;
+    *y -= y0 * wh;
+    *w = std::max(1, int(std::lround(pw * ww)));
+    *h = std::max(1, int(std::lround(ph * wh)));
+}
+
 extern "C" int bbgpu_take_back_request(void) {
     return back_request.exchange(0, std::memory_order_acq_rel);
+}
+
+// bbport_overlay.cpp: the picture's output size and the screen's (the window's pixels); false while they are the same.
+bool BbWindowPicture(int& out_w, int& out_h, int& screen_w, int& screen_h) {
+    out_w = picture_out_w.load(std::memory_order_relaxed);
+    out_h = picture_out_h.load(std::memory_order_relaxed);
+    screen_w = picture_screen_w.load(std::memory_order_relaxed);
+    screen_h = picture_screen_h.load(std::memory_order_relaxed);
+    return out_w > 0 && out_h > 0 && (out_w != screen_w || out_h != screen_h);
 }
 
 // bbport_live.cpp: the in-game menu's Fullscreen can be taken over (the shapes as the window thread last saw them).
@@ -266,27 +308,42 @@ WindowSDL::WindowSDL(s32 width_, s32 height_, const char* title) : width{width_}
     }
     SDL_PropertiesID props = SDL_CreateProperties();
     SDL_SetStringProperty(props, SDL_PROP_WINDOW_CREATE_TITLE_STRING, title);
-    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_X_NUMBER, SDL_WINDOWPOS_CENTERED);
-    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_Y_NUMBER, SDL_WINDOWPOS_CENTERED);
+    // On the primary display (SDL's own default for CENTERED, named here: the game is set up for the primary
+    // display's size, runtime_ultrawide.c and the launcher). Fullscreen windows are made there at the display's
+    // bounds (SDL_CreateWindowWithProperties), borderless.
+    const SDL_DisplayID primary = SDL_GetPrimaryDisplay();
+    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_X_NUMBER, SDL_WINDOWPOS_CENTERED_DISPLAY(primary));
+    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_Y_NUMBER, SDL_WINDOWPOS_CENTERED_DISPLAY(primary));
     SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, width_);
     SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, height_);
     SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_RESIZABLE_BOOLEAN, true);
     SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_VULKAN_BOOLEAN, true);
     const char* fullscreen = std::getenv("BB_FULLSCREEN");
     SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_FULLSCREEN_BOOLEAN, fullscreen && fullscreen[0] == '1');
+    // Created hidden, at its final size and mode (the swapchain is made once, at that size), and shown once the
+    // presenter's first picture is on it (ShowWhenPresented): no empty white window before it. BB_WINDOW_SHOW_EARLY=1:
+    // shown at once, as before.
+    const char* early = std::getenv("BB_WINDOW_SHOW_EARLY");
+    shown = early && early[0] == '1';
+    SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_HIDDEN_BOOLEAN, !shown);
     base_title = title;
     window = SDL_CreateWindowWithProperties(props);
     SDL_DestroyProperties(props);
     ASSERT_MSG(window, "Failed to create window: {}", SDL_GetError());
+    created_ns = SDL_GetTicksNS();
+    fullscreen_until_shown = !shown && fullscreen && fullscreen[0] == '1';
     windowed_w = width_;
     windowed_h = height_;
     const double desktop_aspect = DesktopAspect(window), windowed_aspect = WindowedAspect();
     start_aspect = fullscreen && fullscreen[0] == '1' ? desktop_aspect : windowed_aspect;
     // bbport: a game started from the collection menu (run.py sets BB_RAISE_WINDOW) opened behind
-    // other windows, as the menu's process had ended: no input until the window was clicked.
+    // other windows, as the menu's process had ended: no input until the window was clicked. (A hidden window is
+    // raised when it is shown.)
     if (const char* raise = std::getenv("BB_RAISE_WINDOW"); raise && raise[0] == '1') {
         SDL_SetHint(SDL_HINT_FORCE_RAISEWINDOW, "1");
-        SDL_RaiseWindow(window);
+        if (shown) {
+            SDL_RaiseWindow(window);
+        }
     }
 
     const char* driver = SDL_GetCurrentVideoDriver();
@@ -313,6 +370,71 @@ WindowSDL::WindowSDL(s32 width_, s32 height_, const char* title) : width{width_}
     width = w;
     height = h;
     LOG_INFO(Frontend, "Window {}x{} on {}", w, h, driver);
+    {
+        SDL_Rect bounds{};
+        const SDL_DisplayID display = SDL_GetDisplayForWindow(window);
+        SDL_GetDisplayBounds(display, &bounds);
+        const char* name = SDL_GetDisplayName(display);
+        std::printf("Window: %dx%d %s on display %u%s (%s, %dx%d at %d,%d)%s\n", w, h,
+                    fullscreen && fullscreen[0] == '1' ? "fullscreen (borderless)" : "windowed", unsigned(display),
+                    display == primary ? ", the primary" : ", NOT the primary", name ? name : "?", bounds.w,
+                    bounds.h, bounds.x, bounds.y, shown ? "" : ", shown at the first picture");
+    }
+    UpdateOutputSize();
+}
+
+void WindowSDL::UpdateOutputSize() {
+    int w = 0, h = 0;
+    SDL_GetWindowSizeInPixels(window, &w, &h);
+    if (w <= 0 || h <= 0) {
+        return; // minimized: the last size stays
+    }
+    const bool full = (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0 || fullscreen_until_shown;
+    unsigned ow = unsigned(w), oh = unsigned(h);
+    if (full) {
+        bb_fullscreen_size(unsigned(w), unsigned(h), &ow, &oh);
+    }
+    // The presenter's fit (vk_presenter.cpp OutputRect): the output scaled into the window, shape kept, centred.
+    const double scale = std::min(double(w) / ow, double(h) / oh);
+    const double fw = ow * scale / w, fh = oh * scale / h;
+    picture_w.store(float(fw), std::memory_order_relaxed);
+    picture_h.store(float(fh), std::memory_order_relaxed);
+    picture_x0.store(float((1.0 - fw) * 0.5), std::memory_order_relaxed);
+    picture_y0.store(float((1.0 - fh) * 0.5), std::memory_order_relaxed);
+    picture_out_w.store(int(ow), std::memory_order_relaxed);
+    picture_out_h.store(int(oh), std::memory_order_relaxed);
+    picture_screen_w.store(w, std::memory_order_relaxed);
+    picture_screen_h.store(h, std::memory_order_relaxed);
+    if (s32(ow) != output_width.load(std::memory_order_relaxed) ||
+        s32(oh) != output_height.load(std::memory_order_relaxed)) {
+        std::printf("Window: picture %ux%u%s on the screen's %dx%d (%s)\n", ow, oh,
+                    ow == unsigned(w) && oh == unsigned(h) ? "" : " scaled", w, h,
+                    full ? "fullscreen, borderless" : "window");
+        std::fflush(stdout);
+    }
+    output_width.store(s32(ow), std::memory_order_relaxed);
+    output_height.store(s32(oh), std::memory_order_relaxed);
+}
+
+void WindowSDL::ShowWhenPresented() {
+    if (shown) {
+        return;
+    }
+    const bool presented_now = presented.load(std::memory_order_acquire);
+    // (a liveness guard, logged: a renderer that never presents must not leave the game without a window)
+    if (!presented_now && SDL_GetTicksNS() - created_ns < 10'000'000'000ull) {
+        return;
+    }
+    shown = true;
+    SDL_ShowWindow(window);
+    fullscreen_until_shown = false; // (the output size stays as it is until SDL's fullscreen and size events)
+    if (const char* raise = std::getenv("BB_RAISE_WINDOW"); raise && raise[0] == '1') {
+        SDL_RaiseWindow(window);
+    }
+    std::printf("Window: shown %s, %.2f s after it was made\n",
+                presented_now ? "with the first picture" : "after 10 s without a picture",
+                double(SDL_GetTicksNS() - created_ns) / 1e9);
+    std::fflush(stdout);
 }
 
 WindowSDL::~WindowSDL() {
@@ -341,6 +463,7 @@ void WindowSDL::UpdateTextTitle() {
 }
 
 bool WindowSDL::PollEvents() {
+    ShowWhenPresented();
     // bbport: the window's options that change while the game runs (bbport_live.h): this thread's boundary. A new
     // Fullscreen value (the in-game menu) is carried out here; Alt+Enter switches without changing the option.
     BbLive::TakeWindow();
@@ -552,10 +675,15 @@ bool WindowSDL::PollEvents() {
         case SDL_EVENT_WINDOW_MINIMIZED:
             BackgroundPause(true);
             break;
+        case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
+        case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
+            UpdateOutputSize();
+            break;
         case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
         case SDL_EVENT_WINDOW_RESIZED: {
             int w = 0, h = 0;
             SDL_GetWindowSizeInPixels(window, &w, &h);
+            UpdateOutputSize(); // before the size: the presenter reads both (the output first fits any swapchain)
             width = w;
             height = h;
             if (event.type == SDL_EVENT_WINDOW_RESIZED && event.window.data1 > 0 && event.window.data2 > 0 &&

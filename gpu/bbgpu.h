@@ -107,6 +107,10 @@ void bbgpu_menu_cursor(int open);
 void bbgpu_set_cursor(int state);
 /* 1 when the last frame filled the window (a widened gameplay frame: its 16:9 layout stretched), 0 when shown at 16:9. */
 int bbgpu_frame_fills_window(void);
+/* The menu mouse: a cursor position (x, y) in the window's coordinates and the window's size (w, h) become the position
+ * in the game's picture and the picture's size. Unchanged when the picture is the whole window; a fullscreen picture
+ * below the screen's size (BB_FULLSCREEN_RES) is shown scaled with bars where its shape differs. */
+void bbgpu_window_to_picture(float *x, float *y, int *w, int *h);
 /* 1 while the Enter of an Alt+Enter (window <-> fullscreen) is still held: the game must not see it. */
 int bbgpu_window_enter_swallowed(void);
 /* In-game trophy notice (the overlay draws it for a few seconds, one at a time): grade 1 platinum,

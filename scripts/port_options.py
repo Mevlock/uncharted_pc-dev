@@ -120,6 +120,19 @@ WINDOW_SIZES = [('1280x720', '1280 × 720'), ('1600x900', '1600 × 900'),
                 ('3840x2160', '3840 × 2160 (4K)'), ('2560x1080', '2560 × 1080 (21:9)'),
                 ('3440x1440', '3440 × 1440 (21:9)'), ('3840x1600', '3840 × 1600 (21:9)'),
                 ('5120x1440', '5120 × 1440 (32:9)')]
+# Fullscreen output resolution: fullscreen is always borderless at the desktop's mode (no display mode change: Alt+Enter,
+# Alt+Tab and a second monitor stay smooth). A size below it is what the game makes its picture at (menus and HUD
+# too); the presenter scales that to the screen, keeping its shape. The launcher offers the sizes the main
+# monitor has display modes for (fullscreen_resolutions); the game takes any of these that fits the desktop.
+FULLSCREEN_RESOLUTIONS = [('desktop', "Desktop (the screen's own resolution)"),
+                          ('1280x720', '1280 × 720'), ('1280x800', '1280 × 800 (16:10)'),
+                          ('1366x768', '1366 × 768'), ('1600x900', '1600 × 900'),
+                          ('1680x1050', '1680 × 1050 (16:10)'), ('1920x1080', '1920 × 1080'),
+                          ('1920x1200', '1920 × 1200 (16:10)'), ('2560x1080', '2560 × 1080 (21:9)'),
+                          ('2560x1440', '2560 × 1440'), ('2560x1600', '2560 × 1600 (16:10)'),
+                          ('3440x1440', '3440 × 1440 (21:9)'), ('3840x1080', '3840 × 1080 (32:9)'),
+                          ('3840x1600', '3840 × 1600 (21:9)'), ('3840x2160', '3840 × 2160 (4K)'),
+                          ('5120x1440', '5120 × 1440 (32:9)'), ('5120x2160', '5120 × 2160 (21:9)')]
 RENDER_RESOLUTIONS = [('1080', "1920 × 1080 (the game's own)"),
                       ('auto', 'Automatic (native; 1920 × 1080 on cards with 6 GB or less)'),
                       ('native', 'Native (the window, or the screen in fullscreen)'),
@@ -233,6 +246,11 @@ def _options():
         # ---- Display ---------------------------------------------------------------------------------------
         o('fullscreen', TOGGLE, '0', LIVE, 'display', 'Window', 'Fullscreen',
           'Alt+Enter switches between window and fullscreen while you play.', env='BB_FULLSCREEN'),
+        o('fullscreen_resolution', CHOICE, 'desktop', RESTART, 'display', 'Window', 'Fullscreen resolution',
+          "Fullscreen is borderless at your desktop's resolution. A lower one makes the whole picture (menus and HUD "
+          'too) at that size and scales it to the screen, keeping its shape: no display mode change, so Alt+Enter '
+          'and Alt+Tab stay instant. Desktop: the screen itself.',
+          values=FULLSCREEN_RESOLUTIONS, env='BB_FULLSCREEN_RES', when='fullscreen=1'),
         o('window_size', CHOICE, '1920x1080', RESTART, 'display', 'Window', 'Window size',
           "The window's size in windowed mode. With Render resolution at 1920 × 1080, a larger "
           'window, or fullscreen on a 1440p or 4K screen, gets the image upscaled to fit.',
@@ -665,11 +683,73 @@ def display_mode():
     return None
 
 
+def display_modes():
+    """The sizes (width, height) the main display has display modes for, or [] when they are not known."""
+    sizes = set()
+    try:
+        class DevMode(ctypes.Structure):
+            _fields_ = [('name', ctypes.c_wchar * 32), ('spec', ctypes.c_ushort), ('driver', ctypes.c_ushort),
+                        ('size', ctypes.c_ushort), ('extra', ctypes.c_ushort), ('fields', ctypes.c_ulong),
+                        ('position', ctypes.c_long * 2), ('orientation', ctypes.c_ulong),
+                        ('fixed', ctypes.c_ulong), ('color', ctypes.c_short * 5), ('form', ctypes.c_wchar * 32),
+                        ('logpixels', ctypes.c_ushort), ('bits', ctypes.c_ulong), ('width', ctypes.c_ulong),
+                        ('height', ctypes.c_ulong), ('flags', ctypes.c_ulong), ('frequency', ctypes.c_ulong),
+                        ('rest', ctypes.c_ulong * 8)]
+        mode = DevMode()
+        mode.size = ctypes.sizeof(DevMode)
+        index = 0
+        while index < 4096 and ctypes.windll.user32.EnumDisplaySettingsW(None, index, ctypes.byref(mode)):
+            if mode.bits >= 24:
+                sizes.add((int(mode.width), int(mode.height)))
+            index += 1
+    except (AttributeError, OSError):
+        return []
+    return sorted(sizes)
+
+
+def parse_size(text):
+    """'WxH' -> (W, H), or None."""
+    try:
+        width, height = (int(v) for v in str(text).split('x'))
+    except ValueError:
+        return None
+    return (width, height) if width > 0 and height > 0 else None
+
+
+def fullscreen_size(choice, desktop):
+    """The fullscreen output size for a Fullscreen resolution and the desktop (width, height): the choice when it
+    fits the desktop (each axis, at least 640 x 360), else the desktop. The game's rule (gpu/shim/bbport_sizes.h
+    bb_fullscreen_size)."""
+    size = parse_size(choice) if choice and choice != 'desktop' else None
+    if size and 640 <= size[0] <= desktop[0] and 360 <= size[1] <= desktop[1]:
+        return size
+    return tuple(desktop[:2])
+
+
+def fullscreen_resolutions(modes=None, desktop=None):
+    """The Fullscreen resolution values to offer on this PC: Desktop and each listed size below the desktop's that
+    the main display has a display mode for (every listed size below it when the modes are not known)."""
+    modes = display_modes() if modes is None else modes
+    if desktop is None:
+        mode = display_mode()
+        desktop = tuple(mode[:2]) if mode else None
+    out = [FULLSCREEN_RESOLUTIONS[0]]
+    for value, name in FULLSCREEN_RESOLUTIONS[1:]:
+        size = parse_size(value)
+        if modes and size not in modes:
+            continue
+        if desktop and (size[0] > desktop[0] or size[1] > desktop[1] or size == tuple(desktop)):
+            continue
+        out.append((value, name))
+    return out
+
+
 def output_size(values):
-    """The size the frame is shown at: the screen in fullscreen, else the window."""
+    """The size the frame is made at: in fullscreen the screen (or the Fullscreen resolution below it), else the
+    window."""
     mode = display_mode() if values.get('fullscreen') == '1' else None
     if mode:
-        return mode[0], mode[1]
+        return fullscreen_size(values.get('fullscreen_resolution'), mode)
     try:
         width, height = (int(v) for v in str(values.get('window_size') or '1920x1080').split('x'))
         return width, height
@@ -697,6 +777,12 @@ def detect_vram(port_dir):
         if match:
             return int(match.group(2)) if match.group(1) == 'discrete' else 0
     return 0
+
+
+def render_height_align():
+    """The rows the render height is a multiple of (bb_render_height_align): BB_RENDER_HEIGHT_ALIGN, else 4."""
+    value = os.environ.get('BB_RENDER_HEIGHT_ALIGN', '')
+    return int(value) if value in ('2', '4', '8', '16', '32') else 4
 
 
 def render_sizes(choice, output, small_card):
@@ -737,10 +823,18 @@ def render_sizes(choice, output, small_card):
     if width * height > limit:
         shrink = (limit / (width * height)) ** 0.5
         width, height = width * shrink, height * shrink
-    # The game asserts width % 16 == 0; its bloom chain needs a height that halves cleanly
-    # (2016x848: its bloom downsample chain turned treasure glints into big white diamonds,
-    # 2016x864 was fine): nearest multiple of 32.
-    height = 1080 if abs(height - 1080) < 16 else max(32, int(round(height / 32)) * 32)  # 1080: the game's own
+    # The game's rule (gpu/shim/bbport_sizes.h bb_game_size): the width a multiple of 16 (the game asserts it), the
+    # height a multiple of 4 (its quarter-size targets), both rounded down, so Native keeps every common size
+    # exactly (1280 x 720, 1600 x 900, 2560 x 1080, ...); a scaled size near 1080 is the game's own 1080.
+    # BB_RENDER_HEIGHT_ALIGN=32: the rule before 2026-11-27 (the nearest multiple of 32, from a bloom glint that
+    # turned out to be an fp16 overflow, aef8b06; 720 became 704).
+    align = render_height_align()
+    if align == 32:
+        height = 1080 if abs(height - 1080) < 16 else max(32, int(round(height / 32)) * 32)
+    elif choice != 'native' and abs(height - 1080) < 16:
+        height = 1080
+    else:
+        height = max(align, int(height) // align * align)
     width = int(width) // 16 * 16
     if width < 640 or height < 360 or (width, height, out_w, out_h) == (1920, 1080, 1920, 1080):
         return None
@@ -827,6 +921,9 @@ def derived(values, port_dir, vram_mib=None):
         'BB_UI_LANGUAGE': ui_language(v['ui_language']),
         'BB_CHEATS': cheats(v),
     }
+    # Fullscreen's output size below the desktop's (the game scales it to the screen; gpu/shim/bbport_sizes.h).
+    if v['fullscreen_resolution'] != 'desktop':
+        env['BB_FULLSCREEN_RES'] = v['fullscreen_resolution']
     if v['player_name'].strip():
         env['BB_USER_NAME'] = v['player_name'].strip()
     # The Frame rate limit as chosen (frames shown): the game derives its own frames' limit (frame_cap's rule).

@@ -24,6 +24,7 @@
 #include <bit>
 #include <unordered_set>
 
+#include "bbport_sizes.h"
 #include "bbport_threads.h"
 #include "common/hash.h"
 #include "common/thread.h"
@@ -2403,8 +2404,9 @@ static bool MovieShaderSize(u32* width, u32* height) {
             b > 4320) {
             return false;
         }
-        w = a & ~15u;
-        h = b & ~7u;
+        w = a;
+        h = b;
+        bb_game_size(&w, &h); // as runtime_patch_resolution patches it (bbport_sizes.h)
         return w != 1920 || h != 1080;
     }();
     if (on && width) {

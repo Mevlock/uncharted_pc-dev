@@ -18,6 +18,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "gpu/shim/bbport_sizes.h"
 #ifdef _WIN32
 #include <windows.h>
 #endif
@@ -194,8 +195,9 @@ static int parse_size(const char *s, unsigned *w, unsigned *h) {
     return 1;
 }
 
-/* The output size the frame is shown at: BB_ULTRAWIDE=WxH, else the screen in fullscreen, else
- * the window (BB_WINDOW_SIZE, as the launcher sets them). */
+/* The output size the frame is shown at: BB_ULTRAWIDE=WxH, else in fullscreen the screen (the fullscreen output size
+ * BB_FULLSCREEN_RES when one below the desktop's is chosen: gpu/shim/bbport_sizes.h), else the window
+ * (BB_WINDOW_SIZE, as the launcher sets them). */
 static int output_size(unsigned *w, unsigned *h) {
     const char *mode = getenv("BB_ULTRAWIDE");
     if (mode && parse_size(mode, w, h)) return 1;
@@ -206,8 +208,7 @@ static int output_size(unsigned *w, unsigned *h) {
         memset(&dm, 0, sizeof(dm));
         dm.dmSize = sizeof(dm);
         if (EnumDisplaySettingsW(NULL, ENUM_CURRENT_SETTINGS, &dm) && dm.dmPelsWidth && dm.dmPelsHeight) {
-            *w = dm.dmPelsWidth;
-            *h = dm.dmPelsHeight;
+            bb_fullscreen_size(dm.dmPelsWidth, dm.dmPelsHeight, w, h);
             return 1;
         }
 #endif
@@ -768,8 +769,11 @@ static int render_resolution(const uint8_t *code, uint64_t size, uint64_t image_
         known = 0;
         const char *env = getenv("BB_RENDER_RES");
         if (!env || !parse_size(env, &w, &h) || w < 640 || h < 360 || w > 7680 || h > 4320) return 0;
-        w &= ~15u; /* the game asserts displaySize.m_w % 16 == 0 */
-        h &= ~7u; /* the bloom chain: a quarter-size height that halves again (844 gave a big glint) */
+        const unsigned asked_w = w, asked_h = h;
+        bb_game_size(&w, &h); /* width % 16 (the game asserts it), height % 4 (gpu/shim/bbport_sizes.h) */
+        if (w != asked_w || h != asked_h)
+            printf("Render resolution: %ux%u asked, the game is patched to %ux%u (width a multiple of 16, height "
+                   "of %u)\n", asked_w, asked_h, w, h, bb_render_height_align());
         if (w == 1920 && h == 1080) return 0;
         int blocks = 0, direct = 0, first = 0, second = 0, chroma = 0, entries = 0;
         int first_us = 0, second_us = 0, chroma_us = 0;

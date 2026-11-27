@@ -98,6 +98,9 @@ extern "C" void runtime_mouse_set(float look, float aim, float vertical);
 extern "C" float runtime_mouse_camera_vertical(void);
 extern "C" void runtime_mouse_camera_vertical_set(float v);
 
+// window.cpp: the picture's output size and the screen's; false while they are the same.
+bool BbWindowPicture(int& out_w, int& out_h, int& screen_w, int& screen_h);
+
 namespace BbOverlay {
 
 namespace {
@@ -2135,7 +2138,11 @@ void OptionsPage(int page, float bottom) {
     option_lists.Begin();
     BbRows::Begin("##options", base_scale, bottom);
     if (page == graphics_page) {
-        const std::string rendering = fmt::format(fmt::runtime(T("Rendering {}")), RenderSizeText());
+        std::string rendering = fmt::format(fmt::runtime(T("Rendering {}")), RenderSizeText());
+        // A fullscreen picture below the screen's size (Fullscreen resolution): its size and the screen it is scaled to.
+        if (int ow, oh, sw, sh; BbWindowPicture(ow, oh, sw, sh)) {
+            rendering += fmt::format(" -> {}x{} -> {}x{}", ow, oh, sw, sh);
+        }
         BbRows::Text(rendering.c_str());
     }
     const int game = BbSaves::Game(); // 1, 2, 3; 0: the collection's menu (every game's rows)
