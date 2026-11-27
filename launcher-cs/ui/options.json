@@ -302,6 +302,29 @@
    "sets": {}
   },
   {
+   "key": "pause_in_menu",
+   "launcher": "pause_in_menu",
+   "kind": "toggle",
+   "default": "1",
+   "live": true,
+   "page": "display",
+   "section": "Window",
+   "label": "Pause while the menu is open",
+   "desc": "The game stands still while this menu is open, its sound too, and goes on from the same moment when you close it. Changes to the picture show once the game runs again.",
+   "values": [],
+   "row": "toggle",
+   "env": [
+    "BB_PAUSE_IN_MENU"
+   ],
+   "games": [
+    "u1",
+    "u2",
+    "u3"
+   ],
+   "when": "",
+   "sets": {}
+  },
+  {
    "key": "present_mode",
    "launcher": "present_mode",
    "kind": "choice",

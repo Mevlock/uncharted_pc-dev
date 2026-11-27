@@ -15,7 +15,8 @@
 //   Present()  what the present thread shows frames with (the frame rate limit, the presentation mode). Replaced
 //              by TakePresent(), at the top of each of that thread's ticks; the swapchain is made again for a new
 //              mode where the presenter makes it again for a new window size.
-//   Window()   the window's own state (fullscreen, pause in the background, the controller in the background).
+//   Window()   the window's own state (fullscreen, pause in the background, pause while the menu is open, the
+//              controller in the background).
 //              Replaced by TakeWindow(), at the top of the window thread's event poll, which also carries out a
 //              fullscreen change (SDL's window calls belong to that thread).
 //
@@ -55,6 +56,7 @@ struct Values {
     int present_mode = PresentMailbox; ///< present_mode: Mailbox, Fifo, FifoRelaxed, Immediate
     bool fullscreen = false;       ///< fullscreen
     bool pause_in_background = false; ///< pause_in_background
+    bool pause_in_menu = true;     ///< pause_in_menu: the game stands still while the port's own menu is open
     bool pad_background = false;   ///< pad_background: the controller also while another window is in front
     int button_prompts = PromptsAuto; ///< button_prompts: auto, 0 (the game's own), keyboard, xbox, nintendo
     bool offline_npid = false;     ///< skip_friends_notice: the game is given a local player id (runtime_services.c)

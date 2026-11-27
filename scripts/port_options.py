@@ -261,6 +261,11 @@ def _options():
         o('pause_in_background', TOGGLE, '0', LIVE, 'display', 'Window', 'Pause in the background',
           'The game stands still while its window is minimized or another window has the focus, and its '
           'pause menu opens when you come back to gameplay.', env='BB_PAUSE_ON_FOCUS_LOST'),
+        # The same freeze while the in-game menu is open (gpu/shim/window.cpp MenuPause); the game's own pause menu
+        # is not opened when it closes.
+        o('pause_in_menu', TOGGLE, '1', LIVE, 'display', 'Window', 'Pause while the menu is open',
+          'The game stands still while this menu is open, its sound too, and goes on from the same moment when '
+          'you close it. Changes to the picture show once the game runs again.', env='BB_PAUSE_IN_MENU'),
         o('present_mode', CHOICE, 'Mailbox', LIVE, 'display', 'Frames', 'Presentation',
           'Mailbox shows each frame as soon as it is ready without tearing; FIFO waits for the display.',
           values=PRESENT_MODES, env='BB_PRESENT_MODE'),
@@ -903,6 +908,8 @@ def derived(values, port_dir, vram_mib=None):
         'BB_FULLSCREEN': v['fullscreen'],
         # The game stands still while its window is minimized or out of focus and opens its pause menu on return.
         'BB_PAUSE_ON_FOCUS_LOST': v['pause_in_background'],
+        # The game stands still while the in-game menu is open (on unless 0).
+        'BB_PAUSE_IN_MENU': v['pause_in_menu'],
         'BB_PRESENT_MODE': v['present_mode'],
         'BB_VBLANK_HZ': v['frame_rate'],
         'BB_WINDOW_SIZE': v['window_size'],

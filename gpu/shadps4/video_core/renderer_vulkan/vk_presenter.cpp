@@ -553,6 +553,57 @@ Frame* Presenter::PrepareLastFrame() {
     return frame;
 }
 
+Frame* Presenter::PreparePausedFrame() {
+    Frame* frame = last_submit_frame;
+    if (frame == nullptr) {
+        return nullptr;
+    }
+    if (paused_frame != frame) {
+        ReleasePausedFrame();
+        // Out of the free list, if it is still there: a frame the GPU thread has taken is being written.
+        std::scoped_lock fl{free_mutex};
+        std::queue<Frame*> rest;
+        bool found = false;
+        while (!free_queue.empty()) {
+            Frame* f = free_queue.front();
+            free_queue.pop();
+            if (f == frame) {
+                found = true;
+            } else {
+                rest.push(f);
+            }
+        }
+        free_queue = std::move(rest);
+        if (!found) {
+            return nullptr;
+        }
+        paused_frame = frame;
+    }
+    // Its last present done (its fence is reset and signalled again by the next one). The frame's image stays as
+    // that present left it (General) and its ready semaphore value is long reached: nothing to record.
+    while (true) {
+        const vk::Result result =
+            instance.GetDevice().waitForFences(frame->present_done, false, std::numeric_limits<u64>::max());
+        if (result == vk::Result::eSuccess) {
+            break;
+        }
+        ASSERT_MSG(result != vk::Result::eErrorDeviceLost, "Device lost during waiting for a frame");
+    }
+    return frame;
+}
+
+void Presenter::ReleasePausedFrame() {
+    if (paused_frame == nullptr) {
+        return;
+    }
+    {
+        std::scoped_lock fl{free_mutex};
+        free_queue.push(paused_frame);
+    }
+    free_cv.notify_one();
+    paused_frame = nullptr;
+}
+
 static vk::Format GetFrameViewFormat(const Libraries::VideoOut::PixelFormat format) {
     switch (format) {
     case Libraries::VideoOut::PixelFormat::A8B8G8R8Srgb:
@@ -1460,6 +1511,10 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame,
     ReadShot(shot.pending && shot.pending == frame->present_done);
     if (thumbnail.pending == frame->present_done) {
         thumbnail.pending = vk::Fence{}; // its fence is reset below: that copy is dropped
+    }
+    // bbport: a new frame ends the menu's pause: the frame shown again goes back to the free list.
+    if (!is_reusing_frame) {
+        ReleasePausedFrame();
     }
     // Free the frame for reuse
     const auto free_frame = [&] {

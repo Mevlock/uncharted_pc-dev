@@ -842,6 +842,17 @@ void VideoOutDriver::DrawBlankFrame() {
     }, true);
 }
 
+// bbport: the menu's pause (window.cpp MenuPause): the last frame shown again as it is, the menu drawn over it
+// (Presenter::PreparePausedFrame keeps it from the GPU thread meanwhile). Released when the pause ends.
+void VideoOutDriver::DrawPausedFrame() {
+    paused_frame_shown = true;
+    RunPresenter([this] {
+        if (Vulkan::Frame* frame = presenter->PreparePausedFrame()) {
+            presenter->Present(frame, true);
+        }
+    }, true);
+}
+
 void VideoOutDriver::DrawLastFrame() {
     RunPresenter([this] {
         const auto frame = presenter->PrepareLastFrame();
@@ -1231,6 +1242,14 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
         // host tick count paces the frames here meanwhile (the frozen vblank count would stall them).
         static u64 frozen_ticks = 0;
         const bool guest_frozen = runtime_freeze_flag != 0;
+        // bbport: the game frozen with the port's menu open (its pause; or another freeze while it is open): no
+        // flips come, the presenter shows the last frame again. Its frame goes back to the GPU thread's free list
+        // once that ends (else at the next frame shown).
+        const bool menu_paused = guest_frozen && BbOverlay::MenuOpen();
+        if (!menu_paused && paused_frame_shown) {
+            paused_frame_shown = false;
+            RunPresenter([this] { presenter->ReleasePausedFrame(); }, false);
+        }
         const u64 tick = guest_frozen ? frozen_ticks++ : vblank_status.count;
         // bbport: the full-screen preparation page is drawn opaque over whatever is presented; before the game opens
         // its video port, blank frames carry it at half the vblank rate (holding the game's flips instead upset its
@@ -1252,6 +1271,14 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
                         DrawBlankFrame();
                     } else if (ImGui::Core::MustKeepDrawing()) {
                         DrawLastFrame();
+                    } else if (menu_paused) {
+                        // bbport: the game stands still behind the port's menu (window.cpp MenuPause): its last
+                        // frame is shown again with the menu drawn over it, at the vblank rate (the frame rate
+                        // limit kept), so the menu goes on answering and animating.
+                        DrawPausedFrame();
+                        if (frame_limit) {
+                            next_flip = std::max(next_flip + frame_period, now - frame_period);
+                        }
                     }
                 }
             } else {

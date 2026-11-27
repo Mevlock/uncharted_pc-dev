@@ -139,6 +139,8 @@ private:
     void Flip(const Request& req);
     void DrawBlankFrame(); // Video port out not open
     void DrawLastFrame();  // Used when there is no flip request
+    void DrawPausedFrame(); // bbport: the menu's pause: the last frame again (Presenter::PreparePausedFrame)
+    bool paused_frame_shown = false; // (the vblank thread) DrawPausedFrame since the pause began
     void SubmitFlipInternal(VideoOutPort* port, s32 index, s64 flip_arg, bool is_eop = false);
     void PresentThread(std::stop_token token);
     /// bbport: runs presenter work (acquire, blit, vkQueuePresent) off the vblank thread, in

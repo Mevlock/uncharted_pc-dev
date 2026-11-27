@@ -3944,6 +3944,10 @@ bool DrawsCursor() {
     return initialized && (menu_open || choice_active);
 }
 
+bool MenuOpen() {
+    return menu_open.load(std::memory_order_relaxed);
+}
+
 bool CapturesInput() {
     // the preparation page covers the game: its input is held so the title screen cannot be passed unseen
     return menu_open || text_entry_active || choice_active || prep_screen.load(std::memory_order_relaxed);
