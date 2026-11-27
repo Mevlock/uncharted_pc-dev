@@ -181,7 +181,7 @@ std::string OutputSize(const BbPerfMon::Stats& s) {
     }
     std::string out = std::to_string(s.output_width) + "x" + std::to_string(s.output_height);
     if (s.screen_width && s.screen_height && (s.screen_width != s.output_width || s.screen_height != s.output_height)) {
-        out += " â " + std::to_string(s.screen_width) + "x" + std::to_string(s.screen_height);
+        out += " → " + std::to_string(s.screen_width) + "x" + std::to_string(s.screen_height);
     }
     return out;
 }
