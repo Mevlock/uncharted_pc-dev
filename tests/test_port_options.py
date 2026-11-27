@@ -149,16 +149,16 @@ class SizeTests(unittest.TestCase):
         self.assertEqual(port_options.fullscreen_size('desktop', (3440, 1440)), (3440, 1440))
         self.assertEqual(port_options.fullscreen_size('1920x1080', (3440, 1440)), (1920, 1080))
         self.assertEqual(port_options.fullscreen_size('3840x2160', (3440, 1440)), (3440, 1440))  # above: the desktop
-        # every listed size that fits (no display-mode filter: borderless, the presenter scales), the desktop's
-        # shape first; the display modes no longer matter
+        # every listed size that fits (no display-mode filter: borderless, the presenter scales), smallest to
+        # largest (width, then height); the display modes no longer matter
         values = port_options.fullscreen_resolutions(modes=[(1280, 720), (1920, 1080), (3440, 1440)],
                                                      desktop=(3440, 1440))
         self.assertEqual([v for v, _n in values],
-                         ['desktop', '1720x720', '2560x1080', '2880x1200', '1280x720', '1280x800', '1366x768',
-                          '1600x900', '1680x1050', '1920x1080', '1920x1200', '2560x1440'])
+                         ['desktop', '1280x720', '1280x800', '1366x768', '1600x900', '1680x1050', '1720x720',
+                          '1920x1080', '1920x1200', '2560x1080', '2560x1440', '2880x1200'])
         self.assertEqual(dict(values)['2560x1080'], '2560 × 1080 (21:9)')
         values = [v for v, _n in port_options.fullscreen_resolutions(desktop=(1920, 1080))]
-        self.assertEqual(values[:4], ['desktop', '1280x720', '1366x768', '1600x900'])   # 16:9 first on a 16:9 screen
+        self.assertEqual(values[:4], ['desktop', '1280x720', '1280x800', '1366x768'])   # small to large
         self.assertNotIn('1920x1080', values)   # the desktop itself is Desktop
         names = dict(port_options.FULLSCREEN_RESOLUTIONS)
         for size in ('1720x720', '2560x1080', '2880x1200', '3440x1440', '3840x1600', '5120x2160'):

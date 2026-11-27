@@ -729,21 +729,11 @@ def fullscreen_size(choice, desktop):
     return tuple(desktop[:2])
 
 
-def screen_shape(width, height):
-    """'16:9', '16:10', '21:9' (the 2.33-2.4 ultrawides) or '32:9' for a size, else ''."""
-    r = width / max(1, height)
-    for name, low, high in (('16:10', 1.55, 1.65), ('16:9', 1.7, 1.8), ('21:9', 2.3, 2.45), ('32:9', 3.4, 3.7)):
-        if low <= r <= high:
-            return name
-    return ''
-
-
 def fullscreen_resolutions(modes=None, desktop=None):
     """The Fullscreen resolution values to offer on this PC: Desktop, then each listed size that fits within the
-    desktop (both axes; the desktop's own size is Desktop), those of the desktop's shape first (21:9 on a 21:9
-    screen), each group small to large. No display-mode filter: fullscreen is borderless and the presenter scales
-    the frame, the monitor never changes mode (modes: accepted for older callers, not used). Desktop not known:
-    every listed size, in the list's order."""
+    desktop (both axes; the desktop's own size is Desktop), smallest to largest (by width, then height). No
+    display-mode filter: fullscreen is borderless and the presenter scales the frame, the monitor never changes mode
+    (modes: accepted for older callers, not used). Desktop not known: every listed size."""
     if desktop is None:
         mode = display_mode()
         desktop = tuple(mode[:2]) if mode else None
@@ -753,9 +743,7 @@ def fullscreen_resolutions(modes=None, desktop=None):
         if desktop and (size[0] > desktop[0] or size[1] > desktop[1] or size == tuple(desktop[:2])):
             continue
         sizes.append((value, name, size))
-    if desktop:
-        shape = screen_shape(*desktop[:2])
-        sizes.sort(key=lambda x: (screen_shape(*x[2]) != shape or not shape, x[2][0] * x[2][1], x[2][0]))
+    sizes.sort(key=lambda x: x[2])
     return [FULLSCREEN_RESOLUTIONS[0]] + [(value, name) for value, name, _size in sizes]
 
 

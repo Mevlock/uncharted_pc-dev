@@ -242,7 +242,7 @@ function fillOptRow(o, r) {
   const set = val => cmd('opt', { key: o.key, value: val });
   let values = o.values;
   if (o.key === 'upscaler') values = values.filter(([x]) => ST.aa.includes(x));
-  // (the sizes this desktop can show, in the launcher's order: the desktop's shape first)
+  // (the sizes this desktop can show, in the launcher's order: smallest to largest)
   if (o.key === 'fullscreen_resolution' && ST.fsres) values = ST.fsres.map(x => values.find(v => v[0] === x)).filter(Boolean);
   if (o.kind === 'toggle') c.append(toggle(v === '1', on => set(on ? '1' : '0')));
   else if (o.kind === 'choice') c.append(select(values, v, set));

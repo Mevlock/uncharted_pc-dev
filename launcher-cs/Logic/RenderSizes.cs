@@ -36,19 +36,10 @@ public static class RenderSizes
         return desktop;
     }
 
-    /// <summary>'16:9', '16:10', '21:9' (the 2.33-2.4 ultrawides) or '32:9', else "" (port_options.screen_shape).</summary>
-    public static string ScreenShape(int w, int h)
-    {
-        double r = (double)w / Math.Max(1, h);
-        foreach (var (name, lo, hi) in new[] { ("16:10", 1.55, 1.65), ("16:9", 1.7, 1.8), ("21:9", 2.3, 2.45), ("32:9", 3.4, 3.7) })
-            if (lo <= r && r <= hi) return name;
-        return "";
-    }
-
     /// <summary>The Fullscreen resolution values to offer here: Desktop, then each listed size that fits within the
-    /// desktop (both axes; the desktop's own size is Desktop), the desktop's shape first, each group small to large. No
+    /// desktop (both axes; the desktop's own size is Desktop), smallest to largest (width, then height). No
     /// display-mode filter: fullscreen is borderless and the presenter scales the frame (modes: not used). Desktop not
-    /// known: every listed size in the list's order. (port_options.fullscreen_resolutions)</summary>
+    /// known: every listed size. (port_options.fullscreen_resolutions)</summary>
     public static List<string> FullscreenResolutions(List<(int W, int H)> modes, (int W, int H)? desktop)
     {
         var all = Store.ByKey["fullscreen_resolution"].Values.Select(v => v.Value).ToList();
@@ -59,12 +50,7 @@ public static class RenderSizes
             if (desktop is { } d && (z.W > d.W || z.H > d.H || z == d)) continue;
             sizes.Add((v, z, i));
         }
-        if (desktop is { } dd)
-        {
-            var shape = ScreenShape(dd.W, dd.H);
-            sizes = sizes.OrderBy(x => shape.Length == 0 || ScreenShape(x.Z.W, x.Z.H) != shape)
-                         .ThenBy(x => (long)x.Z.W * x.Z.H).ThenBy(x => x.Z.W).ThenBy(x => x.I).ToList();
-        }
+        sizes = sizes.OrderBy(x => x.Z.W).ThenBy(x => x.Z.H).ThenBy(x => x.I).ToList();
         return new[] { all[0] }.Concat(sizes.Select(x => x.V)).ToList();
     }
 
