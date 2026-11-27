@@ -70,14 +70,41 @@ Every failure logs `Start: <target>: <why>; the game stays at its title`, remove
 
 The benchmark turns these into its exit codes (61 / 63).
 
-## Coverage (2026-11-27)
+## Coverage (2026-11-27, evening)
 
-| | U1 1.00 | U1 1.02 | U2 1.00 | U2 1.02 | U3 1.00 | U3 1.02 |
-|---|---|---|---|---|---|---|
-| `BB_START_CHECKPOINT` | jump code present, start not run | not run | jump code present, start not run | not run | jump code present, start not run | **at the boot, no title** (EU, #18: s10, b1) |
-| `BB_START_CONTINUE` | not located | not located | not located | title route built, not run; no boot route | not located | **at the boot, no title level or music** (EU: s4, s14; one start in three slow, see above) |
+All six releases start straight into play at the boot (EU runs; US shares each version's code):
 
-The boot route needs per release: the Continue case's save data interface load and GetRestoreTaskSubnode call (checked
-bytes), the save manager's `lea` in the start item. Uncharted 2 1.02 has the item handler and load step; its boot-route
-addresses are not located yet (it uses the title route). Uncharted 1 builds its menus in code (`runtime_exit_menu.c`):
-its Continue is not located yet.
+| | Continue | Checkpoint | Notes |
+|---|---|---|---|
+| U3 1.02 | in play 3.8-3.9 s after the Continue | #18, 4.4-4.6 s | no title level, no title music |
+| U3 1.00 | 3.9 s (run v100b_u3) | #18, 4.4 s (ck_u3_100) | no title level, no title music |
+| U2 1.02 | 4.5 s (u2y) | #25, 4.3 s (u2k) | the title level (menu-temple) loads in the background for ~0.5 s, never shown, no title music |
+| U2 1.00 | 4.6 s (v100d_u2) | #25, 5.2 s (ck_u2_100) | as 1.02 |
+| U1 1.02 | in play (u1c) | #6, 2.6 s (ck_u1_102) | U1's front end opens its music (534_NatesTheme) before the boot has read the save (1.9 s), under the cover |
+| U1 1.00 | 3.8 s (v100_u1) | #6, 3.8 s (ck_u1_100) | no front-end music, no menu level |
+
+How each game's Continue is made (`runtime_start.c`, every address checked against the game's bytes first):
+
+- The title's start item (the session set-up) at the first frame hook, then the main menu's Continue once the boot has
+  read the save in play (a campaign save mounted read-only and closed; none on a fresh install) and the save manager
+  has been idle 0.5 s. U3 uses the menu host's own load (request 5, load step); U1 and U2 the Continue item (U1: menu
+  item 0x13, seen picked in run u1ids; its case 10 is New Game / Chapter Select).
+- Uncharted 2 waits for the title task's entry into the menu host (host+0x27f8, its Enter 0x5ccce0 / 1.00 0x2a2485):
+  that entry resets the host to its title state 4, which draws a black full-screen quad until the title level is up;
+  a Continue made before it was undone and the picture stayed black in play (runs m4, u2c-u2v, found with the menu
+  host trace). Made right after it, the host ends in state 0 as at the title.
+- A release with a boot route waits for that route, not for the title (the start item's page counts as the title).
+- A fresh profile (no profile save): Uncharted 3's first-start language list is answered the game's own way (its item
+  0xfdef355a with the row of the console language the port reports, BB_LANGUAGE / the launcher's language), then the
+  start; without it a jump reached play with a black picture (run fr1). A Continue with no save fails at once.
+- The cover goes with the level's first frame after the load's gap (the game's own fade-in shows); the controls stay
+  held until play is counted as begun (2 s of gameplay frames). The performance display is drawn over the cover.
+
+The 10-12 s hold at the first level frame was DLSS's feature creation: NGX JIT-compiles its CUDA kernels, and NVIDIA's
+default ComputeCache stored no new entries on the test PC. The port now keeps CUDA's cache in `user/cache/cuda`
+(`CUDA_CACHE_PATH`, probe.c) and makes the DLSS feature ahead on a thread of its own (`bb:DlssCreate`). The first start
+after a new cache fills it (~11 s); the next made the feature in 124 ms (runs c3, c4).
+
+`BB_START_TRACE=1` (diagnosis): the save manager's request slots, the menu host's state (U2: also its fade and the
+title camera flag), the presenter's scene frames and frame-hook gaps, timed; every thread's stack once if the frame
+hook stands still or a save request runs 1.5 s.
