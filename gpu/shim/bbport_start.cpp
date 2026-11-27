@@ -32,6 +32,8 @@ int runtime_start_continue(int game, int code, uint64_t image, int boot, const c
 /// route in this release.
 int runtime_start_boot_ready(int game, int code, uint64_t image);
 int runtime_start_boot_entered(int game, int code, uint64_t image); // runtime_start.c: the title task entered (U2)
+int runtime_start_menu_page(int game, int code, uint64_t image);   // runtime_start.c: U3 host page at a boot start
+void runtime_start_release_title_level(void);                       // probe.c: U3 title task may want its title level
 void runtime_start_use_title_route(void); // runtime_start.c: the title's items from here on (the fallback)
 void runtime_start_trace(int game, int code, uint64_t image, double ms); // runtime_start.c: BB_START_TRACE=1
 int runtime_start_slot_status(int game, int code, uint64_t image, int i); // runtime_start.c: BB_START_TRACE=1
@@ -94,6 +96,7 @@ void Enter(Phase p, s64 now) {
 }
 
 void Fail(std::string why, s64 now) {
+    runtime_start_release_title_level(); // (the game stays at its title: it wants its title level)
     std::printf("Start: %s: %s; the game stays at its title\n", s.target.c_str(), why.c_str());
     std::fflush(stdout);
     std::scoped_lock lock{s.mutex};
@@ -423,6 +426,12 @@ extern "C" void bbport_start_game_frame(int game, int code, uint64_t image) {
                 Fail("no playable checkpoint of this game has that id, number or name", now);
                 return;
             }
+            // At the boot, before the title task gave the menu host its title page: Uncharted 3's host gets the page the
+            // title's start item opens, else its pause menu never opens in play (runtime_start.c, session_page).
+            if (s.boot && runtime_start_menu_page(game, code, image) < 0) {
+                Fail("the start item's main menu page is not where expected", now);
+                return;
+            }
             std::string message;
             (void)BbSaves::JumpResult(); // (an old result)
             if (!BbSaves::Jump(target, message)) {
@@ -490,6 +499,7 @@ extern "C" void bbport_start_game_frame(int game, int code, uint64_t image) {
                     s.kind == Kind::Continue ? "Continue" : "jump");
         std::fflush(stdout);
         Enter(Phase::Playing, now);
+        runtime_start_release_title_level();
     } else if (Seconds(now - s.phase_ns) > LoadMax) {
         Fail("no play within 120 s", now);
     }
