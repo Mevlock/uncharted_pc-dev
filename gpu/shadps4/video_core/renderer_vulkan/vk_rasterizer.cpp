@@ -10244,10 +10244,9 @@ bool Rasterizer::IsMapped(VAddr addr, u64 size) {
 }
 
 void Rasterizer::MapMemory(VAddr addr, u64 size) {
-    if (Vulkan::Vram::Stats()) {
-        Vulkan::Vram::guest_mapped_bytes.fetch_add(size, std::memory_order_relaxed);
-        Vulkan::Vram::guest_map_calls.fetch_add(1, std::memory_order_relaxed);
-    }
+    // feature/low-vram: counted always (BB_GC_LOAD_CLEAN sees level loads by them; BB_VRAM_STATS lines).
+    Vulkan::Vram::guest_mapped_bytes.fetch_add(size, std::memory_order_relaxed);
+    Vulkan::Vram::guest_map_calls.fetch_add(1, std::memory_order_relaxed);
     {
         std::scoped_lock lock{mapped_ranges_mutex};
         mapped_ranges += decltype(mapped_ranges)::interval_type::right_open(addr, addr + size);
@@ -10259,10 +10258,9 @@ void Rasterizer::RegisterMemory(VAddr addr, u64 size) {
 }
 
 void Rasterizer::UnmapMemory(VAddr addr, u64 size) {
-    if (Vulkan::Vram::Stats()) {
-        Vulkan::Vram::guest_unmapped_bytes.fetch_add(size, std::memory_order_relaxed);
-        Vulkan::Vram::guest_unmap_calls.fetch_add(1, std::memory_order_relaxed);
-    }
+    // feature/low-vram: counted always (BB_GC_LOAD_CLEAN sees level loads by them; BB_VRAM_STATS lines).
+    Vulkan::Vram::guest_unmapped_bytes.fetch_add(size, std::memory_order_relaxed);
+    Vulkan::Vram::guest_unmap_calls.fetch_add(1, std::memory_order_relaxed);
     // bbport: guest threads unmap memory (games that move their pages do it hundreds of times
     // per level load). The caches are changed on the command processor thread, between draws:
     // a texture freed while that thread was preparing a draw with it reached the GPU destroyed

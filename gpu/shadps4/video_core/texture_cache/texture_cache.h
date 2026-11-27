@@ -594,6 +594,32 @@ private:
     /// that time stay under memory pressure).
     std::array<u64, 128> gc_tick_at_slot{};
     u64 gc_slot = 0;
+    // feature/low-vram (texture_cache.cpp, "low VRAM" section).
+    /// Keys of images the collector evicted (two generations of up to 4096: the last minutes),
+    /// to count the images made again after their eviction (Vram::recreated).
+    std::mutex evicted_keys_mutex;
+    std::unordered_set<u64> evicted_keys, evicted_keys_old;
+    u64 gc_budget_now = 0; ///< the driver's budget at the last collection (0: not known)
+    /// BB_GC_LOAD_CLEAN: guest memory moved (mapped + unmapped) at the last sample, the next
+    /// sample, and until when a level or area load counts as going on.
+    u64 load_moved_seen = 0;
+    std::chrono::steady_clock::time_point load_next_sample{}, load_until{};
+    /// BB_GC_SMART: a walk found nothing to evict; the next one waits until then.
+    std::chrono::steady_clock::time_point gc_smart_quiet_until{};
+    /// Evicts by the smart rules (BB_GC_SMART) above the pressure mark; false: not its case.
+    bool GarbageCollectSmart(bool urgent_pass);
+    /// BB_GC_LOAD_CLEAN: while a level or area loads, images unused for a while go down to a mark.
+    void GarbageCollectAtLoad();
+    /// The evictions' bookkeeping (counters, keys) and the eviction itself (with a write-back).
+    void EvictImage(ImageId image_id, bool download);
+    void NoteRecreated(const ImageInfo& info);
+    /// The "VRAM:" line (every 5 s while textures move, else every 30 s) and the priorities.
+    void ReportVram();
+    /// BB_VRAM_PRIORITY: render targets high, textures unused for a while low (dedicated memory).
+    void UpdateMemoryPriorities();
+    void SetImagePriority(Image& image, float priority, bool count = true);
+    /// The "memory pressure" line (at most every 5 s), for both rule sets.
+    void ReportPressure(bool pressured);
     u64 trigger_gc_memory = 0;
     u64 pressure_gc_memory = 0;
     u64 critical_gc_memory = 0;

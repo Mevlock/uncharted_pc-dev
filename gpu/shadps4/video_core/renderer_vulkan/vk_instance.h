@@ -600,6 +600,11 @@ public:
         return image_view_min_lod;
     }
 
+    /// feature/low-vram (BB_VRAM_PRIORITY): vkSetDeviceMemoryPriorityEXT can be used.
+    bool HasPageableMemory() const {
+        return pageable_memory;
+    }
+
     /// Returns whether the device can report memory usage.
     bool CanReportMemoryUsage() const {
         return supports_memory_budget;
@@ -741,6 +746,7 @@ private:
     bool compute_shader_derivatives{};
     bool mixed_float_dot_product{}; // bbport: VK_VALVE_shader_mixed_float_dot_product (FSR 4.1.1)
     bool supports_memory_budget{};
+    bool pageable_memory{}; ///< feature/low-vram: VK_EXT_memory_priority + VK_EXT_pageable_device_local_memory
     bool supports_block_texel_view{};
     u64 total_memory_budget{};
     std::vector<size_t> valid_heaps;
