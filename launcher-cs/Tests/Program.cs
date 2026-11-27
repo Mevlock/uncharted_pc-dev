@@ -847,6 +847,82 @@ static class T
         Eq(bad, 0, "answers that differ from port_options.py");
     }
 
+    // ---------------- the window's remembered place (stand-in monitors) ----------------
+    static readonly WindowPlace.Monitor Primary = new(new(0, 0, 3440, 1440), new(0, 0, 3440, 1392), 96, true);
+    static readonly WindowPlace.Monitor Right4k = new(new(3440, -360, 7280, 1800), new(3440, -360, 7280, 1752), 144, false);   // 150 %
+
+    static void TestWindowPlaceOnThePrimary()
+    {
+        var (r, remembered) = WindowPlace.Choose(new WindowPlace.Saved(200, 150, Primary.Bounds, 96), new[] { Primary, Right4k });
+        True(remembered && r == new WindowPlace.Rect(200, 150, 1480, 950), $"kept on the primary: {r}");
+    }
+
+    static void TestWindowPlaceOnTheSecondaryAtItsOwnScale()
+    {
+        var (r, remembered) = WindowPlace.Choose(new WindowPlace.Saved(4000, 100, Right4k.Bounds, 144), new[] { Primary, Right4k });
+        True(remembered && r == new WindowPlace.Rect(4000, 100, 4000 + 1920, 100 + 1200), $"kept on the 150 % monitor, 1280x800 x 1.5: {r}");
+    }
+
+    static void TestWindowPlaceOnAMonitorThatIsGone()
+    {
+        var (r, remembered) = WindowPlace.Choose(new WindowPlace.Saved(4000, 100, Right4k.Bounds, 144), new[] { Primary });
+        True(!remembered && r == new WindowPlace.Rect(1080, 296, 2360, 1096), $"centred on the primary: {r}");
+        // half off the screen (a monitor moved), and past every screen
+        True(!WindowPlace.Choose(new WindowPlace.Saved(3000, 100, Primary.Bounds, 96), new[] { Primary }).Remembered, "half off: centred");
+        True(!WindowPlace.Choose(new WindowPlace.Saved(-5000, -5000, Primary.Bounds, 96), new[] { Primary, Right4k }).Remembered, "off every screen: centred");
+        // the corner on a monitor but the window crossing onto another one: not wholly in one work area: centred
+        True(!WindowPlace.Choose(new WindowPlace.Saved(3000, 100, Primary.Bounds, 96), new[] { Primary, Right4k }).Remembered, "across two monitors: centred");
+    }
+
+    static void TestWindowPlaceWithAFreshSettingsFile()
+    {
+        True(WindowPlace.Read(new JsonObject()) == null && WindowPlace.Read(new JsonObject { ["window_place"] = "junk" }) == null, "nothing remembered");
+        var (r, remembered) = WindowPlace.Choose(null, new[] { Primary, Right4k });
+        True(!remembered && r.L == 1080, "centred");
+        var saved = new WindowPlace.Saved(10, 20, Primary.Bounds, 96);
+        Eq(WindowPlace.Read(new JsonObject { ["window_place"] = WindowPlace.ToJson(saved) }), saved, "round trip");
+    }
+
+    // ---------------- the controller probe (stand-in bb-probe) ----------------
+    static void TestTheSpeedCheckCountsOnlyTheGame()
+    {
+        var sc = new SpeedCheck();
+        foreach (var l in new[] { "PREP 50 1 2 2|1 min left", "Frame rate: 240.0 FPS, slowest frame 4.0 ms",   // the preparation page
+                                  "Entering original x86-64 code at guest offset 0x1000",
+                                  "Frame rate: 30.0 FPS, slowest frame 900.0 ms",                          // the title and first load
+                                  "Frame rate: 60.0 FPS, slowest frame 20.0 ms", "Frame rate: 58.5 FPS, slowest frame 25.5 ms" })
+            sc.Line(l);
+        var r = sc.Result();
+        True(r.Windows == 2 && r.Avg == 59.2 && r.Low == 58.5 && r.Worst == 25.5, $"after the game code started, first window left out: {r}");
+        var none = new SpeedCheck();
+        none.Line("Frame rate: 240.0 FPS, slowest frame 4.0 ms");
+        True(none.Result().Windows == 0, "nothing before the game code");
+    }
+
+    static void TestControllerProbeWithTheStandIn()
+    {
+        if (StubExe() == null) return;
+        var env = new Dictionary<string, string> { ["BB_PROBE"] = StubExe()! };
+        var p = new Paths(P("port"), env);
+        Environment.SetEnvironmentVariable("STUB_CONTROLLER", "connected=1|name=DualSense Wireless Controller|rumble=1");
+        var a = Controllers.Probe(p, false, 100);
+        Environment.SetEnvironmentVariable("STUB_CONTROLLER", null);
+        var b = Controllers.Probe(p, false, 100);
+        True(a.Connected && a.Name == "DualSense Wireless Controller" && a.Status == "Connected · Vibration supported" && a.CanTest, $"connected: {a}");
+        True(!b.Connected && b.Name == "No controller detected", $"none: {b}");
+        var none = Controllers.Probe(new Paths(P("port"), new Dictionary<string, string>()), false, 100);
+        True(!none.Connected && none.Status == "bb-probe.exe was not found.", "no probe");
+    }
+
+    static void TestTheRealProbeWithNothingPluggedIn()
+    {
+        var probe = @"C:\Users\rgegg\github\perf_builds\2026-11-27_launchercs\uncharted-windows\bin\bb-probe.exe";
+        if (!File.Exists(probe)) { Console.WriteLine("     (no package with bb-probe here: skipped)"); return; }
+        var info = Controllers.Probe(new Paths(P("port"), new Dictionary<string, string> { ["BB_PROBE"] = probe }), false, 100);
+        Console.WriteLine($"     real probe: {info}");
+        True(info.Status.Length > 0 && !info.Status.StartsWith("Could not"), "an answer, no failure");
+    }
+
     // ---------------- folders inside (refuse_player_folders) ----------------
     static void TestPlayerFoldersInsideTheProgramFilesAreFound()
     {
