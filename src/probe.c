@@ -1288,11 +1288,19 @@ static void patch_eop_tick_wait(uint64_t image_size) {
     if (!patched) printf("Frame pacing: EOP tick check not found\n");
 }
 /* U1 without the collection menu (BB_SKIP_COLLECTION_MENU=1, the launcher's Drake's Fortune card).
- * eboot.bin holds the collection's front end and U1 in one menu host (menuhost.cpp). After the
- * logos a menu callback (image+0x65d540) opens the collection's front end (host mode 0, its title
- * page: image+0x14b0b0); the carousel's U1 card later opens U1's (mode 1: image+0x14ae00). Its
- * final jump goes through a thunk that takes U1's front end the first time, so the collection's
- * title never shows; later calls open the collection as before. */
+ * eboot.bin holds the collection's front end and U1 in one menu host (menuhost.cpp) and boots through the tasks
+ * of the level main-menu: ndi (the logos), boot-loader, menu (dc1 tasks.bin). The boot-loader task's manager
+ * (TaskManagerBootLoader) opens the collection's front end from its menu callback (1.00, EU and US:
+ * image+0x65d540, title page 0x14b0b0; 1.02: image+0x6734a0, 0x14b570). The carousel's U1 card goes on to the
+ * task menu, whose manager (TaskManagerMainMenu) opens U1's front end; the music manager plays the playlist of
+ * the task that runs (U1's: *music-playlist-main-menu*, Nate's theme; the boot-loader's:
+ * *music-playlist-shell-main-menu*, the collection's). The callback has the game's own way past the collection:
+ * when the boot loader is not to be shown (cfg+0x39c0; u1data's gameconfig.txt passes "showbootloader", which
+ * clears it) it completes its task (TaskManager::Complete, vtable +0x90) and the game goes on to the task menu.
+ * The first call takes that branch (a thunk at the callback's start), so the collection's title never shows and
+ * U1's front end and music come as after the U1 card; later calls (back to the collection from U1's menu) open
+ * the collection as before. (Until #41 the skip opened U1's front end inside the boot-loader task: the
+ * collection's music played on.) */
 /* BB_TIME_SCALE (runtime_kernel.c) slows the clocks the guest reads through the kernel; U2 and U3
  * also read the TSC themselves. Their rdtsc instructions become ud2 (same length) and the fault
  * handler returns the scaled TSC (vectored_fault). All sites of a list must match, else nothing
@@ -1555,43 +1563,41 @@ static void install_game_frame_start(uint64_t image_size) {
 static void patch_collection_skip(uint64_t image_size) {
     const char *skip=getenv("BB_SKIP_COLLECTION_MENU");
     if (!skip || skip[0]!='1') return;
-    /* The menu callback, found by its code: push rbp; mov rbp, rsp; lea rax, [rip + ...];
-     * cmp byte [rax + 0x39c0], 0; je; mov rax, [rdi]; pop rbp; jmp [rax + 0x90]; call ...;
-     * mov rdi, rax; pop rbp; jmp (the collection). EU 1.02: image+0x65d540 (collection 0x14b0b0,
-     * U1 0x14ae00); US 1.02 (CUSA02320, as CUSA02344): image+0x6734a0 (0x14b570, 0x14b2c0). U1's
-     * front end is 0x2b0 bytes before the collection's in both. */
+    /* The menu callback, found by its code (the same in 1.00 and 1.02): push rbp; mov rbp, rsp; lea rax, [cfg];
+     * cmp byte [rax + 0x39c0], 0; je; mov rax, [rdi]; pop rbp; jmp [rax + 0x90] (no boot loader: Complete);
+     * call (the menu host); mov rdi, rax; pop rbp; jmp (the collection's front end). */
     static const char decide[]="55 48 89 e5 48 8d 05 ?? ?? ?? ?? 80 b8 c0 39 00 00 00 74 0a 48 8b 07 5d ff a0 90 00 00 00 "
                                "e8 ?? ?? ?? ?? 48 89 c7 5d e9 ?? ?? ?? ??";
-    static const unsigned char open_u1[]={
-        0x55,0x48,0x89,0xe5,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x53,0x48,0x83,0xec,0x78,0x49,0x89,0xfd,
-    };
     const int64_t at=find_masked(decide,image_size);
-    uint64_t jump=0, collection=0, u1=0;
-    if (at>=0) {
-        int32_t to;
-        jump=(uint64_t)at+44-5;
-        memcpy(&to,image+jump+1,4);
-        collection=jump+5+(uint64_t)(int64_t)to;
-        u1=collection-0x2b0;
-    }
-    if (at<0 || collection<0x2b0 || collection>=image_size || memcmp(image+u1,open_u1,sizeof(open_u1))) {
+    if (at<0) {
         printf("Collection menu: not found, the menu stays\n");
         return;
     }
     unsigned char *t=near_image_memory(64);
     if (!t) { printf("Collection menu: no thunk memory, the menu stays\n"); return; }
-    unsigned char *flag=t+32;
+    unsigned char *const f=image+at, *flag=t+63;
+    int32_t cfg_rel;
+    memcpy(&cfg_rel,f+7,4);
+    unsigned char *const cfg=f+11+cfg_rel;
     size_t k=0;
     int32_t rel;
+#define THUNK_REL(target) (rel=(int32_t)((int64_t)(uintptr_t)(target)-(int64_t)(uintptr_t)(t+k+4)), memcpy(t+k,&rel,4), k+=4)
+    t[k++]=0x55; t[k++]=0x48; t[k++]=0x89; t[k++]=0xe5;                                            /* push rbp; mov rbp, rsp */
     t[k++]=0x80; t[k++]=0x3d; rel=(int32_t)(flag-(t+k+5)); memcpy(t+k,&rel,4); k+=4; t[k++]=0x00; /* cmp byte [flag], 0 */
-    t[k++]=0x74; t[k++]=12;                                                                         /* je collection */
+    t[k++]=0x74; const size_t je=k++;                                                               /* je the callback */
     t[k++]=0xc6; t[k++]=0x05; rel=(int32_t)(flag-(t+k+5)); memcpy(t+k,&rel,4); k+=4; t[k++]=0x00; /* mov byte [flag], 0 */
-    t[k++]=0xe9; rel=(int32_t)((int64_t)(uintptr_t)(image+u1)-(int64_t)(uintptr_t)(t+k+4)); memcpy(t+k,&rel,4); k+=4;
-    t[k++]=0xe9; rel=(int32_t)((int64_t)(uintptr_t)(image+collection)-(int64_t)(uintptr_t)(t+k+4)); memcpy(t+k,&rel,4); k+=4;
+    t[k++]=0xe9; THUNK_REL(f+20);                       /* jmp the no-boot-loader branch: mov rax, [rdi]; pop rbp; ... */
+    t[je]=(unsigned char)(k-(je+1));
+    t[k++]=0x48; t[k++]=0x8d; t[k++]=0x05; THUNK_REL(cfg);                                         /* lea rax, [cfg] */
+    t[k++]=0xe9; THUNK_REL(f+11);                                                                  /* jmp the cmp */
+#undef THUNK_REL
     *flag=1;
-    rel=(int32_t)((int64_t)(uintptr_t)t-(int64_t)(uintptr_t)(image+jump+5));
-    memcpy(image+jump+1,&rel,4);
-    printf("Collection menu: skipped once, U1's front end opens first\n");
+    /* The callback's first 11 bytes (push rbp; mov rbp, rsp; lea rax, [cfg]): jmp the thunk; nop6 */
+    static const unsigned char nop6[]={0x66,0x0f,0x1f,0x44,0x00,0x00};
+    f[0]=0xe9; rel=(int32_t)((int64_t)(uintptr_t)t-(int64_t)(uintptr_t)(f+5)); memcpy(f+1,&rel,4);
+    memcpy(f+5,nop6,sizeof(nop6));
+    printf("Collection menu: skipped once at %#" PRIx64 ": the boot-loader task completes, U1's main menu task "
+           "follows (its front end and music)\n",(uint64_t)at);
 }
 /* The movie manager's Start (all six executables: one class; its fields at +0x2256c state, +0x22570 request
  * pending): Start(manager, name, flags, volume) at vtable +0x10 only stores the request, the movie thread opens
