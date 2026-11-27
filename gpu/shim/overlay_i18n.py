@@ -1413,6 +1413,14 @@ TRANSLATIONS = {
         'Lo que muestra el panel completo. Mínimo: la frecuencia de cuadros, sus mínimos y la gráfica. Estándar añade la tarjeta gráfica, el procesador, la memoria y la imagen. Todo añade los tiempos propios del motor y los nombres del hardware. Personalizado: elige cada parte abajo. Lo que no se muestra no se mide.', 'O que o painel completo mostra. Mínimo: a taxa de quadros, seus mínimos e o gráfico. Padrão acrescenta a placa de vídeo, o processador, a memória e a imagem. Tudo acrescenta os tempos do próprio motor e os nomes do hardware. Personalizado: escolha cada parte abaixo. O que não é mostrado não é medido.', 'Ce qu’affiche le panneau complet. Minimal : la fréquence d’images, ses creux et le graphique. Standard ajoute la carte graphique, le processeur, la mémoire et l’image. Tout ajoute les temps propres au moteur et les noms du matériel. Personnalisé : choisissez chaque partie ci-dessous. Ce qui n’est pas affiché n’est pas mesuré.', 'Was das vollständige Panel zeigt. Minimal: die Bildrate, ihre Tiefstwerte und die Grafik. Standard ergänzt Grafikkarte, Prozessor, Speicher und das Bild. Alles ergänzt die eigenen Zeiten der Engine und die Hardwarenamen. Benutzerdefiniert: Wähle unten jeden Teil einzeln. Was nicht angezeigt wird, wird nicht gemessen.', 'Cosa mostra il pannello completo. Minimo: la frequenza dei fotogrammi, i suoi minimi e il grafico. Standard aggiunge la scheda video, il processore, la memoria e l’immagine. Tutto aggiunge i tempi propri del motore e i nomi dell’hardware. Personalizzato: scegli ogni parte qui sotto. Ciò che non viene mostrato non viene misurato.', 'フルパネルに表示する内容です。最小: フレームレート、その最低値、グラフ。標準: これにグラフィックスカード、プロセッサ、メモリ、映像の情報を追加。すべて: さらにエンジン独自の処理時間とハードウェア名を追加。カスタム: 下で各項目を選びます。表示しない項目は計測もしません。'),
     'Lows': L(
         'Mínimos', 'Mínimos', 'Creux', 'Tiefstwerte', 'Minimi', '最低値'),
+    'Textures': L(
+        'Texturas', 'Texturas', 'Textures', 'Texturen', 'Texture', 'テクスチャ'),
+    'evict %.0f/s': L(
+        'quitadas %.0f/s', 'removidas %.0f/s', 'évincées %.0f/s', 'verdrängt %.0f/s', 'rimosse %.0f/s', '解放 %.0f/秒'),
+    'again %.0f/s': L(
+        'de nuevo %.0f/s', 'de novo %.0f/s', 'refaites %.0f/s', 'erneut %.0f/s', 'di nuovo %.0f/s', '再作成 %.0f/秒'),
+    'stalls %.1f/s': L(
+        'paradas %.1f/s', 'paradas %.1f/s', 'blocages %.1f/s', 'Stocker %.1f/s', 'blocchi %.1f/s', '停止 %.1f/秒'),
     'The frame rate of the slowest 1% and 0.1% of the frames of the last ten seconds, and the longest frame of the last second.': L(
         'La frecuencia de cuadros del 1% y del 0.1% más lentos de los cuadros de los últimos diez segundos, y el cuadro más largo del último segundo.', 'A taxa de quadros do 1% e do 0.1% mais lentos dos quadros dos últimos dez segundos, e o quadro mais longo do último segundo.', 'La fréquence d’images des 1 % et 0,1 % d’images les plus lentes des dix dernières secondes, et l’image la plus longue de la dernière seconde.', 'Die Bildrate der langsamsten 1 % und 0,1 % der Bilder der letzten zehn Sekunden sowie das längste Bild der letzten Sekunde.', 'La frequenza dei fotogrammi dell’1% e dello 0.1% più lenti dei fotogrammi degli ultimi dieci secondi, e il fotogramma più lungo dell’ultimo secondo.', '直近10秒間で最も遅い1％と0.1％のフレームのフレームレートと、直近1秒間で最も長かったフレームです。'),
     'Frame-time graph': L(
@@ -1942,6 +1950,10 @@ RUSSIAN = {
     'Panel shows': 'Панель показывает',
     "What the full panel shows. Minimal: the frame rate, its lows and the graph. Standard adds the graphics card, the processor, memory and the picture. Everything adds the engine's own timings and the hardware names. Custom: choose each part below. What is not shown is not measured.": 'Что показывает полная панель. Минимум: частоту кадров, худшие кадры и график. Стандарт добавляет видеокарту, процессор, память и картинку. Всё добавляет собственные тайминги движка и названия оборудования. Своя: выберите каждую часть ниже. То, что не показывается, не измеряется.',
     'Lows': 'Худшие кадры',
+    'Textures': 'Текстуры',
+    'evict %.0f/s': 'выгружено %.0f/с',
+    'again %.0f/s': 'повторно %.0f/с',
+    'stalls %.1f/s': 'задержки %.1f/с',
     'The frame rate of the slowest 1% and 0.1% of the frames of the last ten seconds, and the longest frame of the last second.': 'Частота кадров для самых медленных 1% и 0,1% кадров за последние десять секунд и самый долгий кадр за последнюю секунду.',
     'Frame-time graph': 'График времени кадра',
     "The game's frame times as a line: a spike is a hitch.": 'Время кадров игры в виде линии: всплеск — это подтормаживание.',

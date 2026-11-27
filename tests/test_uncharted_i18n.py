@@ -147,7 +147,13 @@ def drop_down_labels():
     def collect(node, seen=()):
         if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == 'port_options':
             # a list the launcher takes from scripts/port_options.py (the options' one table)
-            for item in getattr(port_options, node.attr, ()):
+            items = getattr(port_options, node.attr, ())
+            if callable(items):   # a list made at run time (e.g. fullscreen_resolutions(): the monitor's sizes)
+                try:
+                    items = items()
+                except Exception:
+                    items = ()
+            for item in items:
                 if isinstance(item, tuple) and len(item) == 2 and all(isinstance(e, str) for e in item):
                     labels.add(item[1])
         elif isinstance(node, ast.Name):
