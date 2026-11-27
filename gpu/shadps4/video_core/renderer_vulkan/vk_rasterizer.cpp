@@ -721,6 +721,17 @@ Rasterizer::Rasterizer(const Instance& instance_, Scheduler& scheduler_, Runtime
     draw_prep = std::make_unique<DrawPreparation>(pipeline_cache);
     compute_prep = std::make_unique<ComputePreparation>(pipeline_cache);
     scene_targets = std::make_unique<SceneTargets>(instance, scheduler, runtime, texture_cache);
+    // bbport (from BilalReloaded's Uncharted port, #84): the characters' own motion vectors with Uncharted's
+    // velocity-pass camera (vk_camera_motion.cpp): the setting "Character motion vectors" (launcher and in-game
+    // menu, bbport.ini character_motion; off by default; BB_CHARACTER_MOTION=0/1 overrides it), with an upscaler.
+    // Fixed before the warm-up, which loads the G-buffer pipelines' motion twins only when they are on, and (feature/low-vram)
+    // before the object motion buffers, whose position history only they use.
+    {
+        const char* upscaler = std::getenv("BB_UPSCALER");
+        const char* velocity = std::getenv("BB_VELOCITY_PS");
+        Shader::MotionVectors::characters = !(upscaler && std::strcmp(upscaler, "none") == 0) && velocity &&
+                                            *velocity && BbSettings::Get().character_motion.load();
+    }
     // Object motion first: it fixes the buffer addresses the motion shader variants embed.
     object_motion = std::make_unique<ObjectMotion>(instance, scheduler);
     // bbport: the upscaler jitter in the vertex shaders (runtime_info.h, ClipJitter) on every driver but NVIDIA's,
@@ -733,16 +744,6 @@ Rasterizer::Rasterizer(const Instance& instance_, Scheduler& scheduler_, Runtime
         std::printf("Upscaler jitter: %s\n", Shader::ClipJitter::enabled ? "in the vertex shaders" : "viewport offset");
         // The driver, for the game-side patches (projection jitter itself is on with every GPU).
         runtime_gpu_nvidia = instance.GetDriverID() == vk::DriverId::eNvidiaProprietary ? 1 : 0;
-    }
-    // bbport (from BilalReloaded's Uncharted port, #84): the characters' own motion vectors with Uncharted's
-    // velocity-pass camera (vk_camera_motion.cpp): the setting "Character motion vectors" (launcher and in-game
-    // menu, bbport.ini character_motion; off by default; BB_CHARACTER_MOTION=0/1 overrides it), with an upscaler.
-    // Fixed before the warm-up, which loads the G-buffer pipelines' motion twins only when they are on.
-    {
-        const char* upscaler = std::getenv("BB_UPSCALER");
-        const char* velocity = std::getenv("BB_VELOCITY_PS");
-        Shader::MotionVectors::characters = !(upscaler && std::strcmp(upscaler, "none") == 0) && velocity &&
-                                            *velocity && BbSettings::Get().character_motion.load();
     }
     // bbport: from here the stored pipelines load on background threads (the motion shaders
     // among them need the buffer addresses fixed just above).
