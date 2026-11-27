@@ -50,6 +50,7 @@ ImFont* body_font = nullptr;
 float body_font_scale = 1.0f;
 ImTextureRef paper;         // the Journal style's paper (SetPaper)
 float paper_aspect = 0.0f;  // its width over its height; 0: none, the paper is drawn
+bool paper_light = false;   // the paper is already a light sheet (the games' own parchment): look C keeps it as it is
 // The Journal style's contrast, for comparison (BB_JOURNAL_VARIANT=a|b|c at start, SetJournalVariant): 0 = A, dark
 // ink on the paper as it is; 1 = B, the same with a light wash behind the text columns; 2 = C, stronger ink on a
 // sheet lightened as a whole: the default.
@@ -168,9 +169,10 @@ void PushBodyFont() {
     ImGui::PushFont(body_font, ImGui::GetStyle().FontSizeBase * body_font_scale);
 }
 
-void SetPaper(ImTextureRef texture, float aspect) {
+void SetPaper(ImTextureRef texture, float aspect, bool light) {
     paper = texture;
     paper_aspect = aspect;
+    paper_light = light;
 }
 
 void LitBar(ImDrawList* list, ImVec2 min, ImVec2 max, float strength, float scale) {
@@ -263,7 +265,9 @@ void Ground(float scale) {
         }
     }
     }
-    if (journal_variant == 2) { // C: the whole sheet a little lighter
+    const bool picture = paper_aspect > 0.0f;
+    if (journal_variant == 2 && !(picture && paper_light)) { // C: the whole sheet a little lighter (a light paper:
+                                                               // as it is, the stronger ink alone)
         list->AddRectFilled(ImVec2(min.x + 1.0f, min.y + 1.0f), ImVec2(max.x - 1.0f, max.y - 1.0f),
                             IM_COL32(244, 230, 198, 78), ImGui::GetStyle().WindowRounding);
     } else if (journal_variant == 1) { // B: a light wash behind the text, fading out towards the sheet's edges

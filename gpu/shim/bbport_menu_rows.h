@@ -95,9 +95,11 @@ void Pop();
 /// The menu window's ground, right after its Begin: the sheet's edge lines (Uncharted), the paper (Journal: the
 /// picture given by SetPaper, else a drawn parchment, with a fine grain on top); nothing for Classic.
 void Ground(float scale);
-/// The Journal style's paper as a picture (the overlay reads the port's journal_paper.png): its texture and its
-/// width over its height. Ground lays it over the sheet so that it covers it, its shape kept (what overflows is cut).
-void SetPaper(ImTextureRef texture, float aspect);
+/// The Journal style's paper as a picture (the overlay reads the games' own parchment from the player's menu.pak,
+/// else the port's journal_paper.png): its texture and its width over its height. Ground lays it over the sheet so
+/// that it covers it, its shape kept (what overflows is cut). `light`: a paper already as light as look C's sheet
+/// (the games' own), which look C then does not lighten further.
+void SetPaper(ImTextureRef texture, float aspect, bool light = false);
 /// One page of the page list (PageList), as wide as the room: its name with the style's mark on the chosen one.
 /// True when clicked. Not a stop of the controller's cursor (the pages change with L1 / R1 and Q / E).
 bool Page(const char* id, const char* label, bool selected, float scale);

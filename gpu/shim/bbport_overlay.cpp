@@ -39,6 +39,7 @@
 #include "bbport_i18n.h"
 #include "bbport_menu_rows.h"
 #include "bbport_menusound.h"
+#include "bbport_ndpak.h"
 #include "bbport_options.h"
 #include "bbport_saves.h"
 #include "bbport_settings.h"
@@ -3203,15 +3204,81 @@ static void TakeBodyFont() {
     BbMenuStyle::SetBodyFont(BbMenuStyle::PageList() && game_font ? atlas->Fonts[0] : nullptr, 1.0f);
 }
 
-/// The Journal style's paper: journal_paper.png next to the game's program (the package's bin folder; made by
-/// tools/make_journal_paper.py from a photo under the Pexels licence, licenses/journal-paper-LICENSE.txt), read once,
-/// the first time the menu is open in that style. Without the file the style draws its own parchment.
+/// The games' own parchment: the Collection front end's background ("screen-background-color", 2048 x 1024 BC1)
+/// out of the player's menu.pak (u1data/build/main/pak19/ps4: the same file in every release), decoded as the game
+/// reads it (bbport_ndpak.h). Never in the port's files: read from the game folder each session (about 10 ms).
+/// False with `why` when it cannot be had.
+static bool GamePaper(std::vector<unsigned char>& rgba, int& width, int& height, std::string& path, std::string& why) {
+    const char* force = std::getenv("BB_JOURNAL_PAPER"); // "port": the port's own paper, for comparisons
+    if (force && std::strcmp(force, "port") == 0) {
+        why = "BB_JOURNAL_PAPER=port";
+        return false;
+    }
+    // The Uncharted 1 folder when it was dumped on its own, else the Collection's (BB_GAME_DIR_U1, BB_GAME_DIR), as
+    // the menu's font is found (bbport_gamefont.cpp).
+    why = "no game folder (BB_GAME_DIR)";
+    for (const char* variable : {"BB_GAME_DIR_U1", "BB_GAME_DIR"}) {
+        const char* base = std::getenv(variable);
+        if (!base || !base[0]) {
+            continue;
+        }
+        for (const char* tail : {"/u1data/build/main/pak19/ps4/menu.pak", "/build/main/pak19/ps4/menu.pak"}) {
+            const std::string pak = std::string(base) + tail;
+            BbNdPak::Texture texture;
+            std::string reason;
+            if (!BbNdPak::ReadTexture(pak, "screen-background-color.tga", texture, reason)) {
+                if (reason != "not found" || why.rfind("no game folder", 0) == 0) {
+                    why = pak + ": " + reason;
+                }
+                continue;
+            }
+            if (texture.format == 0x50 || !BbNdPak::Decode(texture, rgba)) {
+                why = pak + ": screen-background-color is not a BC1 picture (format 0x" + fmt::format("{:x}", texture.format) + ")";
+                continue;
+            }
+            for (size_t i = 3; i < rgba.size(); i += 4) {
+                rgba[i] = 255; // (an opaque sheet)
+            }
+            width = texture.width;
+            height = texture.height;
+            path = pak;
+            return true;
+        }
+    }
+    return false;
+}
+
+/// The Journal style's paper, read once, the first time the menu is open in that style: the games' own parchment
+/// (GamePaper), else journal_paper.png next to the game's program (the package's bin folder; made by
+/// tools/make_journal_paper.py from a photo under the Pexels licence, licenses/journal-paper-LICENSE.txt). Without
+/// either the style draws its own parchment.
 static void TakeJournalPaper() {
     static bool tried = false;
     if (tried) {
         return;
     }
     tried = true;
+    {
+        const auto start = std::chrono::steady_clock::now();
+        std::vector<unsigned char> rgba;
+        int width = 0, height = 0;
+        std::string pak, why;
+        if (GamePaper(rgba, width, height, pak, why)) {
+            ImTextureData* texture = IM_NEW(ImTextureData)(); // kept for the session
+            texture->Create(ImTextureFormat_RGBA32, width, height);
+            texture->UseColors = true;
+            for (int y = 0; y < height; ++y) {
+                std::memcpy(texture->GetPixelsAt(0, y), &rgba[size_t(y) * width * 4], size_t(width) * 4);
+            }
+            ImGui::RegisterUserTexture(texture);
+            BbMenuStyle::SetPaper(texture->GetTexRef(), float(width) / float(height), true);
+            const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+            std::printf("Overlay: journal paper: the game's own parchment from %s (%d x %d, %.0f ms)\n", pak.c_str(),
+                        width, height, ms);
+            return;
+        }
+        std::printf("Overlay: journal paper: the game's parchment not used (%s): the port's paper instead\n", why.c_str());
+    }
     constexpr int MaxSize = 4096;
     const char* base = SDL_GetBasePath(); // (SDL's own string: not freed)
     const std::string path = std::string(base ? base : "") + "journal_paper.png";
