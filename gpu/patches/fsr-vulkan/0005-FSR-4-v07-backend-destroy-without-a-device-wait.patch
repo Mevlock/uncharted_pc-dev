@@ -1,0 +1,48 @@
+From: bbport
+Subject: [PATCH] FSR 4 v07 backend: no vkDeviceWaitIdle in the backend context destroy (the host waits for its own frames)
+
+---
+diff --git a/src/ffx_vk_fsr4_v07.c b/src/ffx_vk_fsr4_v07.c
+index eb42c16..2b2fe9e 100644
+--- a/src/ffx_vk_fsr4_v07.c
++++ b/src/ffx_vk_fsr4_v07.c
+@@ -882,13 +882,11 @@ static FfxErrorCode cbDestroyBackendCtx(FfxInterface* I, FfxUInt32 id) {
+     if (!I || !I->device) return FFX_ERROR_INVALID_POINTER;
+     FfxFsr4VkContext* c = (FfxFsr4VkContext*)I->device;
+ 
+-    // Wait for all GPU work to finish before destroying anything.
+-    // This prevents "vkDestroyPipeline on in-use" errors when context
+-    // is recreated while a command buffer is still in flight.
+-    if (vkDeviceWaitIdle(c->dev) != VK_SUCCESS) {
+-        c->jobCount = 0;
+-        return FFX_ERROR_BACKEND_API_ERROR;
+-    }
++    /* No device wait here: vkDeviceWaitIdle needs every queue of the device externally
++     * synchronized, which a library cannot do for its host (other threads submit and present
++     * meanwhile). The host destroys the context only once every command buffer it recorded
++     * into has completed: each frame begun with ffxFsr4VkBeginFrame has finished on the GPU,
++     * as for ffxFsr4VkRetireFrame. */
+ 
+     // Destroy pipelines
+     for (int i=0; i<MAX_PIPELINES; i++) {
+@@ -902,8 +900,9 @@ static FfxErrorCode cbDestroyBackendCtx(FfxInterface* I, FfxUInt32 id) {
+     }
+     c->resCount = 0;
+ 
+-    /* The device is idle here, so deferred upload buffers are now safe to
+-     * release.  Context recreation may enqueue a fresh model upload. */
++    /* No recorded work uses them any more (see above), so deferred upload
++     * buffers are now safe to release.  Context recreation may enqueue a fresh
++     * model upload. */
+     for (uint32_t i = 0; i < c->stagingCount; ++i) {
+         vkDestroyBuffer(c->dev, c->staging[i].buf, c->alloc);
+         vkFreeMemory(c->dev, c->staging[i].mem, c->alloc);
+@@ -911,7 +910,7 @@ static FfxErrorCode cbDestroyBackendCtx(FfxInterface* I, FfxUInt32 id) {
+     c->stagingCount = 0;
+     c->jobCount = 0;
+ 
+-    // The device is idle, so reset all explicit frame-lifetime state.
++    // No recorded work is in flight, so reset all explicit frame-lifetime state.
+     for (int p = 0; p < NUM_POOL_FRAMES; p++) {
+         if (vkResetDescriptorPool(c->dev, c->pool[p], 0) != VK_SUCCESS)
+             return FFX_ERROR_BACKEND_API_ERROR;
