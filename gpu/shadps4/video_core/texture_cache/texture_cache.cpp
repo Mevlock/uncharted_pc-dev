@@ -2991,11 +2991,12 @@ void TextureCache::ReportVram() {
     const u64 upload_max = V::upload_max_ns.exchange(0, std::memory_order_relaxed);
     const u64 create_max = V::create_max_ns.exchange(0, std::memory_order_relaxed);
     std::printf(
-        "VRAM: game %.0f of budget %.0f MiB (images %.0f MiB; marks %llu/%llu/%llu%s); last %.0f s: "
+        "VRAM: game %.0f of budget %.0f MiB (images %.0f MiB, free inside VMA blocks %.0f MiB; marks %llu/%llu/%llu%s); last %.0f s: "
         "evicted %llu (%.0f MiB, %.1f/s), made again after eviction %llu (%.0f MiB), load "
         "clean-up %llu (%.0f MiB); uploads %llu (%.0f MiB, %.1f ms, max %.2f ms), new images %llu "
         "(%.1f ms, max %.2f ms), stalls >= 2 ms %llu, submissions waited %.1f ms for upload copies; priorities lowered %llu, raised %llu\n",
         mib(total_used_memory), mib(gc_budget_now), mib(V::image_bytes.load(std::memory_order_relaxed)),
+        mib(instance.VmaFreeBlockBytes()),
         (unsigned long long)(trigger_gc_memory >> 20), (unsigned long long)(pressure_gc_memory >> 20),
         (unsigned long long)(critical_gc_memory >> 20), tight_budget ? ", live" : "", seconds,
         (unsigned long long)(t.evictions - prev.evictions), mib(t.evicted_bytes - prev.evicted_bytes),
