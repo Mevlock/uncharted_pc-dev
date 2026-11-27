@@ -300,8 +300,16 @@ public sealed partial class Backend
         Task.Delay(500, cts.Token).ContinueWith(t => { if (!t.IsCanceled && run == null) DetectController(false); }, TaskScheduler.Default);
     }
 
-    void SendController(string name, string status, bool canTest, bool connected = false) =>
-        Send(new JsonObject { ["t"] = "controller", ["name"] = name, ["status"] = status, ["canTest"] = canTest, ["connected"] = connected });
+    // The last answer is kept and sent again when the page says ready: the start-up probe can answer before the page
+    // has loaded, and that message would be lost (the Controller quick fact stayed "—").
+    JsonObject? lastController;
+    void SendController(string name, string status, bool canTest, bool connected = false)
+    {
+        var m = new JsonObject { ["t"] = "controller", ["name"] = name, ["status"] = status, ["canTest"] = canTest, ["connected"] = connected };
+        lastController = m;
+        Send(m);
+    }
+    void ResendController() { if (lastController?.DeepClone() is JsonObject m) Send(m); }
 
     /// <summary>The launcher's language: the chosen one, or (Automatic) the Windows display language when the launcher
     /// has it (port_options.ui_language), else English.</summary>
