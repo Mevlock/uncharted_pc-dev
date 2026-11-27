@@ -3407,6 +3407,23 @@ int main(int argc, char **argv) {
         BbGpuConfig gpu={title,serial,user_dir ? user_dir : "user",(uint32_t)sdk,attributes,1920,1080};
         gpu_enabled=1; /* page tracking starts while the rasterizer registers guest memory */
 #ifdef _WIN32
+        /* NVIDIA's CUDA JIT cache for DLSS (NGX JIT-compiles its CUDA kernels when it makes the DLSS feature): in the
+         * port's cache folder unless set. The default one (%APPDATA%/NVIDIA/ComputeCache) stored no new entries on the
+         * test PC, and the creation took 10-11 s at every start (2026-11-27 runs d1, d2, c1); with a folder of its own the
+         * second start found the kernels: 128 ms (run c2). Set before the GPU library loads NGX and CUDA. */
+        if (!getenv("CUDA_CACHE_PATH")) {
+            char cuda_cache[1024];
+            snprintf(cuda_cache,sizeof(cuda_cache),"%s/cache/cuda",user_dir ? user_dir : "user");
+            for (char *c=cuda_cache;*c;++c) if (*c=='/') *c=0x5c; /* backslash */
+            CreateDirectoryA(cuda_cache,NULL);
+            SetEnvironmentVariableA("CUDA_CACHE_PATH",cuda_cache);
+            _putenv_s("CUDA_CACHE_PATH",cuda_cache);
+            if (!getenv("CUDA_CACHE_MAXSIZE")) {
+                SetEnvironmentVariableA("CUDA_CACHE_MAXSIZE","1073741824");
+                _putenv_s("CUDA_CACHE_MAXSIZE","1073741824");
+            }
+            printf("DLSS: CUDA kernel cache in %s (CUDA_CACHE_PATH)\n",cuda_cache);
+        }
         bbgpu_thread_stack_dump=runtime_dump_thread_stacks;
         /* Never in Windows' efficiency mode (EcoQoS): it slows and moves the threads of processes
          * it judges to be in the background, onto efficiency cores on hybrid CPUs (BB_PCORES=0:
