@@ -48,6 +48,49 @@ public static class Upscalers
         return $"{files.Count} of {Fsr4Files().Count} files missing";
     }
 
+    /// <summary>The folder with spirv-cross.exe and glslangValidator.exe (the package's bin, else MSYS2's), or null.</summary>
+    public static string? Fsr4Tools(Paths p)
+    {
+        foreach (var f in new[] { Path.Combine(p.PortDir, "bin"), @"C:\msys64\clang64\bin" })
+            if (File.Exists(Path.Combine(f, "spirv-cross.exe")) && File.Exists(Path.Combine(f, "glslangValidator.exe"))) return f;
+        return null;
+    }
+
+    /// <summary>The FSR 4 download and build: launcher/fsr4_opt.py --launcher (the one implementation, shared with the
+    /// Python launcher; its work folder sits inside fsr4_shaders, so nothing is renamed across drives), run through the
+    /// package's Uncharted.exe --script (or python in a source tree). progress(text) per line; returns null when done,
+    /// else why not. scriptOverride / toolsOverride: tests.</summary>
+    public static string? Fsr4Download(Paths p, Action<string> progress, string? toolsOverride = null)
+    {
+        var tools = toolsOverride ?? Fsr4Tools(p);
+        if (tools == null) return "spirv-cross.exe and glslangValidator.exe are missing from the bin folder";
+        string file, args;
+        var script = Path.Combine(p.PortDir, "scripts", "fsr4_opt.py");
+        if (!File.Exists(script)) script = Path.Combine(p.PortDir, "launcher", "fsr4_opt.py");
+        var tail = $"--launcher {WinProcess.Quote(p.Fsr4Dir)} {WinProcess.Quote(tools)}";
+        if (p.Frozen) { file = p.FrozenLauncher; args = $"--script {WinProcess.Quote(script)} {tail}"; }
+        else { file = p.GetEnv("UNCHARTED_PYTHON") is { Length: > 0 } py ? py : "python"; args = $"{WinProcess.Quote(script)} {tail}"; }
+        var env = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (System.Collections.DictionaryEntry e in Environment.GetEnvironmentVariables()) env[(string)e.Key] = (string?)e.Value ?? "";
+        env["PYTHONUNBUFFERED"] = "1"; env["PYTHONUTF8"] = "1";
+        using var proc = WinProcess.Start(file, args, p.PortDir, env, null);
+        string? failure = null; bool done = false;
+        using (var r = new StreamReader(proc.Output!))
+        {
+            string? line;
+            while ((line = r.ReadLine()) != null)
+            {
+                var w = line.Split(' ');
+                if (line.StartsWith("FSR4 download ") && w.Length == 4) progress($"Downloading… {w[2]} of {w[3]}");
+                else if (line.StartsWith("FSR4 build ") && w.Length == 4) progress($"Building the faster passes… {w[2]} of {w[3]}");
+                else if (line == "FSR4 done") done = true;
+                else if (line.StartsWith("FSR4 failed: ")) failure = line["FSR4 failed: ".Length..];
+            }
+        }
+        var code = proc.WaitForExit();
+        return done && code == 0 ? null : failure ?? $"the FSR 4 script stopped (code {code})";
+    }
+
     public static bool Fsr411Assets(Paths p) =>
         !string.IsNullOrEmpty(p.GetEnv("BB_FSR411_DIR")) ||
         Directory.Exists(Path.Combine(p.PortDir, "fsr4_411")) || Directory.Exists(Path.Combine(p.DataDir, "fsr4_411"));

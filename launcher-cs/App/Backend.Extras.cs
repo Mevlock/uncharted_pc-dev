@@ -9,6 +9,7 @@ namespace Uncharted.Launcher;
 public sealed partial class Backend
 {
     readonly Queue<string> prepQueue = new();
+    bool fsr4Busy;
 
     void RegisterExtras()
     {
@@ -45,6 +46,27 @@ public sealed partial class Backend
             { Toast("Could not add the game to Steam: " + e.Message, "error"); return; }
             if (restart) try { Process.Start(new ProcessStartInfo("steam://open/games") { UseShellExecute = true }); } catch { }
             Toast("The collection is in your Steam library. It starts with the settings saved in this launcher.", "gold");
+        });
+
+        // ---- FSR 4: the player's own download of the third party's files, then the port's passes built here ----
+        On("fsr4", m =>
+        {
+            if (fsr4Busy) return;
+            if ((string?)m["id"] != "yes")
+            {
+                Ask("AMD FSR 4 files", "FSR 4 is not included with the port. This downloads the FSR 4 files published by FireBurn/Q2RTX on GitHub (about 33 MB) into the fsr4_shaders folder, then builds the port's faster versions of two of their passes on this PC. The files come from that third party, not from this port, and AMD has not licensed them for this use: download them only if you are fine with that.",
+                    "fsr4", new[] { ("yes", "Download", true), ("no", "Cancel", false) });
+                return;
+            }
+            fsr4Busy = true;
+            Send(new System.Text.Json.Nodes.JsonObject { ["t"] = "fsr4", ["text"] = "Downloading…", ["busy"] = true });
+            string? why;
+            try { why = Upscalers.Fsr4Download(paths, t => Send(new System.Text.Json.Nodes.JsonObject { ["t"] = "fsr4", ["text"] = t, ["busy"] = true })); }
+            catch (Exception e) { why = e.Message; }
+            fsr4Busy = false;
+            Send(new System.Text.Json.Nodes.JsonObject { ["t"] = "fsr4", ["text"] = Upscalers.Fsr4Status(paths), ["busy"] = false });
+            if (why != null) Toast("FSR 4 download failed: " + why, "error");
+            SendState();   // (FSR 4 joins the anti-aliasing choices)
         });
 
         // ---- the covers: the player's own picture for a game (art_u1..3), or back to ours ----

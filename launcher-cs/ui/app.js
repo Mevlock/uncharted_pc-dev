@@ -58,6 +58,7 @@ handlers.run = m => {
   renderRun();
 };
 let controllerName = '';
+handlers.fsr4 = m => { const t = $('#fsr4Text'), b = $('#fsr4Btn'); if (t) t.textContent = m.text; if (b) b.disabled = m.busy || m.text === 'Installed'; };
 handlers.versions = m => {
   const vr = $('#verRow'); if (!vr) return;
   const c = $('.ctl', vr); c.innerHTML = '';
@@ -290,7 +291,14 @@ function buildPages() {
   const aa = secs['antialiasing|Anti-aliasing'];
   if (aa) {
     const r = row('AMD FSR 4 files', null, 'FSR 4 is not included with the port. The download (about 33 MB) comes from a third party that AMD has not licensed for this use: download it only if you are fine with that.');
-    aa.append(r); lsRows.push(() => { const c = $('.ctl', r); c.innerHTML = ''; c.append(el('span', '', esc(ST.fsr4))); });
+    aa.append(r); lsRows.push(() => {
+      const c = $('.ctl', r); c.innerHTML = '';
+      const w = el('div', 'folder');
+      const b = el('button', 'btn sm', 'Download FSR 4 files'); b.id = 'fsr4Btn'; b.disabled = ST.fsr4 === 'Installed';
+      b.onclick = () => cmd('fsr4');
+      const t = el('span', 'line', esc(ST.fsr4)); t.id = 'fsr4Text'; t.style.padding = '0 0 0 8px';
+      w.append(b, t); c.append(w);
+    });
   }
   const vn = el('div', 'opt'); vn.id = 'vramNote'; vn.append(el('div', 'warn')); (secs['graphics|Resolution'] || d).append(vn);
   // Controls

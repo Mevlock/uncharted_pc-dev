@@ -759,6 +759,35 @@ static class T
         }
     }
 
+    // ---------------- FSR 4 download ----------------
+    static void TestFsr4WithoutToolsSaysWhy()
+    {
+        var port = Directory.CreateDirectory(P("port")).FullName;
+        var p = new Paths(port, new Dictionary<string, string>());
+        var why = Upscalers.Fsr4Download(p, _ => { }, toolsOverride: null);
+        // (no bin/ here; MSYS2's tools may be found on a developer's PC, then the script itself must be missing)
+        True(why != null, "a reason, not a crash: " + why);
+    }
+
+    /// <summary>The real download (about 33 MB from the third party's GitHub) and build, with the port on ANOTHER DRIVE
+    /// than the temp folder (the 0.3.6.55-.68 WinError 17 case). Only with UNCHARTED_FSR4_LIVE=&lt;folder on another
+    /// drive&gt;: never by default.</summary>
+    static void TestFsr4DownloadAndBuildOnAnotherDrive()
+    {
+        var root = Environment.GetEnvironmentVariable("UNCHARTED_FSR4_LIVE");
+        if (string.IsNullOrEmpty(root)) { Console.WriteLine("     (UNCHARTED_FSR4_LIVE not set: skipped)"); return; }
+        var port = Path.Combine(root, "port with spaces");
+        Directory.CreateDirectory(Path.Combine(port, "launcher"));
+        File.Copy(Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, @"..\..\..\..\..\launcher\fsr4_opt.py")), Path.Combine(port, "launcher", "fsr4_opt.py"), true);
+        var p = new Paths(port, new Dictionary<string, string>());
+        var lines = new List<string>();
+        var why = Upscalers.Fsr4Download(p, lines.Add, @"C:\msys64\clang64\bin");
+        Console.WriteLine($"     {lines.Count} progress lines, last: {lines.LastOrDefault()}");
+        True(why == null, "done: " + why);
+        Eq(Upscalers.Fsr4Status(p), "Installed", "status");
+        Versions.RemoveTree(port, true);
+    }
+
     // ---------------- folders inside (refuse_player_folders) ----------------
     static void TestPlayerFoldersInsideTheProgramFilesAreFound()
     {
