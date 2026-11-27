@@ -45,7 +45,7 @@ compared.
 - [~] D3 Display: fullscreen, pause_in_background, present_mode, frame_rate (+ display Hz hint), fps_limit, frame_pacing, job_threads; Resolution: window_size, render_resolution (+ small-card VRAM note), ultrawide, fov, anisotropy, full_res_textures, hires_shadows, bloom, depth_of_field, scaler, sharpening; HDR: hdr, hdr_tone, peak nits, paper white; Anti-aliasing: anti_aliasing (FSR 4 only when downloaded, FSR 4.1.1 with assets, XeSS with libxess.dll), FSR 4 files status + Download, dlss_model, aa_sharpness, character_motion; Frame generation: frame_generation, multiplier, low_latency, show_fps (perf_display); Audio: speakers.
 - [~] D4 Controls: mouse_look, 4 log sliders with entry (sensitivity 0.1-10, aim 0.25-4, vertical 0.25-4, camera vertical 0.25-8), mouse_invert_y; button_prompts, xbox_style; key table 28 actions x 2 slots (capture key / mouse button / wheel / Mouse 4-5; reserved Left Alt; numpad names; x clears; one action per key), Default keys; walk_speed 50-100; 16 pad dropdowns, pad_invert_y, pad_background, Default controller buttons; Vibration: controller name/status (bb-probe --controller-info / --controller-test N), pad_vibration, strength 0-100, Detect / Test.
 - [x] D5 Cheats: per game infinite health/ammo, No Reload, One-Hit Kills, Infinite Grenades, devmode, devmode_text (indented). (Shared game switcher, see N.)
-- [ ] D6 Trophies: game tabs, Locked/Earned/All, summary (count, %, grades), list with icons (dimmed locked, hidden masked, date), poll 1.5 s; trophy pack prepared by scripts/trophies.py.
+- [x] D6 Trophies: game tabs, Locked/Earned/All, summary (count, %, grades), list with icons (dimmed locked, hidden masked, date), poll 1.5 s; trophy pack prepared by scripts/trophies.py.
 - [~] D7 Advanced: ui_language (Automatic + 8), close_on_play, extra_env; Shader preparation: when, speed, prep_unknown_versions, status line, Prepare shaders now, Prepare again (delete marker), progress bar (PREP lines: steps, GB scan, time left); Shader cache: Clear (rename + delete on a thread), Open the saves folder; Updates: check_updates, Check for updates, Releases page, What's new; Version switcher (see E11); Reset.
 - [x] D8 Log: text view, Copy, Open log folder.
 
@@ -61,21 +61,21 @@ compared.
 - [x] E9 VRAM detection (bb-gpu-capabilities --live-resolution), display refresh rate in hints.
 - [x] E10 Errors as messages (page dialogs instead of message boxes).
 - [x] E11 VERSION SWITCHER 1:1: release list (GitHub, newest 100, oldest 0.3.6.57, test builds switch), installed release (release.txt), Change version (confirm text, older than 0.3.6.65 note), backup in versions/<name> (one kept), Back to <kept>, Remove backups (<size>), refuse a player folder inside what moves, stage on the installation's drive, rename-only switch, move back on failure, SwitchIncomplete message, prune, restart. Port tests/test_launcher_versions.py.
-- [~] E12 FSR 4 opt-in download (launcher/fsr4_opt.py) incl. the cross-drive fix (fix/fsr4-cross-drive 9889e62f).
+- [x] E12 FSR 4 opt-in download (launcher/fsr4_opt.py) incl. the cross-drive fix (fix/fsr4-cross-drive 9889e62f).
 
 ## N. New launcher extras (brief)
 - [x] N1 Borderless 1280x800, own – / ✕, opens directly at its final size (window shown only once the page has drawn).
 - [x] N2 Home: big square covers, What's new card + changelog modal (external links open in the browser), quick facts, compass emblem, worn-brass buttons, dust motes.
 - [x] N3 Sidebar: icons; expand shows text labels only, pushes the page (layout once, transform slide + clip reveal); choice saved in the launcher's settings file (`rail_wide`).
 - [x] N4 Smoothness: only transform/opacity animate; text pre-rendered.
-- [ ] N5 Covers/music from the player's own game files (menu.pak BC1/BC4 untile + Drake mask; XVAG ATRAC9 via LibAtrac9; cache; fade-in; fallback our art; user art wins).
+- [x] N5 Covers/music from the player's own game files (menu.pak BC1/BC4 untile + Drake mask; XVAG ATRAC9 via LibAtrac9; cache; fade-in; fallback our art; user art wins).
 - [x] N6 Window size greyed while Fullscreen is on; render -> output -> screen chain shown.
-- [~] N7 Help page: FAQ, report-a-problem zip, links as text, benchmark button.
+- [x] N7 Help page: FAQ, report-a-problem zip, links as text, benchmark button.
 - [-] N8 First-start setup. DEFERRED (user 11-27: skip for now).
 - [x] N9 Error banners on the home page.
 - [~] N10 Controller / keyboard navigation of the launcher; launcher size / text size.
 - [x] N11 Prepare all three games (per-game progress, skip prepared, cancel).
-- [~] N12 Shared game switcher for per-game pages (Saves, Checkpoints, Cheats, Trophies); Saves and Checkpoints pages.
+- [x] N12 Shared game switcher for per-game pages (Saves, Checkpoints, Cheats, Trophies); Saves and Checkpoints pages.
 - [x] N13 Offer to roll back after a failed start.
 - [ ] N14 Cross-launcher rollback test matrix (scripted, fake packages + throwaway copies).
 
@@ -95,3 +95,15 @@ compared.
   E6 no Steam artwork (Pillow in Python today); N5 covers/music from the game files; N7 Help page (FAQ, report zip,
   benchmark); N8 first-start setup; N10 text size applies after a restart, controller navigation is basic; N12 Saves and
   Checkpoints pages; N14 the cross-launcher roll-back matrix.
+
+## Status notes (2026-11-27, day 2)
+- Done: D6 Trophies (scripts/trophies.py ported; trophies.txt byte-identical for U1-U3, US 1.02), N12 Saves and
+  Checkpoints (+ the shared game switcher; all 30 U3 test saves decode to their checkpoints), N7 Help (FAQ, report zip,
+  links as text, speed check via BB_FPS_LOG), N5 covers + menu music from the player's own files (menu.pak, XVAG/ATRAC9
+  via vendored LibAtrac9, cached), E12 FSR 4 download (through fsr4_opt.py --launcher, cross-drive fix included; live
+  download + build verified), package step (UnchartedLauncher.exe in the zip, .NET 10 in build.yml).
+- Verified with stand-in programs (launcher-cs/Tests, Stub = fake Uncharted.exe, published launcher, temp folders):
+  C2-C8 Play / one pipe / exit code / Stop ends children / close-on-play log / --play, E11 version switch both ways,
+  E1 the installer start. Still not run against the real game (not allowed): the UI's status lines during a real run.
+- Deferred by the user: N8 first-start setup. Open: E3 translations, N14 cross-launcher rollback matrix, D3 display Hz
+  hint, D4 typed slider entry, E6 Steam artwork, E8 crop editor.
