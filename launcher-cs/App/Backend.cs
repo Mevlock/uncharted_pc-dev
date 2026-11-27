@@ -32,6 +32,7 @@ public sealed partial class Backend
         RegisterCore();
         RegisterPlay();
         RegisterVersions();
+        RegisterExtras();
         if (ls.On("check_updates")) Task.Run(() => CheckUpdate(false));
         // (start-up, as the Python launcher: the cleared caches deleted, the card's memory asked, the old update folder)
         Task.Run(() => Shaders.DeleteClearedCaches(paths));

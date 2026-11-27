@@ -199,6 +199,13 @@ public sealed class WinHost : IHost
     {
         if (shown) return;
         shown = true;
+        if (Environment.GetEnvironmentVariable("UNCHARTED_SHOT") is { Length: > 0 })
+        {
+            // (Uncharted) a screenshot run (tests): far off the screens and never activated, so it takes nobody's focus
+            SetWindowPos(hwnd, IntPtr.Zero, -32000, -32000, 0, 0, 0x0001 | 0x0004 | 0x0010);   // NOSIZE | NOZORDER | NOACTIVATE
+            ShowWindow(hwnd, 4);   // SW_SHOWNOACTIVATE
+            return;
+        }
         ShowWindow(hwnd, 5);
         UpdateWindow(hwnd);
         SetForegroundWindow(hwnd);

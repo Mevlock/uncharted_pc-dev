@@ -144,6 +144,7 @@ public sealed partial class Backend
         SendState();
         if (crashed) Send(new JsonObject { ["t"] = "crashed", ["text"] = statusText });
         if (crashed && !w.Entered && !w.Preparing) OfferRollback();
+        if (w.Preparing) NextPreparation(code, stopping);
         // (status lines are one-shot: the next state shows the plain ready line again)
         statusText = null; statusKind = null;
     }

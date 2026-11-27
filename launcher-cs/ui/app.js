@@ -347,7 +347,8 @@ function buildPages() {
   const pb = el('div', 'btnrow');
   const pn = el('button', 'btn sm', 'Prepare shaders now'); pn.onclick = () => cmd('play', { prepare: true });
   const pa = el('button', 'btn sm', 'Prepare again'); pa.onclick = () => cmd('prepAgain');
-  pb.append(pn, pa); prep.append(pb);
+  const p3 = el('button', 'btn sm', 'Prepare all three games'); p3.title = 'One after the other; prepared games are skipped. Stop cancels.'; p3.onclick = () => cmd('prepareAll');
+  pb.append(p3, pn, pa); prep.append(pb);
   const cache = section(a, 'Shader cache');
   cache.append(el('div', 'line muted', 'Compiled shaders are kept so the game does not stutter again. Clear the cache only when the picture is broken after an update.'));
   const cb = el('div', 'btnrow'); const cl = el('button', 'btn sm', 'Clear shader cache'); cl.onclick = () => cmd('clearCache');
@@ -364,7 +365,8 @@ function buildPages() {
   const rp = el('button', 'btn sm', 'Releases page'); rp.onclick = () => cmd('url', { url: 'https://github.com/Mevlock/uncharted_pc-dev/releases/latest' });
   const wn = el('button', 'btn sm', "What's new"); wn.onclick = () => cmd('notes'); ub.append(cu, rp, wn); upd.append(ub);
   const misc = section(a, 'Shortcuts');
-  const mb = el('div', 'btnrow'); const sc = el('button', 'btn sm', 'Desktop shortcut'); sc.onclick = () => cmd('shortcut'); mb.append(sc); misc.append(mb);
+  const mb = el('div', 'btnrow'); const sc = el('button', 'btn sm', 'Desktop shortcut'); sc.onclick = () => cmd('shortcut');
+  const st = el('button', 'btn sm', 'Add to Steam'); st.onclick = () => cmd('steam'); mb.append(st, sc); misc.append(mb);
   const reset = section(a, 'Reset');
   reset.append(el('div', 'line muted', 'Puts every display, controls, cheats, game and advanced option back to its default. The game folders, the saves folder, the languages, the player name and the cover art stay as they are. Your saves are not touched.'));
   const rb = el('div', 'btnrow'); const r1 = el('button', 'btn sm', 'Reset all settings');
@@ -470,6 +472,9 @@ function renderHome() {
     for (const g of ST.games) {
       const c = el('div', 'bc'); c.dataset.g = g.key; c.tabIndex = 0;
       const cv = el('div', 'cv wait'); c.append(cv, el('div', 'bt', esc(g.title)), el('div', 'bs', esc(g.subtitle)), el('div', 'bp'));
+      const ed = el('button', 'edit', '&#9998; Change picture'); ed.onclick = e => { e.stopPropagation(); cmd('art', { key: g.key }); };
+      const rs = el('button', 'edit reset', 'Ours'); rs.title = "Back to the port's own picture"; rs.onclick = e => { e.stopPropagation(); cmd('art', { key: g.key, reset: true }); };
+      cv.append(ed, rs);
       c.addEventListener('click', () => cmd('set', { key: 'start', value: g.key }));
       c.addEventListener('dblclick', () => cmd('play', { game: g.key }));
       c.addEventListener('keydown', e => { if (e.key === 'Enter') cmd('play', { game: g.key }); });
@@ -481,6 +486,7 @@ function renderHome() {
     const c = $(`.bc[data-g="${g.key}"]`, box), cv = $('.cv', c);
     c.classList.toggle('on', g.key === ST.start);
     c.classList.toggle('missing', !g.available);
+    $('.reset', c).hidden = !ST.settings['art_' + g.key];
     if (cv.dataset.art !== g.art) {
       cv.dataset.art = g.art;
       const img = new Image();

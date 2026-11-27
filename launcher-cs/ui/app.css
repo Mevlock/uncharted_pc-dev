@@ -56,7 +56,7 @@ h1{font:400 46px/1 Georgia,'Times New Roman',serif;letter-spacing:.12em;margin:6
 .subtitle{font:italic 18px Georgia,serif;color:#cdb98f;margin-bottom:18px}
 .bigrow{display:flex;gap:22px;margin-bottom:20px}
 .bc{width:250px;cursor:pointer;text-align:center;outline:none}
-.bc .cv{width:250px;height:250px;border-radius:12px;background-color:#16120d;background-size:cover;background-position:center;position:relative;border:1px solid #2c251c;box-shadow:0 10px 26px rgba(0,0,0,.5);transition:transform .15s,opacity .6s ease-out}
+.bc .cv{width:250px;height:250px;border-radius:12px;background-color:#16120d;background-size:cover;background-position:center;position:relative;border:1px solid #2c251c;box-shadow:0 10px 26px rgba(0,0,0,.5);transition:transform .15s,opacity .2s ease-out}
 .bc .cv.wait{opacity:0}
 .bc:hover .cv{transform:translateY(-3px)}
 .bc.on .cv{border:2px solid #c9a86a;box-shadow:0 0 0 1px rgba(201,168,106,.25),0 12px 30px rgba(0,0,0,.6)}
@@ -159,3 +159,4 @@ pre.log{background:#0b0a08;border:1px solid var(--line);border-radius:6px;paddin
 /* keyboard / controller focus */
 .kbnav :focus{outline:2px solid #d8b36c;outline-offset:2px}
 .opt.folderrow{grid-template-columns:240px 1fr}.opt.folderrow .d{grid-column:2;margin-top:-8px}
+.bc .edit.reset{right:auto;left:8px}

@@ -209,7 +209,8 @@ def run_case(index, settings, exe, tmp, games, args, extra_files=None):
                 command.append('--collection')
             if prepare == '1':
                 command.append('--prepare')
-        done = subprocess.run(command, env=env, capture_output=True, text=True, errors='replace', timeout=120)
+        done = subprocess.run(command, env=env, capture_output=True, text=True, errors='replace', timeout=120,
+                              creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))  # (no console window per case)
         if not out.is_file():
             return [f'{side} wrote nothing (exit {done.returncode}): {done.stderr.strip()[-800:]}']
         results[side] = json.loads(out.read_text(encoding='utf-8'))

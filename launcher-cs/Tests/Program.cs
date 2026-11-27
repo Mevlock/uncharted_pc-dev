@@ -503,6 +503,24 @@ static class T
         Eq(Versions.VersionBackups(versions)[0].Version, "0.3.6.65.1-test", "backup name");
     }
 
+    // ---------------- Steam (bbport_steam.py's self-test) ----------------
+    static void TestSteamShortcutsAddUpdateAndRoundTrip()
+    {
+        var vdf = P("shortcuts.vdf");
+        Eq(Steam.AddShortcut(vdf, "Uncharted", @"C:\Games\uc\UnchartedLauncher.exe", @"C:\Games\uc", "x.exe", "--play"), "added", "first");
+        Eq(Steam.AddShortcut(vdf, "Other", @"C:\Other\o.exe", @"C:\Other", ""), "added", "second");
+        Eq(Steam.AddShortcut(vdf, "Uncharted", @"C:\Games\uc\UnchartedLauncher.exe", @"C:\Games\uc", "y.exe", "--play"), "updated", "same exe");
+        var data = File.ReadAllBytes(vdf); int at = 0;
+        var root = Steam.Parse(data, ref at);
+        var list = (List<Steam.Item>)root[0].Value;
+        Eq(list.Count, 2, "entries");
+        Eq(((List<Steam.Item>)list[0].Value).First(f => f.Key == "icon").Value.ToString(), "y.exe", "updated icon");
+        True(Steam.Dump(root).Append((byte)8).SequenceEqual(data), "round trip");
+        True(File.Exists(vdf + ".bak"), "backup kept");
+        // the id Steam gives it: CRC32 of the quoted exe + name, top bit set (Python zlib.crc32)
+        Eq(Steam.ShortcutId("\"C:\\a.exe\"", "A"), 0xfe27fa28u, "id as Python's zlib.crc32 gives it");
+    }
+
     // ---------------- folders inside (refuse_player_folders) ----------------
     static void TestPlayerFoldersInsideTheProgramFilesAreFound()
     {
