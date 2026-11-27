@@ -157,7 +157,12 @@ static ABI __attribute__((noreturn)) void unresolved(uint32_t id, uintptr_t argu
 void runtime_quit(int code) {
     static volatile long quitting;
     fflush(NULL);
-    if (!__atomic_exchange_n(&quitting,1,__ATOMIC_ACQ_REL) && gpu_enabled) bbgpu_prepare_exit();
+    /* (the first quit: a save being written finishes first, runtime_savedata.c; then bbgpu_prepare_exit freezes the
+     * game while the shader files are saved) */
+    if (!__atomic_exchange_n(&quitting,1,__ATOMIC_ACQ_REL)) {
+        runtime_savedata_finish_for_exit();
+        if (gpu_enabled) bbgpu_prepare_exit();
+    }
     /* even presents: no present left behind a host-released GPU wait (else a zombie process) */
     if (gpu_enabled) bbgpu_release_presents();
     fflush(NULL);
@@ -3236,6 +3241,7 @@ static void patch_package_load_slice(uint64_t image_size) {
 #define RUNTIME_RESTART_EXIT 102
 void runtime_restart(void) {
     fflush(NULL);
+    runtime_savedata_finish_for_exit(); /* a save being written finishes first (runtime_savedata.c) */
 #ifdef _WIN32
     puts("Runtime: restarting through run.py");
     fflush(NULL);

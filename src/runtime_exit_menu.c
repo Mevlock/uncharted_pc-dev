@@ -224,7 +224,8 @@ int runtime_exit_menu_take_save_request(void) {
     return fresh;
 }
 
-/* Ends the game from its menu: a save being written finishes first (at most 5 s). */
+/* Ends the game from its menu: a save being written finishes first (at most 5 s; runtime_quit also waits, with the
+ * game running: runtime_savedata_finish_for_exit). */
 static void quit_from_menu(const char *game) {
     printf("Exit menu: %s: Quit picked, closing the game\n",game);
     fflush(stdout);

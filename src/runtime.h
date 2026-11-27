@@ -115,6 +115,7 @@ void runtime_trophy_configure(const char *dir);
 uintptr_t runtime_trophy_resolve(const char *name);
 void runtime_savedata_report(void);
 int runtime_savedata_mounted(void);
+void runtime_savedata_finish_for_exit(void);
 /* "Quit" in the games' main menus (runtime_exit_menu.c). */
 void __attribute__((ms_abi)) runtime_exit_menu_u1_eu_add(uint64_t rdi, uint64_t rsi, uint64_t image, uint64_t r14,
                                                          const uint64_t *regs);
