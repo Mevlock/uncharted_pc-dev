@@ -160,6 +160,34 @@ def py_update(new_package, install):
     return done.returncode
 
 
+PY_HANDOVER = r'''
+import sys
+sys.path[:0] = [sys.argv[1] + '/launcher', sys.argv[1] + '/scripts']
+import uncharted_launcher as L
+print('HANDOVER', L.hand_over_to_new_launcher(sys.argv[2:]))
+'''
+
+
+def handover(install, what):
+    """The new package's Python Uncharted.exe, opened after an older launcher's switch or update: it hands over to
+    UnchartedLauncher.exe; --python-launcher and UNCHARTED_PYTHON_LAUNCHER=1 keep it."""
+    install = Path(install)
+    for sub in ('launcher', 'scripts'):   # (the new package's own code, as its frozen Uncharted.exe carries it)
+        shutil.copytree(ROOT / sub, install / sub, dirs_exist_ok=True,
+                        ignore=shutil.ignore_patterns('__pycache__', '*.ico', '*.png', 'covers', 'fonts'))
+    env = dict(os.environ, UNCHARTED_TEST_HANDOVER='1')
+    env.pop('UNCHARTED_PYTHON_LAUNCHER', None)
+    def call(extra, more_env=None):
+        e = dict(env, **(more_env or {}))
+        return subprocess.run([sys.executable, '-c', PY_HANDOVER, str(install), *extra], capture_output=True, text=True,
+                              env=e, creationflags=NO_WINDOW).stdout
+    check('HANDOVER True' in call([]), f'{what}: the Python launcher hands over')
+    got = started(install)
+    check(got == 'UnchartedLauncher.exe', f'{what}: UnchartedLauncher.exe started (got {got})')
+    check('HANDOVER False' in call(['--python-launcher']), f'{what}: --python-launcher keeps the Python launcher')
+    check('HANDOVER False' in call([], {'UNCHARTED_PYTHON_LAUNCHER': '1'}), f'{what}: UNCHARTED_PYTHON_LAUNCHER=1 keeps it')
+
+
 def started(install, timeout=10):
     """Which launcher the switch or the update started in the installation (the stand-in's record), or None."""
     calls = Path(install) / 'stub-calls.txt'
@@ -198,6 +226,7 @@ def scenario(base, work, layout, title):
     check((install / 'versions' / new_v / 'UnchartedLauncher.exe').is_file(), '1 new -> .68: kept in versions/0.4.0')
     check(py_switch('v0.3.6.68', work, install, install / 'versions' / new_v, old68) == 0, '1 .68 -> new (.68 switcher): result')
     expect(install, new_v, 'Uncharted.exe', player, '1 .68 -> new (.68 switcher)')   # (.68's switcher starts Uncharted.exe)
+    handover(install, '1 .68 -> new')
     check((install / 'UnchartedLauncher.exe').is_file(), '1 .68 -> new: the new launcher is back')
     check([p.name for p in (install / 'versions').iterdir()] == [old68], '1: one backup kept (0.3.6.68)')
     shutil.rmtree(install)
@@ -216,6 +245,7 @@ def scenario(base, work, layout, title):
     pkg = make_package(Path(work) / f'update {layout}' / 'uncharted-windows', new_v, new_launcher=True)
     check(py_update(pkg, install) == 0, '2 .68 -> new (updater): result')
     expect(install, new_v, 'Uncharted.exe', player, '2 .68 -> new (updater)')
+    handover(install, '2 .68 -> new (updater)')
     check((install / 'UnchartedLauncher.exe').is_file(), '2 updater: the new launcher is installed')
     shutil.rmtree(install)
 

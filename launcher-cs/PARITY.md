@@ -115,3 +115,12 @@ compared.
   with spaces in the path, downloads on C:): new -> .68 and back with .68's own switcher; .68 -> new with .68's switcher
   and with the updater; new -> .55 and back with its Update; a switch killed halfway undone by --repair. New: the switch
   journal (versions/.switch-journal.json) and RepairInterrupted at every start.
+
+## Status notes (2026-11-27, evening)
+- Hand-over: the new package's Python Uncharted.exe opens UnchartedLauncher.exe when it is there (a .68 switch or
+  update lands in the new launcher at once); `--python-launcher` or UNCHARTED_PYTHON_LAUNCHER=1 keeps the old one. In
+  the roll-back matrix (126 checks now).
+- Accepted leftovers (user 11-27): the old updater (copy over) keeps files only the older release had, and a version
+  kept in versions/ stays; harmless, noted in docs/releases/v0.4.0_DRAFT_launcher.md.
+- Fullscreen resolution (feature/fullscreen 7df14710, e085f818, 9318366d): the Python side taken over unchanged;
+  the C# RenderSizes matches port_options.py on 562 answers; env test 170/170 against that Python launcher.

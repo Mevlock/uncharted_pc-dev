@@ -4224,6 +4224,26 @@ def ask_game_folder(settings, key):
         root.destroy()
 
 
+NEW_LAUNCHER = 'UnchartedLauncher.exe'
+
+
+def hand_over_to_new_launcher(args):
+    """A package with the new launcher (launcher-cs): opening this one's window starts that one instead, so a version
+    switch or an update made by an older launcher (which starts Uncharted.exe afterwards) lands in the new launcher
+    at once. The roles (--run, --script, --play, the switcher and the installer) stay here. The way back, for checks:
+    --python-launcher, or UNCHARTED_PYTHON_LAUNCHER=1. True when the new launcher was started."""
+    if '--python-launcher' in args or os.environ.get('UNCHARTED_PYTHON_LAUNCHER') == '1':
+        return False
+    new = PORT_DIR / NEW_LAUNCHER
+    if not (FROZEN or os.environ.get('UNCHARTED_TEST_HANDOVER') == '1') or not new.is_file():
+        return False
+    try:
+        subprocess.Popen([str(new)], cwd=str(PORT_DIR), creationflags=NO_WINDOW)
+    except OSError:
+        return False   # (it could not start: this launcher opens as before)
+    return True
+
+
 def main():
     args = sys.argv[1:]
     if args and args[0] in ('--run', '--script'):
@@ -4234,6 +4254,8 @@ def main():
         sys.exit(switch_version(*args[1:]))
     if FROZEN and UPDATE_DIR not in PORT_DIR.parents:
         shutil.rmtree(UPDATE_DIR, ignore_errors=True)  # what a finished update left behind
+    if '--play' not in args and hand_over_to_new_launcher(args):
+        sys.exit(0)
     settings = load_settings()
     if '--play' in args:
         # --play u1|u2|u3 (front ends such as Playnite: one entry per game) for this start only;
