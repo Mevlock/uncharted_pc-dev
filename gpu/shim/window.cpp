@@ -13,6 +13,7 @@
 #include "bbport_golden_cursor.h"
 #include "bbport_live.h"
 #include "bbport_overlay.h"
+#include "bbport_shot.h"
 #include "bbport_sizes.h"
 #include "video_core/renderer_vulkan/vk_frame_capture.h"
 
@@ -611,6 +612,10 @@ bool WindowSDL::PollEvents() {
         // BB_TEXTURE_DUMP=1: F10 saves the textures of the next frame (user/texture_dump).
         if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_F10 && !event.key.repeat) {
             Vulkan::FrameCapture::ArmTextureDump();
+        }
+        // F12: a screenshot of the next presented picture (bbport_shot.h).
+        if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_F12 && !event.key.repeat) {
+            BbShot::Hotkey();
         }
         // The controller finishes the text dialog too: Cross (A) accepts, Circle (B) cancels.
         if (text_active && event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN &&

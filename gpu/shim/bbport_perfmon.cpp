@@ -38,6 +38,7 @@
 //   DEALINGS IN THE SOFTWARE.
 
 #include "bbport_perfmon.h"
+#include "bbport_benchmark.h"
 
 #include <algorithm>
 #include <chrono>
@@ -994,10 +995,12 @@ void SetGpu(vk::PhysicalDevice device, bool memory_budget) {
     std::memcpy(g.luid, id.deviceLUID.data(), sizeof(g.luid));
     std::scoped_lock lock{machine_mutex};
     gpu = g;
+    BbBench::SetGpu(device); // the benchmark's results name the card and its driver
 }
 
 void SetPresentMode(const char* name) {
     present_mode.store(name, std::memory_order_relaxed);
+    BbBench::SetPresentMode(name);
 }
 
 void SetPipeCounters(const std::atomic<u64>* stage_a_wait_cycles, const std::atomic<u64>* stage_b_busy_cycles) {

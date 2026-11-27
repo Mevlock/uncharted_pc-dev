@@ -1876,6 +1876,8 @@ static void dev_menu_key(void) {
 /* After the menu or the text dialog closes, buttons still held (the Cross that accepted a
  * name) stay hidden until released: the game would take them as a new press. */
 static int hold_after_capture;
+int bbport_bench_pad(uint8_t *right_x, uint8_t *right_y); /* gpu/shim/bbport_benchmark.cpp */
+int bbport_start_holds_input(void);                       /* gpu/shim/bbport_start.cpp */
 static void sample(PadData *d) {
     sample_host(d);
     if (bbgpu_overlay_captures_input()) { hold_after_capture=1; return; }
@@ -1908,6 +1910,20 @@ static void sample(PadData *d) {
     uint8_t *axes[4]={&d->left_x,&d->left_y,&d->right_x,&d->right_y};
     for (int i=0;i<4;++i) if (injected.stick[i]>=0) *axes[i]=(uint8_t)injected.stick[i];
     rotate_stick(d,injected.rotate ? injected.rotate : host_rotate,now_us());
+    {
+        /* A start straight into play (BB_START_CHECKPOINT, BB_START_CONTINUE) holds the controls until play begins; the
+         * benchmark (BB_BENCHMARK) holds them for its run and turns the camera with the right stick
+         * (gpu/shim/bbport_start.cpp, bbport_benchmark.cpp). Nothing pressed, the sticks centred, no motion. */
+        uint8_t rx=128, ry=128;
+        const int bench=bbport_bench_pad(&rx,&ry);
+        if (bench || bbport_start_holds_input()) {
+            d->buttons=0; d->l2=d->r2=0;
+            d->left_x=d->left_y=128; d->right_x=rx; d->right_y=ry;
+            d->touch_count=0;
+            memset(d->angular_velocity,0,sizeof(d->angular_velocity));
+            hold_after_capture=0;
+        }
+    }
     if (hold_after_capture) {
         if (d->buttons) d->buttons=0;
         else hold_after_capture=0;

@@ -8,6 +8,7 @@
 #include <chrono>
 #include <deque>
 #include <memory>
+#include <string>
 
 #include <condition_variable>
 
@@ -212,6 +213,21 @@ private:
     std::unique_ptr<PresentRelease> release; ///< bbport even presents: GPU holds (null: not used)
     void CaptureThumbnail(vk::CommandBuffer cmdbuf, const Frame* frame);
     void ReadThumbnail();
+    /// bbport: a screenshot of the presented picture (bbport_shot.h): the swapchain image after the overlay, copied
+    /// to a host buffer made for it and read (then freed) once that frame's present has finished. Nothing exists
+    /// while no screenshot is asked for.
+    struct Shot {
+        vk::Buffer buffer{};
+        VmaAllocation allocation{};
+        void* mapped = nullptr;
+        vk::Fence pending{};
+        u32 width = 0, height = 0, pitch = 0;
+        int format = 0; ///< BbShot::Format
+        bool hdr10 = false;
+        std::string path;
+    } shot;
+    void CaptureShot(vk::CommandBuffer cmdbuf, vk::Image swapchain_image, vk::Extent2D extent, vk::Fence done);
+    void ReadShot(bool drop);
 };
 
 /// bbport (BB_PREPARE_ONLY, the launcher's Prepare shaders button): prepares the shader list without a window and

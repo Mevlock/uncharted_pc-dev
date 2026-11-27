@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "bbport_overlay.h"
 #include "bbport_perfhud.h"
+#include "bbport_benchmark.h"
+#include "bbport_start.h"
 #include "bbport_perfmon.h"
 
 #include <algorithm>
@@ -3848,6 +3850,7 @@ void ShaderPreparation() {
 
 bool Visible() {
     return initialized && (menu_open || text_entry_active || choice_active || BbPerfHud::Shown() ||
+                           BbBench::Shown() || BbStart::Covering() ||
                            toast_busy || prep_phase.load(std::memory_order_relaxed) != 0 ||
                            scan_total.load(std::memory_order_relaxed) != 0 ||
                            prep_screen.load(std::memory_order_relaxed));
@@ -4211,6 +4214,11 @@ void Render(vk::CommandBuffer cmdbuf, vk::ImageView view, vk::Extent2D extent) {
         // The performance display (bbport_perfhud.h), also behind the open menu (the background draw list: over the
         // menu's dimming, under its window), so the menu's Performance display and Corner rows show at once.
         BbPerfHud::Draw(base_scale, game_font);
+    }
+    // A start straight into play: its cover over the title until play begins; the benchmark's window over it.
+    BbStart::Draw(base_scale, game_font);
+    if (BbBench::Shown()) {
+        BbBench::Draw(base_scale, game_font);
     }
     if (text_entry_active) {
         TextEntryBox();

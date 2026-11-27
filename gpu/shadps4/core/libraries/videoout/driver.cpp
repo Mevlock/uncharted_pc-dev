@@ -17,6 +17,7 @@
 #include "common/assert.h"
 #include "bbport_live.h"
 #include "bbport_overlay.h"
+#include "bbport_start.h"
 #include "bbport_threads.h"
 #include "bbport_toggles.h"
 #include "video_core/renderer_vulkan/vk_frame_capture.h"
@@ -85,6 +86,12 @@ static bool BootVblankBoost(bool port_open, bool movie_playing) {
     if (state == 2 || !BootVblankHz()) {
         return false;
     }
+    // A start straight into play (bbport_start.h) ends the boost at once: it is made at the boot, with no title to end
+    // the boost, and at 480 Hz the boot's loading stalled until the boost's 10 s were over (2026-11-27 runs s7, s9:
+    // nothing presented, the save reads held; BB_FAST_BOOT=0, s10: in play 4.6 s after the jump at 0.7 s).
+    const BbStart::Phase start = BbStart::Current();
+    const bool title = runtime_title_shown || start == BbStart::Phase::Waiting || start == BbStart::Phase::Loading ||
+                       start == BbStart::Phase::Playing;
     const auto now = Clock::now();
     const int starts = __atomic_load_n(&runtime_movie_starts, __ATOMIC_ACQUIRE);
     if (starts != seen_starts) {
@@ -97,7 +104,7 @@ static bool BootVblankBoost(bool port_open, bool movie_playing) {
     // a movie asked for and its first picture not decoded yet (at most 3 s), or its pictures coming
     const bool movie = movie_playing || (start_at != Clock::time_point{} && now - start_at < std::chrono::seconds(3));
     if (state == 0) {
-        if (runtime_title_shown) {
+        if (title) {
             state = 2;
             return false;
         }
@@ -115,7 +122,7 @@ static bool BootVblankBoost(bool port_open, bool movie_playing) {
         since = now;
         std::printf("VideoOut: boot vblank %u Hz until the title (BB_FAST_BOOT)\n", BootVblankHz());
     }
-    if (movie != paused && !runtime_title_shown) {
+    if (movie != paused && !title) {
         paused = movie;
         if (paused) {
             paused_since = now;
@@ -127,10 +134,10 @@ static bool BootVblankBoost(bool port_open, bool movie_playing) {
     }
     const auto ms =
         std::chrono::duration_cast<std::chrono::milliseconds>((paused ? paused_since : now) - since).count();
-    if (runtime_title_shown || ms > 10000) {
+    if (title || ms > 10000) {
         state = 2;
         std::printf("VideoOut: %s after %lld ms of boot vblank: vblank %u Hz\n",
-                    runtime_title_shown ? "title on screen" : "no title", (long long)ms,
+                    runtime_title_shown ? "title on screen" : title ? "a start straight into play" : "no title", (long long)ms,
                     EmulatorSettings.GetVblankFrequency());
         return false;
     }

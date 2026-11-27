@@ -16,8 +16,11 @@
 #include "bbport_hdr.h"
 #include "bbport_live.h"
 #include "bbport_overlay.h"
+#include "bbport_benchmark.h"
 #include "bbport_perfmon.h"
+#include "bbport_start.h"
 #include "bbport_thumbnail.h"
+#include "bbport_shot.h"
 #include "video_core/renderer_vulkan/vk_temporal_upscaler.h"
 #include "video_core/renderer_vulkan/vk_presenter.h"
 #include "video_core/cache_storage.h"
@@ -300,6 +303,9 @@ Presenter::~Presenter() {
     }
     if (thumbnail.buffer) {
         vmaDestroyBuffer(instance.GetAllocator(), thumbnail.buffer, thumbnail.buffer_allocation);
+    }
+    if (shot.buffer) {
+        vmaDestroyBuffer(instance.GetAllocator(), shot.buffer, shot.allocation);
     }
 }
 
@@ -792,6 +798,7 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
 
     // bbport: a widened gameplay frame fills the window (runtime_ultrawide.c).
     const bool scene = rasterizer->TakeSceneFrame();
+    BbStart::SceneFrame(scene); // bbport: play began (a start straight into play, the benchmark)
     {
         // bbport: the final picture's scaling and sharpening (the launcher's and the in-game menu's Upscaling and
         // Sharpening), the frame's values (BbLive, taken over in TakeSceneFrame just above).
@@ -1308,9 +1315,149 @@ void Presenter::ReadThumbnail() {
     BbThumbnail::Store(static_cast<const unsigned char*>(thumbnail.mapped));
 }
 
+// bbport: a screenshot (bbport_shot.h). The swapchain image is in PresentSrcKHR after the frame's last draw (the
+// blit, the overlay); it is copied to a host buffer made for this picture and goes back to PresentSrcKHR. `done`
+// (the frame's present_done) tells when the copy can be read.
+void Presenter::CaptureShot(vk::CommandBuffer cmdbuf, vk::Image swapchain_image, vk::Extent2D extent,
+                            vk::Fence done) {
+    BbShot::Format format;
+    u32 texel = 4;
+    switch (swapchain.ImageFormat()) {
+    case vk::Format::eB8G8R8A8Unorm:
+    case vk::Format::eB8G8R8A8Srgb:
+        format = BbShot::Format::Bgra8;
+        break;
+    case vk::Format::eR8G8B8A8Unorm:
+    case vk::Format::eR8G8B8A8Srgb:
+        format = BbShot::Format::Rgba8;
+        break;
+    case vk::Format::eA2B10G10R10UnormPack32:
+        format = BbShot::Format::A2b10g10r10;
+        break;
+    case vk::Format::eA2R10G10B10UnormPack32:
+        format = BbShot::Format::A2r10g10b10;
+        break;
+    case vk::Format::eR16G16B16A16Sfloat:
+        format = BbShot::Format::Rgba16f;
+        texel = 8;
+        break;
+    default:
+        std::printf("GPU: screenshot not taken: swapchain format %s\n",
+                    vk::to_string(swapchain.ImageFormat()).c_str());
+        return;
+    }
+    const VkBufferCreateInfo buffer_info{
+        .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+        .size = VkDeviceSize(extent.width) * extent.height * texel,
+        .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+    };
+    const VmaAllocationCreateInfo buffer_alloc{
+        .flags = VMA_ALLOCATION_CREATE_MAPPED_BIT | VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT,
+        .usage = VMA_MEMORY_USAGE_AUTO,
+    };
+    VkBuffer buffer{};
+    VmaAllocationInfo buffer_out{};
+    if (vmaCreateBuffer(instance.GetAllocator(), &buffer_info, &buffer_alloc, &buffer, &shot.allocation,
+                        &buffer_out) != VK_SUCCESS ||
+        !buffer_out.pMappedData) {
+        if (buffer) {
+            vmaDestroyBuffer(instance.GetAllocator(), buffer, shot.allocation);
+        }
+        std::printf("GPU: screenshot not taken: no host buffer (%ux%u)\n", extent.width, extent.height);
+        return;
+    }
+    shot.buffer = vk::Buffer{buffer};
+    shot.mapped = buffer_out.pMappedData;
+    shot.width = extent.width;
+    shot.height = extent.height;
+    shot.pitch = extent.width * texel;
+    shot.format = int(format);
+    shot.hdr10 = swapchain.GetHDR();
+    const vk::ImageSubresourceRange range{
+        .aspectMask = vk::ImageAspectFlagBits::eColor,
+        .baseMipLevel = 0,
+        .levelCount = 1,
+        .baseArrayLayer = 0,
+        .layerCount = 1,
+    };
+    const vk::ImageMemoryBarrier to_src{
+        .srcAccessMask = vk::AccessFlagBits::eTransferWrite | vk::AccessFlagBits::eColorAttachmentWrite,
+        .dstAccessMask = vk::AccessFlagBits::eTransferRead,
+        .oldLayout = vk::ImageLayout::ePresentSrcKHR,
+        .newLayout = vk::ImageLayout::eTransferSrcOptimal,
+        .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .image = swapchain_image,
+        .subresourceRange = range,
+    };
+    cmdbuf.pipelineBarrier(vk::PipelineStageFlagBits::eAllCommands, vk::PipelineStageFlagBits::eTransfer, {}, {},
+                           {}, to_src);
+    const vk::BufferImageCopy copy{
+        .bufferOffset = 0,
+        .bufferRowLength = 0,
+        .bufferImageHeight = 0,
+        .imageSubresource = MakeImageSubresourceLayers(),
+        .imageOffset = {0, 0, 0},
+        .imageExtent = {extent.width, extent.height, 1},
+    };
+    cmdbuf.copyImageToBuffer(swapchain_image, vk::ImageLayout::eTransferSrcOptimal, shot.buffer, copy);
+    const vk::ImageMemoryBarrier to_present{
+        .srcAccessMask = vk::AccessFlagBits::eTransferRead,
+        .dstAccessMask = vk::AccessFlagBits::eNone,
+        .oldLayout = vk::ImageLayout::eTransferSrcOptimal,
+        .newLayout = vk::ImageLayout::ePresentSrcKHR,
+        .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .image = swapchain_image,
+        .subresourceRange = range,
+    };
+    const vk::BufferMemoryBarrier to_host{
+        .srcAccessMask = vk::AccessFlagBits::eTransferWrite,
+        .dstAccessMask = vk::AccessFlagBits::eHostRead,
+        .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .buffer = shot.buffer,
+        .offset = 0,
+        .size = VK_WHOLE_SIZE,
+    };
+    cmdbuf.pipelineBarrier(vk::PipelineStageFlagBits::eTransfer,
+                           vk::PipelineStageFlagBits::eHost | vk::PipelineStageFlagBits::eBottomOfPipe, {}, {},
+                           to_host, to_present);
+    shot.pending = done;
+}
+
+// `wait`: the copy's fence is about to be reset (its frame is presented again): wait for it first.
+void Presenter::ReadShot(bool wait) {
+    if (!shot.pending) {
+        return;
+    }
+    const vk::Device device = instance.GetDevice();
+    if (wait) {
+        (void)device.waitForFences(shot.pending, false, 2'000'000'000ull);
+    }
+    if (device.getFenceStatus(shot.pending) != vk::Result::eSuccess) {
+        if (wait) { // not done in 2 s: dropped
+            std::printf("GPU: screenshot not taken (%s): its frame did not finish\n", shot.path.c_str());
+            shot.pending = vk::Fence{};
+            vmaDestroyBuffer(instance.GetAllocator(), shot.buffer, shot.allocation);
+            shot.buffer = vk::Buffer{};
+            shot.mapped = nullptr;
+        }
+        return;
+    }
+    shot.pending = vk::Fence{};
+    vmaInvalidateAllocation(instance.GetAllocator(), shot.allocation, 0, VK_WHOLE_SIZE);
+    BbShot::Store(shot.mapped, shot.width, shot.height, shot.pitch, BbShot::Format(shot.format), shot.hdr10,
+                  std::move(shot.path));
+    vmaDestroyBuffer(instance.GetAllocator(), shot.buffer, shot.allocation);
+    shot.buffer = vk::Buffer{};
+    shot.mapped = nullptr;
+}
+
 void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame, s64 flip_arg) {
     // bbport: a finished save picture copy is read before any present_done fence is reset.
     ReadThumbnail();
+    ReadShot(shot.pending && shot.pending == frame->present_done);
     if (thumbnail.pending == frame->present_done) {
         thumbnail.pending = vk::Fence{}; // its fence is reset below: that copy is dropped
     }
@@ -1382,6 +1529,9 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame,
         last_game_present = start;
         BbOverlay::NoteGameFrame();
         BbPerfMon::GameFrame(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(start.time_since_epoch()).count());
+        // bbport: the benchmark's frames (BB_BENCHMARK), the same times
+        BbBench::GameFrame(
             std::chrono::duration_cast<std::chrono::nanoseconds>(start.time_since_epoch()).count());
     }
     const auto step = std::chrono::duration_cast<std::chrono::steady_clock::duration>(
@@ -1461,6 +1611,12 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame,
     free_frame();
     if (game_frame) {
         DebugState.IncFlipFrameNum();
+        static bool first_shown = false; // bbport: the test scripts time their screenshots from it
+        if (!first_shown) {
+            first_shown = true;
+            std::printf("GPU: first game frame presented\n");
+            std::fflush(stdout);
+        }
     }
 }
 
@@ -1669,6 +1825,10 @@ bool Presenter::PresentImage(Frame* frame, vk::Image image, bool last, u64 laten
             cmdbuf.pipelineBarrier(vk::PipelineStageFlagBits::eColorAttachmentOutput,
                                    vk::PipelineStageFlagBits::eBottomOfPipe,
                                    vk::DependencyFlagBits::eByRegion, {}, {}, to_present);
+        }
+        // bbport: a screenshot asked for (bbport_shot.h): the picture as presented, overlay included.
+        if (last && !shot.pending && !shot.buffer && BbShot::Take(shot.path)) {
+            CaptureShot(cmdbuf, swapchain_image, extent, frame->present_done);
         }
     }
     // The frame's ready time for the hold's offset: when this blit is done, on this queue (the

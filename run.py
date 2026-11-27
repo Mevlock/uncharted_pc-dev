@@ -234,6 +234,11 @@ def main():
             env['PATH'] = f'{clang64}{os.pathsep}{env.get("PATH", "")}'
 
     exe = executable_name(env.get('BB_EXE', ''))
+    # A start straight into play (BB_START_CHECKPOINT, BB_START_CONTINUE) or a benchmark (BB_BENCHMARK, docs/START.md,
+    # docs/BENCHMARK.md) of Uncharted 1 goes past the collection menu the game's own way, as the launcher's U1 card.
+    if exe == EXECUTABLES['u1'] and any(env.get(name, '') not in ('', '0') for name in
+                                        ('BB_START_CHECKPOINT', 'BB_START_CONTINUE', 'BB_BENCHMARK')):
+        env.setdefault('BB_SKIP_COLLECTION_MENU', '1')
     user_dir = Path(env.get('BB_USER_DIR', data / 'user')).resolve()
     user_dir.mkdir(parents=True, exist_ok=True)
     # GPU caches (shaders, pipelines) beside the saves; read before main(), so set here.

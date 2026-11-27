@@ -23,6 +23,7 @@
 #include <xxhash.h>
 #include "bbport_threads.h"
 #include "bbport_overlay.h"
+#include "bbport_benchmark.h"
 #include "bbport_toggles.h"
 #include "common/hash.h"
 #include "shader_recompiler/ir/passes/ir_passes.h"
@@ -1882,6 +1883,15 @@ void PipelineCache::WarmUpThread() {
         // line is this port's identity. With the object motion buffers it must name the motion twins too.
         return !marker_ok || (twins_possible && !marker_twins);
     }();
+    // bbport: a benchmark run (BB_BENCHMARK) measures a prepared cache only: one that would be prepared now (on the
+    // page or behind the game) ends it with its exit code (bbport_benchmark.h).
+    if (!prepare_only) {
+        BbBench::CheckShadersPrepared(ship_list && marker_ok && !(twins_possible && !marker_twins),
+                                      !ship_list   ? "the port has no shader list for this release"
+                                      : !marker_ok ? "the cache was never prepared for this list, this pack or "
+                                                     "these cache versions"
+                                                   : "the cache was prepared without the object motion shaders");
+    }
     const bool full_preparation = prep_screen || prepare_only;
     // Step 5c runs on a full preparation (the vectors on or off) and whenever the marker lacks the twins (on the page;
     // BB_PREP_SCREEN=0: behind the game). An ordinary start of a prepared cache never builds or waits for a twin.

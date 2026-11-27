@@ -52,6 +52,14 @@ typedef void *(__attribute__((sysv_abi)) *FindTaskById)(void *mgr, uint32_t id);
 typedef void (__attribute__((sysv_abi)) *PlayTask)(void *task, int mode, int *fade_frames, int flag);
 
 int bbport_saves_start_practice(void); /* gpu/shim/bbport_saves.cpp: the practice copy, then practice mode on */
+/* gpu/shim/bbport_benchmark.cpp and bbport_start.cpp: the benchmark run, the start straight into play (BB_BENCHMARK,
+ * BB_START_CHECKPOINT, BB_START_CONTINUE), on this frame hook before the jump they may ask for. */
+void bbport_bench_game_frame(int game, int code);
+void bbport_start_game_frame(int game, int code, uint64_t image);
+static void start_frame(int game, int code, uint64_t image) {
+    bbport_bench_game_frame(game,code);
+    bbport_start_game_frame(game,code,image);
+}
 void bbport_saves_test_jump_tick(void); /* gpu/shim/bbport_saves.cpp: BB_TEST_JUMP_EVERY soak jumps */
 
 /* BB_CHECKPOINT_TEST=<task id hex>@<seconds>[,<task id hex>@<seconds>...] (tests): jumps as if picked in the overlay
@@ -82,6 +90,7 @@ static void test_request(void) {
 
 static void frame(const Build *b, uint64_t image) {
     atomic_store(&hooked,1);
+    start_frame(3,b==&builds[0] ? 100 : 102,image);
     test_request();
     bbport_saves_test_jump_tick();
     const uint32_t task=atomic_exchange(&requested,0);
@@ -245,6 +254,7 @@ static void water_trace(const OldBuild *b, uint64_t image) {
 
 static void old_frame(const OldBuild *b, uint64_t image) {
     atomic_store(&hooked,1);
+    start_frame(b<&old_builds[2] ? 1 : 2,(b-old_builds)%2 ? 102 : 100,image);
     water_trace(b,image);
     test_request();
     bbport_saves_test_jump_tick();
