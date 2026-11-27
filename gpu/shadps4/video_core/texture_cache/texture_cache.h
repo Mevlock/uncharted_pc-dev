@@ -20,6 +20,7 @@
 #include <unordered_set>
 #include <boost/container/small_vector.hpp>
 #include <queue>
+#include <span>
 #include <tsl/robin_map.h>
 
 #include "common/lru_cache.h"
@@ -32,6 +33,7 @@
 #include "video_core/texture_cache/sampler.h"
 #include "video_core/texture_cache/tile_manager.h"
 #include "video_core/renderer_vulkan/vk_staging_buffer_pool.h"
+#include "video_core/renderer_vulkan/vk_vram.h"
 
 namespace AmdGpu {
 struct Liverpool;
@@ -518,6 +520,9 @@ private:
 
     /// Copies image memory back to CPU.
     void DownloadImageMemory(ImageId image_id, bool sync = false);
+    /// fix/review-vram: write-backs of several GPU-written images with one wait for the GPU (the
+    /// copies recorded, one scheduler.Finish(), then each written to guest memory).
+    void DownloadImagesSync(std::span<const ImageId> image_ids);
 
     /// bbport: antikmewzik's key and Xbox prompts: an uploaded icon atlas or HUD button texture is read back, painted
     /// (bbport_keyicons) and uploaded again. True when the texture is one of those it knows.
@@ -597,8 +602,10 @@ private:
     // feature/low-vram (texture_cache.cpp, "low VRAM" section).
     /// Keys of images the collector evicted (two generations of up to 4096: the last minutes),
     /// to count the images made again after their eviction (Vram::recreated).
+    /// fix/review-vram: each key maps to a hash of the image's first guest page at its eviction, so
+    /// a streaming pool slot loaded with another texture (same key) is not counted as made again.
     std::mutex evicted_keys_mutex;
-    std::unordered_set<u64> evicted_keys, evicted_keys_old;
+    std::unordered_map<u64, u64> evicted_keys, evicted_keys_old;
     u64 gc_budget_now = 0; ///< the driver's budget at the last collection (0: not known)
     /// BB_GC_LOAD_CLEAN: guest memory moved (mapped + unmapped) at the last sample, the next
     /// sample, and until when a level or area load counts as going on.
@@ -623,6 +630,26 @@ private:
     u64 trigger_gc_memory = 0;
     u64 pressure_gc_memory = 0;
     u64 critical_gc_memory = 0;
+    /// fix/review-vram: the marks the constructor set (each pass starts from them, then caps them
+    /// at the live budget, so a budget that shrank for a while does not lower them for good).
+    u64 static_trigger_gc_memory = 0, static_pressure_gc_memory = 0, static_critical_gc_memory = 0;
+    /// fix/review-vram: the collector's clock (microseconds): it advances by the time between two
+    /// collections, at most 100 ms each, so a hitch (no submissions for seconds) does not age every
+    /// image at once. Ages in seconds and 50 ms slots (gc_tick_at_second, gc_tick_at_slot) use it.
+    u64 gc_clock_us = 0;
+    std::chrono::steady_clock::time_point gc_clock_last{};
+    /// Bytes an image counts for in total_used_memory: its Vulkan memory where the usage comes from
+    /// the driver, its guest size otherwise.
+    u64 UsageBytes(const Image& image) const;
+    /// fix/review-vram (Vram::reclaimer): FindImage's emergency eviction for an image allocation
+    /// that failed even over the budget. Images in the request's guest range stay (FindImage and
+    /// the overlap code below it hold them).
+    struct AllocationReclaimer final : Vulkan::Vram::Reclaimer {
+        TextureCache* cache = nullptr;
+        VAddr protect_begin = 0, protect_end = 0;
+        u64 Reclaim(u64 bytes) override;
+    };
+    u64 ReclaimForAllocation(u64 bytes, VAddr protect_begin, VAddr protect_end);
     u64 total_used_samplers = 0;
     u64 trigger_gc_samplers = 0;
     u64 pressure_gc_samplers = 0;

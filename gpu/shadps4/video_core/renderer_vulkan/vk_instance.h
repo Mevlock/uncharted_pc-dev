@@ -537,6 +537,17 @@ public:
     }
 
     /// Returns the maximim viewport width.
+    /// fix/review-vram: the largest images the device can make (any format).
+    u32 GetMaxImageArrayLayers() const {
+        return properties.limits.maxImageArrayLayers;
+    }
+    u32 GetMaxImageDimension2D() const {
+        return properties.limits.maxImageDimension2D;
+    }
+    u32 GetMaxImageDimension3D() const {
+        return properties.limits.maxImageDimension3D;
+    }
+
     u32 GetMaxViewportWidth() const {
         return properties.limits.maxViewportDimensions[0];
     }

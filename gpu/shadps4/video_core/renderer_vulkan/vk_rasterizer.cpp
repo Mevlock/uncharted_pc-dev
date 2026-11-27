@@ -8552,21 +8552,41 @@ Rasterizer::ImageDescCacheEntry& Rasterizer::CachedImageDescEntry(const AmdGpu::
 // bbport: an image larger than any texture a PS4 game can hold, or starting in unmapped
 // memory, comes from a garbage T#. Creating it tracked and uploaded gigabytes of unmapped
 // memory and crashed (U3 chapter 2, leaving the museum: a 2.7 GB image at 0x117802c000).
+// fix/review-vram (issue #42, U2, RTX 3060 Ti): such T#s at 1280x720 claimed 1054 and 2050 MiB,
+// the size of 1200 and 2333 layers of an 8-bit image: a garbage layer (depth) field. One just under
+// the 1 GiB limit was then created and the allocation failed (an assertion). Also rejected: an image
+// whose last layer (or depth slice) of mip 0 starts outside mapped memory (a real array lies in its
+// mapping), and one past the device's image limits (layers, extent), which no driver can create.
 bool Rasterizer::ImageInPlausibleMemory(const VideoCore::ImageInfo& info) {
     static constexpr u64 MaxImageBytes = 1_GB;
-    // The page of its first byte (4 KiB from the start could run past the end of a mapping that
-    // holds a small image).
-    if (info.guest_size <= MaxImageBytes &&
-        IsMapped(Common::AlignDown(info.guest_address, 4_KB), 4_KB)) {
+    // Mip 0's slices in 64 bits (a lower bound: tiling only pads): where its last one starts.
+    const u64 slices = u64(std::max(info.size.depth, 1u)) * std::max(u32(info.resources.layers), 1u);
+    const u64 slice_bytes = u64(info.pitch) * info.size.height * info.num_bits / 8 *
+                            std::max(info.num_samples, 1u) / (info.props.is_block ? 16 : 1);
+    const u64 last_slice = (slices - 1) * slice_bytes;
+    const bool is_3d = info.type == AmdGpu::ImageType::Color3D;
+    const u32 max_extent = is_3d ? instance.GetMaxImageDimension3D() : instance.GetMaxImageDimension2D();
+    const char* why = "not in GPU memory";
+    if (u32(info.resources.layers) > instance.GetMaxImageArrayLayers() ||
+        info.size.width > max_extent || info.size.height > max_extent ||
+        (is_3d && info.size.depth > max_extent)) {
+        why = "past the GPU's image limits";
+    } else if (info.guest_size <= MaxImageBytes && last_slice < MaxImageBytes &&
+               // The page of its first byte (4 KiB from the start could run past the end of a
+               // mapping that holds a small image).
+               IsMapped(Common::AlignDown(info.guest_address, 4_KB), 4_KB) &&
+               (last_slice < 4_KB ||
+                IsMapped(Common::AlignDown(info.guest_address + last_slice, 4_KB), 4_KB))) {
         return true;
     }
     static std::atomic<u32> reported{0};
     if (reported.fetch_add(1, std::memory_order_relaxed) < 8) {
-        std::printf("Textures: rejected an image at %#llx of %llu MiB (%ux%u): not in GPU "
-                    "memory\n",
+        std::printf("Textures: rejected an image at %#llx of %llu MiB (%ux%ux%u, %u layers, %u levels, "
+                    "%s): %s\n",
                     static_cast<unsigned long long>(info.guest_address),
                     static_cast<unsigned long long>(info.guest_size >> 20), info.size.width,
-                    info.size.height);
+                    info.size.height, info.size.depth, u32(info.resources.layers),
+                    u32(info.resources.levels), vk::to_string(info.pixel_format).c_str(), why);
     }
     return false;
 }

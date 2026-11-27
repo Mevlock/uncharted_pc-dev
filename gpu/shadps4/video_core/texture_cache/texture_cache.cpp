@@ -265,6 +265,9 @@ TextureCache::TextureCache(const Vulkan::Instance& instance_, Vulkan::Scheduler&
         const u64 mark = static_cast<u64>(device_local_memory / 100 * percent);
         pressure_gc_memory = std::min(std::max(pressure_gc_memory, mark), critical_gc_memory);
     }
+    static_trigger_gc_memory = trigger_gc_memory;
+    static_pressure_gc_memory = pressure_gc_memory;
+    static_critical_gc_memory = critical_gc_memory;
     // bbport: the marks in the log, so a player's log tells where eviction starts on that card.
     std::printf("Texture cache: VRAM budget %lld MiB; marks: collect %llu, pressure %llu, critical "
                 "%llu MiB%s\n",
@@ -308,7 +311,59 @@ static bool ReadbackSmallTargets() {
     return value;
 }
 
+void TextureCache::DownloadImagesSync(std::span<const ImageId> image_ids) {
+    struct Pending {
+        VAddr address;
+        Vulkan::StagingBufferRef download;
+        u32 size;
+    };
+    boost::container::small_vector<Pending, 16> pending;
+    for (const ImageId image_id : image_ids) {
+        Image& image = slot_images[image_id];
+        if (False(image.flags & ImageFlagBits::GpuModified)) {
+            continue;
+        }
+        const u32 download_size = image.info.pitch * image.info.size.height * image.info.size.depth *
+                                  image.info.resources.layers * (image.info.num_bits / 8);
+        ASSERT(download_size <= image.info.guest_size);
+        // Not deferred: each request takes its own staging range (the ring advances, a large
+        // buffer used in this tick is not handed out again), all read after the one wait below.
+        const auto download =
+            runtime.GetStagingPool().Request(download_size, MemoryType::HostCached, 16, false);
+        const vk::BufferImageCopy image_download = {
+            .bufferOffset = download.offset,
+            .bufferRowLength = image.info.pitch,
+            .bufferImageHeight = image.info.size.height,
+            .imageSubresource =
+                {
+                    .aspectMask = image.info.props.is_depth ? vk::ImageAspectFlagBits::eDepth
+                                                            : vk::ImageAspectFlagBits::eColor,
+                    .mipLevel = 0,
+                    .baseArrayLayer = 0,
+                    .layerCount = image.info.resources.layers,
+                },
+            .imageOffset = {0, 0, 0},
+            .imageExtent = {image.info.size.width, image.info.size.height, image.info.size.depth},
+        };
+        runtime.DownloadImage(&image, download.buffer, std::span{&image_download, 1});
+        pending.push_back({image.info.guest_address, download, download_size});
+    }
+    if (pending.empty()) {
+        return;
+    }
+    scheduler.Finish();
+    for (const Pending& p : pending) {
+        p.download.Invalidate();
+        Core::Memory::Instance()->TryWriteBacking(std::bit_cast<u8*>(p.address), p.download.mapped,
+                                                  p.size);
+    }
+}
+
 void TextureCache::DownloadImageMemory(ImageId image_id, bool sync) {
+    if (sync) {
+        DownloadImagesSync(std::span{&image_id, 1});
+        return;
+    }
     Image& image = slot_images[image_id];
     if (False(image.flags & ImageFlagBits::GpuModified)) {
         return;
@@ -334,12 +389,7 @@ void TextureCache::DownloadImageMemory(ImageId image_id, bool sync) {
         .imageExtent = {image.info.size.width, image.info.size.height, image.info.size.depth},
     };
     runtime.DownloadImage(&image, download.buffer, std::span{&image_download, 1});
-    if (sync) {
-        scheduler.Finish();
-        download.Invalidate();
-        Core::Memory::Instance()->TryWriteBacking(std::bit_cast<u8*>(image.info.guest_address),
-                                                  download.mapped, download_size);
-    } else {
+    {
         u64 id;
         {
             std::scoped_lock lk{small_readback_mutex};
@@ -998,6 +1048,17 @@ ImageId TextureCache::FindImage(ImageDesc& desc, bool exact_fmt) {
     ASSERT(info.guest_address != 0);
 
     std::scoped_lock lock{mutex};
+    // fix/review-vram: an allocation below that fails even over the budget may evict (see
+    // ReclaimForAllocation); images in this request's range stay.
+    AllocationReclaimer reclaim;
+    reclaim.cache = this;
+    reclaim.protect_begin = info.guest_address;
+    reclaim.protect_end = info.guest_address + info.guest_size;
+    Vulkan::Vram::Reclaimer* const outer_reclaimer = Vulkan::Vram::reclaimer;
+    Vulkan::Vram::reclaimer = &reclaim;
+    SCOPE_EXIT {
+        Vulkan::Vram::reclaimer = outer_reclaimer;
+    };
 
     u64 key_hash = info.guest_address ^ info.guest_size << 17 ^ u64(info.pixel_format) << 40 ^
                    u64(info.size.width) << 24 ^ info.size.height ^ u64(desc.type) << 58 ^
@@ -2095,6 +2156,26 @@ vk::Sampler TextureCache::GetSampler(const AmdGpu::Sampler& sampler,
     return it->second.Handle();
 }
 
+namespace {
+u64 BackingBytes(const Image& image) {
+    u64 bytes = 0;
+    for (const auto& backing : image.backing_images) {
+        bytes += backing.image.size_bytes;
+    }
+    return bytes;
+}
+} // namespace
+
+u64 TextureCache::UsageBytes(const Image& image) const {
+    // fix/review-vram (review H2): where the usage comes from the driver, an eviction lowers it by
+    // the memory the image holds, not by its guest size (a 1.4x different number for tiled and
+    // block-compressed images, and the in-pass figure the stop mark is checked against).
+    if (instance.CanReportMemoryUsage()) {
+        return BackingBytes(image);
+    }
+    return Common::AlignUp(image.info.guest_size, 1024);
+}
+
 void TextureCache::RegisterImage(ImageId image_id) {
     BbStats::images_registered.fetch_add(1, std::memory_order_relaxed);
     Image& image = slot_images[image_id];
@@ -2102,7 +2183,7 @@ void TextureCache::RegisterImage(ImageId image_id) {
                "Trying to register an already registered image");
     image.flags |= ImageFlagBits::Registered;
     ++registry_generation;
-    total_used_memory += Common::AlignUp(image.info.guest_size, 1024);
+    total_used_memory += UsageBytes(image);
     registered_image_bytes += Common::AlignUp(image.info.guest_size, 1024);
     image.lru_id = lru_cache.Insert(image_id, gc_tick);
     image.lru_touched_tick = gc_tick;
@@ -2117,8 +2198,13 @@ void TextureCache::UnregisterImage(ImageId image_id) {
     image.flags &= ~ImageFlagBits::Registered;
     ++registry_generation;
     lru_cache.Free(image.lru_id);
-    total_used_memory -= Common::AlignUp(image.info.guest_size, 1024);
-    registered_image_bytes -= Common::AlignUp(image.info.guest_size, 1024);
+    // fix/review-vram: saturating (the usage is read from the driver less pending frees and VMA's
+    // free block space at each collection, and may be below this image's bytes; a wrap made the
+    // rest of a pass ignore its stop mark).
+    const u64 usage = UsageBytes(image);
+    total_used_memory = total_used_memory > usage ? total_used_memory - usage : 0;
+    const u64 guest = Common::AlignUp(image.info.guest_size, 1024);
+    registered_image_bytes = registered_image_bytes > guest ? registered_image_bytes - guest : 0;
     ForEachPage(image.info.guest_address, image.info.guest_size, [this, image_id](u64 page) {
         const auto page_it = page_table.find(page);
         if (page_it == nullptr) {
@@ -2292,7 +2378,10 @@ static bool GcSmartOn() {
 }
 
 void TextureCache::GarbageCollectImages() {
-    bool urgent_pass = false;
+    // fix/review-vram (review m5): an allocation over the budget makes this pass an urgent one on
+    // every card. The flag was cleared only for discrete cards, so on integrated GPUs (or with
+    // BB_GC_BUDGET_MB) it stayed set for the session and UniqueImage::Recycle never kept an image.
+    bool urgent_pass = Vulkan::Vram::urgent.exchange(false, std::memory_order_relaxed);
     vmaSetCurrentFrameIndex(instance.GetAllocator(), static_cast<u32>(gc_tick));
     if (Vulkan::Vram::Log()) {
         static auto last = std::chrono::steady_clock::now();
@@ -2311,9 +2400,20 @@ void TextureCache::GarbageCollectImages() {
                        budget_now < 5632_MB;
         // bbport: images deleted but not yet destroyed (the GPU may still read them) are already
         // gone as far as the decisions below go; counting them evicted more and more.
+        // fix/review-vram (review H1): on every card, not only small ones: an 8 GB card past its
+        // pressure mark evicted another margin at each submission until the GPU caught up.
         const u64 pending =
-            tight_budget ? pending_free_bytes.load(std::memory_order_relaxed) : 0;
-        total_used_memory = total_used_memory > pending ? total_used_memory - pending : 0;
+            Vulkan::Vram::Legacy() ? 0 : pending_free_bytes.load(std::memory_order_relaxed);
+        // fix/review-vram (review H2): the driver counts a VMA block as used until all of it is
+        // free, so evicting textures sub-allocated in blocks lowered nothing it reports: the next
+        // pass saw the same usage and evicted again, and the textures were made again into the
+        // same holes. Free space inside VMA's blocks is free here (new allocations fill it first).
+        const u64 holes = Vulkan::Vram::Legacy() ? 0 : instance.VmaFreeBlockBytes();
+        total_used_memory =
+            total_used_memory > pending + holes ? total_used_memory - pending - holes : 0;
+        trigger_gc_memory = static_trigger_gc_memory;
+        pressure_gc_memory = static_pressure_gc_memory;
+        critical_gc_memory = static_critical_gc_memory;
         if (tight_budget) {
             // Small cards: marks relative to what everything else (buffer arenas, upscaler,
             // swapchain) leaves for images, under the driver's current budget.
@@ -2328,10 +2428,6 @@ void TextureCache::GarbageCollectImages() {
             trigger_gc_memory = others + room / 100 * 70;
             pressure_gc_memory = others + room / 100 * 85;
             critical_gc_memory = others + room;
-            if (Vulkan::Vram::urgent.exchange(false, std::memory_order_relaxed)) {
-                // An allocation just went over the budget: this pass is a critical one.
-                urgent_pass = true;
-            }
         }
         // bbport: on integrated GPUs (Steam Deck) the usage covers system-memory heaps holding
         // much more than images (buffers backing guest memory), and the startup budget left
@@ -2351,30 +2447,45 @@ void TextureCache::GarbageCollectImages() {
                 critical_gc_memory = budget / 100 * 95;
             }
         }
-        // feature/low-vram (BB_GC_SMART): an allocation over the budget makes the next pass an
-        // urgent one on every discrete card (the small-card rules above took it for theirs only;
-        // elsewhere the flag stayed set).
-        if (!tight_budget && !instance.IsIntegrated() && GcSmartOn() &&
-            Vulkan::Vram::urgent.exchange(false, std::memory_order_relaxed)) {
-            urgent_pass = true;
+        // fix/review-vram (review A4): every mark under the live budget less a headroom, on every
+        // pass. The small-card room floor put the marks over the budget once the rest of the
+        // process grew, and the startup marks of bigger cards ignore what other programs take
+        // later: nothing evicted until allocations already failed over the budget.
+        if (budget_now != 0 && !Vulkan::Vram::Legacy()) {
+            const u64 headroom = std::max<u64>(budget_now / 32, 128_MB);
+            const u64 critical_cap = budget_now > headroom ? budget_now - headroom : 0;
+            const u64 pressure_cap = critical_cap > headroom ? critical_cap - headroom : 0;
+            const u64 trigger_cap = pressure_cap > headroom ? pressure_cap - headroom : 0;
+            critical_gc_memory = std::min(critical_gc_memory, critical_cap);
+            pressure_gc_memory = std::min(pressure_gc_memory, pressure_cap);
+            trigger_gc_memory = std::min(trigger_gc_memory, trigger_cap);
         }
     }
+    // fix/review-vram (review M1): ages come from the collector's clock, which advances by at most
+    // 100 ms between two collections. On the wall clock a stall of 2 s or more (a shader build, a
+    // load, a minimised window) made every image not used in the first submission after it older
+    // than the protect window, and the smart pass evicted the textures of the frame before.
+    const auto wall = std::chrono::steady_clock::now();
+    if (gc_clock_last == std::chrono::steady_clock::time_point{}) {
+        gc_clock_us = u64(
+            std::chrono::duration_cast<std::chrono::microseconds>(wall.time_since_epoch()).count());
+    } else {
+        const s64 step =
+            std::chrono::duration_cast<std::chrono::microseconds>(wall - gc_clock_last).count();
+        gc_clock_us += u64(std::clamp<s64>(step, 0, 100000));
+    }
+    gc_clock_last = wall;
     // bbport: gc_tick (one per guest submission, hundreds a second) at each of the last 64
     // seconds, for ages in seconds. Below the pressure mark an image goes once unused for
     // BB_GC_IDLE_SECONDS (20) instead of 16 submissions (~3 frames), so textures briefly off
     // screen are not evicted and uploaded again. (From bbport 0.3, deadinside28/bloodborne_pc
     // 4d4d208, via iannitram 0680e7c52; parsifal295 47c929b3 in drakolordx7's community fork.)
-    const u64 second = u64(std::chrono::duration_cast<std::chrono::seconds>(
-                               std::chrono::steady_clock::now().time_since_epoch())
-                               .count());
+    const u64 second = gc_clock_us / 1000000;
     if (second != gc_second) {
         gc_second = second;
         gc_tick_at_second[second % gc_tick_at_second.size()] = gc_tick;
     }
-    const u64 slot = u64(std::chrono::duration_cast<std::chrono::milliseconds>(
-                             std::chrono::steady_clock::now().time_since_epoch())
-                             .count()) /
-                     50;
+    const u64 slot = gc_clock_us / 50000;
     if (slot != gc_slot) {
         // Slots no collection ran in take this tick too (none of them saw a later one).
         const u64 first = gc_slot ? std::max(gc_slot + 1, slot + 1 - std::min<u64>(slot + 1, gc_tick_at_slot.size()))
@@ -2666,6 +2777,13 @@ void TextureCache::DeleteImage(ImageId image_id) {
 // behaviour has its own switch (=0: as before); BB_VRAM_LEGACY=1 turns all of them off.
 
 namespace {
+/// The image's first guest page (up to 4 KiB of it), hashed: whether a re-made image holds the
+/// same contents as the one evicted (TextureCache::NoteRecreated).
+u64 FirstPageHash(const ImageInfo& info) {
+    const u64 size = std::min<u64>(info.guest_size, 4096 - (info.guest_address & 0xfff));
+    return size ? XXH3_64bits(std::bit_cast<const u8*>(info.guest_address), size) : 0;
+}
+
 u64 EvictionKey(const ImageInfo& info) {
     const u64 words[4] = {
         u64(info.guest_address),
@@ -2676,13 +2794,6 @@ u64 EvictionKey(const ImageInfo& info) {
     return XXH3_64bits(words, sizeof(words));
 }
 
-u64 BackingBytes(const Image& image) {
-    u64 bytes = 0;
-    for (const auto& backing : image.backing_images) {
-        bytes += backing.image.size_bytes;
-    }
-    return bytes;
-}
 } // namespace
 
 void TextureCache::EvictImage(ImageId image_id, bool download) {
@@ -2698,12 +2809,13 @@ void TextureCache::EvictImage(ImageId image_id, bool download) {
     Vulkan::Vram::evictions.fetch_add(1, std::memory_order_relaxed);
     Vulkan::Vram::evicted_bytes.fetch_add(BackingBytes(image), std::memory_order_relaxed);
     {
+        const u64 page = FirstPageHash(image.info);
         std::scoped_lock lk{evicted_keys_mutex};
         if (evicted_keys.size() >= 4096) {
             evicted_keys_old = std::move(evicted_keys);
             evicted_keys.clear();
         }
-        evicted_keys.insert(EvictionKey(image.info));
+        evicted_keys[EvictionKey(image.info)] = page;
     }
     FreeImage(image_id);
 }
@@ -2711,10 +2823,86 @@ void TextureCache::EvictImage(ImageId image_id, bool download) {
 void TextureCache::NoteRecreated(const ImageInfo& info) {
     const u64 key = EvictionKey(info);
     std::scoped_lock lk{evicted_keys_mutex};
-    if (evicted_keys.erase(key) || evicted_keys_old.erase(key)) {
-        Vulkan::Vram::recreated.fetch_add(1, std::memory_order_relaxed);
-        Vulkan::Vram::recreated_bytes.fetch_add(info.guest_size, std::memory_order_relaxed);
+    for (auto* keys : {&evicted_keys, &evicted_keys_old}) {
+        const auto it = keys->find(key);
+        if (it == keys->end()) {
+            continue;
+        }
+        // fix/review-vram (review m2): the same contents only. ND's texture streaming loads other
+        // textures into the same pool slots (same address, size and format): an eviction whose
+        // slot took another texture was right, not undone.
+        const bool same = it->second == FirstPageHash(info);
+        keys->erase(it);
+        if (same) {
+            Vulkan::Vram::recreated.fetch_add(1, std::memory_order_relaxed);
+            Vulkan::Vram::recreated_bytes.fetch_add(info.guest_size, std::memory_order_relaxed);
+        }
+        return;
     }
+}
+
+u64 TextureCache::AllocationReclaimer::Reclaim(u64 bytes) {
+    return cache->ReclaimForAllocation(bytes, protect_begin, protect_end);
+}
+
+// fix/review-vram (issue #42): an image allocation failed even over the driver's budget (the card
+// has no room at all). Called from UniqueImage::Create through Vram::reclaimer, on the thread inside
+// FindImage: the texture cache lock is held and this thread owns the recording. Images go that
+// nothing of this draw can hold: not touched in this collection period or found in this GPU tick,
+// not bound, not in the request's guest range (FindImage and the overlap code hold those), not
+// GPU-written (no write-back here). Biggest and oldest first, until `bytes` are freed. Then the GPU
+// finishes, so the deferred destroys run and the memory is really free for the retry.
+u64 TextureCache::ReclaimForAllocation(u64 bytes, VAddr protect_begin, VAddr protect_end) {
+    if (gc_tick == 0) {
+        return 0;
+    }
+    struct Victim {
+        ImageId id;
+        u64 bytes;
+        double score;
+    };
+    std::vector<Victim> victims;
+    const u64 tick_now = scheduler.CurrentTick();
+    u32 visited = 0;
+    lru_cache.ForEachItemBelow(gc_tick - 1, [&](ImageId image_id) {
+        if (++visited > 8192) {
+            return true;
+        }
+        const Image& image = slot_images[image_id];
+        const VAddr begin = image.info.guest_address, end = begin + image.info.guest_size;
+        if (image.backing_images.empty() || image.tick_accessed_last >= tick_now ||
+            image.binding.is_bound || image.binding.is_target || image.SafeToDownload() ||
+            (begin < protect_end && protect_begin < end)) {
+            return false;
+        }
+        const u64 size = BackingBytes(image);
+        const u64 age = gc_tick - std::min(image.lru_touched_tick, gc_tick);
+        victims.push_back({image_id, size, double(size) * double(age + 1)});
+        return false;
+    });
+    std::sort(victims.begin(), victims.end(),
+              [](const Victim& a, const Victim& b) { return a.score > b.score; });
+    u64 freed = 0;
+    u32 count = 0;
+    for (const Victim& victim : victims) {
+        if (freed >= bytes || count >= 512) {
+            break;
+        }
+        EvictImage(victim.id, false);
+        freed += victim.bytes;
+        ++count;
+    }
+    if (count == 0) {
+        return 0;
+    }
+    scheduler.Finish();
+    scheduler.PopPendingOperations();
+    Vulkan::Vram::reclaims.fetch_add(count, std::memory_order_relaxed);
+    Vulkan::Vram::reclaimed_bytes.fetch_add(freed, std::memory_order_relaxed);
+    std::printf("Texture cache: an image allocation failed with no video memory left: %u images "
+                "(%llu MiB) evicted at once, the GPU waited for\n",
+                count, static_cast<unsigned long long>(freed >> 20));
+    return freed;
 }
 
 // BB_GC_SMART (on; =0: the rules after it in GarbageCollectImages, as before). Above the pressure
@@ -2799,16 +2987,45 @@ bool TextureCache::GarbageCollectSmart(bool urgent_pass) {
     std::sort(candidates.begin(), candidates.end(),
               [](const Candidate& a, const Candidate& b) { return a.score > b.score; });
     const size_t max_evictions = critical ? 96 : 48;
-    size_t evicted = 0;
+    // fix/review-vram (review M2): the images to evict are chosen first, then the GPU-written ones
+    // among them are written back with one wait for the GPU (each was a scheduler.Finish() of its
+    // own: up to 96 in a critical pass). The write-backs of one pass stage at most 256 MiB; the
+    // next pass takes the rest.
+    static constexpr u64 MaxWriteBackBytes = 256_MB;
+    static thread_local std::vector<ImageId> chosen, write_backs;
+    chosen.clear();
+    write_backs.clear();
+    u64 estimate = total_used_memory, staged = 0;
     for (const Candidate& candidate : candidates) {
         // After an allocation over the budget a few go even under the stop mark (the driver's
         // budget is what ran out; the marks may not show it yet).
-        if (evicted >= max_evictions || (total_used_memory < stop && !(urgent_pass && evicted < 8))) {
+        if (chosen.size() >= max_evictions ||
+            (estimate < stop && !(urgent_pass && chosen.size() < 8))) {
             break;
         }
-        EvictImage(candidate.id, candidate.download);
-        ++evicted;
+        const Image& image = slot_images[candidate.id];
+        if (candidate.download) {
+            const u64 bytes = u64(image.info.pitch) * image.info.size.height * image.info.size.depth *
+                              image.info.resources.layers * (image.info.num_bits / 8);
+            if (staged + bytes > MaxWriteBackBytes) {
+                continue;
+            }
+            staged += bytes;
+            write_backs.push_back(candidate.id);
+        }
+        const u64 usage = UsageBytes(image);
+        estimate = estimate > usage ? estimate - usage : 0;
+        chosen.push_back(candidate.id);
     }
+    if (!write_backs.empty()) {
+        // While every image still protects its pages (see EvictImage).
+        DownloadImagesSync(write_backs);
+        gc_downloads += write_backs.size();
+    }
+    for (const ImageId image_id : chosen) {
+        EvictImage(image_id, false);
+    }
+    const size_t evicted = chosen.size();
     if (evicted == 0) {
         gc_smart_quiet_until = now + std::chrono::milliseconds(250);
     }
@@ -2851,8 +3068,7 @@ void TextureCache::GarbageCollectAtLoad() {
     if (total_used_memory < mark) {
         return;
     }
-    const u64 second =
-        u64(std::chrono::duration_cast<std::chrono::seconds>(now.time_since_epoch()).count());
+    const u64 second = gc_second; // the collector's clock (GarbageCollectImages)
     const u64 at = gc_tick_at_second[(second - 8) % gc_tick_at_second.size()];
     if (at == 0) {
         return;
@@ -2913,9 +3129,7 @@ void TextureCache::UpdateMemoryPriorities() {
     if (!instance.HasPageableMemory()) {
         return;
     }
-    const u64 second = u64(std::chrono::duration_cast<std::chrono::seconds>(
-                               std::chrono::steady_clock::now().time_since_epoch())
-                               .count());
+    const u64 second = gc_second; // the collector's clock (GarbageCollectImages)
     const u64 idle_tick = gc_tick_at_second[(second - 30) % gc_tick_at_second.size()];
     std::scoped_lock lock{mutex};
     for (Image& image : slot_images) {
@@ -2994,7 +3208,7 @@ void TextureCache::ReportVram() {
         "VRAM: game %.0f of budget %.0f MiB (images %.0f MiB, free inside VMA blocks %.0f MiB; marks %llu/%llu/%llu%s); last %.0f s: "
         "evicted %llu (%.0f MiB, %.1f/s), made again after eviction %llu (%.0f MiB), load "
         "clean-up %llu (%.0f MiB); uploads %llu (%.0f MiB, %.1f ms, max %.2f ms), new images %llu "
-        "(%.1f ms, max %.2f ms), stalls >= 2 ms %llu, submissions waited %.1f ms for upload copies; priorities lowered %llu, raised %llu\n",
+        "(%.1f ms, max %.2f ms), stalls >= 2 ms %llu, submissions waited %.1f ms for upload copies; priorities lowered %llu, raised %llu; emergency evictions %llu (%llu MiB), host memory fallbacks %llu\n",
         mib(total_used_memory), mib(gc_budget_now), mib(V::image_bytes.load(std::memory_order_relaxed)),
         mib(instance.VmaFreeBlockBytes()),
         (unsigned long long)(trigger_gc_memory >> 20), (unsigned long long)(pressure_gc_memory >> 20),
@@ -3009,7 +3223,9 @@ void TextureCache::ReportVram() {
         double(t.upload_ns - prev.upload_ns) / 1e6, double(upload_max) / 1e6,
         (unsigned long long)(t.creates - prev.creates), double(t.create_ns - prev.create_ns) / 1e6,
         double(create_max) / 1e6, (unsigned long long)(t.stalls - prev.stalls),
-        double(t.copy_wait_ns - prev.copy_wait_ns) / 1e6, (unsigned long long)V::demoted.load(), (unsigned long long)V::promoted.load());
+        double(t.copy_wait_ns - prev.copy_wait_ns) / 1e6, (unsigned long long)V::demoted.load(), (unsigned long long)V::promoted.load(),
+        (unsigned long long)V::reclaims.load(), (unsigned long long)(V::reclaimed_bytes.load() >> 20),
+        (unsigned long long)V::host_fallbacks.load());
     prev = t;
 }
 

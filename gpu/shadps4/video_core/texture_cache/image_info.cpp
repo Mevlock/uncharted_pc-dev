@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: Copyright 2024-2026 shadPS4 Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <algorithm>
 #include <bit>
+#include <cstdint>
 #include <cstdlib>
 
 #include "common/assert.h"
@@ -199,9 +201,12 @@ void ImageInfo::UpdateSize() {
             mip_info.pitch = std::max(mip_info.pitch * 4, 32u);
             mip_info.height = std::max(mip_info.height * 4, 32u);
         }
-        mip_info.size *= mip_d * resources.layers;
+        // fix/review-vram: in 64 bits, saturated. A garbage T# (thousands of layers) wrapped the
+        // 32-bit size to a small one that passed every size check (issue #42).
+        const u64 mip_size = u64(mip_info.size) * mip_d * resources.layers;
+        mip_info.size = static_cast<u32>(std::min<u64>(mip_size, UINT32_MAX));
         mip_info.offset = guest_size;
-        guest_size += mip_info.size;
+        guest_size = static_cast<u32>(std::min<u64>(u64(guest_size) + mip_size, UINT32_MAX));
     }
 }
 
