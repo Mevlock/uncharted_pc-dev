@@ -28,5 +28,5 @@ if (args.Length > 0 && args[0] == "--run")
     Thread.Sleep(int.TryParse(Environment.GetEnvironmentVariable("STUB_MS"), out var ms) ? ms : 0);
     return int.TryParse(Environment.GetEnvironmentVariable("STUB_EXIT"), out var code) ? code : 0;
 }
-Record("args " + string.Join(" | ", args) + " in " + self);
+Record("args " + string.Join(" | ", args) + " in " + self + " as " + Path.GetFileName(Environment.ProcessPath));
 return 0;

@@ -52,7 +52,7 @@ compared.
 ## E. Other
 - [x] E1 Update check (GitHub releases/latest, 15 s): newer -> offer box (Update + What's new); manual check reports errors / 'latest'; install: download zip to %TEMP%/uncharted-update, extract, new Uncharted.exe --install-update PORT PID, close.
 - [x] E2 Release notes window: notes/ or docs/releases, 5 newest v*.md without DRAFT; Markdown; first start of a new version shows its notes once (notes_seen) unless notes_hide_after_update; toggle; Releases page; Close.
-- [ ] E3 Languages: Automatic = Windows UI language, 8 languages (launcher/uncharted_i18n*.py tables); change applies at once.
+- [x] E3 Languages: Automatic = Windows UI language, 8 languages (launcher/uncharted_i18n*.py tables); change applies at once.
 - [x] E4 Window (new: borderless 1280x800, see N).
 - [x] E5 Navigation: mouse, wheel, keyboard focus (new: controller, see N).
 - [~] E6 Add to Steam: steam folder (registry), userdata/*/config/shortcuts.vdf binary add/update (`Uncharted.exe --play`), close Steam first (confirm, -shutdown, wait 30 s), grid artwork from the box art, restart steam://open/games.
@@ -77,7 +77,7 @@ compared.
 - [x] N11 Prepare all three games (per-game progress, skip prepared, cancel).
 - [x] N12 Shared game switcher for per-game pages (Saves, Checkpoints, Cheats, Trophies); Saves and Checkpoints pages.
 - [x] N13 Offer to roll back after a failed start.
-- [ ] N14 Cross-launcher rollback test matrix (scripted, fake packages + throwaway copies).
+- [x] N14 Cross-launcher rollback test matrix (scripted, fake packages + throwaway copies).
 
 ## Status notes (2026-11-27, end of day 1)
 - Verified by test: B1-B6 + A4-A8 (tests/test_launcher_cs_env.py: env, input.ini, settings.json, bbport.ini and log
@@ -107,3 +107,11 @@ compared.
   E1 the installer start. Still not run against the real game (not allowed): the UI's status lines during a real run.
 - Deferred by the user: N8 first-start setup. Open: E3 translations, N14 cross-launcher rollback matrix, D3 display Hz
   hint, D4 typed slider entry, E6 Steam artwork, E8 crop editor.
+
+## Status notes (2026-11-27, day 2 afternoon)
+- E3 translations: the 8 languages (launcher-cs/ui/i18n.json from the Python launcher's and the in-game menu's tables +
+  launcher-cs/i18n_launcher_cs.py for the new texts); every text node is translated as it appears.
+- N14 roll-back matrix: tests/test_launcher_rollback_matrix.py, 110 checks pass (EU 1.00 and US 1.02 layouts, on E:
+  with spaces in the path, downloads on C:): new -> .68 and back with .68's own switcher; .68 -> new with .68's switcher
+  and with the updater; new -> .55 and back with its Update; a switch killed halfway undone by --repair. New: the switch
+  journal (versions/.switch-journal.json) and RepairInterrupted at every start.

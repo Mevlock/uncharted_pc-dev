@@ -28,6 +28,13 @@ static class Program
             return Versions.SwitchVersion(args[1], args[2], args[3], int.TryParse(args[4], out var pid) ? pid : 0,
                 t => Headless.Message(t), StartInstalled, WaitForProcess);
         if (args.Contains("--play")) return Headless.Play(paths, args);
+        // --repair [FOLDER]: undo a version change that stopped halfway (the window does it at its start, too)
+        if (args.Length >= 1 && args[0] == "--repair")
+        {
+            var msg = Versions.RepairInterrupted(args.Length > 1 ? Path.GetFullPath(args[1]) : paths.PortDir);
+            Console.Out.WriteLine(msg ?? "nothing to repair");
+            return msg == null || !msg.Contains("could not") ? 0 : 1;
+        }
 
         var dev = args.Contains("--devtools") || Environment.GetEnvironmentVariable("UNCHARTED_DEVTOOLS") == "1";
         var content = new Content();
