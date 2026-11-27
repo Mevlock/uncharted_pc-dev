@@ -155,11 +155,11 @@ class SizeTests(unittest.TestCase):
                                                      desktop=(3440, 1440))
         self.assertEqual([v for v, _n in values],
                          ['desktop', '1280x720', '1280x800', '1366x768', '1600x900', '1680x1050', '1720x720',
-                          '1920x1080', '1920x1200', '2560x1080', '2560x1440', '2880x1200'])
+                          '1920x1080', '1920x1200', '2560x1080', '2560x1440', '2880x1200', '3440x1440'])
         self.assertEqual(dict(values)['2560x1080'], '2560 × 1080 (21:9)')
         values = [v for v, _n in port_options.fullscreen_resolutions(desktop=(1920, 1080))]
         self.assertEqual(values[:4], ['desktop', '1280x720', '1280x800', '1366x768'])   # small to large
-        self.assertNotIn('1920x1080', values)   # the desktop itself is Desktop
+        self.assertEqual(values[-1], '1920x1080')   # the desktop's own size is listed too, last
         names = dict(port_options.FULLSCREEN_RESOLUTIONS)
         for size in ('1720x720', '2560x1080', '2880x1200', '3440x1440', '3840x1600', '5120x2160'):
             self.assertTrue(names[size].endswith('(21:9)'), size)
