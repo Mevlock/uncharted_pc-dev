@@ -172,6 +172,7 @@ pre.log{background:#0b0a08;border:1px solid var(--line);border-radius:6px;paddin
 .slot .t{font-size:14px}.slot .s{font-size:12px;color:#7f735f}.slot .acts{display:flex;gap:6px;margin-top:8px}
 .tag{font-size:10px;color:#c9a86a;border:1px solid #8a6a3a;border-radius:2px;padding:0 5px;margin-left:4px;vertical-align:1px}
 .cp{display:flex;gap:14px;padding:6px 16px;border-bottom:1px solid #221c15;font-size:13.5px;color:#a6987d}
+.cp{align-items:center}.cp .play{margin-left:auto;padding:3px 10px;font-size:12px;opacity:.55}.cp:hover .play,.cp .play:focus{opacity:1}
 .cp:last-child{border-bottom:none}.cp .n{width:34px;text-align:right;color:#7f735f}
 .cp.done{color:#cfc0a2}.cp.now{background:rgba(120,84,40,.25);color:#efe2c5;box-shadow:inset 3px 0 0 var(--brass)}
 .trl{display:flex;flex-direction:column;gap:6px}

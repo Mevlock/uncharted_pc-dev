@@ -88,6 +88,10 @@ handlers.checkpoints = m => {
     if (c.chapter !== chapter) { chapter = c.chapter; sec = section(b, `Chapter ${c.chapter} · ${c.chapterTitle}`); }
     const r = el('div', 'cp' + (m.nowRow != null && c.row <= m.nowRow ? ' done' : '') + (m.nowRow === c.row ? ' now' : ''));
     r.append(el('span', 'n', String(c.number)), el('span', '', esc(c.name.replace(/-/g, ' '))));
+    // Play from here: straight into this checkpoint, in practice mode (your saves stay as they are)
+    const go = el('button', 'btn sm ghost play', 'Play from here'); go.title = 'Starts the game at this checkpoint in practice mode: your saves stay as they are.';
+    go.onclick = () => cmd('checkpoints.play', { game: m.game, task: c.task }); go.disabled = !!(ST && ST.running);
+    r.append(go);
     sec.append(r);
   }
   const now = $('.cp.now', b);

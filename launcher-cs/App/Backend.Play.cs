@@ -31,7 +31,12 @@ public sealed partial class Backend
     // The speed check (Help page): the game started with BB_FPS_LOG=1, its 5-second frame rate lines (Logic/SpeedCheck).
     SpeedCheck? speed;
 
-    void Play(string? game, bool prepare, bool collection, bool bench = false)
+    /// <summary>A start straight into play, for one start only (the game side: gpu/shim/bbport_start.cpp): the save
+    /// Load made active (BB_START_CONTINUE=1, the title's own Continue) or a checkpoint in practice mode
+    /// (BB_START_CHECKPOINT=&lt;task id&gt;). Text names it in the log header.</summary>
+    public sealed record StartInto(string Env, string Value, string Text);
+
+    void Play(string? game, bool prepare, bool collection, bool bench = false, StartInto? into = null)
     {
         JsonObject s; string start;
         lock (gate)
@@ -64,8 +69,15 @@ public sealed partial class Backend
                 env.TryAdd("BB_VARIANT_SHIP", Shaders.List(paths, start)!.Value.Ship);
             }
             if (bench) env["BB_FPS_LOG"] = "1";
+            if (into != null && !prepare && !collection)
+            {
+                env.Remove("BB_START_CONTINUE"); env.Remove("BB_START_CHECKPOINT");
+                env[into.Env] = into.Value;
+            }
+            else into = null;
             closing = ls.On("close_on_play") && !prepare && !bench;
             header = GameEnv.LogHeader(paths, s, version);
+            if (into != null) header += "start: " + into.Text + "\n";
         }
         var (logDir, _) = GameEnv.LogLocation(paths, s);
         string? logFile = null;

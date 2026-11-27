@@ -30,8 +30,21 @@ public sealed partial class Backend
                 }
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Toast(e.Message, "error"); SendSaves(g); return; }
-            // (Continue in the game starts at it: the game applies the request at its next start)
-            Play(g, false, false);
+            // The game applies the request at its next start and, for this start only, takes the title's Continue
+            // itself (BB_START_CONTINUE): straight into that save.
+            var what = kind == "undo" ? "the Undo copy" : $"{Saves.CampaignName(n, digit)} (game {digit + 1})";
+            Play(g, false, false, into: new StartInto("BB_START_CONTINUE", "1", $"straight into save {what}"));
+        });
+        On("checkpoints.play", m =>
+        {
+            // Play from here: straight into that checkpoint in practice mode (the campaign saves stay as they are),
+            // for this start only (BB_START_CHECKPOINT = the checkpoint's task id, 8 hex digits).
+            var g = Game(m); var n = Saves.GameNumber(g);
+            if (run != null) { Toast("Close the game first."); return; }
+            var c = Saves.Checkpoints(n).FirstOrDefault(x => x.Task == (uint)((long?)m["task"] ?? -1));
+            if (c == null) { Toast("That checkpoint is not in this game's list.", "error"); return; }
+            Play(g, false, false, into: new StartInto("BB_START_CHECKPOINT", c.Task.ToString("x8"),
+                $"checkpoint #{c.Number} {c.Name} (chapter {c.Chapter} {c.ChapterTitle}, task {c.Task:x8}), practice mode"));
         });
         On("saves.delete", m =>
         {
@@ -159,7 +172,7 @@ public sealed partial class Backend
             now = Saves.ReadCheckpoint(n, Path.Combine(dir, Saves.CampaignName(n, Saves.ActiveDigit(dir, n))));
         var arr = new JsonArray();
         foreach (var c in Saves.Checkpoints(n))
-            arr.Add(new JsonObject { ["number"] = c.Number, ["chapter"] = c.Chapter, ["chapterTitle"] = c.ChapterTitle, ["name"] = c.Name, ["row"] = c.Row });
+            arr.Add(new JsonObject { ["number"] = c.Number, ["chapter"] = c.Chapter, ["chapterTitle"] = c.ChapterTitle, ["name"] = c.Name, ["row"] = c.Row, ["task"] = c.Task });
         Send(new JsonObject
         {
             ["t"] = "checkpoints", ["game"] = g, ["list"] = arr, ["nowRow"] = now is { Known: true } ? now.Row : null,
