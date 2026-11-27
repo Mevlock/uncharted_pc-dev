@@ -365,6 +365,9 @@ Image::Image(const Vulkan::Instance& instance, Vulkan::Runtime& runtime_,
     if (info.pixel_format == vk::Format::eUndefined) {
         return;
     }
+    // feature/low-vram: the always-kept create counters (Vram::creates, the "VRAM:" line).
+    const Vulkan::Vram::EventTimer create_timer{Vulkan::Vram::creates, Vulkan::Vram::create_ns,
+                                                Vulkan::Vram::create_max_ns};
 
     image_uid = global_image_uid.Next();
     mip_hashes.resize(info.resources.levels);

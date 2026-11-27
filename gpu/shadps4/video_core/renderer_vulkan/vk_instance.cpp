@@ -979,6 +979,10 @@ void Instance::CreateAllocator() {
     if (const u64 test_limit = Vram::TestLimit()) {
         local_heap = std::min(local_heap, test_limit);
     }
+    // feature/low-vram: BB_VRAM_SIMULATE_MIB simulates the block size of the card it stands for too.
+    if (const u64 simulated = Vram::EnvMiB("BB_VRAM_SIMULATE_MIB") << 20; simulated >= 1_GB) {
+        local_heap = std::min(local_heap, simulated);
+    }
     const bool small_card = !IsIntegrated() && !Vram::Legacy() && local_heap <= 6_GB;
     const VmaAllocatorCreateInfo allocator_info = {
         // bbport: with VK_EXT_memory_budget VMA_ALLOCATION_CREATE_WITHIN_BUDGET_BIT (images,
@@ -1105,6 +1109,8 @@ void Instance::CollectPhysicalMemoryInfo() {
                 }
                 vram_ballast_bytes = held;
                 vram_simulated_bytes = target;
+                Vram::sim_ballast_bytes.store(held, std::memory_order_relaxed);
+                Vram::sim_size_bytes.store(target, std::memory_order_relaxed);
                 total_memory_budget = std::min<u64>(total_memory_budget, target);
                 std::printf("GPU: simulating %llu MiB of VRAM (BB_VRAM_SIMULATE_MIB): %llu MiB held as "
                             "ballast, budget %llu MiB\n",

@@ -2014,6 +2014,10 @@ void TextureCache::RefreshImage(Image& image) {
                     int(is_gpu_dirty), int(True(image.flags & ImageFlagBits::CpuDirty)));
     }
 
+    // feature/low-vram: the always-kept upload counters (Vram::uploads, the "VRAM:" line).
+    const Vulkan::Vram::EventTimer upload_timer{Vulkan::Vram::uploads, Vulkan::Vram::upload_ns,
+                                                Vulkan::Vram::upload_max_ns};
+    Vulkan::Vram::upload_bytes.fetch_add(image.info.guest_size, std::memory_order_relaxed);
     scheduler.EndRendering();
 
     const auto [in_buffer, in_offset] =

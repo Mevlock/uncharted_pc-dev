@@ -77,6 +77,11 @@ struct Stats {
     // memory from the driver's budget, temperature, power and clock from NVML (NVIDIA) or ADL (AMD).
     char gpu_name[96];
     float gpu_pct, gpu_temp_c, gpu_power_w, gpu_clock_mhz, vram_used_mb, vram_total_mb, vram_game_mb;
+    // feature/low-vram: the texture cache's evictions, images made again after an eviction, and creates or uploads of
+    // 2 ms or more, per second over the last sample (-1: not measured); vram_simulated: BB_VRAM_SIMULATE_MIB is on
+    // (the numbers above leave its ballast out, the total is the simulated size).
+    float tex_evicted_s, tex_remade_s, tex_stalls_s;
+    bool vram_simulated;
     // The engine, averaged over the last half second. Per game frame: the GPU's busy time (timestamps around
     // every command buffer; -1 without them), the GPU thread's shader and pipeline compiles, the game's wait at
     // its frame start (frame rate cap, latency limiter, Reflex sleep). Of the time: the GPU's busy share, the
