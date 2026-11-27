@@ -266,12 +266,25 @@ const char* RenderSizeText() {
 
 extern bool menu_focus_first; // (the menu, below)
 void ControlsFlush();         // (the Controls page, below)
+void ControlsCancelCapture(); // (the Controls page, below)
+
+/// Every keyboard and gamepad key let go in ImGui at once, with the key events still queued (imgui_mutex held).
+void ReleaseImGuiKeys() {
+    ImGuiIO& io = ImGui::GetIO();
+    io.ClearEventsQueue();
+    io.ClearInputKeys();
+}
 
 void SetOpen(bool value) {
     if (menu_open.exchange(value) == value) {
         return;
     }
     // (ImGui draws its own cursor while the menu is open: Render sets that from the state, every frame.)
+    // No key held in ImGui across the change, either way: while the menu is closed its key and button events go to
+    // the game, so a key that closed the menu (Esc, Circle, Enter on Continue) or one held as it closed (an arrow, the
+    // D-pad) would stay down in ImGui. Its next press would then be dropped as a duplicate, or its key repeat would run
+    // the cursor down the page. Key events still queued for the next frame go too (they would set the key again).
+    ReleaseImGuiKeys();
     if (value) {
         BbMenuSound::Play(BbMenuSound::Open); // (played at the end of the menu's first frame)
         BbRows::Opened();
@@ -291,10 +304,10 @@ void SetOpen(bool value) {
         }
         return;
     }
-    if (stick_key != ImGuiKey_None) { // (the stick held as the menu closes: its key is let go)
-        ImGui::GetIO().AddKeyEvent(stick_key, false);
-        stick_key = ImGuiKey_None;
-    }
+    stick_key = ImGuiKey_None; // (the stick held as the menu closes: its key was let go above)
+    // A binding still waiting for its key (closed with L3+R3, the one way out while the keyboard is captured) is
+    // cancelled: it would otherwise take the first key or click after the menu opens again and save it to input.ini.
+    ControlsCancelCapture();
     if (dirty) {
         dirty = false;
         BbOptions::Touch();
@@ -1345,6 +1358,13 @@ struct ControlsState {
     std::string message;                      // the last change, or why it was not saved
 };
 ControlsState controls;
+
+void ControlsCancelCapture() {
+    if (controls.capture_action >= 0) {
+        controls.capture_action = -1;
+        controls.message.clear();
+    }
+}
 std::atomic<bool> controls_tab_request{false}; // the next frame selects the Controls tab (OpenControls)
 void ControlsLoad();
 
@@ -3408,6 +3428,22 @@ bool HandleEvent(const SDL_Event& event) {
     if (!initialized) {
         return false;
     }
+    // L3 and R3 held (L3+R3 opens and closes the menu): kept up to date before any branch below takes the event (the
+    // save list takes every button). Let go when the window loses the focus or a controller goes: a release then may
+    // never arrive as an event.
+    const bool pad_button = event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || event.type == SDL_EVENT_GAMEPAD_BUTTON_UP;
+    if (pad_button && event.gbutton.button == SDL_GAMEPAD_BUTTON_LEFT_STICK) {
+        l3_down = event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+    } else if (pad_button && event.gbutton.button == SDL_GAMEPAD_BUTTON_RIGHT_STICK) {
+        r3_down = event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+    } else if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST || event.type == SDL_EVENT_GAMEPAD_REMOVED) {
+        l3_down = r3_down = false;
+    }
+    if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST || event.type == SDL_EVENT_WINDOW_FOCUS_GAINED) {
+        // ImGui lets go of every key and button on a focus loss: their releases go to the other window.
+        ImGui::GetIO().AddFocusEvent(event.type == SDL_EVENT_WINDOW_FOCUS_GAINED);
+        return false; // (window.cpp has its own work for these)
+    }
     if (choice_active && !menu_open) {
         return HandleChoiceEvent(event);
     }
@@ -3441,12 +3477,8 @@ bool HandleEvent(const SDL_Event& event) {
     case SDL_EVENT_GAMEPAD_BUTTON_UP: {
         const bool down = event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
         const u8 button = event.gbutton.button;
-        if (button == SDL_GAMEPAD_BUTTON_LEFT_STICK) {
-            l3_down = down;
-        } else if (button == SDL_GAMEPAD_BUTTON_RIGHT_STICK) {
-            r3_down = down;
-        }
-        if (down && l3_down && r3_down) {
+        if (down && l3_down && r3_down &&
+            (button == SDL_GAMEPAD_BUTTON_LEFT_STICK || button == SDL_GAMEPAD_BUTTON_RIGHT_STICK)) {
             SetOpen(!is_open);
             return true;
         }
