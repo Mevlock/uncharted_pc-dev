@@ -51,6 +51,7 @@ extern std::atomic<u32> g_bb_translations, g_bb_cs_pipelines, g_bb_gfx_pipelines
 
 extern "C" double runtime_time_scale_now(void);
 extern "C" volatile int runtime_freeze_flag; // runtime_thread.c: the game's threads are held (preparation page/hold)
+extern "C" unsigned runtime_freeze_reasons(void); // runtime_thread.c: why (bit 1: the preparation's page or hold)
 extern "C" volatile int runtime_title_shown; // runtime_menumouse.c: a game menu showed (the title, after the boot)
 
 extern "C" volatile int runtime_movie_starts; // src/probe.c patch_movie_start: the game asked for a movie
@@ -109,10 +110,14 @@ static bool BootVblankBoost(bool port_open, bool movie_playing) {
             return false;
         }
         // from the end of the preparation hold (the game's threads were held and run again), or without a hold once the
-        // preparation finished
+        // preparation finished. Another freeze (the port's menu, the window in the background) is no such end: it
+        // only waits (with the preparation going on behind it, the boost took time from the build).
         static bool held = false;
-        if (runtime_freeze_flag != 0 || BbOverlay::PreparationScreenActive()) {
+        if ((runtime_freeze_reasons() & 1u) != 0 || BbOverlay::PreparationScreenActive()) {
             held = true;
+            return false;
+        }
+        if (runtime_freeze_flag != 0) {
             return false;
         }
         if (!port_open || !(held || BbOverlay::PreparationFinished())) {
@@ -122,15 +127,20 @@ static bool BootVblankBoost(bool port_open, bool movie_playing) {
         since = now;
         std::printf("VideoOut: boot vblank %u Hz until the title (BB_FAST_BOOT)\n", BootVblankHz());
     }
-    if (movie != paused && !title) {
-        paused = movie;
+    // (also while the game is frozen: the port's menu or the background pause; the boot timer drove the menu's
+    // paused frames at 480 Hz with no frame limit, and the 10 s went by on the host's time)
+    const bool frozen = runtime_freeze_flag != 0;
+    const bool hold = movie || frozen;
+    if (hold != paused && !title) {
+        paused = hold;
         if (paused) {
             paused_since = now;
         } else {
             since += now - paused_since; // the 10 s count only the boosted time
         }
         std::printf("VideoOut: boot vblank %s\n",
-                    paused ? "paused while a movie plays" : "on again after the movie");
+                    paused ? (frozen ? "paused while the game is frozen" : "paused while a movie plays")
+                           : "on again");
     }
     const auto ms =
         std::chrono::duration_cast<std::chrono::milliseconds>((paused ? paused_since : now) - since).count();
