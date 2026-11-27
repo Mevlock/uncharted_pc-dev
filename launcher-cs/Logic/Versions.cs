@@ -427,6 +427,31 @@ public static class Versions
         try { Directory.Delete(source); } catch { }
     }
 
+    /// <summary>change_version's last step: a copy of this launcher in &lt;update dir&gt;/switcher (outside the
+    /// installation, whose files it moves) started with --switch-version PORT SOURCE VERSION PID. The caller closes.</summary>
+    public static System.Diagnostics.Process StartSwitcher(string selfExe, string updateDir, string portDir, string source, string installed, int pid)
+    {
+        var helper = Path.Combine(updateDir, "switcher");
+        RemoveTree(helper, true);
+        Directory.CreateDirectory(helper);
+        var copy = Path.Combine(helper, Path.GetFileName(selfExe));
+        File.Copy(selfExe, copy, true);
+        return System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(copy)
+        {
+            ArgumentList = { "--switch-version", portDir, source, installed, pid.ToString() },
+            WorkingDirectory = helper, UseShellExecute = false, CreateNoWindow = true,
+        })!;
+    }
+
+    /// <summary>install_update's start: the downloaded release's own Uncharted.exe --install-update PORT PID (it copies
+    /// itself over the installation once this launcher has closed).</summary>
+    public static System.Diagnostics.Process StartInstall(string newDir, string portDir, int pid) =>
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Path.Combine(newDir, "Uncharted.exe"))
+        {
+            ArgumentList = { "--install-update", portDir, pid.ToString() },
+            WorkingDirectory = newDir, UseShellExecute = false, CreateNoWindow = true,
+        })!;
+
     public static string SwitchLogPath = Path.Combine(Path.GetTempPath(), "uncharted-switch.log");
     public static void SwitchLog(string text)
     {

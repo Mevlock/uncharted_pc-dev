@@ -131,17 +131,8 @@ public sealed partial class Backend
         try
         {
             var source = backup ?? Versions.DownloadRelease(url!, paths.UpdateDir, p => SendVersions(($"Downloading version {name}… {p}%", "gold"))).GetAwaiter().GetResult();
-            var helper = Path.Combine(paths.UpdateDir, "switcher");
-            Versions.RemoveTree(helper, true);
-            Directory.CreateDirectory(helper);
-            var self = Environment.ProcessPath!;
-            File.Copy(self, Path.Combine(helper, Path.GetFileName(self)), true);
             if (run != null) throw new IOException("Close the game before changing the version.");
-            Process.Start(new ProcessStartInfo(Path.Combine(helper, Path.GetFileName(self)))
-            {
-                ArgumentList = { "--switch-version", paths.PortDir, source, Installed, Environment.ProcessId.ToString() },
-                WorkingDirectory = helper, UseShellExecute = false, CreateNoWindow = true,
-            });
+            Versions.StartSwitcher(Environment.ProcessPath!, paths.UpdateDir, paths.PortDir, source, Installed, Environment.ProcessId);
             RequestClose();
         }
         catch (Exception e)
@@ -202,11 +193,7 @@ public sealed partial class Backend
             var dir = Versions.DownloadRelease(url, paths.UpdateDir, p => Send(new JsonObject { ["t"] = "update", ["version"] = v, ["progress"] = p })).GetAwaiter().GetResult();
             if (run != null) throw new IOException("Close the game before updating.");
             // The new release's own installer copies it over this installation once this one has closed.
-            Process.Start(new ProcessStartInfo(Path.Combine(dir, "Uncharted.exe"))
-            {
-                ArgumentList = { "--install-update", paths.PortDir, Environment.ProcessId.ToString() },
-                WorkingDirectory = dir, UseShellExecute = false, CreateNoWindow = true,
-            });
+            Versions.StartInstall(dir, paths.PortDir, Environment.ProcessId);
             RequestClose();
         }
         catch (Exception e)

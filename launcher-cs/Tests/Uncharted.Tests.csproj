@@ -10,6 +10,8 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Logic\Uncharted.Logic.csproj" />
+    <!-- Stub/: a program of its own (the stand-in Uncharted.exe), published by Tests\run.ps1 -->
+    <Compile Remove="Stub\**" />
   </ItemGroup>
 
 </Project>

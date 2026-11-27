@@ -558,6 +558,166 @@ static class T
         }
     }
 
+    // ---------------- the real process paths, with the stand-in Uncharted.exe (Tests\Stub) and the published launcher ----------------
+    static string Out(params string[] parts) => Path.GetFullPath(Path.Combine(new[] { AppContext.BaseDirectory, "..", "..", "..", "..", "out" }.Concat(parts).ToArray()));
+    static string? StubExe() => File.Exists(Out("stub", "Uncharted.exe")) ? Out("stub", "Uncharted.exe") : null;
+    static string? LauncherExe() => File.Exists(Out("win", "UnchartedLauncher.exe")) ? Out("win", "UnchartedLauncher.exe") : null;
+
+    /// <summary>A fake port: the stand-in Uncharted.exe with the folders a release has.</summary>
+    static string FakePort(string folder, string version, bool withCsLauncher = false)
+    {
+        MakeRelease(folder, version);
+        File.Copy(StubExe()!, Path.Combine(folder, "Uncharted.exe"), true);
+        if (withCsLauncher) File.Copy(StubExe()!, Path.Combine(folder, "UnchartedLauncher.exe"), true);   // (a stand-in that records its start)
+        return folder;
+    }
+
+    static Dictionary<string, string> StubEnv(params (string, string)[] extra)
+    {
+        var env = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (System.Collections.DictionaryEntry e in Environment.GetEnvironmentVariables()) env[(string)e.Key] = (string?)e.Value ?? "";
+        foreach (var (k, v) in extra) env[k] = v;
+        return env;
+    }
+
+    static (List<string> lines, int code) RunStub(Paths p, Dictionary<string, string> env, Action<GameRun, string>? onLine = null)
+    {
+        var lines = new List<string>(); int code = -99; var done = new ManualResetEventSlim();
+        using var run = GameRun.Start(p, env);
+        run.OnLine += l => { lock (lines) lines.Add(l.TrimEnd('\r', '\n')); onLine?.Invoke(run, l); };
+        run.OnExit += c => { code = c; done.Set(); };
+        run.Begin();
+        True(done.Wait(30000), "the stand-in ended");
+        return (lines, code);
+    }
+
+    static void TestPlayRunsRunPyThroughUnchartedExeWithOnePipe()
+    {
+        if (StubExe() == null) { Console.WriteLine("     (no stand-in built: Tests\\run.ps1 builds it)"); return; }
+        var port = FakePort(P("port"), "0.4.0");
+        var p = new Paths(port, new Dictionary<string, string>());
+        True(p.Frozen, "a packaged port");
+        var (lines, code) = RunStub(p, StubEnv(("STUB_ENV", "BB_EXE,BB_FPS_LOG"), ("BB_EXE", "u2"), ("STUB_EXIT", "3")));
+        Eq(code, 3, "exit code handed on");
+        // stdout and stderr arrive in the order they were written (one pipe, as the Python launcher's stderr=STDOUT)
+        SeqEq(lines.Take(3), new[] { "run: started", "run: a line on stderr", "PREP 50 1 2 2|1 min left" }, "order");
+        True(lines.Contains("env BB_EXE=u2"), "the environment reaches run.py");
+        var w = new RunWatch("Among Thieves", false);
+        foreach (var l in lines) w.Line(l + "\n");
+        True(w.Entered, "entered"); Eq(w.LastProblem, "ERROR: a stand-in problem line", "problem");
+        var st = w.ExitStatus(code, false, out var crashed);
+        True(crashed && st!.Value.Text.Contains("ERROR: a stand-in problem line"), "a crash says why");
+    }
+
+    static void TestStopEndsTheGameAndWhatItStarted()
+    {
+        if (StubExe() == null) return;
+        var port = FakePort(P("port"), "0.4.0");
+        var p = new Paths(port, new Dictionary<string, string>());
+        int child = 0;
+        var (lines, _) = RunStub(p, StubEnv(("STUB_CHILD", "1"), ("STUB_MS", "30000")), (run, l) =>
+        {
+            if (l.StartsWith("child ")) child = int.Parse(l[6..].Trim());
+            if (l.StartsWith("Shader cache at exit")) run.Stop();
+        });
+        True(child > 0, "the child started");
+        Thread.Sleep(300);
+        bool alive; try { using var c = System.Diagnostics.Process.GetProcessById(child); alive = !c.HasExited; } catch (ArgumentException) { alive = false; }
+        True(!alive, "the child ended with Stop (the job)");
+    }
+
+    static void TestCloseOnPlayWritesTheGamesOutputIntoTheLog()
+    {
+        if (StubExe() == null) return;
+        var port = FakePort(P("port"), "0.4.0");
+        var p = new Paths(port, new Dictionary<string, string>());
+        var log = P("saves", "last_run.log");
+        Directory.CreateDirectory(P("saves"));
+        File.WriteAllText(log, "header\n");
+        var done = new ManualResetEventSlim();
+        using (var run = GameRun.Start(p, StubEnv(), log)) { run.OnExit += _ => done.Set(); run.Begin(); True(done.Wait(30000), "ended"); }
+        var text = File.ReadAllText(log);
+        True(text.StartsWith("header\n") && text.Contains("run: started") && text.Contains("run: a line on stderr") && text.Contains("Entering original x86-64 code"), "the output appended to the log");
+    }
+
+    static string FakeGameFolder(string folder)
+    {
+        Directory.CreateDirectory(Path.Combine(folder, "u1data"));
+        foreach (var exe in new[] { "eboot.bin", "big2-ps4_Shipping.elf", "big3-ps4_Shipping.elf" }) File.WriteAllText(Path.Combine(folder, exe), "not a game");
+        return folder;
+    }
+
+    static (int code, string err) RunLauncher(string exe, string port, string data, string appdata, params string[] args)
+    {
+        var psi = new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true };
+        foreach (var a in args) psi.ArgumentList.Add(a);
+        psi.Environment["UNCHARTED_PORT_DIR"] = port; psi.Environment["BB_DATA_DIR"] = data; psi.Environment["APPDATA"] = appdata;
+        psi.Environment["UNCHARTED_TEST_ROOT"] = P("cs-root");
+        using var pr = System.Diagnostics.Process.Start(psi)!;
+        var err = pr.StandardError.ReadToEndAsync();
+        True(pr.WaitForExit(60000), "the launcher ended");
+        return (pr.ExitCode, err.Result);
+    }
+
+    static void TestPlayWithoutTheWindowLogsAndHandsBackTheExitCode()
+    {
+        if (StubExe() == null || LauncherExe() == null) { Console.WriteLine("     (no published launcher: Tests\\run.ps1 builds it)"); return; }
+        var port = FakePort(P("port"), "0.4.0");
+        var game = FakeGameFolder(P("game"));
+        Directory.CreateDirectory(P("appdata", "uncharted-launcher"));
+        File.WriteAllText(P("appdata", "uncharted-launcher", "settings.json"), new JsonObject { ["game_dir"] = game, ["start"] = "u1" }.ToJsonString());
+        Directory.CreateDirectory(P("data"));
+        var (code, _) = RunLauncher(LauncherExe()!, port, P("data"), P("appdata"), "--play", "/u3");
+        Eq(code, 0, "exit code");
+        var log = File.ReadAllText(P("data", "user", "last_run.log"));
+        True(log.StartsWith("Port: Uncharted ") && log.Contains(", starting u3"), "the header names the game (--play /u3)");
+        True(log.Contains("run: a line on stderr") && !log.Contains("PREP 50"), "the game's lines, not the PREP lines");
+        var saved = JsonNode.Parse(File.ReadAllText(P("appdata", "uncharted-launcher", "settings.json")))!;
+        Eq((string?)saved["start"], "u1", "--play u3 is for this start only");
+    }
+
+    static void WaitFor(Func<bool> c, string what) { for (int i = 0; i < 100 && !c(); i++) Thread.Sleep(100); True(c(), what); }
+
+    static void TestVersionSwitchWithThePublishedLauncherBothWays()
+    {
+        if (StubExe() == null || LauncherExe() == null) return;
+        // the installation: a new release with this launcher (a stand-in that records its start) ...
+        var install = FakePort(P("install"), "0.4.0", withCsLauncher: true);
+        File.WriteAllText(Path.Combine(install, "release.txt"), "v0.4.0\n");
+        Directory.CreateDirectory(Path.Combine(install, "user")); File.WriteAllText(Path.Combine(install, "user", "save.txt"), "mine");
+        File.WriteAllText(Path.Combine(install, "bbport.ini"), "fov=110\n");
+        // ... and an older release without it (as .68)
+        var old = FakePort(P("download", "uncharted-windows"), "0.3.6.68");
+        File.WriteAllText(Path.Combine(old, "release.txt"), "v0.3.6.68\n");
+        var helper = Versions.StartSwitcher(LauncherExe()!, P("update"), install, old, "0.4.0", 0);
+        True(helper.WaitForExit(60000), "the switcher ended");
+        Eq(helper.ExitCode, 0, "switch result");
+        Eq(File.ReadAllText(Path.Combine(install, "commit.txt")), "0.3.6.68", "the old release is installed");
+        True(!File.Exists(Path.Combine(install, "UnchartedLauncher.exe")), "the new launcher left with its release");
+        True(File.Exists(Path.Combine(install, "versions", "0.4.0", "UnchartedLauncher.exe")), "kept in versions/0.4.0");
+        Eq(File.ReadAllText(Path.Combine(install, "user", "save.txt")), "mine", "saves stay");
+        Eq(File.ReadAllText(Path.Combine(install, "bbport.ini")), "fov=110\n", "settings stay");
+        WaitFor(() => File.Exists(Path.Combine(install, "stub-calls.txt")), "the old release's launcher (Uncharted.exe) started");
+        // and back: from the kept backup, which has this launcher again: it is the one started
+        File.Delete(Path.Combine(install, "stub-calls.txt"));
+        var back = Versions.StartSwitcher(LauncherExe()!, P("update"), install, Path.Combine(install, "versions", "0.4.0"), "0.3.6.68", 0);
+        True(back.WaitForExit(60000), "the switcher ended"); Eq(back.ExitCode, 0, "switch back");
+        Eq(File.ReadAllText(Path.Combine(install, "commit.txt")), "0.4.0", "the new release is back");
+        True(File.Exists(Path.Combine(install, "UnchartedLauncher.exe")), "with its launcher");
+        WaitFor(() => File.Exists(Path.Combine(install, "stub-calls.txt")), "the new launcher started");
+        SeqEq(Versions.VersionBackups(Path.Combine(install, "versions")).Select(b => b.Version), new[] { "0.3.6.68" }, "one backup kept");
+    }
+
+    static void TestUpdateInstallStartsTheNewReleasesInstaller()
+    {
+        if (StubExe() == null) return;
+        var fresh = FakePort(P("update", "new", "uncharted-windows"), "0.4.1");
+        using var pr = Versions.StartInstall(fresh, P("install"), 1234);
+        True(pr.WaitForExit(30000), "ended");
+        var calls = File.ReadAllText(Path.Combine(fresh, "stub-calls.txt"));
+        True(calls.Contains($"args --install-update | {P("install")} | 1234"), "Uncharted.exe --install-update PORT PID: " + calls);
+    }
+
     // ---------------- folders inside (refuse_player_folders) ----------------
     static void TestPlayerFoldersInsideTheProgramFilesAreFound()
     {
