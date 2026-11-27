@@ -109,7 +109,9 @@ document.addEventListener('click', e => {
   if (t.dataset.win) send({ t: 'win', a: t.dataset.win });
   if (t.dataset.close) $('#' + t.dataset.close).classList.remove('on');
   const a = t.dataset.act;
-  if (a === 'play') cmd('play', {});
+  // (the big button: Continue into the selected game's latest save when it has one, else Play; Main menu: Play)
+  if (a === 'play') cmd(ST && ST.cont ? 'continue' : 'play', ST && ST.cont ? { game: ST.start } : {});
+  else if (a === 'mainmenu') cmd('play', {});
   else if (a === 'stop') cmd('stop');
   else if (a === 'collection') cmd('play', { collection: true });
   else if (a === 'notes') cmd('notes');
@@ -505,7 +507,30 @@ function render() {
   if (typeof musicUpdate === 'function') musicUpdate();
   if (typeof setLanguage === 'function') setLanguage(ST.uiLang);
 }
+// The home page's Continue: the big button says CONTINUE when the selected game has a save, with its chapter and
+// time below and a Main menu link (the normal start); without a save it is PLAY as before. The line under the button
+// keeps its place either way (only its opacity changes): no jump.
+function saveWhen(date) {
+  const d = new Date(), pad = n => String(n).padStart(2, '0'), day = x => `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`;
+  const y = new Date(d); y.setDate(d.getDate() - 1);
+  const [ymd, hm] = String(date || '').split(' ');
+  return ymd === day(d) ? `today ${hm}` : ymd === day(y) ? `yesterday ${hm}` : date || '';
+}
+function renderContinue() {
+  const c = ST.cont && ST.cont.game === ST.start ? ST.cont : null;
+  $('#playWord').textContent = c ? 'CONTINUE' : 'PLAY';
+  const box = $('#playCont'), sub = $('#playSub'), link = $('#playMenu');
+  box.classList.toggle('on', !!c);
+  link.tabIndex = c ? 0 : -1;
+  sub.innerHTML = '';
+  if (c) {
+    const parts = [c.known ? `Chapter ${c.chapter} · ${c.chapterTitle}` : 'Checkpoint not known', saveWhen(c.date)];
+    if (c.practice) parts.push('practice');
+    parts.forEach((t, i) => { if (i) sub.append(document.createTextNode(' · ')); sub.append(el('span', '', esc(t))); });
+  }
+}
 function renderHome() {
+  renderContinue();
   const box = $('#covers');
   if (!coversDrawn) {
     // First frame: empty frames on the background; each picture fades in once it has loaded (~110 ms apart).
@@ -585,6 +610,7 @@ addEventListener('resize', fitHome);
 function banner(html, label, fn) { const d = el('div', 'banner', '&#9888; <span>' + html + '</span>'); const btn = el('button', 'btn sm', esc(label)); btn.onclick = fn; d.append(btn); return d; }
 function renderRun() {
   $('#playBtn').disabled = !!ST.running;
+  $('#playMenu').classList.toggle('off', !!ST.running);
   $('#collBtn').disabled = !!ST.running;
   $('#stopBtn').hidden = !ST.running;
   const rl = $('#runline'), s = ST.status || { text: '', kind: 'muted' };
@@ -753,7 +779,7 @@ function appendLog(text, max) {
 /* ---------------- keyboard and controller navigation ---------------- */
 function focusables() {
   return $$('.modal.on button, .modal.on .tog').length ? $$('.modal.on button, .modal.on .tog')
-    : $$('.page.on button:not(:disabled), .page.on .tog, .page.on select, .page.on input, .page.on .bc, .page.on .key, .page.on .gsel b, .rail a, .rail .rtog').filter(e => e.offsetParent && !e.closest('[hidden]'));
+    : $$('.page.on button:not(:disabled), .page.on .tog, .page.on select, .page.on input, .page.on .bc, .page.on .key, .page.on .gsel b, .page.on .pmenu[tabindex="0"], .rail a, .rail .rtog').filter(e => e.offsetParent && !e.closest('[hidden]'));
 }
 function moveFocus(dir) {
   document.body.classList.add('kbnav');

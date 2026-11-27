@@ -126,7 +126,13 @@ public sealed partial class Backend
     // ---------------- the state the pages show ----------------
     public void SendState()
     {
-        try { StartGameArt(); Send(BuildState()); }   // (the covers follow a changed game folder)
+        try
+        {
+            StartGameArt(); Send(BuildState());   // (the covers follow a changed game folder)
+            // (the home page's Continue follows new saves: the selected game's save folder watched while no game runs)
+            string? dir; lock (gate) dir = Saves.SavedataDir(paths, ls.S, GameFiles.Str(ls.S, "start") is { } st && Tables.GameKeys.Contains(st) ? st : "u1");
+            if (run == null) WatchSaves(dir);
+        }
         catch (Exception e) { Log.Write("state: " + e); }
     }
 
@@ -160,7 +166,7 @@ public sealed partial class Backend
             ["t"] = "state",
             ["version"] = version, ["portable"] = paths.Portable, ["frozen"] = paths.Frozen,
             ["settings"] = s, ["store"] = new JsonObject(store.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value))),
-            ["games"] = games, ["start"] = start, ["artFresh"] = gameArtFresh, ["uiLang"] = UiLanguage(store.GetValueOrDefault("ui_language") ?? ""),
+            ["games"] = games, ["start"] = start, ["cont"] = run == null ? ContinueInfo(s, start) : null, ["artFresh"] = gameArtFresh, ["uiLang"] = UiLanguage(store.GetValueOrDefault("ui_language") ?? ""),
             ["ready"] = ReadyText(s, start), ["prepStatus"] = PrepStatus(s, start),
             ["vram"] = vramMib, ["display"] = display is { } d ? new JsonObject { ["w"] = d.W, ["h"] = d.H, ["hz"] = d.Hz } : null,
             ["chain"] = Chain(store, display), ["vramNote"] = VramNote(store, display),

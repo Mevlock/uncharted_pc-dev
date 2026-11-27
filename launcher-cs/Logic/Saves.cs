@@ -11,7 +11,7 @@ using System.Text.Json.Nodes;
 namespace Uncharted.Logic;
 
 public sealed record Checkpoint(uint Task, bool Known, int Row, int Number, int Chapter, string ChapterTitle, string Name);
-public sealed record GameSave(int Digit, bool Playing, Checkpoint Checkpoint, string Date, string? Picture, bool New = false);
+public sealed record GameSave(int Digit, bool Playing, Checkpoint Checkpoint, string Date, string? Picture, bool New = false, DateTime When = default);
 
 public static class Saves
 {
@@ -104,9 +104,10 @@ public static class Saves
         if (!File.Exists(Path.Combine(dir, "USR-DATA"))) return null;
         var meta = Path.Combine(folder, name + ".sce_sys");
         var param = Path.Combine(meta, "param.bin");
-        var date = File.Exists(param) ? File.GetLastWriteTime(param).ToString("yyyy-MM-dd HH:mm") : "";
+        var when = File.Exists(param) ? File.GetLastWriteTime(param) : File.GetLastWriteTime(Path.Combine(dir, "USR-DATA"));
+        var date = File.Exists(param) ? when.ToString("yyyy-MM-dd HH:mm") : "";
         var picture = new[] { "thumb.png", "icon0.png" }.Select(n => Path.Combine(meta, n)).FirstOrDefault(f => File.Exists(f) && new FileInfo(f).Length > 0);
-        return new GameSave(d, d == active, ReadCheckpoint(g, dir) ?? new Checkpoint(0, false, -1, 0, 0, "", ""), date, picture);
+        return new GameSave(d, d == active, ReadCheckpoint(g, dir) ?? new Checkpoint(0, false, -1, 0, 0, "", ""), date, picture, false, when);
     }
 
     static List<GameSave> Read(string folder, int g, int active)
@@ -116,6 +117,12 @@ public static class Saves
         for (int d = 0; d <= 9; d++) if (ReadOne(folder, g, d, active) is { } s) list.Add(s);
         return list;
     }
+
+    /// <summary>The home page's Continue: the most recently saved of your games and practice saves (by the save's own
+    /// time, param.bin), or null when the game has none.</summary>
+    public static (GameSave Save, bool Practice)? Latest(string savedata, int g) =>
+        Games(savedata, g).Select(s => (s, false)).Concat(Practice(savedata, g).Select(s => (s, true)))
+            .OrderByDescending(x => x.s.When).Cast<(GameSave, bool)?>().FirstOrDefault();
 
     public static string PracticeDir(string savedata, int g) => Path.Combine(Backups(savedata, g), "practice");
 

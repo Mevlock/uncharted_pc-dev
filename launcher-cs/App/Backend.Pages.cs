@@ -12,28 +12,14 @@ public sealed partial class Backend
     void RegisterPages()
     {
         On("saves", m => SendSaves(Game(m)));
-        On("saves.load", m =>
+        On("saves.load", m => LoadSave(Game(m), (string?)m["kind"] ?? "game", (int?)m["digit"] ?? -1, ""));
+        // The home page's Continue: the selected game's latest save (your games and practice saves), as Load does it.
+        On("continue", m =>
         {
-            var g = Game(m); int digit = (int?)m["digit"] ?? -1; var kind = (string?)m["kind"] ?? "game";
-            if (run != null) { Toast("Close the game first: Load starts it at that game."); return; }
+            var g = Game(m);
             string? dir; lock (gate) dir = Saves.SavedataDir(paths, ls.S, g);
-            if (dir == null) return;
-            var n = Saves.GameNumber(g);
-            try
-            {
-                if (kind == "undo") Saves.RequestUndo(dir, n);
-                else
-                {
-                    // a practice save first becomes one of your games (the next free number), then loads as one
-                    if (kind == "practice") { digit = Saves.KeepPractice(dir, n, digit); Toast($"The practice save is now game {digit + 1}.", "gold"); }
-                    Saves.RequestContinue(dir, n, digit);
-                }
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Toast(e.Message, "error"); SendSaves(g); return; }
-            // The game applies the request at its next start and, for this start only, takes the title's Continue
-            // itself (BB_START_CONTINUE): straight into that save.
-            var what = kind == "undo" ? "the Undo copy" : $"{Saves.CampaignName(n, digit)} (game {digit + 1})";
-            Play(g, false, false, into: new StartInto("BB_START_CONTINUE", "1", $"straight into save {what}"));
+            if (dir == null || Saves.Latest(dir, Saves.GameNumber(g)) is not { } latest) { Play(g, false, false); return; }
+            LoadSave(g, latest.Practice ? "practice" : "game", latest.Save.Digit, " (Continue on the home page)");
         });
         On("checkpoints.play", m =>
         {
@@ -95,6 +81,49 @@ public sealed partial class Backend
         });
     }
 
+    /// <summary>Load (Saves page) and Continue (home page): the save made the one the game continues at, then the game
+    /// started straight into it.</summary>
+    void LoadSave(string g, string kind, int digit, string how)
+    {
+        if (run != null) { Toast("Close the game first: Load starts it at that game."); return; }
+        string? dir; lock (gate) dir = Saves.SavedataDir(paths, ls.S, g);
+        if (dir == null) return;
+        var n = Saves.GameNumber(g);
+        try
+        {
+            if (kind == "undo") Saves.RequestUndo(dir, n);
+            else
+            {
+                // a practice save first becomes one of your games (the next free number), then loads as one
+                if (kind == "practice") { digit = Saves.KeepPractice(dir, n, digit); Toast($"The practice save is now game {digit + 1}.", "gold"); }
+                Saves.RequestContinue(dir, n, digit);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Toast(e.Message, "error"); SendSaves(g); return; }
+        // The game applies the request at its next start and, for this start only, takes the title's Continue
+        // itself (BB_START_CONTINUE): straight into that save.
+        var what = kind == "undo" ? "the Undo copy" : $"{Saves.CampaignName(n, digit)} (game {digit + 1})";
+        Play(g, false, false, into: new StartInto("BB_START_CONTINUE", "1", $"straight into save {what}{how}"));
+    }
+
+    /// <summary>The home page's Continue line for the selected game: its latest save, or null (none: Play).</summary>
+    JsonObject? ContinueInfo(JsonObject s, string g)
+    {
+        try
+        {
+            var dir = Saves.SavedataDir(paths, s, g);
+            if (dir == null || Saves.Latest(dir, Saves.GameNumber(g)) is not { } l) return null;
+            var c = l.Save.Checkpoint;
+            return new JsonObject
+            {
+                ["game"] = g, ["practice"] = l.Practice, ["digit"] = l.Save.Digit, ["known"] = c.Known,
+                ["chapter"] = c.Known ? c.Chapter : null, ["chapterTitle"] = c.ChapterTitle,
+                ["date"] = l.Save.When.ToString("yyyy-MM-dd HH:mm"),
+            };
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
+
     string? pendingDeleteGame;
 
     static string Game(JsonNode m) => (string?)m["game"] is { } g && Tables.GameKeys.Contains(g) ? g : "u1";
@@ -153,14 +182,19 @@ public sealed partial class Backend
     {
         var cts = new CancellationTokenSource();
         Interlocked.Exchange(ref savesDebounce, cts)?.Cancel();
-        Task.Delay(1000, cts.Token).ContinueWith(t => { if (!t.IsCanceled && run == null && savesShown is { } g) SendSaves(g); }, TaskScheduler.Default);
+        Task.Delay(1000, cts.Token).ContinueWith(t =>
+        {
+            if (t.IsCanceled || run != null) return;
+            if (savesShown is { } g) SendSaves(g);
+            SendState();   // (the home page's Continue line)
+        }, TaskScheduler.Default);
     }
 
     /// <summary>The game started (watching off) or exited (on again, and the page brought up to date).</summary>
     void SavesWhileRunning(bool running)
     {
         lock (gate) if (savesWatcher != null) try { savesWatcher.EnableRaisingEvents = !running; } catch (Exception) { }
-        if (!running && savesShown != null) SavesChanged();
+        if (!running) SavesChanged();
     }
 
     void SendCheckpoints(string g)

@@ -935,6 +935,25 @@ static class T
         }
     }
 
+    static void TestContinueTakesTheLatestSave()
+    {
+        var sd = P("latest", "savedata", "1", "CUSA02343");
+        True(Saves.Latest(sd, 3) == null, "no saves: none (the button stays PLAY)");
+        MakeSave(sd, "SAVEDATA030", 1); MakeSave(sd, "SAVEDATA031", 2);
+        void Age(string folder, string name, int minutes) => File.SetLastWriteTime(Path.Combine(folder, name + ".sce_sys", "param.bin"), DateTime.Now.AddMinutes(-minutes));
+        Age(sd, "SAVEDATA030", 30); Age(sd, "SAVEDATA031", 60);
+        var l = Saves.Latest(sd, 3);
+        True(l is { Practice: false } && l.Value.Save.Digit == 0, "the newer of two games: " + l);
+        var practice = Path.Combine(sd + ".backups", "u3", "practice");
+        MakeSave(practice, "SAVEDATA032", 3); Age(practice, "SAVEDATA032", 5);
+        l = Saves.Latest(sd, 3);
+        True(l is { Practice: true } && l.Value.Save.Digit == 2, "a practice save newest: " + l);
+        MakeSave(practice, "SAVEDATA030", 1); Age(practice, "SAVEDATA030", 1);   // an unchanged copy (practice start): not a save of its own
+        l = Saves.Latest(sd, 3);
+        True(l is { Practice: true } && l.Value.Save.Digit == 2, "unchanged practice copies do not count: " + l);
+        True(Saves.Latest(sd, 1) == null, "another game of the collection: its own saves only");
+    }
+
     static void TestThePictureEditorsValues()
     {
         var n = ArtCrop.Normal(JsonNode.Parse("""{"zoom": 9, "x": -1, "y": "0.25"}"""));

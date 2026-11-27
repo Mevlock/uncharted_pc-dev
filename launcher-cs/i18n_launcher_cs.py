@@ -11,6 +11,12 @@ def L(es, pt, fr, ru, de, it, ja):
 
 TEXTS = {
     # ---- window, home ----
+    # (the big button: CONTINUE when the selected game has a save; the line under it; the normal start)
+    'CONTINUE': L('CONTINUAR', 'CONTINUAR', 'CONTINUER', 'ПРОДОЛЖИТЬ', 'FORTSETZEN', 'CONTINUA', 'つづける'),
+    'Main menu ›': L('Menú principal ›', 'Menu principal ›', 'Menu principal ›', 'Главное меню ›', 'Hauptmenü ›', 'Menu principale ›', 'メインメニュー ›'),
+    'today {}': L('hoy {}', 'hoje {}', "aujourd'hui {}", 'сегодня {}', 'heute {}', 'oggi {}', '今日 {}'),
+    'yesterday {}': L('ayer {}', 'ontem {}', 'hier {}', 'вчера {}', 'gestern {}', 'ieri {}', '昨日 {}'),
+    'practice': L('práctica', 'treino', 'entraînement', 'тренировка', 'Übung', 'allenamento', '練習'),
     'Native on Windows': L('Nativo en Windows', 'Nativo no Windows', 'Natif sous Windows', 'Нативно в Windows', 'Nativ unter Windows', 'Nativo su Windows', 'Windows ネイティブ'),
     'Minimize': L('Minimizar', 'Minimizar', 'Réduire', 'Свернуть', 'Minimieren', 'Riduci a icona', '最小化'),
     'Close': L('Cerrar', 'Fechar', 'Fermer', 'Закрыть', 'Schließen', 'Chiudi', '閉じる'),
