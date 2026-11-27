@@ -36,7 +36,10 @@ thread). The benchmark (`BENCHMARK.md`) starts its scene through the checkpoint 
      The load step's case 5 runs the host's state 6, whose end (after its fade) is the game's
      `RestoreActiveTaskAndGameClocks` (save data interface vtable+0x38 on the game state's save stream,
      image+0x654aec): what the title's Continue does.
-   No play 30 s after a boot start: the title route once (fallback; run s13 used it and reached play).
+   A boot route whose code checks fail is gone for the start (the title route at once, not the same check every
+   frame); a boot that has not read its saves 20 s after the shader preparation ended gets the title route too. A
+   boot start whose load stands still 30 s (no file read, no pipeline compiled, no busy game thread) gets the title
+   route once (fallback; run s13 used it and reached play); a slow load that goes on is waited for.
 3. The title route (`BB_START_VIA_TITLE=1`, a release without the boot route, the fallback): when the title is up
    **and** the shader warm-up has finished (and no save is being written), one second later the jump, or the start
    item and 0.5 s later the Continue (the host's load, or with `BB_START_DIRECT=0` the main menu's Continue item).
@@ -62,11 +65,17 @@ the start item opens exists for about 0.5 s under the cover (`Menu mouse: menu o
 
 Every failure logs `Start: <target>: <why>; the game stays at its title`, removes the cover and gives the controls back:
 
-- no title within 300 s; an unknown checkpoint id/number/name; checkpoint jumps not available, the task not found or
-  not supported (`-1`/`-2` from the jump); practice mode could not start;
+- no title within 300 s of the shader preparation's end; an unknown checkpoint id/number/name; checkpoint jumps not
+  available, the task not found or not supported (`-1`/`-2` from the jump); practice mode could not start;
 - Continue: the release's code not matching (each address is checked against the original bytes first), the title
   not taking it within 20 s;
-- no play within 120 s after the jump or Continue.
+- a game message on screen (a damaged save, a question) while the load stands still 10 s: at once, so the player can
+  answer it;
+- no play 120 s after the jump or Continue while the load stands still (10 s without progress), or 600 s in any case.
+
+On a failure the title tasks get their title levels again (Uncharted 3's wants, Uncharted 2's skipped request: below);
+the start variables are the first start's only (run.py drops them for a restart and for another game of the
+collection).
 
 The benchmark turns these into its exit codes (61 / 63).
 
@@ -112,9 +121,11 @@ the same in all three games:
   host trace). Made right after it, the host ends in state 0 as at the title.
 - Uncharted 2's title task asks for its title level (menu-temple) in its first update with no condition (U3's skips it
   while a load is under way), and the task keeps updating through the load's fade, so the level loaded hidden for
-  ~0.5 s (runs c2_cont, v2_100). For a start that first request is skipped once (`probe.c`, patch_u2_title_level;
-  1.02 0x4d48f4, 1.00 0x8f0e9f); a later title task (back to the main menu) asks for it as always, and a normal start
-  is unchanged.
+  ~0.5 s (runs c2_cont, v2_100). For a start that request is held (`probe.c`, patch_u2_title_level; 1.02 0x4d48f4,
+  1.00 0x8f0e9f): in play it stays dropped (the task's Exit then finds nothing to take back); when the start fails or
+  takes the title route the request is made then, on the game's thread, while the title task lives (its own switch,
+  levels+0x5bf9, is 1 for as long as it lives), so the title never stays black. A later title task (back to the main
+  menu) asks for it as always, and a normal start is unchanged.
 - A release with a boot route waits for that route, not for the title (the start item's page counts as the title).
 - A fresh profile (no profile save): Uncharted 3's first-start language list is answered the game's own way (its item
   0xfdef355a with the row of the console language the port reports, BB_LANGUAGE / the launcher's language), then the

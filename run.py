@@ -61,6 +61,8 @@ from prepare import collection_folder
 EXECUTABLES = {'u1': 'eboot.bin', 'u2': 'big2-ps4_Shipping.elf', 'u3': 'big3-ps4_Shipping.elf'}
 LOADEXEC_EXIT = 101  # runtime_services.c: the game asked for another executable
 RESTART_EXIT = 102   # probe.c runtime_restart: the in-game menu's "Apply and restart" (and loading another save)
+# A start straight into play (docs/START.md, docs/BENCHMARK.md): for the first start only.
+START_INTO_PLAY = ('BB_START_CHECKPOINT', 'BB_START_CONTINUE', 'BB_BENCHMARK')
 
 
 def fail(message):
@@ -236,8 +238,7 @@ def main():
     exe = executable_name(env.get('BB_EXE', ''))
     # A start straight into play (BB_START_CHECKPOINT, BB_START_CONTINUE) or a benchmark (BB_BENCHMARK, docs/START.md,
     # docs/BENCHMARK.md) of Uncharted 1 goes past the collection menu the game's own way, as the launcher's U1 card.
-    if exe == EXECUTABLES['u1'] and any(env.get(name, '') not in ('', '0') for name in
-                                        ('BB_START_CHECKPOINT', 'BB_START_CONTINUE', 'BB_BENCHMARK')):
+    if exe == EXECUTABLES['u1'] and any(env.get(name, '') not in ('', '0') for name in START_INTO_PLAY):
         env.setdefault('BB_SKIP_COLLECTION_MENU', '1')
     user_dir = Path(env.get('BB_USER_DIR', data / 'user')).resolve()
     user_dir.mkdir(parents=True, exist_ok=True)
@@ -307,6 +308,11 @@ def main():
         # No stdin: an inherited pipe (shells such as Git Bash) cost the game its console output.
         code = subprocess.run([*command, *args], stdin=subprocess.DEVNULL, env=child,
                               creationflags=no_console()).returncode
+        # The start straight into play was this start's: a restart or another game of the collection starts the
+        # normal way (a player who began a new game since is not taken back into the old save, another game does not
+        # continue its own save unasked). The overlay's Load asks for its save itself (pending-load.txt).
+        for name in START_INTO_PLAY:
+            env.pop(name, None)
         if code == RESTART_EXIT:
             # The same game again (the process has ended: its GPU device and memory are free), with the options
             # read again at the top of the loop.

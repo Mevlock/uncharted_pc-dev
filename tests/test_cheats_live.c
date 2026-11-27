@@ -65,6 +65,11 @@ int main(void) {
     /* d: mov eax, 3; ret -- a site another load-time patch changes before the stubs go in */
     put(0x400,"b803000000c3");
     put(0xa00,"c6050000000001");               /* set at start only */
+    /* half: two parts, the second not in the image (left out at load) -- never half on */
+    put(0x600,"b80a000000c3");
+    /* pair: a boot site and a code site another load-time patch changes -- the boot site is put back */
+    put(0x700,"b803000000c3");
+    put(0xb00,"c6050000000001");
     memset(image+0x2000,0,0x20);
     image[0x2011]=1; image[0x2012]=7;
     char call[16], rel[16];
@@ -82,6 +87,10 @@ int main(void) {
               "stub wrong 500 b801000000 b801000000e9[505] b802000000e9[505]\n"
               "stub far 100 b807000000 b807000000e9[105] b809000000e9[105]\n"
               "boot devmode a00 c6050000000001 c6050000000000\n"
+              "stub half 600 b80a000000 b80a000000e9[605] b80b000000e9[605]\n"
+              "stub half 680 b801000000 b801000000e9[685] b802000000e9[685]\n"
+              "boot pair b00 c6050000000001 c6050000000000\n"
+              "stub pair 700 b803000000 b803000000e9[705] b804000000e9[705]\n"
               "keep c2 2010 1\n"
               "keep nodof 2011 0\n"
               "keep unlock_rewards 2012 1\n"
@@ -89,17 +98,24 @@ int main(void) {
               "on b\n"
               "on devmode\n"
               "on nodof\n"
-              "on nothing\n",rel,call,call);
+              "on nothing\n"
+              "on half\n"
+              "on pair\n",rel,call,call);
     fclose(f);
     runtime_cheats_load(path,image,IMAGE_SIZE);
     remove(path);
     assert(runtime_cheats_want_frame());
     /* the boot site is written at once; the code sites are still the game's */
     assert(is(0xa00,"c6050000000000") && is(0x100,"b807000000") && image[0x302]==0xe8);
+    assert(is(0xb00,"c6050000000000"));        /* (pair's boot site, on at start) */
     assert(run(0x100)==7 && run(0x200)==1 && run(0x300)==5);
     assert(!runtime_cheat_live("a") && !runtime_cheat_set("a",1));
     put(0x400,"b806000000");                   /* another load-time patch */
+    put(0x700,"b806000000");
     runtime_cheats_install();
+    runtime_cheats_check();
+    /* half: its installed part runs the game's code; pair: its boot site is the game's again */
+    assert(run(0x600)==10 && is(0xb00,"c6050000000001") && run(0x700)==6);
     /* installed: a jump (int3 behind it) or the call, to the stubs; on at start is already in effect */
     assert(image[0x100]==0xe9 && image[0x200]==0xe9 && is(0x205,"cccccccc") && image[0x302]==0xe8 && image[0x307]==0xc3);
     assert(is(0x400,"b806000000") && run(0x400)==6);
@@ -115,6 +131,7 @@ int main(void) {
     assert(runtime_cheat_live("a") && runtime_cheat_live("b") && runtime_cheat_live("c") && runtime_cheat_live("c2"));
     assert(runtime_cheat_live("onehit") && runtime_cheat_live("nodof") && runtime_cheat_live("unlock_rewards"));
     assert(!runtime_cheat_live("d") && !runtime_cheat_live("wrong") && !runtime_cheat_live("far"));
+    assert(!runtime_cheat_live("half") && !runtime_cheat_set("half",1) && !runtime_cheat_live("pair"));
     assert(!runtime_cheat_live("devmode") && !runtime_cheat_live("unlock_chapters"));
     assert(!runtime_cheat_set("d",1) && run(0x400)==6);
     /* asked for, then taken over at the frame start; the game's code is not written */

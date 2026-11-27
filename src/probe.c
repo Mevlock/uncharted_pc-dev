@@ -1560,36 +1560,75 @@ static void install_game_frame_start(uint64_t image_size) {
         printf("Frame clock: %s, the game's own frame time read kept\n",variable ? "unexpected bytes at the read" : "no memory near the image");
     }
 }
+/* One reading of the start variables for every part of the start (here and gpu/shim/bbport_start.cpp, as
+ * bbport_benchmark.cpp reads BB_BENCHMARK): a variable asks for its start when it is set, not empty and not "0". */
+int runtime_start_env(const char *name) {
+    const char *v=getenv(name);
+    return v && v[0] && strcmp(v,"0");
+}
 /* A start straight into play was asked for (BB_START_CHECKPOINT, BB_START_CONTINUE, BB_BENCHMARK). */
 static int start_into_play(void) {
-    const char *const starts[]={"BB_START_CHECKPOINT","BB_START_CONTINUE","BB_BENCHMARK"};
-    for (size_t i=0;i<3;++i) { const char *v=getenv(starts[i]); if (v && v[0] && strcmp(v,"0")) return 1; }
-    return 0;
+    return runtime_start_env("BB_START_CHECKPOINT") || runtime_start_env("BB_START_CONTINUE") ||
+           runtime_start_env("BB_BENCHMARK");
 }
 /* ... at the boot (not BB_START_VIA_TITLE=1, whose start waits for the title with its level). */
 static int start_at_boot(void) {
     const char *v=getenv("BB_START_VIA_TITLE");
     return start_into_play() && !(v && v[0]=='1');
 }
-/* Uncharted 2, a start straight into play: its title task's first update does not ask for the title level. The title
- * task (its manager: Enter 1.02 0x4d4a30, the menu host's entry; Update 0x4d48b0 / 1.00 0x8f0e60; Exit 0x4d46b0)
- * asks for "menu-temple" in its first update (task+0x14c clear) with no condition - U3's title update skips it while a
- * load is under way, U2's has no such test - and its Exit takes the request back. A start's Continue has to follow
- * the task's Enter (the entry resets the menu host to its black title state; runtime_start.c) and the task keeps
- * updating through the load's fade, so the title level loaded hidden under the cover for ~0.5 s (runs c2_cont,
- * v2_100). For a start the first update's request is skipped once (a thunk on that call; its Exit then finds nothing
- * to take back); later title tasks (back to the main menu) ask for it as always. 1.02: cmp byte [r14+0x14c], 0; jne;
- * lea rbx, [levels]; lea rsi, ["menu-temple"]; mov rdi, rbx; call; mov byte [rbp-0x21], 1. 1.00: the same with rbx /
- * r14 swapped and a short jne. */
+/* Uncharted 2, a start straight into play: its title task's first update does not ask for the title level while the
+ * start holds it. The title task (its manager: Enter 1.02 0x4d4a30, the menu host's entry; Update 0x4d48b0 / 1.00
+ * 0x8f0e60; Exit 0x4d46b0) asks for "menu-temple" in its first update (task+0x14c clear) with no condition - U3's
+ * title update skips it while a load is under way, U2's has no such test - and its Exit takes the request back when it
+ * finds it. A start's Continue has to follow the task's Enter (the entry resets the menu host to its black title
+ * state; runtime_start.c) and the task keeps updating through the load's fade, so the title level loaded hidden under
+ * the cover for ~0.5 s (runs c2_cont, v2_100). For a start that request is held (a thunk on that call: while the hold
+ * is on it returns and notes the request it skipped) until the start ends (runtime_start_release_title_level): in
+ * play the skipped request stays dropped (the Exit then finds nothing to take back); when the game stays at its title
+ * (a failure, the title route) the request is made then, on the game's thread, as the task's first update would have
+ * made it - while that title task still lives: the same update switches the levels' title flag (levels+0x5bf9) to 1
+ * for as long as the task lives (its owner), so a request is never left behind without the task whose Exit takes it
+ * back. Later title tasks (back to the main menu) ask for it as always. 1.02: cmp byte [r14+0x14c], 0; jne; lea rbx,
+ * [levels]; lea rsi, ["menu-temple"]; mov rdi, rbx; call; mov byte [rbp-0x21], 1; mov [rsp], r14; add rbx, 0x5bf9.
+ * 1.00: the same with rbx / r14 swapped and a short jne, then lea rdi, [r14+0x5bf9]. */
+typedef void (__attribute__((sysv_abi)) *LevelWant)(void *levels, const char *name);
+static volatile unsigned char *u2_level_hold, *u2_level_skipped;
+static unsigned char *u2_levels;
+static volatile unsigned char *u2_title_flag;
+static const char *u2_level_name;
+static LevelWant u2_level_want;
+static int u2_level_put_back;          /* the skipped request is to be made while the title task lives */
+static double u2_level_put_back_until;
+static double probe_now_s(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC,&t);
+    return (double)t.tv_sec+(double)t.tv_nsec*1e-9;
+}
+static void u2_title_level_frame(void) {
+    if (!u2_level_put_back) return;
+    if (!*u2_level_skipped) {
+        u2_level_put_back=0;   /* (a title task asked for it itself since) */
+    } else if (*u2_title_flag==1) {
+        *u2_level_skipped=0;
+        u2_level_put_back=0;
+        u2_level_want(u2_levels,u2_level_name);
+        printf("Start: Uncharted 2's title task gets its title level (%s): the request it skipped, made now\n",u2_level_name);
+        fflush(stdout);
+    } else if (probe_now_s()>u2_level_put_back_until) {
+        u2_level_put_back=0;
+        printf("Start: Uncharted 2's title task is gone: its skipped title level request is not made\n");
+        fflush(stdout);
+    }
+}
 static void patch_u2_title_level(uint64_t image_size) {
     if (!start_at_boot()) return;
     static const char p102[]="41 80 be 4c 01 00 00 00 0f 85 ?? ?? ?? ?? 48 8d 1d ?? ?? ?? ?? 48 8d 35 ?? ?? ?? ?? "
-                             "48 89 df e8 ?? ?? ?? ?? c6 45 df 01";
+                             "48 89 df e8 ?? ?? ?? ?? c6 45 df 01 4c 89 34 24 48 81 c3 ?? ?? ?? ??";
     static const char p100[]="80 bb 4c 01 00 00 00 75 ?? 4c 8d 35 ?? ?? ?? ?? 48 8d 35 ?? ?? ?? ?? 4c 89 f7 "
-                             "e8 ?? ?? ?? ?? c6 45 df 01";
+                             "e8 ?? ?? ?? ?? c6 45 df 01 49 8d be ?? ?? ?? ??";
     int64_t at=find_masked(p102,image_size);
-    int name_lea=21, call=31;
-    if (at<0) { at=find_masked(p100,image_size); name_lea=16; call=26; }
+    int levels_lea=14, name_lea=21, call=31, flag_imm=47;
+    if (at<0) { at=find_masked(p100,image_size); levels_lea=9; name_lea=16; call=26; flag_imm=38; }
     if (at<0) return;   /* (not Uncharted 2) */
     int32_t rel;
     memcpy(&rel,image+at+name_lea+3,4);
@@ -1598,23 +1637,36 @@ static void patch_u2_title_level(uint64_t image_size) {
         printf("Start: Uncharted 2's title task asks for another level (%.32s): left as it is\n",name);
         return;
     }
+    memcpy(&rel,image+at+levels_lea+3,4);
+    const int64_t levels_at=at+levels_lea+7+rel;
+    uint32_t flag_offset;
+    memcpy(&flag_offset,image+at+flag_imm,4);
+    if (levels_at<0 || flag_offset>=0x10000 || (uint64_t)levels_at+flag_offset>=image_size) {
+        printf("Start: Uncharted 2's title task's levels are not where expected: left as it is\n");
+        return;
+    }
     unsigned char *const site=image+at+call;
     memcpy(&rel,site+1,4);
     unsigned char *const target=site+5+rel;
-    unsigned char *t=near_image_memory(32);
+    unsigned char *t=near_image_memory(48);
     if (!t) { printf("Start: no thunk memory: Uncharted 2's title task asks for its title level\n"); return; }
-    unsigned char *const flag=t+31;
+    unsigned char *const hold=t+46, *const skipped=t+47;
     size_t k=0;
-    t[k++]=0x80; t[k++]=0x3d; rel=(int32_t)(flag-(t+k+5)); memcpy(t+k,&rel,4); k+=4; t[k++]=0x00; /* cmp byte [flag], 0 */
-    t[k++]=0x74; t[k++]=0x08;                                                                      /* je the request */
-    t[k++]=0xc6; t[k++]=0x05; rel=(int32_t)(flag-(t+k+5)); memcpy(t+k,&rel,4); k+=4; t[k++]=0x00; /* mov byte [flag], 0 */
-    t[k++]=0xc3;                                                                                    /* ret (skipped) */
-    t[k++]=0xe9; rel=(int32_t)(target-(t+k+4)); memcpy(t+k,&rel,4); k+=4;                          /* jmp the request */
-    *flag=1;
+    t[k++]=0x80; t[k++]=0x3d; rel=(int32_t)(hold-(t+k+5)); memcpy(t+k,&rel,4); k+=4; t[k++]=0x00;    /* cmp byte [hold], 0 */
+    t[k++]=0x74; t[k++]=0x08;                                                                        /* je the request */
+    t[k++]=0xc6; t[k++]=0x05; rel=(int32_t)(skipped-(t+k+5)); memcpy(t+k,&rel,4); k+=4; t[k++]=0x01; /* mov byte [skipped], 1 */
+    t[k++]=0xc3;                                                                                      /* ret (held) */
+    t[k++]=0xc6; t[k++]=0x05; rel=(int32_t)(skipped-(t+k+5)); memcpy(t+k,&rel,4); k+=4; t[k++]=0x00; /* mov byte [skipped], 0 */
+    t[k++]=0xe9; rel=(int32_t)(target-(t+k+4)); memcpy(t+k,&rel,4); k+=4;                            /* jmp the request */
+    *hold=1;
+    *skipped=0;
+    u2_level_hold=hold; u2_level_skipped=skipped;
+    u2_levels=image+levels_at; u2_title_flag=image+levels_at+flag_offset; u2_level_name=name;
+    u2_level_want=(LevelWant)(void *)target;
     rel=(int32_t)(t-(site+5));
     memcpy(site+1,&rel,4);
     printf("Start: a start straight into play: Uncharted 2's title task does not ask for its title level (menu-temple) "
-           "the first time (its request at %#" PRIx64 ")\n",(uint64_t)(at+call));
+           "until the start ends (its request at %#" PRIx64 ", title flag levels+%#x)\n",(uint64_t)(at+call),flag_offset);
 }
 /* Uncharted 3, a start straight into play: its title task's update asks for the title level (title-screen,
  * sky-desert-teaser: 1.02 0x575690, the level manager's want, every update while no load is under way, gate 0x17d5c61).
@@ -1626,11 +1678,31 @@ static void patch_u2_title_level(uint64_t image_size) {
  * [name]; mov rdi, r15; call; twice; 1.00: lea rsi, [name]; lea rbx, [levels]; mov rdi, rbx; call; lea rsi, [name];
  * mov rdi, rbx; call. Both names checked. */
 static volatile unsigned char *title_level_hold;
-void runtime_start_release_title_level(void) {
+/* The start ends (bbport_start.cpp, runtime_start.c; the game's thread): title 1 when the game stays at its title with
+ * no load under way (a failure, the title route), 0 in play or while a load is under way. */
+void runtime_start_release_title_level(int title) {
     if (title_level_hold && *title_level_hold) {
         *title_level_hold=0;
         printf("Start: Uncharted 3's title task may ask for its title level again\n");
     }
+    if (u2_level_hold && *u2_level_hold) {
+        *u2_level_hold=0;
+        printf("Start: Uncharted 2's title task may ask for its title level again\n");
+    }
+    if (u2_level_skipped && *u2_level_skipped) {
+        if (title) {
+            u2_level_put_back=1;
+            u2_level_put_back_until=probe_now_s()+2.0;
+            u2_title_level_frame();
+        } else {
+            *u2_level_skipped=0;   /* (in play or loading: the title task's request stays dropped) */
+        }
+    }
+    fflush(stdout);
+}
+/* Each frame hook on the game's thread (bbport_start.cpp): a skipped request still to be made. */
+void runtime_start_title_level_frame(void) {
+    if (u2_level_put_back) u2_title_level_frame();
 }
 static void patch_u3_title_level(uint64_t image_size) {
     if (!start_at_boot()) return;
@@ -1677,9 +1749,15 @@ static void patch_u3_title_level(uint64_t image_size) {
     printf("Start: a start straight into play: Uncharted 3's title task does not ask for its title level until the start "
            "ends (its wants at %#" PRIx64 ", %#" PRIx64 ")\n",(uint64_t)(at+call1),(uint64_t)(at+call2));
 }
+/* Uncharted 1 1.02 reads the save in play at the boot for a start (below): 1 patched; its boot route needs it
+ * (runtime_start.c runtime_start_boot_ready). */
+int runtime_start_u1_boot_reads;
 static void patch_collection_skip(uint64_t image_size) {
+    /* BB_SKIP_COLLECTION_MENU=1 (run.py: the launcher's Uncharted 1 card), and always for a start straight into play:
+     * the collection's menu wants a button, and the start holds the controls until play begins. */
     const char *skip=getenv("BB_SKIP_COLLECTION_MENU");
-    if (!skip || skip[0]!='1') return;
+    const int asked=skip && skip[0]=='1';
+    if (!asked && !start_into_play()) return;
     /* The menu callback, found by its code (the same in 1.00 and 1.02): push rbp; mov rbp, rsp; lea rax, [cfg];
      * cmp byte [rax + 0x39c0], 0; je; mov rax, [rdi]; pop rbp; jmp [rax + 0x90] (no boot loader: Complete);
      * call (the menu host); mov rdi, rax; pop rbp; jmp (the collection's front end). */
@@ -1687,7 +1765,7 @@ static void patch_collection_skip(uint64_t image_size) {
                                "e8 ?? ?? ?? ?? 48 89 c7 5d e9 ?? ?? ?? ??";
     const int64_t at=find_masked(decide,image_size);
     if (at<0) {
-        printf("Collection menu: not found, the menu stays\n");
+        if (asked) printf("Collection menu: not found, the menu stays\n");   /* (else a start of U2 or U3) */
         return;
     }
     unsigned char *t=near_image_memory(64);
@@ -1736,6 +1814,7 @@ static void patch_collection_skip(uint64_t image_size) {
         if (c>=0 && image+c+42+lea_rel==cfg) {
             static const unsigned char test100[]={0x80,0xb8,0x14,0x48,0x00,0x00,0x00,0x75};
             memcpy(image+c+42,test100,sizeof(test100));
+            runtime_start_u1_boot_reads=1;
             printf("Collection menu: a start straight into play: the save manager reads the profile and the save in "
                    "play at the boot, as in 1.00 (its test at %#" PRIx64 ")\n",(uint64_t)(c+42));
         } else if (c>=0) {
@@ -3697,6 +3776,9 @@ int main(int argc, char **argv) {
         free(loaded);
     }
 #endif
+    /* The cheats' sites as the passes left them (a cheat missing a part stays off, all of it), before the image is
+     * protected. */
+    runtime_cheats_check();
     protect(traps, round_page((import_count + 1) * 32), 5);
     protect(image, round_page(size), 0);
     int executable_entry = 0;

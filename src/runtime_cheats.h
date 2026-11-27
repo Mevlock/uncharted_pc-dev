@@ -31,6 +31,10 @@ void runtime_cheats_load(const char *path, unsigned char *image, uint64_t image_
  * rewrite, the TCB loads) and before the red zone pass: every code site still as the table has it gets its stub (the
  * site becomes a jump or call to it), set to the cheat's state at start. */
 void runtime_cheats_install(void);
+/* bb-probe, after the last load-time pass (the red zone pass), the image still writable: a site whose jump a later
+ * pass changed loses its stub. A cheat with any part left out or not installed stays off in this session, every part
+ * of it (never half on: its boot sites are put back, its installed sites go to the original code). */
+void runtime_cheats_check(void);
 /* The image addresses the installed stubs jump to or read, for the red zone pass (red_zone_keep_target): at most
  * `room` of them into `out`; the count. */
 unsigned runtime_cheats_targets(uint64_t *out, unsigned room);
