@@ -19,6 +19,7 @@
 
 #include <vk_mem_alloc.h>
 
+#include "bbport_sizes.h"
 #include "bbport_hdr.h"
 #include "bbport_live.h"
 #include "bbport_settings.h"
@@ -388,8 +389,9 @@ TemporalUpscaler::TemporalUpscaler(const Instance& instance_, Scheduler& schedul
     if (const char* res = std::getenv("BB_RENDER_RES")) {
         u32 w = 0, h = 0;
         if (std::sscanf(res, "%ux%u", &w, &h) == 2 && w && h) {
-            render_width = w & ~15u; // as runtime_patch_resolution rounds it
-            render_height = h & ~7u;
+            bb_game_size(&w, &h); // as runtime_patch_resolution patches it (bbport_sizes.h)
+            render_width = w;
+            render_height = h;
         }
     }
     // bbport (DLSS rework 3): Native at a patched size (render = output) upscales before the
