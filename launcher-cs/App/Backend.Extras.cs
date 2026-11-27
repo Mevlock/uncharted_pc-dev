@@ -39,8 +39,16 @@ public sealed partial class Backend
             var exe = Environment.ProcessPath!;
             try
             {
+                const string title = "Uncharted: The Nathan Drake Collection";
+                string art; lock (gate) art = GameFiles.GameFolder(ls.S, "u1") is { Length: > 0 } u1 && Directory.Exists(u1) ? u1 : GameFiles.GameFolder(ls.S, "u2");
                 foreach (var config in configs)
-                    Steam.AddShortcut(Path.Combine(config, "shortcuts.vdf"), "Uncharted: The Nathan Drake Collection", exe, paths.PortDir, exe, "--play");
+                {
+                    Steam.AddShortcut(Path.Combine(config, "shortcuts.vdf"), title, exe, paths.PortDir, exe, "--play");
+                    // Library pictures (cover, header, hero) from the box art of the player's own game folder, made
+                    // here and written only into Steam's grid folder; a nicety: the shortcut works without them.
+                    try { Log.Write($"steam: pictures {string.Join(", ", SteamArt.Write(art, Path.Combine(config, "grid"), Steam.ShortcutId($"\"{exe}\"", title)).Select(Path.GetFileName))}"); }
+                    catch (Exception e) { Log.Write("steam: pictures not made: " + e.Message); }
+                }
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
             { Toast("Could not add the game to Steam: " + e.Message, "error"); return; }

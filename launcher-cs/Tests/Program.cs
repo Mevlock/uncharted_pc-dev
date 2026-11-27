@@ -883,6 +883,58 @@ static class T
         Eq(WindowPlace.Read(new JsonObject { ["window_place"] = WindowPlace.ToJson(saved) }), saved, "round trip");
     }
 
+    // ---------------- Steam library pictures from the player's own box art ----------------
+    static Rgb Gradient(int w, int h)
+    {
+        var img = new Rgb(w, h);
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) { int o = (y * w + x) * 3; img.Px[o] = (byte)(x * 255 / (w - 1)); img.Px[o + 1] = (byte)(y * 255 / (h - 1)); img.Px[o + 2] = 90; }
+        return img;
+    }
+
+    static void TestPngRoundTripAndResampling()
+    {
+        var g = Gradient(64, 48);
+        var back = Rgb.DecodePng(g.ToPng())!;
+        True(back.W == 64 && back.H == 48 && back.Px.SequenceEqual(g.Px), "PNG written and read back unchanged");
+        var half = g.Resize(32, 24);
+        int o = (12 * 32 + 16) * 3;
+        True(Math.Abs(half.Px[o] - 129) <= 4 && Math.Abs(half.Px[o + 1] - 133) <= 4, $"resized keeps the gradient: {half.Px[o]},{half.Px[o + 1]}");
+        var flat = new Rgb(40, 40); Array.Fill(flat.Px, (byte)200);
+        True(flat.Blur(5).Px.All(v => v == 200), "a blur leaves a flat picture flat");
+        True(flat.Blend(0, 0, 0, 0.25).Px.All(v => v == 150), "blend");
+        var filled = g.Fill(100, 20);
+        True(filled.W == 100 && filled.H == 20, "fill size");
+    }
+
+    static void TestSteamPicturesFromTheBoxArt()
+    {
+        var game = P("steamart", "game"); Directory.CreateDirectory(Path.Combine(game, "sce_sys"));
+        var grid = P("steamart", "grid");
+        True(SteamArt.Write(game, grid, 123u).Count == 0 && !Directory.Exists(grid), "no box art: nothing written");
+        File.WriteAllBytes(Path.Combine(game, "sce_sys", "icon0.png"), Gradient(512, 512).ToPng());
+        var files = SteamArt.Write(game, grid, 0x80001234u);
+        var want = new Dictionary<string, (int, int)> { ["2147488308p.png"] = (600, 900), ["2147488308.png"] = (920, 430), ["2147488308_hero.png"] = (1920, 620) };
+        True(files.Select(Path.GetFileName).OrderBy(x => x).SequenceEqual(want.Keys.OrderBy(x => x)), "the three pictures: " + string.Join(",", files.Select(Path.GetFileName)));
+        foreach (var f in files)
+        {
+            var img = Rgb.ReadPng(f)!; var (w, h) = want[Path.GetFileName(f)!];
+            True(img.W == w && img.H == h, $"{Path.GetFileName(f)} is {img.W}x{img.H}");
+        }
+        // the cover: the box art itself in the middle (600 wide), the blurred, darkened frame above and below
+        var p = Rgb.ReadPng(files.First(f => f.EndsWith("p.png")))!;
+        int mid = (450 * 600 + 300) * 3, top = (20 * 600 + 300) * 3;
+        True(Math.Abs(p.Px[mid + 2] - 90) <= 2 && p.Px[top + 2] < 90, $"box art in the middle, darkened frame: {p.Px[mid + 2]} {p.Px[top + 2]}");
+        // a real game folder (read only), when this PC has one
+        var real = @"D:\Uncharted\EU CUSA02343 v1.02\sce_sys\icon0.png";
+        if (File.Exists(real))
+        {
+            var r = Rgb.ReadPng(real); True(r != null && r.W >= 256 && r.H == r.W, "the real box art reads");
+            // (STEAMART_OUT=<folder>: the real folder's pictures kept there, to compare with the Python launcher's)
+            if (Environment.GetEnvironmentVariable("STEAMART_OUT") is { Length: > 0 } outDir)
+                SteamArt.Write(Path.GetDirectoryName(Path.GetDirectoryName(real))!, outDir, 1u);
+        }
+    }
+
     static void TestAnOptionWrittenIntoAFolderNotMadeYet()
     {
         var ini = P("freshdata", "not", "yet", "bbport.ini");
