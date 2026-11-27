@@ -1,10 +1,68 @@
 /* BB_START_CONTINUE=1 (gpu/shim/bbport_start.cpp): the title's Continue, the game's own, run on the game's thread
- * from the menu manager's frame hook (runtime_checkpoint.c) once the title is up. */
+ * from the menu manager's frame hook (runtime_checkpoint.c) once the title is up.
+ *
+ * Uncharted 3 loads its menus from data (runtime_exit_menu.c): each item has an id, and the menu host's item handler
+ * (host, id, index; 1.02 image+0x64ce90, 1.00 image+0x1e54b0) runs what the item does when it is picked. The title's
+ * item is BUTTON_TITLE_START (0x2bbbb5c5): the handler's case sets up the session and goes to the main menu page
+ * (PAGE_PROFILE); the main menu's Continue is BUTTON_CONTINUE (0x161522f1): its case checks the save and starts the
+ * load. Here the handler is called with those two ids, the title's first, the Continue's a few frames later (the main
+ * menu page up), as picking them does. The host is the game's one menu host object (1.02 image+0x17bd080), which the
+ * game's own calls of the handler pass (lea rdi of it at 1.02 image+0x76da2b, checked). */
 #include "runtime.h"
 #include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+
+#define U3_TITLE_START 0x2bbbb5c5u
+#define U3_CONTINUE 0x161522f1u
+
+typedef void (__attribute__((sysv_abi)) *MenuHandler)(void *host, uint32_t id, int index);
+
+static double now_s(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC,&t);
+    return (double)t.tv_sec+(double)t.tv_nsec*1e-9;
+}
+
+/* The handler's code after the moved bytes of the exit menu's hook at its start (its 13 bytes go to the thunk). */
+static const unsigned char u3_handler_102[]={0x48,0x81,0xec,0xe8,0x02,0x00,0x00,0x89,0x95,0x24,0xfd,0xff,0xff};
+
+static int u3_continue(int code, uint64_t image, const char **why) {
+    static int step;
+    static double step_at;
+    const uint64_t at=code==102 ? 0x64ce90 : 0x1e54b0;
+    if (code!=102) { *why="Uncharted 3 1.00 code: the title's Continue is not checked in this release yet"; return -1; }
+    if (memcmp((const void *)(uintptr_t)(image+at+13),u3_handler_102,sizeof(u3_handler_102))) {
+        *why="Uncharted 3: the menu handler is not where expected";
+        return -1;
+    }
+    /* lea rdi, [rip+0x104f64e] (the host); xor edx, edx; call the handler */
+    static const unsigned char host_lea[]={0x48,0x8d,0x3d,0x4e,0xf6,0x04,0x01,0x31,0xd2,0xe8};
+    if (memcmp((const void *)(uintptr_t)(image+0x76da2b),host_lea,sizeof(host_lea))) {
+        *why="Uncharted 3: the menu host is not where expected";
+        return -1;
+    }
+    void *host=(void *)(uintptr_t)(image+0x17bd080);
+    const MenuHandler handler=(MenuHandler)(uintptr_t)(image+at);
+    const double t=now_s();
+    if (step==0) {
+        printf("Start: Uncharted 3: the title's start item (menu host %p)\n",host);
+        fflush(stdout);
+        handler(host,U3_TITLE_START,0);
+        step=1; step_at=t;
+        return 0;
+    }
+    if (t-step_at<0.5) return 0;   /* the main menu page comes up */
+    printf("Start: Uncharted 3: the main menu's Continue\n");
+    fflush(stdout);
+    handler(host,U3_CONTINUE,0);
+    *why="Uncharted 3 menu handler, BUTTON_TITLE_START then BUTTON_CONTINUE";
+    return 1;
+}
 
 int runtime_start_continue(int game, int code, uint64_t image, const char **why) {
-    (void)game; (void)code; (void)image;
+    if (game==3) return u3_continue(code,image,why);
     *why="the title's Continue is not located for this game yet";
     return -1;
 }
