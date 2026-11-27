@@ -2736,6 +2736,9 @@ int runtime_menumouse_active(void) {
     }
     return open;
 }
+/* The last answer of runtime_menumouse_active (the pad thread's), read from another thread (bbport_start.cpp: a game
+ * menu or message on screen while a start loads). */
+int runtime_menumouse_open(void) { return __atomic_load_n(&menu_mode,__ATOMIC_RELAXED); }
 
 uint32_t runtime_menumouse_buttons(const bool *k, uint32_t mouse, int wheel, int scripted, float sx, float sy) {
     const uint64_t now=now_us();

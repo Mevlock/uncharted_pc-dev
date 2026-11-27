@@ -604,6 +604,8 @@ static int64_t do_pread(int fd,void *buffer,uint64_t size,int64_t offset) {
     __atomic_add_fetch(&reads,1,__ATOMIC_RELAXED); __atomic_add_fetch(&bytes_read,(uint64_t)n,__ATOMIC_RELAXED);
     return n;
 }
+/* The bytes the game has read from its files so far (bbport_start.cpp: a load under way reads). */
+uint64_t runtime_file_bytes_read(void) { return __atomic_load_n(&bytes_read,__ATOMIC_RELAXED); }
 static int64_t do_write(int fd,const void *buffer,uint64_t size) {
     int h=host_fd_written(fd);
     if (h<0) return -EBADF;

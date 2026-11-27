@@ -118,8 +118,10 @@ static int code_at(uint64_t image, uint64_t at, const unsigned char *bytes, size
 static int title_route;
 static int step;          /* 0: the start item next, 1: the load next (0.5 s after it), 2: made */
 static double step_at;
-void runtime_start_release_title_level(void); /* probe.c */
-void runtime_start_use_title_route(void) { title_route=1; step=0; runtime_start_release_title_level(); }
+void runtime_start_release_title_level(int title); /* probe.c */
+extern int runtime_start_u1_boot_reads;            /* probe.c: Uncharted 1 1.02 reads the save in play at the boot */
+/* (the title's items from here on: the title task gets its title level) */
+void runtime_start_use_title_route(void) { title_route=1; step=0; runtime_start_release_title_level(1); }
 
 static const ContinueBuild *find_build(int game, int code) {
     for (size_t i=0;i<sizeof(builds)/sizeof(builds[0]);++i) if (builds[i].game==game && builds[i].code==code) return &builds[i];
@@ -209,10 +211,12 @@ static int session_setup(const ContinueBuild *b, uint64_t image) {
     } else {
         return -1;
     }
+    /* as the case has it: the once flag skips only the request (its jne), the table reset and the ready flag follow */
     volatile unsigned char *once=flag ? (volatile unsigned char *)(uintptr_t)(image+flag) : NULL;
-    if (once && *once) return 1;
-    if (once) *once=1;
-    if (request) ((SetRequestFn)(uintptr_t)(image+request))((void *)(uintptr_t)(image+mgr),1,0xb,0,5,-1);
+    if (once && !*once) {
+        *once=1;
+        if (request) ((SetRequestFn)(uintptr_t)(image+request))((void *)(uintptr_t)(image+mgr),1,0xb,0,5,-1);
+    }
     ((ObjFn)(uintptr_t)(image+reset))((void *)(uintptr_t)(image+obj));
     ((ObjFn)(uintptr_t)(image+ready))((void *)(uintptr_t)(image+obj));
     return 1;
@@ -261,6 +265,9 @@ int runtime_start_menu_page(int game, int code, uint64_t image) {
 int runtime_start_boot_ready(int game, int code, uint64_t image) {
     const ContinueBuild *b=find_build(game,code);
     if (!b || !b->savemgr_lea) return -1;
+    /* Uncharted 1 1.02 reads the save in play at the boot only with probe.c's patch of its save manager's first update
+     * (else with its front end, behind the title): without it, no boot route. */
+    if (game==1 && code==102 && !runtime_start_u1_boot_reads) return -1;
     static const unsigned char load_rdi[3]={0x48,0x8b,0x3d};
     static const unsigned char call_seq[11]={0x48,0x8b,0x07,0xbe,0xc8,0x01,0x00,0x00,0x48,0x03,0x35};
     static const unsigned char call_tail[3]={0xff,0x50,0x40};
