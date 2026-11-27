@@ -60,6 +60,9 @@ typedef struct {
      * in state 4 in play, drawing its black full-screen quad over the picture (runs m4, u2c-u2v; the title route's
      * host ends in state 0, u2w). Made after it, the Continue takes the host to its load state as at the title. */
     uint32_t entered;
+    /* The title's start item's own set-up in its case (session_setup below), and where the case has the friends' table
+     * reset inline (Uncharted 2 and 3 1.02), the game's own functions of it (the reset and the ready flag). */
+    uint64_t setup_at, setup_reset, setup_ready;
 } ContinueBuild;
 
 #define LOAD_PROLOGUE {0x55,0x48,0x89,0xe5,0x41,0x57,0x41,0x56,0x53,0x48,0x83,0xec,0x78,0x48,0x89,0xfb}
@@ -69,11 +72,11 @@ static const ContinueBuild builds[]={
     {3,102,"Uncharted 3 1.02",0x64ce90,{0x48,0x81,0xec,0xe8,0x02,0x00,0x00,0x89,0x95,0x24,0xfd,0xff,0xff},
      0x17bd080,0x76da2b,{0x48,0x8d,0x3d,0x4e,0xf6,0x04,0x01,0x31,0xd2,0xe8},
      0x6526a0,0x2980,{0x8b,0x83,0x80,0x29,0x00,0x00,0xff,0xc8},
-     0x650d9d,0x650de7,0x6516c4,TITLE_START,CONTINUE_ID,13,0},
+     0x650d9d,0x650de7,0x6516c4,TITLE_START,CONTINUE_ID,13,0,0x6516af,0x12cd6c0,0x12cd780},
     {2,102,"Uncharted 2 1.02",0x5c8840,{0x48,0x81,0xe4,0xe0,0xff,0xff,0xff,0x48,0x81,0xec,0x40,0x02,0x00},
      0x1136640,0x5eba46,{0},
      0x5ccad0,0x27fc,{0x8b,0x83,0xfc,0x27,0x00,0x00,0xff,0xc8},
-     0x5cb0e6,0x5cb0ef,0x5cb5d9,TITLE_START,CONTINUE_ID,13,0x27f8},
+     0x5cb0e6,0x5cb0ef,0x5cb5d9,TITLE_START,CONTINUE_ID,13,0x27f8,0x5cb5c4,0xd5bd80,0xd5be40},
     /* Uncharted 1 1.02: the menu host's handler (0x148e80; the exit menu's hook takes its first 20 bytes): case 9 the
      * title's start (the same SaveManager request, 0x149e23), case 0x13 the main menu's Continue (seen picked with
      * BB_EXIT_MENU_IDS=1, run u1ids: the title's cross gives 8 then 9, the first main menu row 0x13; case 10 is New Game /
@@ -82,21 +85,21 @@ static const ContinueBuild builds[]={
     {1,102,"Uncharted 1 1.02",0x148e80,{0x4c,0x8b,0x25,0xb0,0x1c,0x80,0x00,0x49,0x8b,0x04,0x24,0x48,0x89},
      0xa7f048,0x142c30,{0},
      0x14ad70,0x91c,{0x8b,0x83,0x1c,0x09,0x00,0x00,0xff,0xc8},
-     0,0,0x149e23,9,0x13,25,0},
+     0,0,0x149e23,9,0x13,25,0,0x149e12,0,0},
     /* The 1.00 code (EU and US 1.00), found by the same code patterns in the 1.00 images: the same handler cases, host,
      * load step and request fields; the save manager from a lea of it in the handler (U1 and U3 1.00: lea rbx). */
     {3,100,"Uncharted 3 1.00",0x1e54b0,{0x48,0x81,0xec,0x08,0x03,0x00,0x00,0x89,0x95,0xfc,0xfc,0xff,0xff},
      0x1441ac0,0x2714bd,{0},
      0x1e99e0,0x2980,{0x8b,0x83,0x80,0x29,0x00,0x00,0xff,0xc8},
-     0,0,0x1e7c3a,TITLE_START,CONTINUE_ID,13,0},
+     0,0,0x1e7c3a,TITLE_START,CONTINUE_ID,13,0,0x1e88a3,0,0},
     {2,100,"Uncharted 2 1.00",0x29e980,{0x48,0x81,0xec,0x68,0x01,0x00,0x00,0x89,0x95,0x8c,0xfe,0xff,0xff},
      0xf2e350,0x249766,{0},
      0x2a2250,0x27fc,{0x8b,0x83,0xfc,0x27,0x00,0x00,0xff,0xc8},
-     0,0,0x2a0659,TITLE_START,CONTINUE_ID,13,0x27f8},
+     0,0,0x2a0659,TITLE_START,CONTINUE_ID,13,0x27f8,0x2a0e14,0,0},
     {1,100,"Uncharted 1 1.00",0x148a30,{0x4c,0x8b,0x25,0x60,0xde,0x83,0x00,0x49,0x8b,0x04,0x24,0x48,0x89},
      0xabb148,0x1429b0,{0},
      0x14a8b0,0x91c,{0x8b,0x83,0x1c,0x09,0x00,0x00,0xff,0xc8},
-     0,0,0x149e04,9,0x13,25,0},
+     0,0,0x149e04,9,0x13,25,0,0x1499af,0,0},
 };
 
 static double now_s(void) {
@@ -130,6 +133,87 @@ static uint64_t lea_target(uint64_t image, uint64_t at) {
 }
 
 
+
+/* The session set-up of the title's start item (BUTTON_TITLE_START; Uncharted 1: its case 9), made without the item.
+ * Picking the item runs, in each game's menu handler, the case's own set-up and then the UI: the main menu page and the
+ * handler's select sound (U2/U3: the menu sound 0 at the handler's end, U2 1.02 0x5cc200(0); U1: "select",
+ * 0x14e9e0), which the start played under the cover (the click heard at a U2 Continue). The set-up, the same in all three
+ * games:
+ *   1.02: once (a flag of its own): the save manager's request (1, data id 0xb, 0, 5, -1), then
+ *   all: the friends' data table reset (FriendStats: its counters, 100 rows) and its ready flag (+0x28c8 = 1).
+ * The load needs it: without it the Continue stopped on the "Friend Stats are not available when offline" notice
+ * (2026-11-27 run 7). Uncharted 2 and 3 1.02 have the reset inline in the case; their out-of-line copies (no callers
+ * left) are the same code, checked against the inline one's globals. Read from the case's code (checked byte by byte):
+ *   [mov al, [flag]; test al, al; jne; mov byte [flag], 1; lea rdi, [mgr]; esi 1, edx 0xb, ecx 0, r8d 5, r9d -1;
+ *    call SetRequest]   then   lea rbx, [obj]; mov rdi, rbx; call reset; mov rdi, rbx; call ready
+ *                         or   lea rax, [obj]; (the reset inline)
+ * 1 made (or made before: the flag), -1 the code is not as expected. */
+typedef int (__attribute__((sysv_abi)) *SetRequestFn)(void *mgr, uint32_t op, int id, int a, int slot, int b);
+typedef void (__attribute__((sysv_abi)) *ObjFn)(void *obj);
+
+static uint64_t rip_at(uint64_t image, uint64_t insn, int disp_off, int len) {
+    return (uint64_t)((int64_t)insn+len+(int64_t)rel32(image,insn+(uint64_t)disp_off));
+}
+
+static int session_setup(const ContinueBuild *b, uint64_t image) {
+    if (!b->setup_at) return -1;
+    const unsigned char *c=(const unsigned char *)(uintptr_t)(image+b->setup_at);
+    uint64_t at=b->setup_at, flag=0, mgr=0, request=0;
+    if (c[0]==0x8a && c[1]==0x05) {
+        static const unsigned char req[24]={0xbe,0x01,0,0,0,0xba,0x0b,0,0,0,0x31,0xc9,0x41,0xb8,0x05,0,0,0,
+                                            0x41,0xb9,0xff,0xff,0xff,0xff};
+        flag=rip_at(image,at,2,6);
+        at+=6;
+        if (!code_at(image,at,(const unsigned char *)"\x84\xc0",2)) return -1;
+        at+=2;
+        const unsigned char *j=(const unsigned char *)(uintptr_t)(image+at);
+        if (j[0]==0x75) at+=2; else if (j[0]==0x0f && j[1]==0x85) at+=6; else return -1;
+        j=(const unsigned char *)(uintptr_t)(image+at);
+        if (j[0]!=0xc6 || j[1]!=0x05 || j[6]!=1 || rip_at(image,at,2,7)!=flag) return -1;
+        at+=7;
+        if (!code_at(image,at,(const unsigned char *)"\x48\x8d\x3d",3)) return -1;
+        mgr=rip_at(image,at,3,7);
+        at+=7;
+        if (!code_at(image,at,req,sizeof(req))) return -1;
+        at+=sizeof(req);
+        if (*(const unsigned char *)(uintptr_t)(image+at)!=0xe8) return -1;
+        request=rip_at(image,at,1,5);
+        at+=5;
+    }
+    uint64_t obj=0, reset=0, ready=0;
+    static const unsigned char calls[]={0x48,0x8d,0x1d,0,0,0,0,0x48,0x89,0xdf,0xe8,0,0,0,0,0x48,0x89,0xdf,0xe8};
+    if (code_at(image,at,calls,3) && code_at(image,at+7,calls+7,4) && code_at(image,at+15,calls+15,4)) {
+        obj=rip_at(image,at,3,7);
+        reset=rip_at(image,at+10,1,5);
+        ready=rip_at(image,at+18,1,5);
+    } else if (code_at(image,at,(const unsigned char *)"\x48\x8d\x05",3) && b->setup_reset && b->setup_ready) {
+        /* inline: lea rax, [obj]; mov dword [rax+0x28ac], 0; ...; mov dword [G1], 0 (+56); ...; mov dword [G2], 0
+         * (+80); lea r12, [table] (+90). The out-of-line reset: the same with rdi, G1 at +53, G2 at +77, lea r14 at +87. */
+        static const unsigned char inl[10]={0xc7,0x80,0xac,0x28,0,0,0,0,0,0};
+        static const unsigned char fn[20]={0x55,0x48,0x89,0xe5,0x41,0x57,0x41,0x56,0x53,0x50,0xc7,0x87,0xac,0x28,0,0,0,0,0,0};
+        static const unsigned char rdy[8]={0xc6,0x87,0xc8,0x28,0,0,1,0xc3};
+        const uint64_t r=b->setup_reset;
+        if (!code_at(image,at+7,inl,sizeof(inl)) || !code_at(image,r,fn,sizeof(fn)) ||
+            !code_at(image,b->setup_ready,rdy,sizeof(rdy)) ||
+            !code_at(image,at+56,(const unsigned char *)"\xc7\x05",2) || !code_at(image,r+53,(const unsigned char *)"\xc7\x05",2) ||
+            !code_at(image,at+80,(const unsigned char *)"\xc7\x05",2) || !code_at(image,r+77,(const unsigned char *)"\xc7\x05",2) ||
+            !code_at(image,at+90,(const unsigned char *)"\x4c\x8d\x25",3) || !code_at(image,r+87,(const unsigned char *)"\x4c\x8d\x35",3) ||
+            rip_at(image,at+56,2,10)!=rip_at(image,r+53,2,10) || rip_at(image,at+80,2,10)!=rip_at(image,r+77,2,10) ||
+            rip_at(image,at+90,3,7)!=rip_at(image,r+87,3,7)) return -1;
+        obj=rip_at(image,at,3,7);
+        reset=r;
+        ready=b->setup_ready;
+    } else {
+        return -1;
+    }
+    volatile unsigned char *once=flag ? (volatile unsigned char *)(uintptr_t)(image+flag) : NULL;
+    if (once && *once) return 1;
+    if (once) *once=1;
+    if (request) ((SetRequestFn)(uintptr_t)(image+request))((void *)(uintptr_t)(image+mgr),1,0xb,0,5,-1);
+    ((ObjFn)(uintptr_t)(image+reset))((void *)(uintptr_t)(image+obj));
+    ((ObjFn)(uintptr_t)(image+ready))((void *)(uintptr_t)(image+obj));
+    return 1;
+}
 
 /* The boot route (bbport_start.cpp): whether the start can be made now, before the title: the boot has read the save in
  * play and its save manager is idle. The Continue case's code is checked first (its save data interface load and
@@ -199,26 +283,48 @@ int runtime_start_continue(int game, int code, uint64_t image, int boot, const c
     /* The host's own load request (the default; BB_START_DIRECT=0 or BB_START_VIA_TITLE=1: the main menu's Continue
      * item). 2026-11-27 run s1: the direct load's picture is fine; the black pictures of runs 8/9 were stale captures. */
     const char *direct_env=getenv("BB_START_DIRECT");
-    /* Uncharted 2: always the main menu's Continue item. Its case checks the save's level first and, when that check
-     * fails, opens its own page (0x954cb513) before the load; the bare request 5 + load step left the picture black in
-     * play (2026-11-27 run m4; the item: run u2b, picture fine). */
-    const int direct=b->game==3 && (boot || !(direct_env && direct_env[0]=='0')) && !(via && via[0]=='1') && !title_route &&
-                     load_ok;
-    if (!load_ok && step==0) printf("Start: %s: the host's load step is not where expected: the main menu's Continue item\n",b->name);
     if (step==2) step=0;   /* (the fallback after the direct load: from the start item again) */
-    if (boot==2 && step!=0) return 0;
+    if (boot && !(via && via[0]=='1') && !title_route) {
+        /* The boot route, all three games: the start item's session set-up without the item (session_setup: no main
+         * menu page, no menu sound), then what each game's Continue case does once the save's level is there (U1 its
+         * 0x14b0b0 with 5, U2 its case of BUTTON_CONTINUE, U3 the same): the host's load request 5 and its load step.
+         * (Uncharted 2's black picture in play with this load, run m4, was the title task's later entry into the menu
+         * host, runtime_start_boot_entered; the Continue follows it.) */
+        if (!load_ok) { *why="the host's load step is not where expected"; return -1; }
+        if (boot==2 && step!=0) return 0;
+        if (step==0) {
+            if (session_setup(b,image)<0) { *why="the title's start item's set-up is not where expected"; return -1; }
+            printf("Start: %s: the session set-up of the title's start item, without the item (no menu page, no menu "
+                   "sound)\n",b->name);
+            fflush(stdout);
+            step=1; step_at=t;
+            return 0;
+        }
+        /* The load once the set-up's own save request is done too (the save manager idle by the game's test; the set-up
+         * is normally made at the first frame hook, long before the boot's reads end). */
+        if (boot==2 || runtime_start_boot_ready(b->game,b->code,image)!=1) return 0;
+        printf("Start: %s: the host's Continue load (request 5, load step)\n",b->name);
+        fflush(stdout);
+        *(volatile int *)((unsigned char *)host+b->request)=5;
+        ((LoadStep)(uintptr_t)(image+b->load_step))(host,0);
+        step=2;
+        *why="the start item's session set-up, then the menu host's own Continue load";
+        return 1;
+    }
+    /* The title route (BB_START_VIA_TITLE=1, the fallback): the title's items, as picking them does. Uncharted 3: the
+     * start item, then the host's own load (BB_START_DIRECT=0: the main menu's Continue item); Uncharted 1 and 2 the
+     * main menu's Continue item (its case checks the save's level first and, when that check fails, opens its own page
+     * before the load). */
+    const int direct=b->game==3 && !(direct_env && direct_env[0]=='0') && !(via && via[0]=='1') && !title_route && load_ok;
+    if (!load_ok && step==0) printf("Start: %s: the host's load step is not where expected: the main menu's Continue item\n",b->name);
     if (step==0) {
-        /* The title item's case: the session's one-time set-up (the NP context with the player's NP ID, the profile
-         * save, the friends' data request). The load needs it: without it the load request stopped on the "Friend
-         * Stats are not available when offline" notice (2026-11-27 run 7). */
         printf("Start: %s: the title's start item, the session set-up (menu host %p)\n",b->name,host);
         fflush(stdout);
         handler(host,b->title_start,0);
         step=1; step_at=t;
         return 0;
     }
-    /* (the friends' data request answers; the load at once after the item stayed at the title: run s13) */
-    if (boot==2 || t-step_at<0.5) return 0;
+    if (t-step_at<0.5) return 0;
     if (direct) {
         /* What the Continue item's case does, without the item: the host's load request and load step. */
         printf("Start: %s: the host's Continue load (request 5, load step)\n",b->name);

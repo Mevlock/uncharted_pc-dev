@@ -1598,24 +1598,34 @@ static void patch_collection_skip(uint64_t image_size) {
     memcpy(f+5,nop6,sizeof(nop6));
     printf("Collection menu: skipped once at %#" PRIx64 ": the boot-loader task completes, U1's main menu task "
            "follows (its front end and music)\n",(uint64_t)at);
-    /* A start straight into play (BB_START_CHECKPOINT, BB_START_CONTINUE, BB_BENCHMARK): U1 as the game boots it
-     * without "showbootloader" (u1data's gameconfig.txt passes it; its option parser then clears cfg+0x39c0 and sets
-     * cfg+0x4814: 1.00 and 1.02 image+0x9a8e6 / +0x9a906). With cfg+0x39c0 kept, the save manager's first update
-     * reads the save in play at the boot (1.02 0x5bf4fd) instead of U1's front end at its entry 1.9 s in, after its
-     * music had started (run u1c); the boot loader completes as above. The clear is skipped (nop7). */
+    /* A start straight into play (BB_START_CHECKPOINT, BB_START_CONTINUE, BB_BENCHMARK): the save manager's first
+     * update reads the profile and the latest save at the boot, as Uncharted 1 1.00 does. Its first update requests the
+     * collection's save (load, data id 0xb) and, unless the game is in the collection, the profile (0x5c1790: load,
+     * id 10, SAVEDATA01P) and the latest save (load, id 0xe, slot 3: the save in play). 1.00 tests the command line's
+     * "showbootloader" (cfg+0x4814, not set: the reads come at the boot, run v100_u1); 1.02 tests cfg+0x39c0, which
+     * u1data's gameconfig.txt "showbootloader" clears (its parser at 1.02 0x5cf263), so U1's front end requests them
+     * at its entry (0x14bc51), with its music: the Continue waited for that save, and 534_NatesTheme opened under the
+     * cover (runs u1c, mu1_cont). For a start the 1.02 test is 1.00's: cmp byte [cfg+0x4814], 0; jne. Nothing else
+     * changes (cfg+0x39c0 stays as the game set it: the collection's menus, the deferred requests 0x5bfa32). */
     const char *const starts[]={"BB_START_CHECKPOINT","BB_START_CONTINUE","BB_BENCHMARK"};
     int start=0;
     for (size_t i=0;i<3;++i) { const char *v=getenv(starts[i]); if (v && v[0] && strcmp(v,"0")) start=1; }
     if (start) {
-        static const char clear[]="c6 80 14 48 00 00 01 c6 80 c0 39 00 00 00";
-        const int64_t c=find_masked(clear,image_size);
-        if (c>=0) {
-            static const unsigned char nop7[]={0x0f,0x1f,0x80,0x00,0x00,0x00,0x00};
-            memcpy(image+c+7,nop7,sizeof(nop7));
-            printf("Collection menu: a start straight into play: U1 boots as without \"showbootloader\" (its clear of "
-                   "cfg+0x39c0 at %#" PRIx64 " skipped): the save in play is read at the boot\n",(uint64_t)(c+7));
-        } else {
-            printf("Collection menu: the \"showbootloader\" option code not found\n");
+        /* SetRequest(mgr, 2, 0xb, 4, 5, -1); lea rax, [cfg]; cmp byte [rax+0x39c0], 0; je +0x28; mov rdi, rbx;
+         * call (the profile load); mov esi, 2; mov edx, 0xe (1.02 0x5bf4d3; 1.00 has cmp [rax+0x4814]; jne) */
+        static const char first[]="be 02 00 00 00 ba 0b 00 00 00 b9 04 00 00 00 41 b8 05 00 00 00 41 b9 ff ff ff ff "
+                                  "48 89 df e8 ?? ?? ?? ?? 48 8d 05 ?? ?? ?? ?? 80 b8 c0 39 00 00 00 74 28 48 89 df "
+                                  "e8 ?? ?? ?? ?? be 02 00 00 00 ba 0e 00 00 00";
+        const int64_t c=find_masked(first,image_size);
+        int32_t lea_rel=0;
+        if (c>=0) memcpy(&lea_rel,image+c+38,4);
+        if (c>=0 && image+c+42+lea_rel==cfg) {
+            static const unsigned char test100[]={0x80,0xb8,0x14,0x48,0x00,0x00,0x00,0x75};
+            memcpy(image+c+42,test100,sizeof(test100));
+            printf("Collection menu: a start straight into play: the save manager reads the profile and the save in "
+                   "play at the boot, as in 1.00 (its test at %#" PRIx64 ")\n",(uint64_t)(c+42));
+        } else if (c>=0) {
+            printf("Collection menu: the save manager's first update reads another flag: its reads stay as they are\n");
         }
     }
 }

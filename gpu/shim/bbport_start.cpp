@@ -351,14 +351,16 @@ extern "C" void bbport_start_game_frame(int game, int code, uint64_t image) {
             s.item_made = runtime_start_continue(game, code, image, 2, &why) >= 0;
         }
         if (!s.title_route && !s.boot && !runtime_savedata_mounted() && BbOverlay::PreparationFinished()) {
-            // ready (the save in play read, the save manager idle) for half a second in a row
+            // ready: the save in play read and the save manager idle by the game's own test (its requests, the start
+            // item set-up's own among them, all done) - at once, no idle time on top: the title task's update asks for
+            // its title level (U3 title-screen, ~0.65 s after the first frame hook) unless a load is under way, and
+            // with half a second of idle on top the Continue lost that race in one of two runs (c3_cont: the title
+            // level loaded under the cover, play 1.1 s later; c3b_cont won it). The reads end ~0.15 s in (c3b trace).
             const bool ready = !via_title && runtime_start_boot_ready(game, code, image) == 1;
-            if (!ready) {
-                s.ready_ns = 0;
-            } else if (!s.ready_ns) {
+            if (ready && !s.ready_ns) {
                 s.ready_ns = now;
             }
-            if (ready && Seconds(now - s.ready_ns) >= 0.5 &&
+            if (ready &&
                 (s.kind != Kind::Continue || runtime_start_boot_entered(game, code, image))) {
                 s.boot = true;
                 s.boot_ns = now;
