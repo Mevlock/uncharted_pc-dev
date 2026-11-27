@@ -10,6 +10,7 @@
 #include <cstring>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <imgui.h>
 
 #include "bbport_i18n.h"
@@ -28,6 +29,9 @@ int runtime_start_continue(int game, int code, uint64_t image, int boot, const c
 /// route in this release.
 int runtime_start_boot_ready(int game, int code, uint64_t image);
 void runtime_start_use_title_route(void); // runtime_start.c: the title's items from here on (the fallback)
+void runtime_start_trace(int game, int code, uint64_t image, double ms); // runtime_start.c: BB_START_TRACE=1
+int runtime_start_slot_status(int game, int code, uint64_t image, int i); // runtime_start.c: BB_START_TRACE=1
+extern void (*bbgpu_thread_stack_dump)(const char* reason); // bbgpu.cpp (probe.c): every thread's stack, once
 }
 
 namespace BbStart {
@@ -144,7 +148,68 @@ void RequestCheckpoint(uint32_t task) {
     s.requested_task.store(task);
 }
 
+/// BB_START_TRACE=1 (diagnosis): the frame hook's gaps, the save manager and menu host (runtime_start.c), the
+/// presenter's scene frames, with the time since the first frame hook; until 30 s after it.
+bool Tracing() {
+    static const bool on = [] {
+        const char* v = std::getenv("BB_START_TRACE");
+        return v && v[0] == '1';
+    }();
+    return on && s.first_ns && Seconds(NowNs() - s.first_ns) < 30.0;
+}
+
+/// BB_START_TRACE=1: every thread's stack into the log once (probe.c), when the frame hook stood still or a save
+/// request was in progress for 1.5 s: what the game waits for.
+std::atomic<s64> hook_ns{0};
+std::atomic<int> hook_game{0}, hook_code{0};
+std::atomic<u64> hook_image{0};
+void StartWatchdog() {
+    std::thread([] {
+        s64 busy_since[4] = {};
+        for (;;) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            if (!Tracing()) {
+                if (s.first_ns) {
+                    return;
+                }
+                continue;
+            }
+            const s64 now = NowNs(), hook = hook_ns.load();
+            std::string why;
+            if (hook && Seconds(now - hook) > 1.5) {
+                why = "start trace: the frame hook stood still 1.5 s";
+            }
+            for (int i = 0; i < 4; ++i) {
+                const int st = runtime_start_slot_status(hook_game.load(), hook_code.load(), hook_image.load(), i);
+                busy_since[i] = st == 2 ? (busy_since[i] ? busy_since[i] : now) : 0;
+                if (busy_since[i] && Seconds(now - busy_since[i]) > 1.5) {
+                    why = "start trace: save slot " + std::to_string(i) + " in progress 1.5 s";
+                }
+            }
+            if (!why.empty()) {
+                std::printf("StartTrace %8.1f ms: %s: thread stacks\n", Seconds(now - s.first_ns) * 1000.0, why.c_str());
+                std::fflush(stdout);
+                if (bbgpu_thread_stack_dump) {
+                    bbgpu_thread_stack_dump(why.c_str());
+                }
+                return;
+            }
+        }
+    }).detach();
+}
+
 void SceneFrame(bool gameplay) {
+    if (Tracing()) {
+        static int last = -1;
+        static u64 frames = 0;
+        ++frames;
+        if (int(gameplay) != last) {
+            std::printf("StartTrace %8.1f ms: presenter: %s frames from frame %llu\n",
+                        Seconds(NowNs() - s.first_ns) * 1000.0, gameplay ? "scene" : "no-scene",
+                        (unsigned long long)frames);
+            last = int(gameplay);
+        }
+    }
     if (!gameplay) {
         s.gameplay_ns.store(0, std::memory_order_relaxed);
     } else if (!s.gameplay_ns.load(std::memory_order_relaxed)) {
@@ -198,12 +263,28 @@ extern "C" void bbport_start_game_frame(int game, int code, uint64_t image) {
         ReadRequest();
     }
     const Phase phase = Current();
+    const s64 now = NowNs();
+    if (phase != Phase::Off && !s.first_ns) {
+        s.first_ns = now;
+    }
+    if (Tracing()) {
+        static s64 last_ns = 0;
+        const double ms = Seconds(now - s.first_ns) * 1000.0;
+        if (last_ns && Seconds(now - last_ns) > 0.05) {
+            std::printf("StartTrace %8.1f ms: frame hook gap %.0f ms\n", ms, Seconds(now - last_ns) * 1000.0);
+        }
+        last_ns = now;
+        if (!hook_ns.load()) {
+            hook_game = game;
+            hook_code = code;
+            hook_image = image;
+            StartWatchdog();
+        }
+        hook_ns = now;
+        runtime_start_trace(game, code, image, ms);
+    }
     if (phase == Phase::Off || phase == Phase::Playing || phase == Phase::Failed) {
         return;
-    }
-    const s64 now = NowNs();
-    if (!s.first_ns) {
-        s.first_ns = now;
     }
     if (phase == Phase::Waiting) {
         // The boot route: the start as soon as the game has read the save in play (its own Continue test), before

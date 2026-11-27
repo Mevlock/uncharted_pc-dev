@@ -181,3 +181,50 @@ int runtime_start_continue(int game, int code, uint64_t image, int boot, const c
     *why="the title's start item, then the main menu's Continue";
     return 1;
 }
+
+/* BB_START_TRACE=1 (diagnosis, bbport_start.cpp): from the frame hook, each change of the save manager's four request
+ * slots (status +0x40, the op and data id in progress +0x48/+0x4c, the requested op and data id +0x5c/+0x60, the
+ * request's frame +0x6c), its deferred-requests flag (+0x1e0) and the menu host's state (+8) and load request, with
+ * the time since the first frame hook. */
+void runtime_start_trace(int game, int code, uint64_t image, double ms) {
+    const ContinueBuild *b=find_build(game,code);
+    if (!b || !b->savemgr_lea) return;
+    static const unsigned char lea_rdi[3]={0x48,0x8d,0x3d};
+    if (!code_at(image,b->savemgr_lea,lea_rdi,3)) return;
+    const uint8_t *mgr=(const uint8_t *)(uintptr_t)(image+b->savemgr_lea+7+rel32(image,b->savemgr_lea+3));
+    static uint32_t last[4][6];
+    static uint32_t last_host[3]={~0u,~0u,~0u};
+    static int first=1;
+    for (int i=0;i<4;++i) {
+        const uint8_t *s=mgr+i*0x70;
+        uint32_t v[6];
+        v[0]=*(const volatile uint32_t *)(s+0x40); v[1]=*(const volatile uint32_t *)(s+0x48);
+        v[2]=*(const volatile uint32_t *)(s+0x4c); v[3]=*(const volatile uint32_t *)(s+0x5c);
+        v[4]=*(const volatile uint32_t *)(s+0x60); v[5]=*(const volatile uint32_t *)(s+0x6c);
+        if (first || memcmp(v,last[i],sizeof(v))) {
+            printf("StartTrace %8.1f ms: save slot %d status %u (op %u id %d) requested op %u id %d at frame %u\n",ms,i,
+                   v[0],v[1],(int)v[2],v[3],(int)v[4],v[5]);
+            memcpy(last[i],v,sizeof(v));
+        }
+    }
+    uint32_t h[3]={*(const volatile uint8_t *)(mgr+0x1e0),0,0};
+    if (b->host) {
+        const uint8_t *host=(const uint8_t *)(uintptr_t)(image+b->host);
+        h[1]=*(const volatile uint32_t *)(host+8); h[2]=*(const volatile uint32_t *)(host+b->request);
+    }
+    if (memcmp(h,last_host,sizeof(h))) {
+        printf("StartTrace %8.1f ms: save manager deferred flag %u, menu host state %u, load request %u\n",ms,h[0],h[1],h[2]);
+        memcpy(last_host,h,sizeof(h));
+    }
+    first=0;
+    fflush(stdout);
+}
+
+/* BB_START_TRACE=1: the status of the save manager's request slot `i` (0-3), -1 without the boot route's addresses. */
+int runtime_start_slot_status(int game, int code, uint64_t image, int i) {
+    const ContinueBuild *b=find_build(game,code);
+    static const unsigned char lea_rdi[3]={0x48,0x8d,0x3d};
+    if (!b || !b->savemgr_lea || !code_at(image,b->savemgr_lea,lea_rdi,3)) return -1;
+    const uint8_t *mgr=(const uint8_t *)(uintptr_t)(image+b->savemgr_lea+7+rel32(image,b->savemgr_lea+3));
+    return (int)*(const volatile uint32_t *)(mgr+0x40+i*0x70);
+}
