@@ -528,6 +528,25 @@ function renderContinue() {
     if (c.practice) parts.push('practice');
     parts.forEach((t, i) => { if (i) sub.append(document.createTextNode(' · ')); sub.append(el('span', '', esc(t))); });
   }
+  fitPlayRow();
+  requestAnimationFrame(fitPlayRow);   // (again once the page's language has been applied to the new text)
+}
+// The button row stays one line at every text size: the label is fitted into the button's one width (tighter letter
+// spacing, then a smaller size); when the row is still too wide (the larger text sizes) the ornaments go, then the
+// gaps and the buttons' padding tighten, then the What's new card narrows, and only then does the card make way (the
+// notes stay a click away: "what's new" at the bottom). The line below starts under the button; a subtitle without
+// room is shortened (…), and dropped when hardly any of it would show.
+function fitPlayRow() {
+  const b = $('#playBtn'), row = $('.playrow'), pc = $('#playCont'), sub = $('#playSub'), low = $('.homelow');
+  if (!b || !row.offsetParent) return;
+  b.classList.remove('fit1', 'fit2', 'fit3');
+  for (const f of ['fit1', 'fit2', 'fit3']) { if (b.scrollWidth <= b.clientWidth) break; b.classList.add(f); }
+  const steps = [[row, 'tight'], [row, 'tighter'], [low, 'newsnarrow'], [low, 'nonews']];
+  for (const [e, c] of steps) e.classList.remove(c);
+  for (const [e, c] of steps) { if (row.scrollWidth <= row.clientWidth + 1) break; e.classList.add(c); }
+  pc.style.marginLeft = Math.max(0, b.offsetLeft - row.offsetLeft) + 'px';
+  pc.classList.remove('nosub');
+  if (sub.scrollWidth > sub.clientWidth + 1 && sub.clientWidth < 140) pc.classList.add('nosub');
 }
 function renderHome() {
   renderContinue();
@@ -595,6 +614,7 @@ function renderHome() {
    controls on the left or the What's new card on the right would be cut off. */
 function fitHome() {
   const page = $('#p-play'); if (!page.classList.contains('on')) return;
+  fitPlayRow();
   const low = $('.homelow'), left = $('.homeleft'), news = $('#news'), root = document.documentElement;
   let size = 250;
   root.style.setProperty('--cover', size + 'px');
@@ -604,6 +624,7 @@ function fitHome() {
   while (size > 140 && tooTall()) { size -= 10; root.style.setProperty('--cover', size + 'px'); }
   // still too tall (the largest text with the labels shown): the quick facts make way, they repeat the Display page
   if (tooTall()) $('#facts').hidden = true;
+  fitPlayRow();
 }
 addEventListener('resize', fitHome);
 
@@ -614,7 +635,7 @@ function renderRun() {
   $('#collBtn').disabled = !!ST.running;
   $('#stopBtn').hidden = !ST.running;
   const rl = $('#runline'), s = ST.status || { text: '', kind: 'muted' };
-  rl.textContent = ST.running || s.kind !== 'muted' ? s.text : ST.ready; rl.className = 'runline ' + (ST.running ? 'gold' : s.kind);
+  rl.textContent = ST.running || s.kind !== 'muted' ? s.text : ST.ready; rl.className = 'runline ' + (ST.running ? 'gold' : s.kind) + (!ST.running && s.kind === 'muted' ? ' ready' : '');
   const bar = $('#prepbar'), pct = ST.prepStatus && ST.prepStatus.percent;
   bar.hidden = !(ST.running && ST.preparing);
   if (pct != null && pct >= 0) $('#prepfill').style.transform = `scaleX(${Math.min(100, pct) / 100})`;

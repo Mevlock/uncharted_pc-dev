@@ -75,28 +75,41 @@ h1{font:400 46px/1 Georgia,'Times New Roman',serif;letter-spacing:.12em;margin:6
 .play{background:linear-gradient(#5a4026,#3e2b19);color:#f1e4c8;border:1px solid #b08a52;border-radius:3px;padding:14px 46px;font:600 17px 'Segoe UI';letter-spacing:.14em;cursor:pointer;box-shadow:inset 0 1px 0 rgba(255,230,180,.12),0 6px 18px rgba(0,0,0,.35)}
 .play:hover{background:linear-gradient(#6a4b2c,#4a331d)}
 .play:disabled{opacity:.45;cursor:default}
-.play{min-width:250px}
-.playcol{position:relative;display:inline-flex;flex-direction:column;align-items:center}
-.playrow{padding-bottom:40px}
-.pcont{position:absolute;top:calc(100% + 7px);left:50%;transform:translate(-50%,-3px);display:flex;flex-direction:column;align-items:center;gap:3px;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .2s ease-out,transform .2s ease-out}
-.pcont.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}
-.psub{font-size:12px;color:#8d8069}
-.pmenu{font-size:12.5px;color:#b9a27a;cursor:pointer;text-decoration:none;outline:none;border-radius:3px;padding:0 4px}
-.pmenu:hover,.pmenu:focus-visible{color:#efe2c5;text-decoration:underline}
+/* the big button: one width for PLAY and CONTINUE (the label is fitted into it, fit1/fit2/fit3), never wrapping */
+.play{width:166px;flex:none;padding:14px 0;text-align:center;white-space:nowrap;overflow:hidden}
+.play.fit1{letter-spacing:.06em}.play.fit2{letter-spacing:.02em;font-size:15px}.play.fit3{letter-spacing:0;font-size:13.5px}
+.playrow > *{flex:none}
+.playrow.tight .orn{display:none}
+.playrow.tighter{gap:10px}.playrow.tighter .btn{padding-left:12px;padding-right:12px}
+.homelow.newsnarrow .news{width:270px}
+.homelow.nonews .news{display:none}
+/* the status lines stay one line each: what does not fit is shortened (…) */
+.status{flex-wrap:nowrap!important;overflow:hidden}.status > *{white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis;flex:0 1 auto}
+.runline.ready{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* the line under the button row: the save Continue starts and the Main menu link, left-aligned with the button (the
+   page sets its margin); its height is always kept so nothing moves, only its opacity changes */
+.pcont{margin-top:8px;height:18px;display:flex;align-items:center;white-space:nowrap;font-size:12.5px;color:#8d8069;opacity:0;pointer-events:none;transition:opacity .2s ease-out;min-width:0}
+.pcont.on{opacity:1;pointer-events:auto}
+.psub{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.psep{flex:none;padding:0 10px;color:#7a6c57}
+.pmenu{flex:none;color:#a8946f;cursor:pointer;text-decoration:none;outline:none;border-radius:3px;padding:0 3px;transition:color .15s}
+.pmenu:hover,.pmenu:focus-visible{color:#e8d6ae}
+.kbnav .pmenu:focus{outline:2px solid #d8b36c;outline-offset:1px}
 .pmenu.off{opacity:.4;pointer-events:none}
+.pcont.nosub .psub,.pcont.nosub .psep{display:none}
 .btn{background:transparent;color:var(--brass);border:1px solid var(--brass-d);border-radius:3px;padding:10px 18px;font:500 14px 'Segoe UI';letter-spacing:.04em;cursor:pointer}
 .btn:hover{background:rgba(120,84,40,.25);border-color:var(--brass)}
 .btn:disabled{opacity:.4;cursor:default}
 .btn.sm{padding:6px 12px;font-size:13px;white-space:nowrap;flex:none}
 .btn.ghost{border-color:#4a3a28;color:#a6987d}
-.status{margin-top:14px;color:var(--dim);font-size:13px;display:flex;gap:22px;flex-wrap:wrap;max-width:780px}
+.status{margin-top:10px;color:var(--dim);font-size:13px;display:flex;gap:22px;flex-wrap:wrap;max-width:780px}
 .status b{color:var(--ok);font-weight:500}.status b.no{color:#d9b46a}
 .runline{margin-top:10px;font-size:14px;color:var(--brass);min-height:20px;max-width:760px;white-space:pre-line}
 .runline.error{color:var(--warn)}.runline.muted{color:var(--dim)}
 .prepbar{height:6px;max-width:520px;background:#2a2118;border-radius:3px;overflow:hidden;margin-top:6px}
 .prepbar i{display:block;height:100%;width:100%;background:linear-gradient(90deg,#8a6a3a,#d8b36c);transform-origin:left;transform:scaleX(0);transition:transform .25s}
 .facts{margin-top:auto;margin-bottom:0;padding-top:12px;display:flex;gap:28px;color:#8d8069;font-size:12.5px;max-width:680px}
-.facts span b{color:var(--ink);font-weight:500;display:block;font-size:14px}
+.facts span b{color:var(--ink);font-weight:500;display:block;font-size:14px;white-space:nowrap}
 .facts span.changed{animation:factglow 1.6s ease-out}
 @keyframes factglow{0%{color:var(--gold,#d9b36c);text-shadow:0 0 10px rgba(217,179,108,.55)}100%{text-shadow:0 0 0 transparent}}
 .news{position:relative;flex:none;align-self:flex-end;width:340px;max-height:100%;overflow:hidden;border:1px solid #3a2f22;border-radius:6px;background:rgba(15,12,9,.88);padding:14px 16px;z-index:4}
@@ -225,5 +238,5 @@ pre.log{background:#0b0a08;border:1px solid var(--line);border-radius:6px;paddin
    script shrinks the covers (--cover) when the window or the text size leaves too little height for them */
 .homelow{flex:1;min-height:0;display:flex;gap:28px;margin-bottom:52px}
 .homeleft{flex:1;min-width:0;display:flex;flex-direction:column}
-.playrow{flex-wrap:wrap}
+.playrow{flex-wrap:nowrap}
 .news li span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}

@@ -120,6 +120,7 @@ public sealed partial class Backend
             schema["l_" + k] = L[k]!.DeepClone();
         Send(schema);
         SendState();
+        ResendController();
         // This version's release notes, once (the first start after an update).
         lock (gate)
         {
