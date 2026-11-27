@@ -1514,8 +1514,8 @@ void ControlsSave() {
     std::vector<bool> written(values.size(), false);
     std::string text = std::string(GameControlsHeader) + "\n";
     for (const std::string& line : controls.lines) {
-        if (!line.empty() && line[0] == '#') {
-            continue; // (the header: ours)
+        if (line.rfind("# Uncharted controls (written by ", 0) == 0) {
+            continue; // (the header, ours or the launcher's: ours goes first; the player's comments stay)
         }
         const size_t eq = line.find('=');
         std::string out = line;
@@ -3423,10 +3423,21 @@ void UpdateTextInput(SDL_Window* window) {
     }
 }
 
+/// OpenControls' event: the menu opens on the window thread (SetOpen reads SDL's mouse state, which is that thread's).
+Uint32 OpenControlsEvent() {
+    static const Uint32 type = SDL_RegisterEvents(1);
+    return type;
+}
+
 bool HandleEvent(const SDL_Event& event) {
     std::scoped_lock lock{imgui_mutex};
     if (!initialized) {
         return false;
+    }
+    if (event.type == OpenControlsEvent() && event.type != 0) {
+        controls_tab_request = true;
+        SetOpen(true);
+        return true;
     }
     // L3 and R3 held (L3+R3 opens and closes the menu): kept up to date before any branch below takes the event (the
     // save list takes every button). Let go when the window loses the focus or a controller goes: a release then may
@@ -3977,12 +3988,12 @@ void SaveTunedSettings(const std::vector<std::string>& applied) {
 }
 
 void OpenControls() {
-    std::scoped_lock lock{imgui_mutex};
-    if (!initialized) {
-        return;
+    // (a game thread: the window thread opens the menu when it takes the event, HandleEvent)
+    SDL_Event event{};
+    event.type = OpenControlsEvent();
+    if (event.type == 0 || !SDL_PushEvent(&event)) {
+        std::printf("Overlay: the menu's Controls page could not be opened (%s)\n", SDL_GetError());
     }
-    controls_tab_request = true;
-    SetOpen(true);
 }
 
 bool DrawsCursor() {

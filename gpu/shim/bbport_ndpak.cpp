@@ -95,10 +95,14 @@ bool ReadTexture(const std::string& path, const std::string& name, Texture& out,
     in.seekg(0, std::ios::end);
     const uint64_t file_size = uint64_t(in.tellg());
     in.seekg(0);
-    uint8_t head[32];
+    uint8_t head[32]{};
     in.read(reinterpret_cast<char*>(head), 32);
+    if (in.gcount() != 32) {
+        why = "not a Naughty Dog pak";
+        return false;
+    }
     const uint32_t magic = Le32(head), pages = Le32(head + 16), page_table = Le32(head + 20);
-    if (in.gcount() != 32 || (magic != 2681 && magic != 68217 && magic != 2147486329u)) {
+    if (magic != 2681 && magic != 68217 && magic != 2147486329u) {
         why = "not a Naughty Dog pak";
         return false;
     }

@@ -957,8 +957,11 @@ int EditValue(char* text, std::size_t size, bool start) {
     ImGui::SetCursorScreenPos(ImVec2(g_row_min.x, g_row_max.y));
     ImGui::Dummy(ImVec2(0.0f, 0.0f));
     // Over when Enter was pressed, when the box was let go, or when it never took the keyboard (a row scrolled out
-    // of view is not laid out).
-    const int result = entered ? 1 : ended || (!active && g_edit_frames > 3) ? -1 : 0;
+    // of view is not laid out). Let go by Esc or Circle: cancelled (ImGui has put the text back); by a click
+    // elsewhere: what was typed is kept, as Enter keeps it.
+    const bool cancel =
+        ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false);
+    const int result = entered ? 1 : ended ? (cancel ? -1 : 1) : !active && g_edit_frames > 3 ? -1 : 0;
     if (result != 0 && !ImGui::IsMouseClicked(ImGuiMouseButton_Left)) { // (a click elsewhere keeps what it chose)
         ImGui::SetFocusID(g_row_id, ImGui::GetCurrentWindow());
         ImGui::SetNavCursorVisible(true);
