@@ -255,8 +255,6 @@ void ConfigureXessSupport(bool available, const char* problem);
 bool FixedRenderSession();
 int RenderPreset();
 bool ResolutionNeedsRestart();
-/// Writes the file (menu changes).
-void Save();
 /// The file's `key=value` lines, in order (empty without a file).
 std::vector<std::pair<std::string, std::string>> ReadFile();
 /// One of this file's keys set as Load() sets it from the file (clamped to its range): a live option of the menu

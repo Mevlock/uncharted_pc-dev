@@ -3931,6 +3931,19 @@ void NotifyTrophy(int grade, std::string game, std::string name, std::vector<uns
     }
 }
 
+void SaveTunedSettings(const std::vector<std::string>& applied) {
+    std::scoped_lock lock{imgui_mutex}; // (the store: the overlay's)
+    for (const std::string& change : applied) {
+        const auto eq = change.find('=');
+        if (eq != std::string::npos) {
+            // (the table's HDR keys: the tune file's value is the player's choice; Follow ignores the others)
+            BbOptions::Follow(change.substr(0, eq).c_str(), change.substr(eq + 1));
+        }
+    }
+    BbOptions::Touch();
+    BbOptions::SaveTick(true);
+}
+
 void OpenControls() {
     std::scoped_lock lock{imgui_mutex};
     if (!initialized) {

@@ -508,10 +508,6 @@ bool WriteFile(const std::vector<std::pair<std::string, std::string>>& pairs) {
     return ok;
 }
 
-void Save() {
-    WriteFile(Snapshot());
-}
-
 void ResetHdr() {
     auto& v = Get();
     const Values defaults;
