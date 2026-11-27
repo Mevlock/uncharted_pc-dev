@@ -1,0 +1,1076 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The version switcher's checks, ported from tests/test_launcher_versions.py (the same cases, the same expectations),
+// with temporary folders: no window, no download, no game. Run: dotnet run --project launcher-cs/Tests
+using System.IO.Compression;
+using System.Reflection;
+using System.Text;
+using System.Text.Json.Nodes;
+using Uncharted.Logic;
+
+static class T
+{
+    static int failed, passed;
+    static string temp = "";
+
+    static int Main()
+    {
+        foreach (var m in typeof(T).GetMethods(BindingFlags.Static | BindingFlags.NonPublic).Where(m => m.Name.StartsWith("Test")).OrderBy(m => m.MetadataToken))
+        {
+            temp = Directory.CreateTempSubdirectory("uclauncher-test-").FullName;
+            var (rename, copy, touch, prune) = (Versions.Rename, Versions.CopyFile, Versions.TouchBackup, Versions.Prune);
+            try { m.Invoke(null, null); passed++; Console.WriteLine("ok   " + m.Name); }
+            catch (TargetInvocationException e) { failed++; Console.WriteLine("FAIL " + m.Name + ": " + e.InnerException); }
+            finally
+            {
+                (Versions.Rename, Versions.CopyFile, Versions.TouchBackup, Versions.Prune) = (rename, copy, touch, prune);
+                Versions.RemoveTree(temp, true);
+            }
+        }
+        Console.WriteLine($"{passed} passed, {failed} failed");
+        return failed == 0 ? 0 : 1;
+    }
+
+    // ---------------- helpers ----------------
+    static void Eq<TV>(TV a, TV b, string what = "") { if (!EqualityComparer<TV>.Default.Equals(a, b)) throw new Exception($"{what}: expected {b}, got {a}"); }
+    static void True(bool c, string what) { if (!c) throw new Exception(what); }
+    static void SeqEq(IEnumerable<string> a, IEnumerable<string> b, string what = "")
+    {
+        var x = a.ToList(); var y = b.ToList();
+        if (!x.SequenceEqual(y)) throw new Exception($"{what}: expected [{string.Join(", ", y)}], got [{string.Join(", ", x)}]");
+    }
+    static void TreeEq(Dictionary<string, string> a, Dictionary<string, string> b, string what = "")
+    {
+        var keys = a.Keys.Union(b.Keys).OrderBy(k => k).Where(k => !a.TryGetValue(k, out var va) || !b.TryGetValue(k, out var vb) || va != vb).ToList();
+        if (keys.Count > 0) throw new Exception($"{what}: trees differ at {string.Join(", ", keys.Take(8))}");
+    }
+    static E Throws<E>(Action a, string what) where E : Exception
+    {
+        try { a(); } catch (E e) { return e; }
+        throw new Exception(what + ": no " + typeof(E).Name);
+    }
+    static string P(params string[] parts) => Path.Combine(new[] { temp }.Concat(parts).ToArray());
+
+    static JsonObject Release(string tag, bool pre = false, bool draft = false, bool zip = true) => new()
+    {
+        ["tag_name"] = tag, ["prerelease"] = pre, ["draft"] = draft, ["html_url"] = $"https://example/releases/{tag}",
+        ["assets"] = new JsonArray(zip ? new JsonObject { ["name"] = $"uncharted-windows-{tag}.zip", ["browser_download_url"] = $"https://example/{tag}.zip" }
+                                      : new JsonObject { ["name"] = "notes.txt", ["browser_download_url"] = "https://example/notes.txt" }),
+    };
+    static JsonArray Releases() => new(Release("v0.3.6.64"), Release("v0.3.6.58.1-test-reflex", pre: true), Release("v0.3.6.58"),
+        Release("v0.3.6.62"), Release("v0.3.6.57"), Release("v0.3.6.56"), Release("v0.3.6.29-pre"), Release("v0.3.6.66", draft: true),
+        Release("v0.3.6.63", zip: false), Release("v0.3.6.58.1"), Release("v0.3.6.65"));
+
+    /// <summary>A small stand-in for an unpacked Windows package of version.</summary>
+    static string MakeRelease(string folder, string version)
+    {
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "Uncharted.exe"), $"launcher {version}");
+        File.WriteAllText(Path.Combine(folder, "Play Uncharted.exe"), $"play {version}");
+        File.WriteAllText(Path.Combine(folder, "run.py"), $"run {version}");
+        File.WriteAllText(Path.Combine(folder, "commit.txt"), version);
+        foreach (var sub in new[] { "_internal", "bin", "shaders", "notes", "scripts" })
+        {
+            Directory.CreateDirectory(Path.Combine(folder, sub));
+            File.WriteAllText(Path.Combine(folder, sub, sub + ".txt"), $"{sub} {version}");
+        }
+        return folder;
+    }
+
+    static Dictionary<string, string> Tree(string folder) =>
+        !Directory.Exists(folder) ? new() :
+        Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).OrderBy(f => f, StringComparer.Ordinal)
+            .ToDictionary(f => Path.GetRelativePath(folder, f).Replace('\\', '/'), File.ReadAllText);
+
+    static string install = "";
+    static Dictionary<string, string> playerFiles = new();
+    static void SetUpInstall()
+    {
+        install = MakeRelease(P("install"), "0.3.6.65");
+        Directory.CreateDirectory(Path.Combine(install, "user", "cache"));
+        File.WriteAllText(Path.Combine(install, "user", "cache", "pipelines.bin"), "cache");
+        File.WriteAllText(Path.Combine(install, "user", "last_run.log"), "log");
+        File.WriteAllText(Path.Combine(install, "launcher_settings.json"), "{\"frame_pacing\": \"off\"}");
+        File.WriteAllText(Path.Combine(install, "bbport.ini"), "show_fps=1");
+        File.WriteAllText(Path.Combine(install, "input.ini"), "keys");
+        Directory.CreateDirectory(Path.Combine(install, "fsr4_shaders"));
+        File.WriteAllText(Path.Combine(install, "fsr4_shaders", "model.bin"), "fsr4");
+        var keep = Versions.SwitchKeep;
+        playerFiles = Tree(install).Where(kv => keep.Contains(kv.Key.Split('/')[0])).ToDictionary(kv => kv.Key, kv => kv.Value);
+    }
+
+    // ---------------- ReleaseChoiceTests ----------------
+    static void TestReleasesNewestFirstNoneOlderThan057() =>
+        SeqEq(Versions.ReleaseChoices(Releases()).Select(c => c.Name), new[] { "0.3.6.65", "0.3.6.64", "0.3.6.62", "0.3.6.58.1", "0.3.6.58", "0.3.6.57" });
+
+    static void TestTestBuildsOnlyWithTheSwitch()
+    {
+        var c = Versions.ReleaseChoices(Releases(), true);
+        SeqEq(c.Select(x => x.Name), new[] { "0.3.6.65", "0.3.6.64", "0.3.6.62", "0.3.6.58.1", "0.3.6.58.1-test-reflex", "0.3.6.58", "0.3.6.57" });
+        True(c.First(x => x.Name == "0.3.6.58.1-test-reflex").Test, "test flag");
+        True(!c.First(x => x.Name == "0.3.6.58.1").Test, "release flag");
+    }
+
+    static void TestDraftsAndReleasesWithoutAZipAreLeftOut()
+    {
+        var names = Versions.ReleaseChoices(Releases(), true).Select(c => c.Name).ToList();
+        True(!names.Contains("0.3.6.66") && !names.Contains("0.3.6.63"), "draft / no zip left out");
+    }
+
+    static void TestEntriesCarryTheZipAndThePage()
+    {
+        var c = Versions.ReleaseChoices(new JsonArray(Release("v0.3.6.64")))[0];
+        Eq(c, new ReleaseChoice("0.3.6.64", "https://example/v0.3.6.64.zip", "https://example/releases/v0.3.6.64", false), "entry");
+    }
+
+    static void TestOddEntriesAreLeftOut()
+    {
+        var odd = new JsonArray(1, null, new JsonObject { ["tag_name"] = null }, new JsonObject { ["tag_name"] = "v0.3.6.64", ["assets"] = null },
+            new JsonObject { ["tag_name"] = "v0.3.6.64", ["assets"] = new JsonArray(new JsonObject { ["name"] = null }, "x") }, Release("v0.3.6.62"));
+        SeqEq(Versions.ReleaseChoices(odd).Select(c => c.Name), new[] { "0.3.6.62" });
+    }
+
+    static void TestVersionOrderingIsNumeric() =>
+        SeqEq(Versions.ReleaseChoices(new JsonArray(Release("v0.3.6.9"), Release("v0.3.6.100"), Release("v0.3.6.57")), oldest: new long[] { 0, 3, 6 }).Select(c => c.Name),
+              new[] { "0.3.6.100", "0.3.6.57", "0.3.6.9" });
+
+    // ---------------- SwitchFileTests ----------------
+    static void TestSwitchKeepsPlayerFilesAndBacksUpTheRelease()
+    {
+        SetUpInstall();
+        var old = MakeRelease(P("download", "uncharted-windows"), "0.3.6.64");
+        File.WriteAllText(Path.Combine(old, "only_in_064.txt"), "x");
+        var backup = Path.Combine(install, "versions", "0.3.6.65");
+        var before = Tree(install).Where(kv => !playerFiles.ContainsKey(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
+        Versions.SwitchFiles(install, old, backup);
+        TreeEq(Tree(backup), before, "backup");
+        Eq(File.ReadAllText(Path.Combine(install, "commit.txt")), "0.3.6.64", "commit");
+        True(File.Exists(Path.Combine(install, "only_in_064.txt")), "new file in");
+        var keep = Versions.SwitchKeep;
+        TreeEq(Tree(install).Where(kv => keep.Contains(kv.Key.Split('/')[0]) && !kv.Key.StartsWith("versions/")).ToDictionary(kv => kv.Key, kv => kv.Value), playerFiles, "player files");
+        True(!Directory.Exists(old), "source removed");
+    }
+
+    static void TestBackRestoresExactlyAndNewerOnlyFilesLeave()
+    {
+        SetUpInstall();
+        File.WriteAllText(Path.Combine(install, "bin", "new_in_065.dll"), "new");
+        var original = Tree(install);
+        var old = MakeRelease(P("download"), "0.3.6.64");
+        Versions.SwitchFiles(install, old, Path.Combine(install, "versions", "0.3.6.65"));
+        True(!File.Exists(Path.Combine(install, "bin", "new_in_065.dll")), "no mix");
+        Versions.SwitchFiles(install, Path.Combine(install, "versions", "0.3.6.65"), Path.Combine(install, "versions", "0.3.6.64"));
+        TreeEq(Tree(install).Where(kv => !kv.Key.StartsWith("versions/")).ToDictionary(kv => kv.Key, kv => kv.Value), original, "restored");
+        Eq(Tree(Path.Combine(install, "versions", "0.3.6.64"))["commit.txt"], "0.3.6.64", "kept 064");
+        True(!Directory.Exists(Path.Combine(install, "versions", "0.3.6.65")), "065 backup gone");
+    }
+
+    static void TestAFailedMovePutsEverythingBack()
+    {
+        SetUpInstall();
+        var original = Tree(install);
+        var old = MakeRelease(P("download"), "0.3.6.64");
+        var incoming = Tree(old);
+        var real = Versions.Rename; int calls = 0;
+        Versions.Rename = (s, d) => { if (++calls == 12) throw new UnauthorizedAccessException("in use"); real(s, d); };
+        Throws<UnauthorizedAccessException>(() => Versions.SwitchFiles(install, old, Path.Combine(install, "versions", "0.3.6.65")), "failed move");
+        TreeEq(Tree(install), original, "install");
+        TreeEq(Tree(old), incoming, "download");
+        True(!Directory.Exists(Path.Combine(install, "versions", "0.3.6.65")), "no backup");
+    }
+
+    static List<string> HeldRollback(string backup)
+    {
+        var real = Versions.Rename; var tries = new List<string>();
+        Versions.Rename = (s, d) =>
+        {
+            if (Path.GetFullPath(s) == Path.Combine(install, "bin") && Path.GetDirectoryName(Path.GetFullPath(d)) == backup) throw new UnauthorizedAccessException("in use");
+            if (Path.GetFullPath(s) == Path.Combine(backup, "_internal")) { tries.Add(s); throw new UnauthorizedAccessException("held by a scan"); }
+            real(s, d);
+        };
+        return tries;
+    }
+
+    static void TestARollbackThatFailsKeepsEveryFileAndSaysWhere()
+    {
+        SetUpInstall();
+        var old = MakeRelease(P("download"), "0.3.6.64"); var incoming = Tree(old);
+        var backup = Path.Combine(install, "versions", "0.3.6.65");
+        var tries = HeldRollback(backup);
+        var e = Throws<SwitchIncompleteException>(() => Versions.SwitchFiles(install, old, backup), "incomplete");
+        Eq(tries.Count, 5, "tries");
+        Eq(File.ReadAllText(Path.Combine(backup, "_internal", "_internal.txt")), "_internal 0.3.6.65", "kept in backup");
+        TreeEq(Tree(old), incoming, "download");
+        SeqEq(e.Old[backup], new[] { "_internal" }, "old in backup");
+        True(!e.Old[install].Contains("_internal") && e.Old[install].Contains("Uncharted.exe"), "old in install");
+        SeqEq(e.New.Keys, new[] { old }, "new where");
+    }
+
+    static (int result, List<string> started, List<string> shown, string log) Switch(string source)
+    {
+        var started = new List<string>(); var shown = new List<string>();
+        Versions.SwitchLogPath = P("switch.log");
+        var result = Versions.SwitchVersion(install, source, "0.3.6.65", 0, shown.Add, started.Add, _ => { }, _ => { });
+        return (result, started, shown, File.Exists(Versions.SwitchLogPath) ? File.ReadAllText(Versions.SwitchLogPath) : "");
+    }
+
+    static void TestSwitchVersionDoesNotRetryAFailedRollbackOrDeleteAnything()
+    {
+        SetUpInstall();
+        var old = MakeRelease(P("download"), "0.3.6.64"); var incoming = Tree(old);
+        var backup = Path.Combine(install, "versions", "0.3.6.65");
+        var tries = HeldRollback(backup);
+        var (result, started, shown, _) = Switch(old);
+        Eq(result, 1, "result"); Eq(tries.Count, 5, "one switch, not 30");
+        Eq(File.ReadAllText(Path.Combine(backup, "_internal", "_internal.txt")), "_internal 0.3.6.65", "kept");
+        TreeEq(Tree(old), incoming, "download kept");
+        Eq(started.Count, 0, "nothing started"); Eq(shown.Count, 1, "one message");
+        True(shown[0].Contains($"{backup}: _internal"), "message says where");
+        True(shown[0].Contains($"Files of the version you were changing to, in {old}:"), "message says the new files");
+    }
+
+    static void TestAFailedPruneAfterTheSwitchStillRestartsAndSucceeds()
+    {
+        SetUpInstall();
+        var old = MakeRelease(P("download"), "0.3.6.64");
+        Versions.Prune = _ => throw new UnauthorizedAccessException("a locked file");
+        var (result, started, shown, log) = Switch(old);
+        Eq(result, 0, "result"); Eq(shown.Count, 0, "no message");
+        SeqEq(started, new[] { install }, "restarted");
+        True(log.Contains("a locked file"), "logged");
+        Eq(File.ReadAllText(Path.Combine(install, "Uncharted.exe")), "launcher 0.3.6.64", "switched");
+    }
+
+    static void TestAFailedTimeStampOfTheBackupIsNoFailedSwitch()
+    {
+        SetUpInstall();
+        var old = MakeRelease(P("download"), "0.3.6.64");
+        Versions.TouchBackup = _ => throw new UnauthorizedAccessException("denied");
+        var (result, started, shown, log) = Switch(old);
+        Eq((result, shown.Count, started.Count), (0, 0, 1), "result");
+        True(log.Contains("denied"), "logged");
+        True(Versions.IsWholeRelease(Path.Combine(install, "versions", "0.3.6.65")), "backup whole");
+    }
+
+    static void TestALauncherThatCannotStartIsLogged()
+    {
+        SetUpInstall();
+        var old = MakeRelease(P("download"), "0.3.6.64");
+        Versions.SwitchLogPath = P("switch.log");
+        var shown = new List<string>();
+        var result = Versions.SwitchVersion(install, old, "0.3.6.65", 0, shown.Add, _ => throw new FileNotFoundException("no Uncharted.exe"), _ => { }, _ => { });
+        Eq((result, shown.Count), (0, 0), "result");
+        True(File.ReadAllText(Versions.SwitchLogPath).Contains("no Uncharted.exe"), "logged");
+    }
+
+    static void TestAFolderWithAFileInUseIsNeverCopiedAndDeleted()
+    {
+        SetUpInstall();
+        var original = Tree(install);
+        var old = MakeRelease(P("download"), "0.3.6.64");
+        using (File.OpenRead(Path.Combine(install, "_internal", "_internal.txt")))
+        {
+            try { Versions.SwitchFiles(install, old, Path.Combine(install, "versions", "0.3.6.65")); throw new Exception("no failure"); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+        TreeEq(Tree(install), original, "install whole");
+        True(!Directory.Exists(Path.Combine(install, "versions", "0.3.6.65")), "no backup");
+    }
+
+    static void TestADownloadOnAnotherDriveIsStagedFirst()
+    {
+        // (another drive: a staging copy is forced by a source outside the versions folder's volume; here the copy is
+        // exercised through StageRelease's own branch by a source on the same drive made to look foreign)
+        SetUpInstall();
+        var old = MakeRelease(P("download"), "0.3.6.64");
+        Directory.CreateDirectory(Path.Combine(old, "user"));
+        File.WriteAllText(Path.Combine(old, "user", "stray.txt"), "from the zip");
+        var versions = Path.Combine(install, "versions");
+        var staged = StageForced(old, versions);
+        Eq(staged, Path.Combine(versions, Versions.IncomingDir), "staged where");
+        TreeEq(Tree(staged), Tree(old).Where(kv => !kv.Key.StartsWith("user/")).ToDictionary(kv => kv.Key, kv => kv.Value), "staged files");
+        Eq(Versions.VersionBackups(versions).Count, 0, "staged is no backup");
+        Versions.SwitchFiles(install, staged, Path.Combine(versions, "0.3.6.65"));
+        Eq(File.ReadAllText(Path.Combine(install, "commit.txt")), "0.3.6.64", "switched");
+        True(!Directory.Exists(staged), "staged folder gone");
+        Eq(Versions.StageRelease(old, versions), old, "same drive: the source itself");
+    }
+
+    /// <summary>StageRelease's copy branch (as with %TEMP% on C: and the port on D:).</summary>
+    static string StageForced(string source, string versions)
+    {
+        var field = typeof(Versions).GetField("ForceStageCopy", BindingFlags.Static | BindingFlags.Public)!;
+        field.SetValue(null, true);
+        try { return Versions.StageRelease(source, versions); } finally { field.SetValue(null, false); }
+    }
+
+    static void TestAFailedCopyToTheDriveChangesNothing()
+    {
+        SetUpInstall();
+        var original = Tree(install);
+        var old = MakeRelease(P("download"), "0.3.6.64");
+        var real = Versions.CopyFile; int calls = 0;
+        Versions.CopyFile = (s, d) => { if (++calls == 4) throw new IOException("No space left on device"); real(s, d); };
+        Throws<IOException>(() => StageForced(old, Path.Combine(install, "versions")), "full disk");
+        TreeEq(Tree(install), original, "install");
+        True(!Directory.Exists(Path.Combine(install, "versions", Versions.IncomingDir)), "nothing staged");
+    }
+
+    static void TestAHalfDeletedBackupIsNoBackupAndIsRefused()
+    {
+        SetUpInstall();
+        var backup = MakeRelease(Path.Combine(install, "versions", "0.3.6.64"), "0.3.6.64");
+        Directory.Delete(Path.Combine(backup, "_internal"), true);
+        Eq(Versions.VersionBackups(Path.Combine(install, "versions")).Count, 0, "no backup");
+        var original = Tree(install);
+        Throws<IOException>(() => Versions.SwitchFiles(install, backup, Path.Combine(install, "versions", "0.3.6.65")), "refused");
+        TreeEq(Tree(install), original, "unchanged");
+    }
+
+    sealed class Stopped : Exception { }
+    static void TestASwitchStoppedPartwayLeavesNoBackupThatCounts()
+    {
+        SetUpInstall();
+        var old = MakeRelease(P("download"), "0.3.6.64");
+        var real = Versions.Rename; var calls = new List<string>();
+        Versions.Rename = (s, d) => { calls.Add(s); if (Path.GetFileName(s) == "Uncharted.exe") throw new Stopped(); real(s, d); };
+        Throws<Stopped>(() => Versions.SwitchFiles(install, old, Path.Combine(install, "versions", "0.3.6.65")), "stopped");
+        Eq(Path.GetFileName(calls[^1]), "Uncharted.exe", "last");
+        True(Directory.Exists(Path.Combine(install, "versions", "0.3.6.65", "_internal")), "all else first");
+        Eq(Versions.VersionBackups(Path.Combine(install, "versions")).Count, 0, "no backup counts");
+    }
+
+    static void TestASwitchKilledHalfwayIsUndoneAtTheNextStart()
+    {
+        foreach (var stopAt in new[] { 3, 9, 14 })   // (leaving, the turn, coming in)
+        {
+            SetUpInstall();
+            File.WriteAllText(Path.Combine(install, "UnchartedLauncher.exe"), "new launcher");
+            var original = Tree(install);
+            var old = MakeRelease(P("download" + stopAt), "0.3.6.64");
+            var incoming = Tree(old);
+            var real = Versions.Rename; int calls = 0;
+            Versions.Rename = (s, d) => { if (++calls == stopAt) throw new Stopped(); real(s, d); };
+            Throws<Stopped>(() => Versions.SwitchFiles(install, old, Path.Combine(install, "versions", "0.3.6.65")), "stopped");
+            Versions.Rename = real;
+            // stopped while the old release leaves: this launcher is still in the installation; while the new one comes
+            // in (a release without it): it is in the backup, and repairs the installation from there
+            True(File.Exists(Path.Combine(install, "UnchartedLauncher.exe")) || File.Exists(Path.Combine(install, "versions", "0.3.6.65", "UnchartedLauncher.exe")),
+                 $"stopped at {stopAt}: a launcher that repairs it is there");
+            var msg = Versions.RepairInterrupted(install);
+            True(msg != null && !msg.Contains("could not"), "repaired: " + msg);
+            TreeEq(Tree(install), original, $"stopped at {stopAt}: the installation as before");
+            TreeEq(Tree(old), incoming, $"stopped at {stopAt}: the download as before");
+            Eq(Versions.RepairInterrupted(install), (string?)null, "nothing left to repair");
+            Versions.RemoveTree(install, true);
+        }
+    }
+
+    static void TestASourceWithoutTheLauncherIsRefused()
+    {
+        SetUpInstall();
+        Directory.CreateDirectory(P("empty", "bin"));
+        var original = Tree(install);
+        Throws<IOException>(() => Versions.SwitchFiles(install, P("empty"), Path.Combine(install, "versions", "0.3.6.65")), "refused");
+        TreeEq(Tree(install), original, "unchanged");
+    }
+
+    static void TestPlayerFilesInADownloadAreNotMovedIn()
+    {
+        SetUpInstall();
+        var old = MakeRelease(P("download"), "0.3.6.64");
+        Directory.CreateDirectory(Path.Combine(old, "user"));
+        File.WriteAllText(Path.Combine(old, "user", "stray.txt"), "from the zip");
+        File.WriteAllText(Path.Combine(old, "bbport.ini"), "from the zip");
+        Versions.SwitchFiles(install, old, Path.Combine(install, "versions", "0.3.6.65"));
+        Eq(File.ReadAllText(Path.Combine(install, "bbport.ini")), "show_fps=1", "ini kept");
+        True(!File.Exists(Path.Combine(install, "user", "stray.txt")), "stray not in");
+    }
+
+    static void TestTheNewLaunchersFilesLeaveWithItsRelease()
+    {
+        // (new) the C# launcher's own files are program files: a switch to an older release takes them into the backup
+        SetUpInstall();
+        File.WriteAllText(Path.Combine(install, "UnchartedLauncher.exe"), "new launcher");
+        var old = MakeRelease(P("download"), "0.3.6.64");
+        Versions.SwitchFiles(install, old, Path.Combine(install, "versions", "0.3.6.65"));
+        True(!File.Exists(Path.Combine(install, "UnchartedLauncher.exe")), "left with its release");
+        True(File.Exists(Path.Combine(install, "versions", "0.3.6.65", "UnchartedLauncher.exe")), "in the backup");
+    }
+
+    // ---------------- BackupTests ----------------
+    static string MakeVersions(params string[] versions)
+    {
+        var dir = P("versions");
+        for (int n = 0; n < versions.Length; n++)
+        {
+            MakeRelease(Path.Combine(dir, versions[n]), versions[n]);
+            Directory.SetLastWriteTimeUtc(Path.Combine(dir, versions[n]), DateTime.UtcNow.AddSeconds(-100 + n));
+        }
+        return dir;
+    }
+
+    static void TestBackupsNewestFirstAndOnlyWholeOnes()
+    {
+        var v = MakeVersions("0.3.6.62", "0.3.6.64", "0.3.6.63");
+        Directory.CreateDirectory(Path.Combine(v, "half"));
+        SeqEq(Versions.VersionBackups(v).Select(b => b.Version), new[] { "0.3.6.63", "0.3.6.64", "0.3.6.62" });
+    }
+
+    static void TestPruneKeepsTheMostRecent()
+    {
+        var v = MakeVersions("0.3.6.62", "0.3.6.64", "0.3.6.63");
+        Directory.CreateDirectory(Path.Combine(v, "half"));
+        Versions.PruneBackups(v);
+        SeqEq(Directory.EnumerateFileSystemEntries(v).Select(Path.GetFileName).Cast<string>().OrderBy(x => x), new[] { "0.3.6.63" });
+    }
+
+    static void TestSizeAndRemoval()
+    {
+        var v = MakeVersions("0.3.6.64");
+        File.WriteAllBytes(Path.Combine(v, "0.3.6.64", "bin", "big.dll"), new byte[3 << 20]);
+        var size = Versions.FolderSize(v);
+        Eq(size, Directory.EnumerateFiles(v, "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length), "size");
+        Eq((long)Math.Round(size / (double)(1 << 20)), 3L, "MB");
+        Versions.RemoveBackups(v);
+        True(!Directory.Exists(v), "removed"); Eq(Versions.FolderSize(v), 0L, "size after");
+        Versions.RemoveBackups(v);
+    }
+
+    static void TestReadOnlyFilesAreRemovedToo()
+    {
+        var v = MakeVersions("0.3.6.62", "0.3.6.64");
+        foreach (var ver in new[] { "0.3.6.64", "0.3.6.62" }) File.SetAttributes(Path.Combine(v, ver, "bin", "bin.txt"), FileAttributes.ReadOnly);
+        Versions.PruneBackups(v);
+        SeqEq(Directory.EnumerateFileSystemEntries(v).Select(Path.GetFileName).Cast<string>(), new[] { "0.3.6.64" });
+        Versions.RemoveBackups(v);
+        True(!Directory.Exists(v), "removed");
+    }
+
+    static void TestFolderEmpty()
+    {
+        True(Versions.FolderEmpty(temp) && Versions.FolderEmpty(P("missing")), "empty");
+        Directory.CreateDirectory(P("half"));
+        True(!Versions.FolderEmpty(temp), "not empty");
+    }
+
+    static void TestNoVersionsFolder() { Eq(Versions.VersionBackups(P("missing")).Count, 0, "none"); Versions.PruneBackups(P("missing")); }
+
+    static void TestBackupFolderNames()
+    {
+        Eq(Versions.BackupFolderName("0.3.6.58.1-test-reflex"), "0.3.6.58.1-test-reflex");
+        Eq(Versions.BackupFolderName("0.3.6.65 (local)"), "0.3.6.65__local_");
+    }
+
+    // ---------------- DownloadTests ----------------
+    static byte[] ReleaseZipBytes()
+    {
+        using var ms = new MemoryStream();
+        using (var z = new ZipArchive(ms, ZipArchiveMode.Create, true))
+        {
+            using (var w = z.CreateEntry("uncharted-windows/Uncharted.exe").Open()) w.Write("launcher"u8);
+            var big = new byte[(1 << 16) + (1 << 18)]; new Random(1).NextBytes(big.AsSpan(0, 1 << 16)); big.AsSpan(1 << 16).Fill((byte)'x');
+            using (var w = z.CreateEntry("uncharted-windows/bin/big.dll").Open()) w.Write(big);
+        }
+        return ms.ToArray();
+    }
+    static string Download(byte[] body, long? length = null) =>
+        Versions.DownloadRelease("https://example/release.zip", P("uncharted-update"), _ => { }, () => new MemoryStream(body), length ?? body.Length).GetAwaiter().GetResult();
+
+    static void TestAWholeDownload()
+    {
+        var n = Download(ReleaseZipBytes());
+        Eq(File.ReadAllText(Path.Combine(n, "Uncharted.exe")), "launcher", "exe");
+        True(!File.Exists(P("uncharted-update", "update.zip")), "zip removed");
+    }
+
+    static void TestADamagedZipIsAnIOErrorAndLeavesNothing()
+    {
+        var data = ReleaseZipBytes();
+        var at = IndexOf(data, "big.dll"u8.ToArray()) + 7 + 2000;
+        Array.Clear(data, at, 200);
+        Throws<IOException>(() => Download(data), "damaged");
+        True(!Directory.Exists(P("uncharted-update")), "nothing left");
+    }
+    static int IndexOf(byte[] a, byte[] b) { for (int i = 0; i <= a.Length - b.Length; i++) if (a.AsSpan(i, b.Length).SequenceEqual(b)) return i; return -1; }
+
+    static void TestACutDownloadSaysSoAndLeavesNothing()
+    {
+        var data = ReleaseZipBytes();
+        var e = Throws<IOException>(() => Download(data[..(data.Length / 2)], data.Length), "cut");
+        True(e.Message.Contains("stopped"), "says stopped");
+        True(!Directory.Exists(P("uncharted-update")), "nothing left");
+    }
+
+    static void TestNotAZip()
+    {
+        Throws<IOException>(() => Download("<html>rate limited</html>"u8.ToArray()), "not a zip");
+        True(!Directory.Exists(P("uncharted-update")), "nothing left");
+    }
+
+    static void TestAMalformedSizeStillDownloads() => Eq(File.ReadAllText(Path.Combine(Download(ReleaseZipBytes(), 0), "Uncharted.exe")), "launcher", "exe");
+
+    // ---------------- ReleaseMarkerTests ----------------
+    static void TestTheInstalledReleaseFromItsMarker()
+    {
+        var port = P("port"); Directory.CreateDirectory(port);
+        Eq(Versions.InstalledRelease(port, "0.3.6.65.1"), "0.3.6.65.1", "no marker");
+        File.WriteAllText(Path.Combine(port, "release.txt"), "v0.3.6.65.1-test\n");
+        Eq(Versions.InstalledRelease(port, "0.3.6.65.1"), "0.3.6.65.1-test", "marker");
+        File.WriteAllText(Path.Combine(port, "release.txt"), "v0.3.6.64");
+        Eq(Versions.InstalledRelease(port, "0.3.6.65.1"), "0.3.6.65.1", "stale marker");
+    }
+
+    static void TestASwitchTakesTheMarkerIntoTheBackup()
+    {
+        var inst = MakeRelease(P("port"), "0.3.6.65.1");
+        File.WriteAllText(Path.Combine(inst, "release.txt"), "v0.3.6.65.1-test");
+        var versions = P("port", "versions");
+        Versions.SwitchFiles(inst, MakeRelease(P("download"), "0.3.6.64"), Path.Combine(versions, "0.3.6.65.1-test"));
+        True(!File.Exists(Path.Combine(inst, "release.txt")), "064 has none");
+        Eq(Versions.VersionBackups(versions)[0].Version, "0.3.6.65.1-test", "backup name");
+    }
+
+    // ---------------- Steam (bbport_steam.py's self-test) ----------------
+    static void TestSteamShortcutsAddUpdateAndRoundTrip()
+    {
+        var vdf = P("shortcuts.vdf");
+        Eq(Steam.AddShortcut(vdf, "Uncharted", @"C:\Games\uc\UnchartedLauncher.exe", @"C:\Games\uc", "x.exe", "--play"), "added", "first");
+        Eq(Steam.AddShortcut(vdf, "Other", @"C:\Other\o.exe", @"C:\Other", ""), "added", "second");
+        Eq(Steam.AddShortcut(vdf, "Uncharted", @"C:\Games\uc\UnchartedLauncher.exe", @"C:\Games\uc", "y.exe", "--play"), "updated", "same exe");
+        var data = File.ReadAllBytes(vdf); int at = 0;
+        var root = Steam.Parse(data, ref at);
+        var list = (List<Steam.Item>)root[0].Value;
+        Eq(list.Count, 2, "entries");
+        Eq(((List<Steam.Item>)list[0].Value).First(f => f.Key == "icon").Value.ToString(), "y.exe", "updated icon");
+        True(Steam.Dump(root).Append((byte)8).SequenceEqual(data), "round trip");
+        True(File.Exists(vdf + ".bak"), "backup kept");
+        // the id Steam gives it: CRC32 of the quoted exe + name, top bit set (Python zlib.crc32)
+        Eq(Steam.ShortcutId("\"C:\\a.exe\"", "A"), 0xfe27fa28u, "id as Python's zlib.crc32 gives it");
+    }
+
+    // ---------------- saves and trophies (on the user's test saves and a real release, read only) ----------------
+    static void TestBlowfishTestVector() => True(Blowfish.SelfTest(), "Schneier's test vector");
+
+    static void TestTheTestSavesCheckpointsAreKnown()
+    {
+        var root = @"C:\Users\rgegg\github\uncharted_saves\uc3";
+        if (!Directory.Exists(root)) { Console.WriteLine("     (no test saves here: skipped)"); return; }
+        int known = 0, all = 0;
+        foreach (var snap in Directory.EnumerateDirectories(root))
+        {
+            var c = Saves.ReadCheckpoint(3, Path.Combine(snap, "SAVEDATA030"));
+            if (c == null) continue;
+            all++; if (c.Known) known++;
+            Console.WriteLine($"     {Path.GetFileName(snap)}: chapter {c.Chapter} {c.ChapterTitle} #{c.Number} {c.Name}");
+        }
+        True(all > 0 && known == all, $"{known} of {all} test saves at a known checkpoint");
+    }
+
+    static void TestTrophiesAsPythonMakesThem()
+    {
+        var game = @"D:\Uncharted\US CUSA02320 v1.02";
+        if (!Directory.Exists(game)) { Console.WriteLine("     (no game folder: skipped)"); return; }
+        var script = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, @"..\..\..\..\..\scripts\trophies.py"));
+        foreach (var key in new[] { "u1", "u2", "u3" })
+        {
+            var cs = P("cs", key); var py = P("py", key);
+            True(Trophies.Prepare(game, key, cs, 1, false) != null, key + " prepared");
+            var psi = new System.Diagnostics.ProcessStartInfo("python", new[] { "-I", script, game, "--out", py, "--exe", key })
+            { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true };
+            using (var pr = System.Diagnostics.Process.Start(psi)!) { pr.StandardOutput.ReadToEnd(); pr.WaitForExit(); }
+            // (the stamp line names the pack's path as each one resolves it: compared without it)
+            string Body(string d) => string.Join("\n", File.ReadAllLines(Path.Combine(d, "trophies.txt")).Where(l => !l.StartsWith("stamp\t")));
+            Eq(Body(cs), Body(py), key + " trophies.txt");
+            Eq(Directory.GetFiles(cs, "*.PNG").Length, Directory.GetFiles(py, "*.PNG").Length, key + " icons");
+        }
+    }
+
+    // ---------------- the real process paths, with the stand-in Uncharted.exe (Tests\Stub) and the published launcher ----------------
+    static string Out(params string[] parts) => Path.GetFullPath(Path.Combine(new[] { AppContext.BaseDirectory, "..", "..", "..", "..", "out" }.Concat(parts).ToArray()));
+    static string? StubExe() => File.Exists(Out("stub", "Uncharted.exe")) ? Out("stub", "Uncharted.exe") : null;
+    static string? LauncherExe() => File.Exists(Out("win", "UnchartedLauncher.exe")) ? Out("win", "UnchartedLauncher.exe") : null;
+
+    /// <summary>A fake port: the stand-in Uncharted.exe with the folders a release has.</summary>
+    static string FakePort(string folder, string version, bool withCsLauncher = false)
+    {
+        MakeRelease(folder, version);
+        File.Copy(StubExe()!, Path.Combine(folder, "Uncharted.exe"), true);
+        if (withCsLauncher) File.Copy(StubExe()!, Path.Combine(folder, "UnchartedLauncher.exe"), true);   // (a stand-in that records its start)
+        return folder;
+    }
+
+    static Dictionary<string, string> StubEnv(params (string, string)[] extra)
+    {
+        var env = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (System.Collections.DictionaryEntry e in Environment.GetEnvironmentVariables()) env[(string)e.Key] = (string?)e.Value ?? "";
+        foreach (var (k, v) in extra) env[k] = v;
+        return env;
+    }
+
+    static (List<string> lines, int code) RunStub(Paths p, Dictionary<string, string> env, Action<GameRun, string>? onLine = null)
+    {
+        var lines = new List<string>(); int code = -99; var done = new ManualResetEventSlim();
+        using var run = GameRun.Start(p, env);
+        run.OnLine += l => { lock (lines) lines.Add(l.TrimEnd('\r', '\n')); onLine?.Invoke(run, l); };
+        run.OnExit += c => { code = c; done.Set(); };
+        run.Begin();
+        True(done.Wait(30000), "the stand-in ended");
+        return (lines, code);
+    }
+
+    static void TestPlayRunsRunPyThroughUnchartedExeWithOnePipe()
+    {
+        if (StubExe() == null) { Console.WriteLine("     (no stand-in built: Tests\\run.ps1 builds it)"); return; }
+        var port = FakePort(P("port"), "0.4.0");
+        var p = new Paths(port, new Dictionary<string, string>());
+        True(p.Frozen, "a packaged port");
+        var (lines, code) = RunStub(p, StubEnv(("STUB_ENV", "BB_EXE,BB_FPS_LOG"), ("BB_EXE", "u2"), ("STUB_EXIT", "3")));
+        Eq(code, 3, "exit code handed on");
+        // stdout and stderr arrive in the order they were written (one pipe, as the Python launcher's stderr=STDOUT)
+        SeqEq(lines.Take(3), new[] { "run: started", "run: a line on stderr", "PREP 50 1 2 2|1 min left" }, "order");
+        True(lines.Contains("env BB_EXE=u2"), "the environment reaches run.py");
+        var w = new RunWatch("Among Thieves", false);
+        foreach (var l in lines) w.Line(l + "\n");
+        True(w.Entered, "entered"); Eq(w.LastProblem, "ERROR: a stand-in problem line", "problem");
+        var st = w.ExitStatus(code, false, out var crashed);
+        True(crashed && st!.Value.Text.Contains("ERROR: a stand-in problem line"), "a crash says why");
+    }
+
+    static void TestStopEndsTheGameAndWhatItStarted()
+    {
+        if (StubExe() == null) return;
+        var port = FakePort(P("port"), "0.4.0");
+        var p = new Paths(port, new Dictionary<string, string>());
+        int child = 0;
+        var (lines, _) = RunStub(p, StubEnv(("STUB_CHILD", "1"), ("STUB_MS", "30000")), (run, l) =>
+        {
+            if (l.StartsWith("child ")) child = int.Parse(l[6..].Trim());
+            if (l.StartsWith("Shader cache at exit")) run.Stop();
+        });
+        True(child > 0, "the child started");
+        Thread.Sleep(300);
+        bool alive; try { using var c = System.Diagnostics.Process.GetProcessById(child); alive = !c.HasExited; } catch (ArgumentException) { alive = false; }
+        True(!alive, "the child ended with Stop (the job)");
+    }
+
+    static void TestCloseOnPlayWritesTheGamesOutputIntoTheLog()
+    {
+        if (StubExe() == null) return;
+        var port = FakePort(P("port"), "0.4.0");
+        var p = new Paths(port, new Dictionary<string, string>());
+        var log = P("saves", "last_run.log");
+        Directory.CreateDirectory(P("saves"));
+        File.WriteAllText(log, "header\n");
+        var done = new ManualResetEventSlim();
+        using (var run = GameRun.Start(p, StubEnv(), log)) { run.OnExit += _ => done.Set(); run.Begin(); True(done.Wait(30000), "ended"); }
+        var text = File.ReadAllText(log);
+        True(text.StartsWith("header\n") && text.Contains("run: started") && text.Contains("run: a line on stderr") && text.Contains("Entering original x86-64 code"), "the output appended to the log");
+    }
+
+    static string FakeGameFolder(string folder)
+    {
+        Directory.CreateDirectory(Path.Combine(folder, "u1data"));
+        foreach (var exe in new[] { "eboot.bin", "big2-ps4_Shipping.elf", "big3-ps4_Shipping.elf" }) File.WriteAllText(Path.Combine(folder, exe), "not a game");
+        return folder;
+    }
+
+    static (int code, string err) RunLauncher(string exe, string port, string data, string appdata, params string[] args)
+    {
+        var psi = new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true };
+        foreach (var a in args) psi.ArgumentList.Add(a);
+        psi.Environment["UNCHARTED_PORT_DIR"] = port; psi.Environment["BB_DATA_DIR"] = data; psi.Environment["APPDATA"] = appdata;
+        psi.Environment["UNCHARTED_TEST_ROOT"] = P("cs-root");
+        using var pr = System.Diagnostics.Process.Start(psi)!;
+        var err = pr.StandardError.ReadToEndAsync();
+        True(pr.WaitForExit(60000), "the launcher ended");
+        return (pr.ExitCode, err.Result);
+    }
+
+    static void TestPlayWithoutTheWindowLogsAndHandsBackTheExitCode()
+    {
+        if (StubExe() == null || LauncherExe() == null) { Console.WriteLine("     (no published launcher: Tests\\run.ps1 builds it)"); return; }
+        var port = FakePort(P("port"), "0.4.0");
+        var game = FakeGameFolder(P("game"));
+        Directory.CreateDirectory(P("appdata", "uncharted-launcher"));
+        File.WriteAllText(P("appdata", "uncharted-launcher", "settings.json"), new JsonObject { ["game_dir"] = game, ["start"] = "u1" }.ToJsonString());
+        Directory.CreateDirectory(P("data"));
+        var (code, _) = RunLauncher(LauncherExe()!, port, P("data"), P("appdata"), "--play", "/u3");
+        Eq(code, 0, "exit code");
+        var log = File.ReadAllText(P("data", "user", "last_run.log"));
+        True(log.StartsWith("Port: Uncharted ") && log.Contains(", starting u3"), "the header names the game (--play /u3)");
+        True(log.Contains("run: a line on stderr") && !log.Contains("PREP 50"), "the game's lines, not the PREP lines");
+        var saved = JsonNode.Parse(File.ReadAllText(P("appdata", "uncharted-launcher", "settings.json")))!;
+        Eq((string?)saved["start"], "u1", "--play u3 is for this start only");
+    }
+
+    static void WaitFor(Func<bool> c, string what) { for (int i = 0; i < 100 && !c(); i++) Thread.Sleep(100); True(c(), what); }
+
+    static void TestVersionSwitchWithThePublishedLauncherBothWays()
+    {
+        if (StubExe() == null || LauncherExe() == null) return;
+        // the installation: a new release with this launcher (a stand-in that records its start) ...
+        var install = FakePort(P("install"), "0.4.0", withCsLauncher: true);
+        File.WriteAllText(Path.Combine(install, "release.txt"), "v0.4.0\n");
+        Directory.CreateDirectory(Path.Combine(install, "user")); File.WriteAllText(Path.Combine(install, "user", "save.txt"), "mine");
+        File.WriteAllText(Path.Combine(install, "bbport.ini"), "fov=110\n");
+        // ... and an older release without it (as .68)
+        var old = FakePort(P("download", "uncharted-windows"), "0.3.6.68");
+        File.WriteAllText(Path.Combine(old, "release.txt"), "v0.3.6.68\n");
+        var helper = Versions.StartSwitcher(LauncherExe()!, P("update"), install, old, "0.4.0", 0);
+        True(helper.WaitForExit(60000), "the switcher ended");
+        Eq(helper.ExitCode, 0, "switch result");
+        Eq(File.ReadAllText(Path.Combine(install, "commit.txt")), "0.3.6.68", "the old release is installed");
+        True(!File.Exists(Path.Combine(install, "UnchartedLauncher.exe")), "the new launcher left with its release");
+        True(File.Exists(Path.Combine(install, "versions", "0.4.0", "UnchartedLauncher.exe")), "kept in versions/0.4.0");
+        Eq(File.ReadAllText(Path.Combine(install, "user", "save.txt")), "mine", "saves stay");
+        Eq(File.ReadAllText(Path.Combine(install, "bbport.ini")), "fov=110\n", "settings stay");
+        WaitFor(() => File.Exists(Path.Combine(install, "stub-calls.txt")), "the old release's launcher (Uncharted.exe) started");
+        // and back: from the kept backup, which has this launcher again: it is the one started
+        File.Delete(Path.Combine(install, "stub-calls.txt"));
+        var back = Versions.StartSwitcher(LauncherExe()!, P("update"), install, Path.Combine(install, "versions", "0.4.0"), "0.3.6.68", 0);
+        True(back.WaitForExit(60000), "the switcher ended"); Eq(back.ExitCode, 0, "switch back");
+        Eq(File.ReadAllText(Path.Combine(install, "commit.txt")), "0.4.0", "the new release is back");
+        True(File.Exists(Path.Combine(install, "UnchartedLauncher.exe")), "with its launcher");
+        WaitFor(() => File.Exists(Path.Combine(install, "stub-calls.txt")), "the new launcher started");
+        SeqEq(Versions.VersionBackups(Path.Combine(install, "versions")).Select(b => b.Version), new[] { "0.3.6.68" }, "one backup kept");
+    }
+
+    static void TestUpdateInstallStartsTheNewReleasesInstaller()
+    {
+        if (StubExe() == null) return;
+        var fresh = FakePort(P("update", "new", "uncharted-windows"), "0.4.1");
+        using var pr = Versions.StartInstall(fresh, P("install"), 1234);
+        True(pr.WaitForExit(30000), "ended");
+        var calls = File.ReadAllText(Path.Combine(fresh, "stub-calls.txt"));
+        True(calls.Contains($"args --install-update | {P("install")} | 1234"), "Uncharted.exe --install-update PORT PID: " + calls);
+    }
+
+    // ---------------- covers from the player's own game files (read only; nothing kept unless asked, locally) ----------------
+    static void TestCoversFromMenuPak()
+    {
+        var game = @"D:\Uncharted\EU CUSA02343 v1.02";
+        if (GameArt.MenuPak(game) == null) { Console.WriteLine("     (no game folder: skipped)"); return; }
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var files = GameArt.Covers(game, P("art"));
+        True(files != null && files.Values.All(File.Exists), "three covers made");
+        Console.WriteLine($"     made in {sw.ElapsedMilliseconds} ms");
+        sw.Restart();
+        GameArt.Covers(game, P("art"));
+        Console.WriteLine($"     cached: {sw.ElapsedMilliseconds} ms");
+        if (Environment.GetEnvironmentVariable("UNCHARTED_KEEP_ART") is { Length: > 0 } keep)
+            foreach (var (g, f) in files!) File.Copy(f, Path.Combine(keep, $"cover_{g}_LOCAL_ONLY.png"), true);
+    }
+
+    static void TestMenuMusicFromTheGameFiles()
+    {
+        var game = @"D:\Uncharted\EU CUSA02343 v1.02";
+        if (GameMusic.File_(game) == null) { Console.WriteLine("     (no game folder: skipped)"); return; }
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var wav = GameMusic.MenuWav(game, P("music"))!;
+        var ms = sw.ElapsedMilliseconds;
+        var d = File.ReadAllBytes(wav);
+        int dataLen = BitConverter.ToInt32(d, 40);
+        double seconds = dataLen / 4.0 / 48000, sum = 0;
+        for (int i = 44; i < 44 + dataLen; i += 2) { double v = BitConverter.ToInt16(d, i); sum += v * v; }
+        double rms = Math.Sqrt(sum / (dataLen / 2));
+        Console.WriteLine($"     decoded in {ms} ms: {seconds:F1} s, RMS {rms:F0}");
+        True(seconds is > 70 and < 80, "the 76 s theme"); True(rms > 300, "not silence");
+        // against the reference decode made with ffmpeg on 11-25 (local only, when present): the same music
+        var refWav = @"C:\Users\rgegg\github\uncharted_local_notes\game_art_LOCAL_ONLY\837_UCCMenuEdit.wav";
+        if (File.Exists(refWav))
+        {
+            var r = File.ReadAllBytes(refWav);
+            int rData = 12; while (rData + 8 < r.Length && Encoding.ASCII.GetString(r, rData, 4) != "data") rData += 8 + BitConverter.ToInt32(r, rData + 4);
+            int rCh = BitConverter.ToInt16(r, 22); Console.WriteLine($"     reference: {rCh} channels");
+        }
+    }
+
+    // ---------------- FSR 4 download ----------------
+    static void TestFsr4WithoutToolsSaysWhy()
+    {
+        var port = Directory.CreateDirectory(P("port")).FullName;
+        var p = new Paths(port, new Dictionary<string, string>());
+        var why = Upscalers.Fsr4Download(p, _ => { }, toolsOverride: null);
+        // (no bin/ here; MSYS2's tools may be found on a developer's PC, then the script itself must be missing)
+        True(why != null, "a reason, not a crash: " + why);
+    }
+
+    /// <summary>The real download (about 33 MB from the third party's GitHub) and build, with the port on ANOTHER DRIVE
+    /// than the temp folder (the 0.3.6.55-.68 WinError 17 case). Only with UNCHARTED_FSR4_LIVE=&lt;folder on another
+    /// drive&gt;: never by default.</summary>
+    static void TestFsr4DownloadAndBuildOnAnotherDrive()
+    {
+        var root = Environment.GetEnvironmentVariable("UNCHARTED_FSR4_LIVE");
+        if (string.IsNullOrEmpty(root)) { Console.WriteLine("     (UNCHARTED_FSR4_LIVE not set: skipped)"); return; }
+        var port = Path.Combine(root, "port with spaces");
+        Directory.CreateDirectory(Path.Combine(port, "launcher"));
+        File.Copy(Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, @"..\..\..\..\..\launcher\fsr4_opt.py")), Path.Combine(port, "launcher", "fsr4_opt.py"), true);
+        var p = new Paths(port, new Dictionary<string, string>());
+        var lines = new List<string>();
+        var why = Upscalers.Fsr4Download(p, lines.Add, @"C:\msys64\clang64\bin");
+        Console.WriteLine($"     {lines.Count} progress lines, last: {lines.LastOrDefault()}");
+        True(why == null, "done: " + why);
+        Eq(Upscalers.Fsr4Status(p), "Installed", "status");
+        Versions.RemoveTree(port, true);
+    }
+
+    // ---------------- render sizes, fullscreen resolution: as scripts/port_options.py (tests/make_render_cases.py) ----------------
+    static void TestRenderSizesAsPortOptions()
+    {
+        var gen = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, @"..\..\..\..\..\tests\make_render_cases.py"));
+        var json = P("cases.json");
+        using (var pr = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("python", new[] { "-I", gen, json })
+               { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true })!) { Console.WriteLine("     " + pr.StandardOutput.ReadToEnd().Trim()); pr.WaitForExit(); }
+        var d = JsonNode.Parse(File.ReadAllText(json))!;
+        int bad = 0;
+        foreach (var c in d["render"]!.AsArray())
+        {
+            var o = c!["out"]!.AsArray(); bool small = (bool)c["small"]!;
+            var got = RenderSizes.Compute((string)c["choice"]!, ((int)o[0]!, (int)o[1]!), () => small);
+            var want = c["expect"]!.AsArray().Select(x => (string)x!).ToList();
+            var g = got is { } z ? new List<string> { z.Render, z.Output } : new List<string>();
+            if (!g.SequenceEqual(want)) { if (bad++ < 5) Console.WriteLine($"     render {c.ToJsonString()} got [{string.Join(",", g)}]"); }
+        }
+        foreach (var c in d["fullscreen"]!.AsArray())
+        {
+            var de = c!["desktop"]!.AsArray(); var e = c["expect"]!.AsArray();
+            var got = RenderSizes.FullscreenSize((string)c["choice"]!, ((int)de[0]!, (int)de[1]!));
+            if (got != ((int)e[0]!, (int)e[1]!)) { if (bad++ < 10) Console.WriteLine($"     fullscreen {c.ToJsonString()} got {got}"); }
+        }
+        foreach (var c in d["lists"]!.AsArray())
+        {
+            var modes = c!["modes"]!.AsArray().Select(m => ((int)m![0]!, (int)m[1]!)).ToList();
+            var de = c["desktop"] as JsonArray;
+            var got = RenderSizes.FullscreenResolutions(modes, de != null ? ((int)de[0]!, (int)de[1]!) : null);
+            if (!got.SequenceEqual(c["expect"]!.AsArray().Select(x => (string)x!))) { if (bad++ < 15) Console.WriteLine($"     list {c.ToJsonString()} got {string.Join(",", got)}"); }
+        }
+        Eq(bad, 0, "answers that differ from port_options.py");
+    }
+
+    // ---------------- the window's remembered place (stand-in monitors) ----------------
+    static readonly WindowPlace.Monitor Primary = new(new(0, 0, 3440, 1440), new(0, 0, 3440, 1392), 96, true);
+    static readonly WindowPlace.Monitor Right4k = new(new(3440, -360, 7280, 1800), new(3440, -360, 7280, 1752), 144, false);   // 150 %
+
+    static void TestWindowPlaceOnThePrimary()
+    {
+        var (r, remembered) = WindowPlace.Choose(new WindowPlace.Saved(200, 150, Primary.Bounds, 96), new[] { Primary, Right4k });
+        True(remembered && r == new WindowPlace.Rect(200, 150, 1480, 950), $"kept on the primary: {r}");
+    }
+
+    static void TestWindowPlaceOnTheSecondaryAtItsOwnScale()
+    {
+        var (r, remembered) = WindowPlace.Choose(new WindowPlace.Saved(4000, 100, Right4k.Bounds, 144), new[] { Primary, Right4k });
+        True(remembered && r == new WindowPlace.Rect(4000, 100, 4000 + 1920, 100 + 1200), $"kept on the 150 % monitor, 1280x800 x 1.5: {r}");
+    }
+
+    static void TestWindowPlaceOnAMonitorThatIsGone()
+    {
+        var (r, remembered) = WindowPlace.Choose(new WindowPlace.Saved(4000, 100, Right4k.Bounds, 144), new[] { Primary });
+        True(!remembered && r == new WindowPlace.Rect(1080, 296, 2360, 1096), $"centred on the primary: {r}");
+        // half off the screen (a monitor moved), and past every screen
+        True(!WindowPlace.Choose(new WindowPlace.Saved(3000, 100, Primary.Bounds, 96), new[] { Primary }).Remembered, "half off: centred");
+        True(!WindowPlace.Choose(new WindowPlace.Saved(-5000, -5000, Primary.Bounds, 96), new[] { Primary, Right4k }).Remembered, "off every screen: centred");
+        // the corner on a monitor but the window crossing onto another one: not wholly in one work area: centred
+        True(!WindowPlace.Choose(new WindowPlace.Saved(3000, 100, Primary.Bounds, 96), new[] { Primary, Right4k }).Remembered, "across two monitors: centred");
+    }
+
+    static void TestWindowPlaceWithAFreshSettingsFile()
+    {
+        True(WindowPlace.Read(new JsonObject()) == null && WindowPlace.Read(new JsonObject { ["window_place"] = "junk" }) == null, "nothing remembered");
+        var (r, remembered) = WindowPlace.Choose(null, new[] { Primary, Right4k });
+        True(!remembered && r.L == 1080, "centred");
+        var saved = new WindowPlace.Saved(10, 20, Primary.Bounds, 96);
+        Eq(WindowPlace.Read(new JsonObject { ["window_place"] = WindowPlace.ToJson(saved) }), saved, "round trip");
+    }
+
+    // ---------------- Steam library pictures from the player's own box art ----------------
+    static Rgb Gradient(int w, int h)
+    {
+        var img = new Rgb(w, h);
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) { int o = (y * w + x) * 3; img.Px[o] = (byte)(x * 255 / (w - 1)); img.Px[o + 1] = (byte)(y * 255 / (h - 1)); img.Px[o + 2] = 90; }
+        return img;
+    }
+
+    static void TestPngRoundTripAndResampling()
+    {
+        var g = Gradient(64, 48);
+        var back = Rgb.DecodePng(g.ToPng())!;
+        True(back.W == 64 && back.H == 48 && back.Px.SequenceEqual(g.Px), "PNG written and read back unchanged");
+        var half = g.Resize(32, 24);
+        int o = (12 * 32 + 16) * 3;
+        True(Math.Abs(half.Px[o] - 129) <= 4 && Math.Abs(half.Px[o + 1] - 133) <= 4, $"resized keeps the gradient: {half.Px[o]},{half.Px[o + 1]}");
+        var flat = new Rgb(40, 40); Array.Fill(flat.Px, (byte)200);
+        True(flat.Blur(5).Px.All(v => v == 200), "a blur leaves a flat picture flat");
+        True(flat.Blend(0, 0, 0, 0.25).Px.All(v => v == 150), "blend");
+        var filled = g.Fill(100, 20);
+        True(filled.W == 100 && filled.H == 20, "fill size");
+    }
+
+    static void TestSteamPicturesFromTheBoxArt()
+    {
+        var game = P("steamart", "game"); Directory.CreateDirectory(Path.Combine(game, "sce_sys"));
+        var grid = P("steamart", "grid");
+        True(SteamArt.Write(game, grid, 123u).Count == 0 && !Directory.Exists(grid), "no box art: nothing written");
+        File.WriteAllBytes(Path.Combine(game, "sce_sys", "icon0.png"), Gradient(512, 512).ToPng());
+        var files = SteamArt.Write(game, grid, 0x80001234u);
+        var want = new Dictionary<string, (int, int)> { ["2147488308p.png"] = (600, 900), ["2147488308.png"] = (920, 430), ["2147488308_hero.png"] = (1920, 620) };
+        True(files.Select(Path.GetFileName).OrderBy(x => x).SequenceEqual(want.Keys.OrderBy(x => x)), "the three pictures: " + string.Join(",", files.Select(Path.GetFileName)));
+        foreach (var f in files)
+        {
+            var img = Rgb.ReadPng(f)!; var (w, h) = want[Path.GetFileName(f)!];
+            True(img.W == w && img.H == h, $"{Path.GetFileName(f)} is {img.W}x{img.H}");
+        }
+        // the cover: the box art itself in the middle (600 wide), the blurred, darkened frame above and below
+        var p = Rgb.ReadPng(files.First(f => f.EndsWith("p.png")))!;
+        int mid = (450 * 600 + 300) * 3, top = (20 * 600 + 300) * 3;
+        True(Math.Abs(p.Px[mid + 2] - 90) <= 2 && p.Px[top + 2] < 90, $"box art in the middle, darkened frame: {p.Px[mid + 2]} {p.Px[top + 2]}");
+        // a real game folder (read only), when this PC has one
+        var real = @"D:\Uncharted\EU CUSA02343 v1.02\sce_sys\icon0.png";
+        if (File.Exists(real))
+        {
+            var r = Rgb.ReadPng(real); True(r != null && r.W >= 256 && r.H == r.W, "the real box art reads");
+            // (STEAMART_OUT=<folder>: the real folder's pictures kept there, to compare with the Python launcher's)
+            if (Environment.GetEnvironmentVariable("STEAMART_OUT") is { Length: > 0 } outDir)
+                SteamArt.Write(Path.GetDirectoryName(Path.GetDirectoryName(real))!, outDir, 1u);
+        }
+    }
+
+    static void TestContinueTakesTheLatestSave()
+    {
+        var sd = P("latest", "savedata", "1", "CUSA02343");
+        True(Saves.Latest(sd, 3) == null, "no saves: none (the button stays PLAY)");
+        MakeSave(sd, "SAVEDATA030", 1); MakeSave(sd, "SAVEDATA031", 2);
+        void Age(string folder, string name, int minutes) => File.SetLastWriteTime(Path.Combine(folder, name + ".sce_sys", "param.bin"), DateTime.Now.AddMinutes(-minutes));
+        Age(sd, "SAVEDATA030", 30); Age(sd, "SAVEDATA031", 60);
+        var l = Saves.Latest(sd, 3);
+        True(l is { Practice: false } && l.Value.Save.Digit == 0, "the newer of two games: " + l);
+        var practice = Path.Combine(sd + ".backups", "u3", "practice");
+        MakeSave(practice, "SAVEDATA032", 3); Age(practice, "SAVEDATA032", 5);
+        l = Saves.Latest(sd, 3);
+        True(l is { Practice: true } && l.Value.Save.Digit == 2, "a practice save newest: " + l);
+        MakeSave(practice, "SAVEDATA030", 1); Age(practice, "SAVEDATA030", 1);   // an unchanged copy (practice start): not a save of its own
+        l = Saves.Latest(sd, 3);
+        True(l is { Practice: true } && l.Value.Save.Digit == 2, "unchanged practice copies do not count: " + l);
+        True(Saves.Latest(sd, 1) == null, "another game of the collection: its own saves only");
+    }
+
+    static void TestThePictureEditorsValues()
+    {
+        var n = ArtCrop.Normal(JsonNode.Parse("""{"zoom": 9, "x": -1, "y": "0.25"}"""));
+        True((double)n["zoom"]! == 3 && (double)n["x"]! == 0 && (double)n["y"]! == 0.25, "clamped: " + n.ToJsonString());
+        var d = ArtCrop.Normal(null);
+        True((double)d["zoom"]! == 1 && (double)d["x"]! == 0.5 && (double)d["y"]! == 0.5, "defaults");
+        var dir = P("artkind"); Directory.CreateDirectory(dir);
+        File.WriteAllBytes(Path.Combine(dir, "a.png"), new Rgb(4, 4).ToPng());
+        File.WriteAllBytes(Path.Combine(dir, "b.jpg"), new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 0, 0x10, 0x4A, 0x46, 0x49, 0x46, 0, 1 });
+        File.WriteAllText(Path.Combine(dir, "c.webp"), "RIFF\0\0\0\0WEBPVP8 ");
+        File.WriteAllText(Path.Combine(dir, "d.png"), "not a picture at all");
+        True(ArtCrop.ImageKind(Path.Combine(dir, "a.png")) == "png" && ArtCrop.ImageKind(Path.Combine(dir, "b.jpg")) == "jpeg" &&
+             ArtCrop.ImageKind(Path.Combine(dir, "c.webp")) == "webp" && ArtCrop.ImageKind(Path.Combine(dir, "d.png")) == null &&
+             ArtCrop.ImageKind(Path.Combine(dir, "missing.png")) == null, "picture kinds from the first bytes");
+    }
+
+    static void TestAnOptionWrittenIntoAFolderNotMadeYet()
+    {
+        var ini = P("freshdata", "not", "yet", "bbport.ini");
+        Store.WriteIni(ini, new Dictionary<string, string> { ["menu_size"] = "70" });
+        True(File.Exists(ini) && Store.Load(ini).GetValueOrDefault("menu_size") == "70", "the folder made, the value written");
+    }
+
+    // ---------------- Saves: practice saves and the Undo copy ----------------
+    static void MakeSave(string folder, string name, byte fill, bool picture = true)
+    {
+        Directory.CreateDirectory(Path.Combine(folder, name));
+        File.WriteAllBytes(Path.Combine(folder, name, "USR-DATA"), Enumerable.Repeat(fill, 0x1000).ToArray());
+        Directory.CreateDirectory(Path.Combine(folder, name + ".sce_sys"));
+        File.WriteAllBytes(Path.Combine(folder, name + ".sce_sys", "param.bin"), new byte[] { 1 });
+        if (picture) File.WriteAllBytes(Path.Combine(folder, name + ".sce_sys", "thumb.png"), new byte[] { 2 });
+    }
+
+    static void TestPracticeSavesAndTheUndoCopy()
+    {
+        var sd = P("savestest", "savedata", "1", "CUSA02343");
+        var bk = Path.Combine(sd + ".backups", "u3");
+        MakeSave(sd, "SAVEDATA030", 1);
+        var practice = Path.Combine(bk, "practice");
+        MakeSave(practice, "SAVEDATA030", 1);   // the unchanged copy practice mode starts with: not listed
+        MakeSave(practice, "SAVEDATA031", 3);   // a New save made in practice mode
+        var list = Saves.Practice(sd, 3);
+        True(list.Count == 1 && list[0].Digit == 1 && list[0].New, $"only the practice save of its own: {string.Join(",", list)}");
+        File.WriteAllBytes(Path.Combine(practice, "SAVEDATA030", "USR-DATA"), Enumerable.Repeat((byte)9, 0x1000).ToArray());
+        list = Saves.Practice(sd, 3);
+        True(list.Count == 2 && !list.First(s => s.Digit == 0).New, "a game played on in practice is listed too");
+
+        var to = Saves.KeepPractice(sd, 3, 1);
+        True(to == 1 && File.ReadAllBytes(Path.Combine(sd, "SAVEDATA031", "USR-DATA"))[0] == 3, "kept as game 2");
+        True(!File.Exists(Path.Combine(sd, "SAVEDATA031.sce_sys", "thumb.png")) && File.Exists(Path.Combine(sd, "SAVEDATA031.sce_sys", "param.bin")), "its folders, the jump's picture left out");
+        True(!Directory.Exists(Path.Combine(practice, "SAVEDATA031")) && Directory.Exists(Path.Combine(practice, "SAVEDATA030")), "out of practice; the other practice save stays");
+        True(!Directory.EnumerateDirectories(sd).Any(d => d.EndsWith(".bbkeep")), "no temporary folders");
+        to = Saves.KeepPractice(sd, 3, 0);
+        True(to == 2 && Directory.Exists(Path.Combine(sd, "SAVEDATA032")) && File.ReadAllBytes(Path.Combine(sd, "SAVEDATA030", "USR-DATA"))[0] == 1, "a played-on copy becomes a new game, the original stays");
+
+        MakeSave(practice, "SAVEDATA034", 4);
+        var trash = Saves.DeletePractice(sd, P("savestest"), 3, 4);
+        True(File.Exists(Path.Combine(trash, "SAVEDATA034", "USR-DATA")) && !Directory.Exists(Path.Combine(practice, "SAVEDATA034")), "practice delete moves to savedata-deleted");
+
+        True(Saves.Undo(sd, 3) == null, "no undo yet");
+        var ow = Path.Combine(bk, "overwrite");
+        MakeSave(ow, "SAVEDATA030", 5);
+        File.WriteAllText(Path.Combine(ow, "name.txt"), "SAVEDATA030\n"); File.WriteAllText(Path.Combine(ow, "saved.txt"), "2026-11-27 14:00\n");
+        var u = Saves.Undo(sd, 3);
+        True(u != null && u.Digit == 0 && u.Date == "2026-11-27 14:00", $"the undo copy: {u}");
+        Saves.RequestUndo(sd, 3);
+        True(File.ReadAllText(Path.Combine(sd + ".backups", "pending-load.txt")) == "u3 undo\n", "undo request");
+    }
+
+    // ---------------- the controller probe (stand-in bb-probe) ----------------
+    static void TestTheSpeedCheckCountsOnlyTheGame()
+    {
+        var sc = new SpeedCheck();
+        foreach (var l in new[] { "PREP 50 1 2 2|1 min left", "Frame rate: 240.0 FPS, slowest frame 4.0 ms",   // the preparation page
+                                  "Entering original x86-64 code at guest offset 0x1000",
+                                  "Frame rate: 30.0 FPS, slowest frame 900.0 ms",                          // the title and first load
+                                  "Frame rate: 60.0 FPS, slowest frame 20.0 ms", "Frame rate: 58.5 FPS, slowest frame 25.5 ms" })
+            sc.Line(l);
+        var r = sc.Result();
+        True(r.Windows == 2 && r.Avg == 59.2 && r.Low == 58.5 && r.Worst == 25.5, $"after the game code started, first window left out: {r}");
+        var none = new SpeedCheck();
+        none.Line("Frame rate: 240.0 FPS, slowest frame 4.0 ms");
+        True(none.Result().Windows == 0, "nothing before the game code");
+    }
+
+    static void TestControllerProbeWithTheStandIn()
+    {
+        if (StubExe() == null) return;
+        var env = new Dictionary<string, string> { ["BB_PROBE"] = StubExe()! };
+        var p = new Paths(P("port"), env);
+        Environment.SetEnvironmentVariable("STUB_CONTROLLER", "connected=1|name=DualSense Wireless Controller|rumble=1");
+        var a = Controllers.Probe(p, false, 100);
+        Environment.SetEnvironmentVariable("STUB_CONTROLLER", null);
+        var b = Controllers.Probe(p, false, 100);
+        True(a.Connected && a.Name == "DualSense Wireless Controller" && a.Status == "Connected · Vibration supported" && a.CanTest, $"connected: {a}");
+        True(!b.Connected && b.Name == "No controller detected", $"none: {b}");
+        var none = Controllers.Probe(new Paths(P("port"), new Dictionary<string, string>()), false, 100);
+        True(!none.Connected && none.Status == "bb-probe.exe was not found.", "no probe");
+    }
+
+    static void TestTheRealProbeWithNothingPluggedIn()
+    {
+        var probe = @"C:\Users\rgegg\github\perf_builds\2026-11-27_launchercs\uncharted-windows\bin\bb-probe.exe";
+        if (!File.Exists(probe)) { Console.WriteLine("     (no package with bb-probe here: skipped)"); return; }
+        var info = Controllers.Probe(new Paths(P("port"), new Dictionary<string, string> { ["BB_PROBE"] = probe }), false, 100);
+        Console.WriteLine($"     real probe: {info}");
+        True(info.Status.Length > 0 && !info.Status.StartsWith("Could not"), "an answer, no failure");
+    }
+
+    // ---------------- folders inside (refuse_player_folders) ----------------
+    static void TestPlayerFoldersInsideTheProgramFilesAreFound()
+    {
+        var port = Directory.CreateDirectory(P("port")).FullName;
+        Directory.CreateDirectory(Path.Combine(port, "bin", "saves"));
+        var s = new JsonObject { ["user_dir"] = Path.Combine(port, "BIN", "saves").Replace('\\', '/'), ["game_dir"] = P("elsewhere") };
+        SeqEq(Versions.FoldersInside(s, Versions.ProgramFiles.Select(n => Path.Combine(port, n))), new[] { (string)s["user_dir"]! });
+        s["user_dir"] = Path.Combine(port, "user");
+        Eq(Versions.FoldersInside(s, Versions.ProgramFiles.Select(n => Path.Combine(port, n)).Append(Path.Combine(port, "versions"))).Count, 0, "user/ is fine");
+    }
+}

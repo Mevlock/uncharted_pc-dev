@@ -1,0 +1,273 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Port of uncharted_launcher.py: the launcher's settings (settings.json: load_settings, reset_settings, collect) and
+// the controls (input.ini: key_bindings, import_game_controls, write_input_ini).
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace Uncharted.Logic;
+
+public sealed class LauncherSettings
+{
+    public readonly Paths P;
+    /// <summary>The settings, as the Python launcher keeps them (its names and types; unknown keys kept).</summary>
+    public JsonObject S;
+    /// <summary>The options as the store had them when the launcher last read or wrote it.</summary>
+    public Dictionary<string, string> StoreSeen;
+
+    public static JsonObject AppDefaults => (JsonObject)Tables.Launcher["app_defaults"]!.DeepClone();
+
+    LauncherSettings(Paths p, JsonObject s) { P = p; S = s; StoreSeen = Store.FromLauncher(s); }
+
+    static readonly JsonSerializerOptions Indent2 = new()
+    {
+        WriteIndented = true, IndentSize = 2, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping, NewLine = "\n",
+    };
+
+    public static JsonObject LoadJson(string path)
+    {
+        try
+        {
+            var text = File.ReadAllText(path);   // (utf-8, a BOM skipped: utf-8-sig)
+            return JsonNode.Parse(text) as JsonObject ?? new JsonObject();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return new JsonObject(); }
+    }
+
+    /// <summary>load_settings(): the saved settings over the defaults, the store's option values over both.</summary>
+    public static LauncherSettings Load(Paths p)
+    {
+        var saved = LoadJson(p.ConfigFile);
+        if (saved.Count > 0 && !saved.ContainsKey("mouse_camera_vertical"))
+        {
+            string? Scaled(string key, double factor, double low, double high)
+            {
+                if (!saved.TryGetPropertyValue(key, out var n) || n == null) return null;
+                double? v = Store.Plain(n) switch { string t => Py.Float(t), long l => l, double d => d, bool b => b ? 1 : 0, _ => null };
+                return v == null ? null : Py.Fixed(Py.Clamp(low, high, v.Value * factor), 2);
+            }
+            if (Scaled("mouse_sensitivity", 2.8, 0.1, 10.0) is { } a) saved["mouse_sensitivity"] = a;
+            if (Scaled("mouse_aim_sensitivity", 0.6, Controls.RatioMin, Controls.RatioMax) is { } b) saved["mouse_aim_sensitivity"] = b;
+            saved["mouse_camera_vertical"] = "2.0";
+        }
+        try { Store.Migrate(p.IniPath, saved); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        var defaults = AppDefaults;
+        var s = (JsonObject)defaults.DeepClone();
+        foreach (var (k, v) in saved) s[k] = v?.DeepClone();
+        foreach (var (k, v) in Store.ToLauncher(Store.Load(p.IniPath), defaults)) s[k] = v?.DeepClone();
+        s["portable"] = p.Portable;
+        var ls = new LauncherSettings(p, s);
+        if (Controls.ImportGameControls(p, s).Count > 0)
+        {
+            try { ls.WriteJson(); Controls.WriteInputIni(p, s); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+        ls.StoreSeen = Store.FromLauncher(s);
+        return ls;
+    }
+
+    /// <summary>json.dumps(s, indent=2) + newline, written as the Python launcher's text-mode file does (CRLF on Windows).</summary>
+    public static string Serialize(JsonObject s) => (s.ToJsonString(Indent2) + "\n").Replace("\n", Environment.NewLine);
+
+    void WriteJson()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(P.ConfigFile)!);
+        Store.WriteAtomic(P.ConfigFile, Serialize(S));
+    }
+
+    /// <summary>collect(): settings.json written, and the options changed here written to the store.</summary>
+    public void Save()
+    {
+        WriteJson();
+        try { WriteStore(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    /// <summary>Save that never throws (a locked settings file: the window keeps working).</summary>
+    public void SaveQuiet() { try { Save(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
+
+    public void WriteStore()
+    {
+        var now = Store.FromLauncher(S);
+        var changed = now.Where(kv => !StoreSeen.TryGetValue(kv.Key, out var seen) || seen != kv.Value).ToDictionary(kv => kv.Key, kv => kv.Value);
+        if (changed.Count == 0) return;
+        Store.WriteIni(P.IniPath, changed);
+        foreach (var (k, v) in changed) StoreSeen[k] = v;
+    }
+
+    /// <summary>read_store(): what the in-game menu changed in the store since the launcher last looked. Returns the
+    /// launcher keys that changed.</summary>
+    public List<string> ReadStore()
+    {
+        var fresh = Store.ToLauncher(Store.Load(P.IniPath), AppDefaults);
+        var seen = Store.FromLauncher(fresh);
+        var changed = new List<string>();
+        foreach (var (key, value) in fresh)
+        {
+            var o = Store.ByLauncher[key];
+            StoreSeen.TryGetValue(o.Key, out var a); seen.TryGetValue(o.Key, out var b);
+            if (a == b) continue;
+            StoreSeen[o.Key] = b!;
+            S[key] = value?.DeepClone();
+            changed.Add(key);
+        }
+        return changed;
+    }
+
+    /// <summary>reset_settings(): every option outside RESET_KEEP back to its default.</summary>
+    public void Reset()
+    {
+        var keep = Tables.Strings("reset_keep").ToHashSet();
+        foreach (var (k, v) in AppDefaults)
+            if (!keep.Contains(k)) S[k] = v?.DeepClone();
+    }
+
+    /// <summary>Moves the settings between %APPDATA% and launcher_settings.json next to the launcher. Throws on failure
+    /// (the old place is kept then).</summary>
+    public void SetPortable(bool on)
+    {
+        if (on == P.Portable) return;
+        var old = P.ConfigFile;
+        P.ConfigFile = on ? P.PortableFile : P.AppDataConfigFile;
+        try
+        {
+            S["portable"] = on;
+            Save();
+            if (!on) File.Delete(P.PortableFile);
+        }
+        catch
+        {
+            P.ConfigFile = old; S["portable"] = !on;
+            throw;
+        }
+    }
+
+    public string Get(string key) => GameFiles.Str(S, key);
+    public bool On(string key) => S.TryGetPropertyValue(key, out var n) && Store.Plain(n) is bool b ? b : Get(key) is "1" or "True" or "true";
+}
+
+public static class Controls
+{
+    public const double SensMin = 0.1, SensMax = 10.0, RatioMin = 0.25, RatioMax = 4.0, CameraVerticalMax = 8.0;
+    public const int WalkMin = 50, WalkMax = 100;
+
+    static Dictionary<string, string>? defaultKeys, defaultPad;
+    public static Dictionary<string, string> DefaultKeys => defaultKeys ??= BuildDefaultKeys();
+    public static Dictionary<string, string> DefaultPad => defaultPad ??= Tables.Rows("button_actions").ToDictionary(r => r[0], r => r[3]);
+
+    static Dictionary<string, string> BuildDefaultKeys()
+    {
+        var d = new Dictionary<string, string>();   // (insertion order = the order input.ini lists them)
+        foreach (var r in Tables.Rows("button_actions")) d[r[0]] = r[2];
+        foreach (var r in Tables.Rows("stick_actions")) d[r[0]] = r[2];
+        var m = Tables.Strings("menu_action"); d[m[0]] = m[2];
+        return d;
+    }
+
+    static JsonObject Obj(JsonObject s, string key) => s.TryGetPropertyValue(key, out var n) && n is JsonObject o ? o : new JsonObject();
+
+    static double? Num(JsonObject s, string key) =>
+        s.TryGetPropertyValue(key, out var n) ? Store.Plain(n) switch { string t => Py.Float(t), long l => l, double d => d, bool b => b ? 1 : 0, _ => null } : null;
+
+    public static string MouseSensitivity(JsonObject s) =>
+        Num(s, "mouse_sensitivity") is { } v ? Py.Fixed(Py.Clamp(SensMin, SensMax, v), 2) : "2.80";
+
+    public static string MouseRatio(JsonObject s, string key, double top = RatioMax)
+    {
+        if (Num(s, key) is { } v) return Py.Fixed(Py.Clamp(RatioMin, top, v), 2);
+        var d = LauncherSettings.AppDefaults[key];
+        return Py.Fixed(Py.Float(d?.ToString() ?? "1.0") ?? 1.0, 2);
+    }
+
+    static int Clamp(JsonObject s, string key, int fallback, int low, int high)
+    {
+        var v = s.ContainsKey(key) ? Num(s, key) : fallback;
+        if (v is not { } d || double.IsNaN(d) || double.IsInfinity(d)) return fallback;
+        return Math.Min(high, Math.Max(low, (int)Math.Truncate(d)));
+    }
+    public static int VibrationStrength(JsonObject s) => Clamp(s, "pad_vibration_strength", 100, 0, 100);
+    public static int WalkSpeed(JsonObject s) => Clamp(s, "walk_speed", 65, WalkMin, WalkMax);
+
+    /// <summary>Every action's keys ("A|B"): the player's own, else the defaults; a late action's default key that the
+    /// player already gave to something else stays theirs.</summary>
+    public static Dictionary<string, string> KeyBindings(JsonObject s)
+    {
+        var saved = Obj(s, "key_bindings");
+        var keys = new Dictionary<string, string>(DefaultKeys);
+        foreach (var (a, v) in saved) keys[a] = v?.ToString() ?? "";
+        var late = Tables.Strings("late_actions").Append(Tables.Strings("menu_action")[0]).ToList();
+        var taken = new HashSet<string>();
+        foreach (var (a, v) in keys)
+            if (!late.Contains(a) || saved.ContainsKey(a))
+                foreach (var k in v.Split('|')) taken.Add(k.Trim());
+        foreach (var action in late)
+            if (!saved.ContainsKey(action))
+                keys[action] = string.Join('|', DefaultKeys[action].Split('|').Where(k => !taken.Contains(k)));
+        return keys;
+    }
+
+    static bool Flag(JsonObject s, string key, bool dflt) =>
+        s.TryGetPropertyValue(key, out var n) ? Store.Plain(n) switch { bool b => b, string t => t.Length > 0, long l => l != 0, double d => d != 0, null => false, _ => true } : dflt;
+
+    /// <summary>input.ini written by the in-game menu: its settings taken into the launcher's. Returns the keys taken
+    /// ([] when the launcher wrote the file last).</summary>
+    public static List<string> ImportGameControls(Paths p, JsonObject s)
+    {
+        string[] lines;
+        try { lines = Py.Lines(File.ReadAllText(p.InputIniPath, new System.Text.UTF8Encoding(false, true))); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.DecoderFallbackException) { return new(); }
+        if (lines.Length == 0 || lines[0].Trim() != (string)Tables.Launcher["game_controls_header"]!) return new();
+        var keys = (JsonObject)Obj(s, "key_bindings").DeepClone();
+        var pad = (JsonObject)Obj(s, "pad_bindings").DeepClone();
+        var buttons = Tables.Rows("pad_buttons").Select(r => r[0]).ToHashSet();
+        var switches = Tables.Strings("game_controls_switches"); var values = Tables.Strings("game_controls_values");
+        var taken = new List<string>();
+        foreach (var line in lines.Skip(1))
+        {
+            var i = line.IndexOf('=');
+            if (i < 0) continue;
+            string key = line[..i].Trim(), value = line[(i + 1)..].Trim();
+            if (key.StartsWith("key.") && DefaultKeys.ContainsKey(key[4..]))
+            {
+                if (value == DefaultKeys[key[4..]]) keys.Remove(key[4..]); else keys[key[4..]] = value;
+            }
+            else if (key.StartsWith("pad.") && DefaultPad.ContainsKey(key[4..]) && buttons.Contains(value))
+            {
+                if (value == DefaultPad[key[4..]]) pad.Remove(key[4..]); else pad[key[4..]] = value;
+            }
+            else if (switches.Contains(key)) { s[key] = value == "1"; taken.Add(key); }
+            else if (values.Contains(key)) { s[key] = value; taken.Add(key); }
+        }
+        s["key_bindings"] = keys; s["pad_bindings"] = pad;
+        taken.Add("key_bindings"); taken.Add("pad_bindings");
+        return taken;
+    }
+
+    /// <summary>input.ini: the keyboard, mouse and controller bindings the game reads at start. Returns its path.</summary>
+    public static string WriteInputIni(Paths p, JsonObject s)
+    {
+        var keys = KeyBindings(s);
+        var pad = new Dictionary<string, string>(DefaultPad);
+        foreach (var (a, v) in Obj(s, "pad_bindings")) pad[a] = v?.ToString() ?? "";
+        var lines = new List<string>
+        {
+            "# Uncharted controls (written by the launcher, Controls page)",
+            $"mouse_look={(Flag(s, "mouse_look", true) ? 1 : 0)}",
+            $"mouse_sensitivity={MouseSensitivity(s)}",
+            $"mouse_aim_sensitivity={MouseRatio(s, "mouse_aim_sensitivity")}",
+            $"mouse_vertical={MouseRatio(s, "mouse_vertical")}",
+            $"mouse_camera_vertical={MouseRatio(s, "mouse_camera_vertical", CameraVerticalMax)}",
+            $"mouse_invert_y={(Flag(s, "mouse_invert_y", false) ? 1 : 0)}",
+            $"pad_invert_y={(Flag(s, "pad_invert_y", false) ? 1 : 0)}",
+            $"pad_vibration={(Flag(s, "pad_vibration", true) ? 1 : 0)}",
+            $"pad_vibration_strength={VibrationStrength(s)}",
+            $"walk_speed={WalkSpeed(s)}",
+        };
+        lines.AddRange(DefaultKeys.Keys.Select(a => $"key.{a}={(keys.TryGetValue(a, out var k) ? k : "")}"));
+        lines.AddRange(DefaultPad.Keys.Select(a => $"pad.{a}={(pad.TryGetValue(a, out var b) ? b : "none")}"));
+        var path = p.InputIniPath;
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+        // (the Python launcher's write_atomic: open(..., 'w') = the platform's newlines, CRLF on Windows)
+        Store.WriteAtomic(path, string.Join(Environment.NewLine, lines) + Environment.NewLine);
+        return path;
+    }
+}

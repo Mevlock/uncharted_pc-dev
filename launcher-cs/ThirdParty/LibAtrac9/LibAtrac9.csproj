@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- LibAtrac9 (Alex Barney, MIT: LICENSE here), C# source from github.com/Thealexbarney/LibAtrac9 efca2e3, unchanged:
+       decodes the ATRAC9 music in the player's own game files (the launcher's menu music). -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+</Project>

@@ -174,7 +174,9 @@ def build_opt(folder, tools, progress=None):
         if result.returncode:
             raise OSError(f'{Path(command[0]).name} failed on {name}: '
                           f'{(result.stderr or result.stdout).strip()[:300]}')
-    with tempfile.TemporaryDirectory() as tmp:
+    # The work folder is made inside the FSR 4 folder: the finished pass is moved into opt/ with a rename, which
+    # cannot cross drives (the system temp folder is on C:, the port may be on another drive: WinError 17).
+    with tempfile.TemporaryDirectory(dir=folder) as tmp:
         tmp = Path(tmp)
         for done, (name, rewrite, entry) in enumerate(todo, 1):
             run([str(tools / 'spirv-cross.exe'), str(folder / name), '--vulkan-semantics', '--entry', entry,
@@ -192,5 +194,17 @@ def build_opt(folder, tools, progress=None):
 
 if __name__ == '__main__':
     # python fsr4_opt.py <fsr4_shaders folder> <tools folder>: builds opt/ (for checks against fsr4_optimize.sh)
+    # python fsr4_opt.py --launcher <fsr4_shaders folder> <tools folder>: the download and the build for the C#
+    #   launcher (launcher-cs), which runs this through Uncharted.exe --script: one progress line per file
+    #   ('FSR4 download <done> <total>', 'FSR4 build <done> <total>'), then 'FSR4 done', or 'FSR4 failed: <why>'.
     import sys
-    print(build_opt(sys.argv[1], sys.argv[2]), 'built')
+    if sys.argv[1:2] == ['--launcher']:
+        try:
+            download(sys.argv[2], lambda done, total: print(f'FSR4 download {done} {total}', flush=True))
+            build_opt(sys.argv[2], Path(sys.argv[3]), lambda done, total: print(f'FSR4 build {done} {total}', flush=True))
+            print('FSR4 done', flush=True)
+        except Exception as error:  # every failure is reported, the launcher shows it
+            print(f'FSR4 failed: {error}', flush=True)
+            sys.exit(1)
+    else:
+        print(build_opt(sys.argv[1], sys.argv[2]), 'built')
