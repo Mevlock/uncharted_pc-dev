@@ -72,7 +72,13 @@ public static class GameEnv
             var code = GameFiles.GameCode(s, start);
             var lists = Shaders.List(p, start);
             var locations = lists is { } l ? GameFiles.ShaderLocations(l.Ship, s, start) : null;
-            game += code is { Length: > 0 } ? $" (game code {code})" : code == "" ? " (game code unknown)" : "";
+            if (code == "")
+            {
+                // an executable none of the known builds matches: its hash in the log answers which file it is
+                var exe = GameFiles.Executable(s, start);
+                game += $" (game code unknown, executable {(exe != null ? Path.GetFileName(exe) : "?")} sha1 {(exe != null ? GameFiles.ExecutableHash(exe) : "?")})";
+            }
+            else if (code is { Length: > 0 }) game += $" (game code {code})";
             game += locations != null ? $"; shader locations {Path.GetFileName(locations)}"
                 : GameFiles.NeedsIndexScan(s, start) ? "; no shipped shader index: the game files are scanned once (Advanced override)"
                 : "; shader preparation off: no index for it";

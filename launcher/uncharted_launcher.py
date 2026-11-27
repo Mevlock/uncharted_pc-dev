@@ -4119,7 +4119,12 @@ def log_header(settings, start=None):
         code = game_code(settings, start)
         lists = shader_list(start)
         locations = shader_locations(lists, settings, start) if lists else None
-        game += f' (game code {code})' if code else ' (game code unknown)' if code == '' else ''
+        if code == '':
+            # an executable none of the known builds matches: its hash in the log answers which file it is
+            exe = game_executable(settings, start)
+            game += f" (game code unknown, executable {exe.name if exe else '?'} sha1 {executable_hash(exe) if exe else '?'})"
+        elif code:
+            game += f' (game code {code})'
         game += (f'; shader locations {locations.name}' if locations
                  else '; no shipped shader index: the game files are scanned once (Advanced override)'
                  if needs_index_scan(settings, start)
