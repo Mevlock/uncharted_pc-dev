@@ -95,6 +95,13 @@ struct MotionVectors {
     /// differ whenever the buffers moved: the launcher's Prepare shaders had other addresses.)
     static constexpr u32 FlagStore = 1;
     static constexpr u32 FlagLoad = 2;
+    /// Vertices of one frame's half of the position array (ObjectMotion::PositionsPerFrame) and the array's elements
+    /// (element 0, then both halves). The motion vertex shader accesses no element at or past PositionElements
+    /// whatever its parameter says: a wrong store or load base from the CPU costs vectors, not the device (code
+    /// review 2026-11-27 #1). (The lean buffer, BB_LEAN_MOTION, is smaller, but only parameter 0 is ever used with it,
+    /// whose flags are clear.)
+    static constexpr u32 PositionsPerFrame = 4u << 20;
+    static constexpr u32 PositionElements = 1 + 2 * PositionsPerFrame;
     /// bbport (from BilalReloaded's Uncharted port, #84): Uncharted's G-buffer passes (one or
     /// more targets, the scene depth, stencil writes) may carry object motion; the rasterizer
     /// stores it for the draws whose vertices the GPU wrote this session (skinned characters),
