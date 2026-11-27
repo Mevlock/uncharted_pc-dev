@@ -8,6 +8,8 @@
 #include <thread>
 #include <array>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include "bbport_hdr.h"
 #include "bbport_live.h"
 #include "bbport_perfmon.h"
@@ -203,7 +205,12 @@ bool Swapchain::AcquireNextImage() {
     vk::Result result;
     {
         auto reflex_lk = LowLatency::LockSwapchain(); // Reflex uses the swapchain too
-        if (!reflex_lk.owns_lock()) {
+        // BB_REFLEX_ACQUIRE=block (A/B only): the blocking acquire under the lock, as before.
+        static const bool block = [] {
+            const char* env = std::getenv("BB_REFLEX_ACQUIRE");
+            return env && !std::strcmp(env, "block");
+        }();
+        if (!reflex_lk.owns_lock() || block) {
             result = device.acquireNextImageKHR(swapchain, std::numeric_limits<u64>::max(),
                                                 image_acquired[frame_index], VK_NULL_HANDLE,
                                                 &image_index);
