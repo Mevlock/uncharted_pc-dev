@@ -1717,6 +1717,7 @@ bool Presenter::PresentImage(Frame* frame, vk::Image image, bool last, u64 laten
         const vk::Extent2D extent = swapchain.GetExtent();
         // The next frames at the output size (the window's; a fullscreen picture below the screen's: scaled below).
         const vk::Extent2D output = OutputSize(extent);
+        BbPerfMon::SetOutputSize(output.width, output.height); // the performance display's Picture
         SetExpectedGameSize(s32(output.width), s32(output.height));
         const vk::Rect2D output_area = OutputRect(extent);
         if (last) {

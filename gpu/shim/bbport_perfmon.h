@@ -94,6 +94,7 @@ struct Stats {
     float compiles_play_ms;
     bool compile_fresh; ///< a GPU-thread compile in the last two seconds
     const char* present_mode; ///< "Mailbox", ...; nullptr before the swapchain exists
+    u32 output_width, output_height; ///< the size presented (the swapchain's: window or fullscreen); 0 before the first picture
 };
 
 // ---- the engine's side ------------------------------------------------------------------------------------------
@@ -108,6 +109,8 @@ inline std::atomic<u64> g_frame_start_wait_ns{0};
 void SetGpu(vk::PhysicalDevice gpu, bool memory_budget);
 /// The swapchain's presentation mode ("Mailbox"; a string that lives for the session).
 void SetPresentMode(const char* name);
+/// The size actually presented (the presenter, every picture: follows a resize or Alt+Enter).
+void SetOutputSize(u32 width, u32 height);
 /// The draw pipe's counters (the rasterizer, once): TSC cycles stage A waited in drains and stage B ran packets.
 void SetPipeCounters(const std::atomic<u64>* stage_a_wait_cycles, const std::atomic<u64>* stage_b_busy_cycles);
 /// The shader preparation finished (any thread): the compiles after this are compiles in play.

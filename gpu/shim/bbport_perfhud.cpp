@@ -171,6 +171,20 @@ const Picture& ThePicture() {
     return picture;
 }
 
+/// The render size and, after an arrow, the size presented (the swapchain's, live; the launcher's output size
+/// until the first picture): "1920x1080 -> 3440x1440"; just the size when both are the same.
+std::string RenderAndOutput(const BbPerfMon::Stats& s) {
+    const Picture& p = ThePicture();
+    std::string output = p.output;
+    if (s.output_width && s.output_height) {
+        output = std::to_string(s.output_width) + "x" + std::to_string(s.output_height);
+    }
+    if (output.empty() || output == p.render) {
+        return p.render;
+    }
+    return p.render + " → " + output;
+}
+
 /// The anti-aliasing's name: "DLAA K" (DLSS at the output size), "DLSS auto", "FSR4", "NoAA".
 void UpscalerName(char* out, size_t size, int upscaler) {
     const Picture& p = ThePicture();
@@ -355,11 +369,7 @@ void BuildFull(Panel& panel, const BbPerfMon::Stats& s, const BbPerfMon::Config&
         aa.cells[1].Set(style.text, "%s  \xC2\xB7  %s%s", upscaler, T(p.mode), p.before_post ? " (before post)" : "");
         Line& render = panel.Add(Line::Pair);
         render.cells[0].Set(style.dim, "%s", T("Render size"));
-        if (p.output.empty()) {
-            render.cells[1].Set(style.text, "%s", p.render.c_str());
-        } else {
-            render.cells[1].Set(style.text, "%s \xE2\x86\x92 %s", p.render.c_str(), p.output.c_str());
-        }
+        render.cells[1].Set(style.text, "%s", RenderAndOutput(s).c_str());
         Line& frame_gen = panel.Add(Line::Pair);
         frame_gen.cells[0].Set(style.dim, "%s", T("Frame generation"));
         if (v.frame_gen == BbSettings::FrameGenOff) {
@@ -821,11 +831,7 @@ void DrawBenchmark(const BenchView& view, float scale, ImFont* game_font) {
         aa.cells[1].Set(style.text, "%s  \xC2\xB7  %s%s", upscaler, T(p.mode), p.before_post ? " (before post)" : "");
         Line& render = panel.Add(Line::Pair);
         render.cells[0].Set(style.dim, "%s", T("Render size"));
-        if (p.output.empty()) {
-            render.cells[1].Set(style.text, "%s", p.render.c_str());
-        } else {
-            render.cells[1].Set(style.text, "%s \xE2\x86\x92 %s", p.render.c_str(), p.output.c_str());
-        }
+        render.cells[1].Set(style.text, "%s", RenderAndOutput(stats).c_str());
         Line& frame_gen = panel.Add(Line::Pair);
         frame_gen.cells[0].Set(style.dim, "%s", T("Frame generation"));
         if (settings.frame_gen == BbSettings::FrameGenOff) {
