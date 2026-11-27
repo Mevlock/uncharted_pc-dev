@@ -731,7 +731,7 @@ def fullscreen_size(choice, desktop):
 
 def fullscreen_resolutions(modes=None, desktop=None):
     """The Fullscreen resolution values to offer on this PC: Desktop, then each listed size that fits within the
-    desktop (both axes; the desktop's own size is Desktop), smallest to largest (by width, then height). No
+    desktop (both axes; the desktop's own size too), smallest to largest (by width, then height). No
     display-mode filter: fullscreen is borderless and the presenter scales the frame, the monitor never changes mode
     (modes: accepted for older callers, not used). Desktop not known: every listed size."""
     if desktop is None:
@@ -740,7 +740,7 @@ def fullscreen_resolutions(modes=None, desktop=None):
     sizes = []
     for value, name in FULLSCREEN_RESOLUTIONS[1:]:
         size = parse_size(value)
-        if desktop and (size[0] > desktop[0] or size[1] > desktop[1] or size == tuple(desktop[:2])):
+        if desktop and (size[0] > desktop[0] or size[1] > desktop[1]):
             continue
         sizes.append((value, name, size))
     sizes.sort(key=lambda x: x[2])

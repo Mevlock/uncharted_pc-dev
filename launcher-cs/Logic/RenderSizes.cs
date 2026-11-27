@@ -37,7 +37,7 @@ public static class RenderSizes
     }
 
     /// <summary>The Fullscreen resolution values to offer here: Desktop, then each listed size that fits within the
-    /// desktop (both axes; the desktop's own size is Desktop), smallest to largest (width, then height). No
+    /// desktop (both axes; the desktop's own size too), smallest to largest (width, then height). No
     /// display-mode filter: fullscreen is borderless and the presenter scales the frame (modes: not used). Desktop not
     /// known: every listed size. (port_options.fullscreen_resolutions)</summary>
     public static List<string> FullscreenResolutions(List<(int W, int H)> modes, (int W, int H)? desktop)
@@ -47,7 +47,7 @@ public static class RenderSizes
         foreach (var (v, i) in all.Skip(1).Select((v, i) => (v, i)))
         {
             var z = ParseSize(v)!.Value;
-            if (desktop is { } d && (z.W > d.W || z.H > d.H || z == d)) continue;
+            if (desktop is { } d && (z.W > d.W || z.H > d.H)) continue;
             sizes.Add((v, z, i));
         }
         sizes = sizes.OrderBy(x => x.Z.W).ThenBy(x => x.Z.H).ThenBy(x => x.I).ToList();

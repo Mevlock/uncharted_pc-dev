@@ -30,7 +30,7 @@
     if (JSON.stringify(vals) !== JSON.stringify(ST.fsres)) return `order ${vals.join(',')} vs ${ST.fsres.join(',')}`;
     const d = ST.display; if (!d) return '';
     const sizes = vals.slice(1).map(v => v.split('x').map(Number));
-    if (sizes.some(([w, h]) => w > d.w || h > d.h || (w === d.w && h === d.h))) return 'a size larger than the desktop ' + d.w + 'x' + d.h;
+    if (sizes.some(([w, h]) => w > d.w || h > d.h)) return 'a size larger than the desktop ' + d.w + 'x' + d.h;
     if (sizes.some(([w, h], i) => i > 0 && (w < sizes[i - 1][0] || (w === sizes[i - 1][0] && h < sizes[i - 1][1])))) return 'not smallest to largest';
     send({ t: 'log', s: `CHECK note fullscreen list on ${d.w}x${d.h}: ${[...sel.options].map(o => o.textContent).join(' | ')}` });
     return '';
