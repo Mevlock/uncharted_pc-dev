@@ -158,3 +158,4 @@ pre.log{background:#0b0a08;border:1px solid var(--line);border-radius:6px;paddin
 
 /* keyboard / controller focus */
 .kbnav :focus{outline:2px solid #d8b36c;outline-offset:2px}
+.opt.folderrow{grid-template-columns:240px 1fr}.opt.folderrow .d{grid-column:2;margin-top:-8px}

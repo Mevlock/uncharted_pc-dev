@@ -249,7 +249,7 @@ function lsToggle(parent, key, label, desc, cls) {
   return r;
 }
 function lsFolder(parent, key, label, desc) {
-  const r = row(label, null, desc); parent.append(r);
+  const r = row(label, null, desc, "folderrow"); parent.append(r);
   lsRows.push(() => {
     const c = $('.ctl', r); c.innerHTML = '';
     const w = el('div', 'folder'), i = el('input', 'inp'); i.value = ST.settings[key] || ''; i.placeholder = 'Not set';
