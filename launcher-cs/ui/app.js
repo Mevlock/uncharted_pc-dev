@@ -169,16 +169,35 @@ function select(values, current, onChange) {
   s.addEventListener('change', () => onChange(s.value));
   return s;
 }
+// The value beside the slider is a box the number can be typed into (as the Python launcher's sliders): Enter or
+// leaving the box takes it, clamped to the range and rounded to the slider's step; Escape puts the shown value back.
+function sliderValue(text, lo, hi, step) {
+  const x = parseFloat(String(text).replace(',', '.'));
+  if (!isFinite(x)) return null;
+  const c = Math.min(hi, Math.max(lo, x));
+  return +(Math.round(c / step) * step).toFixed(6);
+}
 function slider(lo, hi, step, value, fmt, onChange, log) {
-  const w = el('div', 'rng'), r = el('input'), v = el('span');
-  r.type = 'range';
+  const w = el('div', 'rng'), r = el('input'), v = el('input', 'rngv');
+  r.type = 'range'; v.type = 'text'; v.inputMode = 'decimal'; v.spellcheck = false;
   const toPos = x => log ? Math.log(x / lo) / Math.log(hi / lo) * 1000 : x, fromPos = p => log ? lo * Math.pow(hi / lo, p / 1000) : p;
   if (log) { r.min = 0; r.max = 1000; r.step = 1; } else { r.min = lo; r.max = hi; r.step = step; }
   const num = parseFloat(value); r.value = toPos(isFinite(num) ? num : lo);
-  const show = () => { const x = fromPos(+r.value); v.textContent = fmt(log ? Math.round(x / step) * step : x); };
+  const cur = () => { const x = fromPos(+r.value); return log ? Math.round(x / step) * step : x; };
+  const show = () => { v.value = fmt(cur()); };
   show();
   r.addEventListener('input', show);
-  r.addEventListener('change', () => { const x = fromPos(+r.value); onChange(log ? Math.round(x / step) * step : x); });
+  r.addEventListener('change', () => onChange(cur()));
+  const take = () => {
+    const x = sliderValue(v.value, lo, hi, step);
+    if (x == null) { show(); return; }
+    const changed = Math.abs(x - cur()) > 1e-9;
+    r.value = toPos(x); v.value = fmt(x);
+    if (changed) onChange(x);
+  };
+  v.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); take(); v.blur(); } else if (e.key === 'Escape') { e.stopPropagation(); show(); v.blur(); } });
+  v.addEventListener('change', take);
+  v.addEventListener('focus', () => v.select());
   w.append(r, v); return w;
 }
 function row(label, ctl, desc, cls) {
@@ -207,6 +226,7 @@ function condOk(o, store) {
   });
 }
 const optRows = [];   // [{o, row, ctl}] rebuilt when the state changes
+const HZ_HINT = ['frame_rate', 'frame_gen'];   // options whose hint ends with the display's refresh rate
 function optRow(parent, o, extraDesc) {
   const r = row(optLabel(o), null, o.desc + (extraDesc ? ' ' + extraDesc : ''));
   r.dataset.opt = o.key;
@@ -236,6 +256,9 @@ function fillOptRow(o, r) {
   r.classList.toggle('off', off);
   let n = $('.note', r); if (n) n.remove();
   if (note) { n = el('div', 'note', esc(note)); r.append(n); }
+  // the display's refresh rate after the frame rate and frame generation hints (as the Python launcher)
+  const d = $('.d', r), old = d && $('.hz', d); if (old) old.remove();
+  if (d && HZ_HINT.includes(o.key) && ST.display && ST.display.hz > 1) d.append(el('span', 'hz', ' ' + esc(`Your display runs at ${ST.display.hz} Hz.`)));
   if (o.key === 'render_resolution') {
     // the picture's sizes as the game will make them: render -> output (-> screen ... (scaled))
     const pc = el('div', 'note chainnote');

@@ -883,6 +883,13 @@ static class T
         Eq(WindowPlace.Read(new JsonObject { ["window_place"] = WindowPlace.ToJson(saved) }), saved, "round trip");
     }
 
+    static void TestAnOptionWrittenIntoAFolderNotMadeYet()
+    {
+        var ini = P("freshdata", "not", "yet", "bbport.ini");
+        Store.WriteIni(ini, new Dictionary<string, string> { ["menu_size"] = "70" });
+        True(File.Exists(ini) && Store.Load(ini).GetValueOrDefault("menu_size") == "70", "the folder made, the value written");
+    }
+
     // ---------------- Saves: practice saves and the Undo copy ----------------
     static void MakeSave(string folder, string name, byte fill, bool picture = true)
     {
