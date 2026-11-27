@@ -173,9 +173,13 @@ void Swapchain::SetHDR(bool hdr) {
 
 bool Swapchain::AcquireNextImage() {
     vk::Device device = instance.GetDevice();
-    vk::Result result =
-        device.acquireNextImageKHR(swapchain, std::numeric_limits<u64>::max(),
-                                   image_acquired[frame_index], VK_NULL_HANDLE, &image_index);
+    vk::Result result;
+    {
+        const auto reflex_lk = LowLatency::LockSwapchain(); // Reflex uses the swapchain too
+        result = device.acquireNextImageKHR(swapchain, std::numeric_limits<u64>::max(),
+                                            image_acquired[frame_index], VK_NULL_HANDLE,
+                                            &image_index);
+    }
 
     switch (result) {
     case vk::Result::eSuccess:
@@ -230,7 +234,10 @@ bool Swapchain::Present(u64 latency_id, bool released, u64 async_up_to) {
         const vk::Queue queue = !use_release                         ? instance.GetPresentQueue()
                                 : instance.GetReleasePresentQueue() ? instance.GetReleasePresentQueue()
                                                                     : instance.GetReleaseQueue();
-        result = queue.presentKHR(present_info);
+        {
+            const auto reflex_lk = LowLatency::LockSwapchain(); // Reflex uses the swapchain too
+            result = queue.presentKHR(present_info);
+        }
         const auto t3 = Clock::now();
         last_async_ms = ms(t0, t1);
         last_queue_lock_ms = ms(t1, t2);

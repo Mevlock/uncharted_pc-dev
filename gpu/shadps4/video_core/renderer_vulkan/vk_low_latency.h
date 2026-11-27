@@ -18,6 +18,7 @@
 // BB_REFLEX_LOG=1: about once a second, the id sequence of each stage, its gaps and repeats.
 #pragma once
 
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -38,6 +39,10 @@ void OnDevice(vk::Device device);
 const void* SwapchainNext();
 void OnSwapchain(vk::SwapchainKHR swapchain);
 void OnSwapchainDestroy();
+/// Swapchain::AcquireNextImage and Present, around the call: the swapchain is externally
+/// synchronized there, and NVIDIA Reflex's sleep, markers and timings use it from other threads
+/// (the game's frame start, the GPU thread). Their lock (none without Reflex); take it last.
+[[nodiscard]] std::unique_lock<std::mutex> LockSwapchain();
 
 /// The runtime, once after its code patches (before the game runs): whether the game's frame
 /// start was found. Not found: the low latency mode switches itself off (no correct place for the

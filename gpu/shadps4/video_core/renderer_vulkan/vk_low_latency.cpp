@@ -1648,6 +1648,12 @@ void OnSwapchainDestroy() {
     swapchain = VK_NULL_HANDLE;
 }
 
+std::unique_lock<std::mutex> LockSwapchain() {
+    // Destroy and Create need none: the handle is withdrawn before the swapchain goes and given
+    // out only once it is made (OnSwapchainDestroy, OnSwapchain).
+    return kind == Kind::Reflex ? std::unique_lock{swapchain_mutex} : std::unique_lock<std::mutex>{};
+}
+
 void SetFrameSource(bool found) {
     // the frame rate cap at the frame start: with or without the low latency mode, on any GPU
     if (found && Pace::enabled) {
