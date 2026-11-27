@@ -71,7 +71,7 @@ compared.
 - [ ] N5 Covers/music from the player's own game files (menu.pak BC1/BC4 untile + Drake mask; XVAG ATRAC9 via LibAtrac9; cache; fade-in; fallback our art; user art wins).
 - [x] N6 Window size greyed while Fullscreen is on; render -> output -> screen chain shown.
 - [~] N7 Help page: FAQ, report-a-problem zip, links as text, benchmark button.
-- [ ] N8 First-start setup.
+- [-] N8 First-start setup. DEFERRED (user 11-27: skip for now).
 - [x] N9 Error banners on the home page.
 - [~] N10 Controller / keyboard navigation of the launcher; launcher size / text size.
 - [x] N11 Prepare all three games (per-game progress, skip prepared, cancel).

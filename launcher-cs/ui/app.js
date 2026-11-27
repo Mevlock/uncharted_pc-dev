@@ -374,8 +374,7 @@ function buildPages() {
   rb.append(r1); reset.append(rb);
   // Help
   const h = $('#helpBody'); h.innerHTML = '';
-  const hs = section(h, 'Get help');
-  hs.append(el('div', 'line', 'Problems and answers: <b>github.com/Mevlock/uncharted_pc-dev</b> (Issues). Attach <b>last_run.log</b> from the saves folder (Log page: Open log folder).'));
+  buildHelp();
   if (ST) render();
 }
 function defaultPad(action) { const r = SCHEMA.l_button_actions.find(x => x[0] === action); return r ? r[3] : 'none'; }

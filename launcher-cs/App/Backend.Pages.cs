@@ -48,6 +48,16 @@ public sealed partial class Backend
         });
         On("checkpoints", m => SendCheckpoints(Game(m)));
         On("trophies", m => SendTrophies(Game(m), (bool?)m["force"] ?? false));
+        On("report", _ =>
+        {
+            try
+            {
+                string zip; lock (gate) zip = Report.Make(paths, ls.S, version, Log.FilePath ?? "", vramMib, Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
+                Toast("The report is on your desktop: " + Path.GetFileName(zip) + ". Attach it to your report; nothing was sent.", "gold");
+                OpenFolder(Path.GetDirectoryName(zip)!, zip);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Toast("Could not make the report: " + e.Message, "error"); }
+        });
     }
 
     string? pendingDeleteGame;

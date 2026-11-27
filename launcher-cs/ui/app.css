@@ -178,3 +178,7 @@ pre.log{background:#0b0a08;border:1px solid var(--line);border-radius:6px;paddin
 .tr .mid{flex:1}.tr .t{font-size:14px;color:#a6987d}.tr.got .t{color:#efe2c5}.tr .s{font-size:12px;color:#7f735f}
 .tr .side{text-align:right;flex:none}.tr .g{font:600 12px 'Segoe UI';color:#7f735f}
 .tr.got .gP{color:#9fd0f5}.tr.got .gG{color:#e2a64a}.tr.got .gS{color:#cfd3da}.tr.got .gB{color:#cf8548}
+.faq{border-bottom:1px solid #221c15;padding:10px 16px}.faq:last-child{border-bottom:none}
+.faq summary{cursor:pointer;font-size:14px;color:#efe2c5}.faq .a{margin-top:6px;font-size:13px;color:#a6987d;user-select:text}
+.bench{display:flex;gap:26px;padding:4px 16px 14px}.bench div{text-align:center}.bench b{display:block;font:24px Georgia,serif;color:#d8b36c}
+.bench span{font-size:11px;letter-spacing:.12em;color:#8d8069;text-transform:uppercase}
