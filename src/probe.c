@@ -1598,6 +1598,26 @@ static void patch_collection_skip(uint64_t image_size) {
     memcpy(f+5,nop6,sizeof(nop6));
     printf("Collection menu: skipped once at %#" PRIx64 ": the boot-loader task completes, U1's main menu task "
            "follows (its front end and music)\n",(uint64_t)at);
+    /* A start straight into play (BB_START_CHECKPOINT, BB_START_CONTINUE, BB_BENCHMARK): U1 as the game boots it
+     * without "showbootloader" (u1data's gameconfig.txt passes it; its option parser then clears cfg+0x39c0 and sets
+     * cfg+0x4814: 1.00 and 1.02 image+0x9a8e6 / +0x9a906). With cfg+0x39c0 kept, the save manager's first update
+     * reads the save in play at the boot (1.02 0x5bf4fd) instead of U1's front end at its entry 1.9 s in, after its
+     * music had started (run u1c); the boot loader completes as above. The clear is skipped (nop7). */
+    const char *const starts[]={"BB_START_CHECKPOINT","BB_START_CONTINUE","BB_BENCHMARK"};
+    int start=0;
+    for (size_t i=0;i<3;++i) { const char *v=getenv(starts[i]); if (v && v[0] && strcmp(v,"0")) start=1; }
+    if (start) {
+        static const char clear[]="c6 80 14 48 00 00 01 c6 80 c0 39 00 00 00";
+        const int64_t c=find_masked(clear,image_size);
+        if (c>=0) {
+            static const unsigned char nop7[]={0x0f,0x1f,0x80,0x00,0x00,0x00,0x00};
+            memcpy(image+c+7,nop7,sizeof(nop7));
+            printf("Collection menu: a start straight into play: U1 boots as without \"showbootloader\" (its clear of "
+                   "cfg+0x39c0 at %#" PRIx64 " skipped): the save in play is read at the boot\n",(uint64_t)(c+7));
+        } else {
+            printf("Collection menu: the \"showbootloader\" option code not found\n");
+        }
+    }
 }
 /* The movie manager's Start (all six executables: one class; its fields at +0x2256c state, +0x22570 request
  * pending): Start(manager, name, flags, volume) at vtable +0x10 only stores the request, the movie thread opens
