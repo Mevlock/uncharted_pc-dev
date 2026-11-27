@@ -171,14 +171,19 @@ const Picture& ThePicture() {
     return picture;
 }
 
-/// The size presented: the swapchain's (live after a resize or Alt+Enter; the launcher's output size until the
-/// first picture), e.g. "3440x1440".
+/// The game's output (the window, or the fullscreen resolution) and, after an arrow, the screen it is scaled to when
+/// that is larger (a fullscreen resolution below the screen's): "2560x1080 -> 3440x1440". Live after a resize or
+/// Alt+Enter; the launcher's output size until the first picture.
 std::string OutputSize(const BbPerfMon::Stats& s) {
-    if (s.output_width && s.output_height) {
-        return std::to_string(s.output_width) + "x" + std::to_string(s.output_height);
-    }
     const Picture& p = ThePicture();
-    return p.output.empty() ? p.render : p.output;
+    if (!s.output_width || !s.output_height) {
+        return p.output.empty() ? p.render : p.output;
+    }
+    std::string out = std::to_string(s.output_width) + "x" + std::to_string(s.output_height);
+    if (s.screen_width && s.screen_height && (s.screen_width != s.output_width || s.screen_height != s.output_height)) {
+        out += " â " + std::to_string(s.screen_width) + "x" + std::to_string(s.screen_height);
+    }
+    return out;
 }
 
 /// The anti-aliasing's name: "DLAA K" (DLSS at the output size), "DLSS auto", "FSR4", "NoAA".

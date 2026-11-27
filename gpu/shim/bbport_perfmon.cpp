@@ -113,7 +113,7 @@ u64 frames_total = 0, presents_total = 0;
 
 std::atomic<const std::atomic<u64>*> stage_a_wait{nullptr}, stage_b_busy{nullptr};
 std::atomic<const char*> present_mode{nullptr};
-std::atomic<u32> output_width{0}, output_height{0};
+std::atomic<u32> output_width{0}, output_height{0}, screen_width{0}, screen_height{0};
 
 // Compiles in play: the totals when the shader preparation finished, and the GPU-thread total over the last ten
 // seconds (one entry per half second).
@@ -1004,9 +1004,11 @@ void SetPresentMode(const char* name) {
     BbBench::SetPresentMode(name);
 }
 
-void SetOutputSize(u32 width, u32 height) {
+void SetOutputSize(u32 width, u32 height, u32 screen_w, u32 screen_h) {
     output_width.store(width, std::memory_order_relaxed);
     output_height.store(height, std::memory_order_relaxed);
+    screen_width.store(screen_w, std::memory_order_relaxed);
+    screen_height.store(screen_h, std::memory_order_relaxed);
 }
 
 void SetPipeCounters(const std::atomic<u64>* stage_a_wait_cycles, const std::atomic<u64>* stage_b_busy_cycles) {
@@ -1108,6 +1110,8 @@ void Snapshot(Stats& out) {
     stats.present_mode = present_mode.load(std::memory_order_relaxed);
     stats.output_width = output_width.load(std::memory_order_relaxed);
     stats.output_height = output_height.load(std::memory_order_relaxed);
+    stats.screen_width = screen_width.load(std::memory_order_relaxed);
+    stats.screen_height = screen_height.load(std::memory_order_relaxed);
     out = stats;
 }
 
