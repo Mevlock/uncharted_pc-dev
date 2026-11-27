@@ -669,9 +669,21 @@ void VideoOutDriver::Flip(const Request& req) {
                         us_per_draw, draws_per_frame,
                         BbStats::gpu_idle_ns.exchange(0) / (window * 1e7),
                         BbStats::sync_recording_ns.exchange(0) / (window * 1e7),
-                        BbStats::host_copies_wait_ns.exchange(0) / (window * 1e7),
+                        [] { // monotonic: the VRAM: line (texture_cache.cpp) takes its own differences of it
+                            static std::uint64_t seen = 0;
+                            const std::uint64_t now = BbStats::host_copies_wait_ns.load();
+                            const std::uint64_t d = now - seen;
+                            seen = now;
+                            return double(d);
+                        }() / (window * 1e7),
                         frames ? double(BbStats::host_copy_waits.exchange(0)) / frames : 0.0,
-                        BbStats::copy_threads_wait_ns.exchange(0) / (window * 1e7),
+                        [] { // monotonic, as above
+                            static std::uint64_t seen = 0;
+                            const std::uint64_t now = BbStats::copy_threads_wait_ns.load();
+                            const std::uint64_t d = now - seen;
+                            seen = now;
+                            return double(d);
+                        }() / (window * 1e7),
                         BbStats::tick_wait_ns.exchange(0) / (window * 1e7),
                         frames ? double(BbStats::reduced_draws.exchange(0)) / frames : 0.0,
                         frames ? double(BbStats::scene_draws.exchange(0)) / frames : 0.0);
