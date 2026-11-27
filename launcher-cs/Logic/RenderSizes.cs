@@ -11,17 +11,52 @@ public static class RenderSizes
     static double Map(string table, string key) => R[table]![key] is JsonNode n ? (double)n : 0;
     static bool In(string table, string key) => R[table] is JsonObject o ? o.ContainsKey(key) : R[table]!.AsArray().Any(n => (string)n! == key);
 
-    /// <summary>The size the frame is shown at: the screen in fullscreen, else the window.</summary>
+    /// <summary>The size the frame is made at: in fullscreen the screen (or the Fullscreen resolution below it), else
+    /// the window (port_options.output_size).</summary>
     public static (int W, int H) OutputSize(IReadOnlyDictionary<string, string> values, (int W, int H, int Hz)? display)
     {
-        if (values.GetValueOrDefault("fullscreen") == "1" && display is { } m) return (m.W, m.H);
+        if (values.GetValueOrDefault("fullscreen") == "1" && display is { } m) return FullscreenSize(values.GetValueOrDefault("fullscreen_resolution"), (m.W, m.H));
         var ws = values.GetValueOrDefault("window_size");
         var parts = (string.IsNullOrEmpty(ws) ? "1920x1080" : ws).Split('x');
         return parts.Length == 2 && int.TryParse(parts[0], out var w) && int.TryParse(parts[1], out var h) ? (w, h) : (1920, 1080);
     }
 
+    public static (int W, int H)? ParseSize(string? text)
+    {
+        var p = (text ?? "").Split('x');
+        return p.Length == 2 && int.TryParse(p[0], out var w) && int.TryParse(p[1], out var h) && w > 0 && h > 0 ? (w, h) : null;
+    }
+
+    /// <summary>The fullscreen output size: the choice when it fits the desktop (each axis, at least 640 x 360), else
+    /// the desktop (port_options.fullscreen_size, the game's bb_fullscreen_size).</summary>
+    public static (int W, int H) FullscreenSize(string? choice, (int W, int H) desktop)
+    {
+        var size = !string.IsNullOrEmpty(choice) && choice != "desktop" ? ParseSize(choice) : null;
+        if (size is { } z && 640 <= z.W && z.W <= desktop.W && 360 <= z.H && z.H <= desktop.H) return z;
+        return desktop;
+    }
+
+    /// <summary>The Fullscreen resolution values to offer here: Desktop and each listed size below the desktop's that the
+    /// main display has a mode for (every listed one below it when the modes are not known): fullscreen_resolutions.</summary>
+    public static List<string> FullscreenResolutions(List<(int W, int H)> modes, (int W, int H)? desktop)
+    {
+        var all = Store.ByKey["fullscreen_resolution"].Values.Select(v => v.Value).ToList();
+        var out_ = new List<string> { all[0] };
+        foreach (var v in all.Skip(1))
+        {
+            var z = ParseSize(v)!.Value;
+            if (modes.Count > 0 && !modes.Contains(z)) continue;
+            if (desktop is { } d && (z.W > d.W || z.H > d.H || z == d)) continue;
+            out_.Add(v);
+        }
+        return out_;
+    }
+
+    /// <summary>BB_RENDER_HEIGHT_ALIGN (2, 4, 8, 16, 32), else 4.</summary>
+    public static int RenderHeightAlign(string? env) => env is "2" or "4" or "8" or "16" or "32" ? int.Parse(env) : 4;
+
     /// <summary>(render "WxH", output "WxH") or null for the game's own 1920 x 1080.</summary>
-    public static (string Render, string Output)? Compute(string? choice, (int W, int H) output, Func<bool> smallCard)
+    public static (string Render, string Output)? Compute(string? choice, (int W, int H) output, Func<bool> smallCard, int align = 4)
     {
         choice = string.IsNullOrEmpty(choice) ? "1080" : choice;
         if (choice == "auto")
@@ -61,7 +96,12 @@ public static class RenderSizes
             var shrink = Math.Sqrt(limit / (width * height));
             width *= shrink; height *= shrink;
         }
-        int ih = Math.Abs(height - 1080) < 16 ? 1080 : Math.Max(32, (int)Math.Round(height / 32) * 32);
+        // the game's rule (bbport_sizes.h bb_game_size): the height a multiple of 4, rounded down (Native keeps every
+        // common size exactly); a scaled size near 1080 is the game's own 1080. BB_RENDER_HEIGHT_ALIGN=32: the old rule.
+        int ih;
+        if (align == 32) ih = Math.Abs(height - 1080) < 16 ? 1080 : Math.Max(32, (int)Math.Round(height / 32) * 32);
+        else if (choice != "native" && Math.Abs(height - 1080) < 16) ih = 1080;
+        else ih = Math.Max(align, (int)height / align * align);
         int iw = (int)width / 16 * 16;
         if (iw < 640 || ih < 360 || (iw == 1920 && ih == 1080 && outW == 1920 && outH == 1080)) return null;
         return ($"{iw}x{ih}", $"{(int)outW}x{(int)outH}");

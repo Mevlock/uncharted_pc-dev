@@ -219,7 +219,7 @@ RESERVED_KEYS = {'Alt_L': 'Left Alt frees the mouse cursor while held.'}
 
 APP_DEFAULTS = {'game_dir': '', 'game_dir_u1': '', 'game_dir_u2': '', 'game_dir_u3': '', 'user_dir': '', 'portable': False, 'start': 'u1', 'language': '1', 'ui_language': '', 'player_name': '',
                 'fullscreen': False, 'pause_in_background': False, 'present_mode': 'Mailbox', 'frame_rate': '60', 'fps_limit': '0', 'frame_pacing': 'off', 'show_fps': False, 'hdr': 'off', 'hdr_tone': '2', 'hdr_peak_nits': '1000', 'hdr_paper_white': '203', 'bloom': True, 'depth_of_field': '1', 'skip_intro': False, 'job_threads': 'auto', 'unlock_chapters': False, 'unlock_rewards': False, 'prep_unknown_versions': False, 'skip_friends_notice': True, 'anisotropy': '0', 'full_res_textures': False, 'hires_shadows': False, 'character_motion': False,
-                'window_size': '1920x1080', 'render_resolution': '1080', 'ultrawide': 'auto', 'fov': '100', 'scaler': 'fsr1', 'sharpening': '500',
+                'window_size': '1920x1080', 'fullscreen_resolution': 'desktop', 'render_resolution': '1080', 'ultrawide': 'auto', 'fov': '100', 'scaler': 'fsr1', 'sharpening': '500',
                 'anti_aliasing': 'off', 'dlss_model': 'default', 'aa_sharpness': 'auto', 'frame_generation': 'off', 'low_latency': '0',
                 'frame_gen_multiplier': '2', 'speakers': 'auto', 'extra_env': '', 'close_on_play': False,
                 'shader_preparation': 'before', 'preparation_speed': 'all',
@@ -687,10 +687,11 @@ def display_refresh_rate():
 
 
 def output_size(s):
-    """The size the frame is shown at: the screen in fullscreen, else the window."""
+    """The size the frame is made at: in fullscreen the screen (or the Fullscreen resolution below it), else the
+    window."""
     mode = display_mode() if s.get('fullscreen') else None
     if mode:
-        return mode[0], mode[1]
+        return port_options.fullscreen_size(s.get('fullscreen_resolution'), mode)
     try:
         width, height = (int(v) for v in str(s.get('window_size') or '1920x1080').split('x'))
         return width, height
@@ -730,6 +731,21 @@ def render_sizes(s, start=None):
     """('WxH', 'WxH'): the render size (BB_RENDER_RES) and the output size it is
     upscaled to (BB_OUTPUT_RES), or None for the game's own 1920 x 1080."""
     return port_options.render_sizes(s.get('render_resolution'), output_size(s), small_card)
+
+
+def picture_chain(s):
+    """The picture's sizes from the render size to the screen, as the game will make them: '2288 × 960 → 3440 × 1440'
+    (render → output), then '→ screen 3440 × 1440 (scaled)' in fullscreen at a lower Fullscreen resolution."""
+    sizes = render_sizes(s)
+    output = output_size(s)
+    times = lambda text: str(text).replace('x', ' × ')
+    out = f'{output[0]}x{output[1]}'
+    chain = times(sizes[0]) + (' → ' + times(sizes[1]) if sizes[1] != sizes[0] else '') if sizes else \
+        _("1920 × 1080 (the game's own)") + ' → ' + times(out)
+    mode = display_mode() if s.get('fullscreen') else None
+    if mode and tuple(output) != tuple(mode[:2]):
+        chain += ' → ' + _('screen {} (scaled)').format(times(f'{mode[0]}x{mode[1]}'))
+    return chain
 
 
 def render_resolution(s):
@@ -1030,11 +1046,15 @@ class Launcher:
         if note is None:
             return
         s = dict(self.app)
-        for key in ('render_resolution', 'window_size', 'fullscreen'):
+        for key in ('render_resolution', 'window_size', 'fullscreen', 'fullscreen_resolution'):
             s[key] = self.var(key).get()
         sizes = render_sizes(s)
         width, height = (int(v) for v in sizes[0].split('x')) if sizes else (1920, 1080)
-        text = ''
+        text = _('Picture: {}').format(picture_chain(s))
+        chain = getattr(self, 'chain_note', None)
+        if chain is not None:
+            chain.configure(text=text)
+            text = ''
         if small_card() and width * height > 1920 * 1080:
             text = _('Your graphics card has {} GB of video memory: above 1920 × 1080 the game may not '
                      'fit in it and can run at half speed or stutter. 1920 × 1080, Automatic or '
@@ -1877,6 +1897,11 @@ class Launcher:
                  _('Spinning keeps several CPU cores busy while the game waits for work. Sleeping saves them '
                    '(best for 4-8 thread CPUs) and is just as smooth.'))
         self.section(f, _('Resolution'))
+        self.row(f, _('Fullscreen resolution'),
+                 self.choice(f, 'fullscreen_resolution', port_options.fullscreen_resolutions(), 34),
+                 _("Fullscreen is borderless at your desktop's resolution. A lower one makes the whole picture (menus "
+                   'and HUD too) at that size and scales it to the screen, keeping its shape: no display mode change, '
+                   'so Alt+Enter and Alt+Tab stay instant. Desktop: the screen itself.'))
         self.row(f, _('Window size'), self.choice(f, 'window_size', WINDOW_SIZES, 34),
                  _('The window\'s size in windowed mode. With Render resolution at 1920 × 1080, a larger '
                    'window, or fullscreen on a 1440p or 4K screen, gets the image upscaled to fit.'))
@@ -1890,10 +1915,13 @@ class Launcher:
         # Small cards: a note when the chosen size is above 1920 x 1080 (filled in once the card
         # is known and whenever the size, window or fullscreen changes).
         parent = self.target(f)
+        # The picture's sizes, render -> output (-> screen), as the game will make them (picture_chain).
+        self.chain_note = self.ttk.Label(parent, text='', wraplength=self.px(560), justify='left')
+        self.chain_note.grid(row=self.next_row(parent), column=1, sticky='w', pady=(0, 2))
         self.vram_note = self.ttk.Label(parent, text='', style='Warn.TLabel', wraplength=self.px(560),
                                         justify='left')
         self.vram_note.grid(row=self.next_row(parent), column=1, sticky='w', pady=(0, 4))
-        for key in ('render_resolution', 'window_size', 'fullscreen'):
+        for key in ('render_resolution', 'window_size', 'fullscreen', 'fullscreen_resolution'):
             self.var(key).trace_add('write', lambda *_a: self.update_vram_note())
         self.row(f, _('Wide screens'), self.choice(f, 'ultrawide', ULTRAWIDE, 34),
                  _('On a screen or window wider than 16:9 (21:9, 32:9) gameplay shows more at the sides '

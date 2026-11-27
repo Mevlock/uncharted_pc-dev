@@ -128,5 +128,38 @@ class TableTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout)
 
 
+class SizeTests(unittest.TestCase):
+    """The render sizes (the game's rule, gpu/shim/bbport_sizes.h) and the fullscreen output size."""
+
+    def test_native_keeps_every_common_size(self):
+        for size in ((1280, 720), (1600, 900), (2560, 1080), (2560, 1440), (3440, 1440), (1920, 1200)):
+            text = f'{size[0]}x{size[1]}'
+            self.assertEqual(port_options.render_sizes('native', size, lambda: False), (text, text))
+        self.assertIsNone(port_options.render_sizes('native', (1920, 1080), lambda: False))
+
+    def test_scaled_sizes_follow_the_games_rule(self):
+        self.assertEqual(port_options.render_sizes('quality', (3440, 1440), lambda: False), ('2288x960', '3440x1440'))
+        self.assertEqual(port_options.render_sizes('performance', (3440, 1440), lambda: False),
+                         ('1712x720', '3440x1440'))
+        for choice in ('quality', 'balanced', 'performance'):
+            width, height = (int(v) for v in port_options.render_sizes(choice, (2560, 1080), lambda: False)[0].split('x'))
+            self.assertEqual((width % 16, height % 4), (0, 0))
+
+    def test_fullscreen_size(self):
+        self.assertEqual(port_options.fullscreen_size('desktop', (3440, 1440)), (3440, 1440))
+        self.assertEqual(port_options.fullscreen_size('1920x1080', (3440, 1440)), (1920, 1080))
+        self.assertEqual(port_options.fullscreen_size('3840x2160', (3440, 1440)), (3440, 1440))  # above: the desktop
+        values = port_options.fullscreen_resolutions(modes=[(1280, 720), (1920, 1080), (3440, 1440)],
+                                                     desktop=(3440, 1440))
+        self.assertEqual([v for v, _n in values], ['desktop', '1280x720', '1920x1080'])
+
+    def test_fullscreen_resolution_reaches_the_game(self):
+        values = port_options.defaults()
+        env = port_options.derived(values, ROOT, vram_mib=16384)
+        self.assertNotIn('BB_FULLSCREEN_RES', env)
+        values['fullscreen_resolution'] = '1920x1080'
+        self.assertEqual(port_options.derived(values, ROOT, vram_mib=16384)['BB_FULLSCREEN_RES'], '1920x1080')
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -107,6 +107,98 @@
    "sets": {}
   },
   {
+   "key": "fullscreen_resolution",
+   "launcher": "fullscreen_resolution",
+   "kind": "choice",
+   "default": "desktop",
+   "live": false,
+   "page": "display",
+   "section": "Window",
+   "label": "Fullscreen resolution",
+   "desc": "Fullscreen is borderless at your desktop's resolution. A lower one makes the whole picture (menus and HUD too) at that size and scales it to the screen, keeping its shape: no display mode change, so Alt+Enter and Alt+Tab stay instant. Desktop: the screen itself.",
+   "values": [
+    [
+     "desktop",
+     "Desktop (the screen's own resolution)"
+    ],
+    [
+     "1280x720",
+     "1280 × 720"
+    ],
+    [
+     "1280x800",
+     "1280 × 800 (16:10)"
+    ],
+    [
+     "1366x768",
+     "1366 × 768"
+    ],
+    [
+     "1600x900",
+     "1600 × 900"
+    ],
+    [
+     "1680x1050",
+     "1680 × 1050 (16:10)"
+    ],
+    [
+     "1920x1080",
+     "1920 × 1080"
+    ],
+    [
+     "1920x1200",
+     "1920 × 1200 (16:10)"
+    ],
+    [
+     "2560x1080",
+     "2560 × 1080 (21:9)"
+    ],
+    [
+     "2560x1440",
+     "2560 × 1440"
+    ],
+    [
+     "2560x1600",
+     "2560 × 1600 (16:10)"
+    ],
+    [
+     "3440x1440",
+     "3440 × 1440 (21:9)"
+    ],
+    [
+     "3840x1080",
+     "3840 × 1080 (32:9)"
+    ],
+    [
+     "3840x1600",
+     "3840 × 1600 (21:9)"
+    ],
+    [
+     "3840x2160",
+     "3840 × 2160 (4K)"
+    ],
+    [
+     "5120x1440",
+     "5120 × 1440 (32:9)"
+    ],
+    [
+     "5120x2160",
+     "5120 × 2160 (21:9)"
+    ]
+   ],
+   "row": "choice",
+   "env": [
+    "BB_FULLSCREEN_RES"
+   ],
+   "games": [
+    "u1",
+    "u2",
+    "u3"
+   ],
+   "when": "fullscreen=1",
+   "sets": {}
+  },
+  {
    "key": "window_size",
    "launcher": "window_size",
    "kind": "choice",

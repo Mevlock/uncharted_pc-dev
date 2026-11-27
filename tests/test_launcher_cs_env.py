@@ -109,6 +109,7 @@ def load_choices():
         'ui_language': [(c, n) for c, n in __import__('uncharted_i18n').LANGUAGES],
         'shader_preparation': [('before', ''), ('background', ''), ('off', '')],
         'preparation_speed': [('all', ''), ('half', '')], 'start': [('u1', ''), ('u2', ''), ('u3', '')],
+        'fullscreen_resolution': __import__('port_options').FULLSCREEN_RESOLUTIONS + [('junk', '')],
     })
     return L
 

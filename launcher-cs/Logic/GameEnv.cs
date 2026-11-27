@@ -152,6 +152,21 @@ public static class SystemInfo
         return null;
     }
 
+    /// <summary>The sizes the main display has modes for (24 bits or more), [] when not known (display_modes).</summary>
+    public static List<(int W, int H)> DisplayModes()
+    {
+        var sizes = new SortedSet<(int, int)>();
+        if (!OperatingSystem.IsWindows()) return new();
+        try
+        {
+            var dm = new DEVMODE { dmSize = (ushort)Marshal.SizeOf<DEVMODE>() };
+            for (int i = 0; i < 4096 && EnumDisplaySettingsW(null, i, ref dm); i++)
+                if (dm.dmBitsPerPel >= 24) sizes.Add(((int)dm.dmPelsWidth, (int)dm.dmPelsHeight));
+        }
+        catch { return new(); }
+        return sizes.ToList();
+    }
+
     public static int? RefreshRate() => DisplayMode() is { } m && m.Hz > 1 ? m.Hz : null;
 
     /// <summary>The largest device-local heap of the card the game uses, in MiB (0: unknown or integrated).</summary>

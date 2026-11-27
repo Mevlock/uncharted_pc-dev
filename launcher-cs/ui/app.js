@@ -215,6 +215,7 @@ function fillOptRow(o, r) {
   const set = val => cmd('opt', { key: o.key, value: val });
   let values = o.values;
   if (o.key === 'upscaler') values = values.filter(([x]) => ST.aa.includes(x));
+  if (o.key === 'fullscreen_resolution' && ST.fsres) values = values.filter(([x]) => ST.fsres.includes(x));
   if (o.kind === 'toggle') c.append(toggle(v === '1', on => set(on ? '1' : '0')));
   else if (o.kind === 'choice') c.append(select(values, v, set));
   else if (o.kind === 'slider') {
@@ -230,6 +231,13 @@ function fillOptRow(o, r) {
   r.classList.toggle('off', off);
   let n = $('.note', r); if (n) n.remove();
   if (note) { n = el('div', 'note', esc(note)); r.append(n); }
+  if (o.key === 'render_resolution') {
+    // the picture's sizes as the game will make them: render -> output (-> screen ... (scaled))
+    const pc = el('div', 'note chainnote');
+    const a = el('span', '', esc('Picture: ' + ST.chain.base)); pc.append(a);
+    if (ST.chain.scaledScreen) { pc.append(document.createTextNode(' → ')); pc.append(el('span', '', esc(ST.chain.scaledScreen))); }
+    r.append(pc);
+  }
 }
 function fillOptRows() { for (const { o, r } of optRows) fillOptRow(o, r); }
 function optSections(parent, pages, skip) {
@@ -462,7 +470,7 @@ function render() {
   renderKeys();
   renderHome();
   renderCheats();
-  $('#chain').innerHTML = 'Render → output → screen: <b>' + esc(ST.chain.text) + '</b>';
+  $('#chain').hidden = true;   // (the picture's chain is under Render resolution, as in the Python launcher)
   const vn = $('#vramNote'); if (vn) { vn.hidden = !ST.vramNote; $('.warn', vn).textContent = ST.vramNote; }
   const pl = $('#prepLine'); if (pl) { pl.textContent = ST.prepStatus.text; pl.className = 'line ' + (ST.prepStatus.kind || ''); }
   $('#notesHide').classList.toggle('on', !!ST.settings.notes_hide_after_update);

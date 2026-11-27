@@ -164,6 +164,7 @@ public sealed partial class Backend
             ["ready"] = ReadyText(s, start), ["prepStatus"] = PrepStatus(s, start),
             ["vram"] = vramMib, ["display"] = display is { } d ? new JsonObject { ["w"] = d.W, ["h"] = d.H, ["hz"] = d.Hz } : null,
             ["chain"] = Chain(store, display), ["vramNote"] = VramNote(store, display),
+            ["fsres"] = new JsonArray(RenderSizes.FullscreenResolutions(SystemInfo.DisplayModes(), display is { } dm ? (dm.W, dm.H) : null).Select(x => (JsonNode)x).ToArray()),
             ["aa"] = new JsonArray(Upscalers.AvailableModes(paths).Select(x => (JsonNode)x).ToArray()),
             ["fsr4"] = Upscalers.Fsr4Status(paths),
             ["keys"] = new JsonObject(Controls.KeyBindings(s).Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value))),
@@ -209,22 +210,26 @@ public sealed partial class Backend
         return new JsonObject { ["text"] = text, ["kind"] = kind };
     }
 
-    /// <summary>"render → output → screen" (equal steps once): what the game will draw and show.</summary>
+    /// <summary>The picture's sizes as the game will make them (picture_chain): "2288 × 960 → 3440 × 1440" (render →
+    /// output), then "→ screen 3440 × 1440 (scaled)" in fullscreen at a lower Fullscreen resolution.</summary>
     JsonObject Chain(Dictionary<string, string> store, (int W, int H, int Hz)? display)
     {
         var output = RenderSizes.OutputSize(store, display);
-        var sizes = RenderSizes.Compute(store.GetValueOrDefault("render_resolution"), output, () => vramMib > 0 && vramMib < SystemInfo.SmallCardMib);
-        var render = sizes?.Render ?? "1920x1080";
-        var outSize = sizes?.Output ?? "1920x1080";
-        var screen = store.GetValueOrDefault("fullscreen") == "1" && display is { } d ? $"{d.W}x{d.H}" : $"{output.W}x{output.H}";
-        var steps = new List<string> { render };
-        if (outSize != steps[^1]) steps.Add(outSize);
-        if (screen != steps[^1]) steps.Add(screen);
+        var sizes = RenderSizes.Compute(store.GetValueOrDefault("render_resolution"), output, () => vramMib > 0 && vramMib < SystemInfo.SmallCardMib,
+                                        RenderSizes.RenderHeightAlign(Environment.GetEnvironmentVariable("BB_RENDER_HEIGHT_ALIGN")));
+        static string Times(string t) => t.Replace("x", " × ");
+        var outText = $"{output.W}x{output.H}";
+        var chain = sizes is { } z ? Times(z.Render) + (z.Output != z.Render ? " → " + Times(z.Output) : "")
+                                   : "1920 × 1080 (the game's own) → " + Times(outText);
+        bool scaled = store.GetValueOrDefault("fullscreen") == "1" && display is { } d && (output.W, output.H) != (d.W, d.H);
+        // (the English parts are translated by the page: "Picture: {}", "screen {} (scaled)", "1920 × 1080 (the game's own)")
+        var screenPart = scaled ? $"screen {display!.Value.W} × {display.Value.H} (scaled)" : null;
         return new JsonObject
         {
-            ["text"] = string.Join(" → ", steps.Select(x => x.Replace("x", " × "))),
-            ["render"] = render, ["output"] = outSize, ["screen"] = screen,
-            ["fullscreenScreen"] = display is { } dd ? $"{dd.W} × {dd.H}" : null,
+            ["text"] = chain + (screenPart != null ? " → " + screenPart : ""), ["base"] = chain, ["scaledScreen"] = screenPart,
+            ["render"] = sizes?.Render ?? "1920x1080", ["output"] = sizes?.Output ?? outText,
+            ["screen"] = display is { } dd && store.GetValueOrDefault("fullscreen") == "1" ? $"{dd.W}x{dd.H}" : outText,
+            ["fullscreenScreen"] = display is { } d3 ? $"{d3.W} × {d3.H}" : null,
         };
     }
 

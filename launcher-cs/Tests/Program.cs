@@ -814,6 +814,39 @@ static class T
         Versions.RemoveTree(port, true);
     }
 
+    // ---------------- render sizes, fullscreen resolution: as scripts/port_options.py (tests/make_render_cases.py) ----------------
+    static void TestRenderSizesAsPortOptions()
+    {
+        var gen = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, @"..\..\..\..\..\tests\make_render_cases.py"));
+        var json = P("cases.json");
+        using (var pr = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("python", new[] { "-I", gen, json })
+               { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true })!) { Console.WriteLine("     " + pr.StandardOutput.ReadToEnd().Trim()); pr.WaitForExit(); }
+        var d = JsonNode.Parse(File.ReadAllText(json))!;
+        int bad = 0;
+        foreach (var c in d["render"]!.AsArray())
+        {
+            var o = c!["out"]!.AsArray(); bool small = (bool)c["small"]!;
+            var got = RenderSizes.Compute((string)c["choice"]!, ((int)o[0]!, (int)o[1]!), () => small);
+            var want = c["expect"]!.AsArray().Select(x => (string)x!).ToList();
+            var g = got is { } z ? new List<string> { z.Render, z.Output } : new List<string>();
+            if (!g.SequenceEqual(want)) { if (bad++ < 5) Console.WriteLine($"     render {c.ToJsonString()} got [{string.Join(",", g)}]"); }
+        }
+        foreach (var c in d["fullscreen"]!.AsArray())
+        {
+            var de = c!["desktop"]!.AsArray(); var e = c["expect"]!.AsArray();
+            var got = RenderSizes.FullscreenSize((string)c["choice"]!, ((int)de[0]!, (int)de[1]!));
+            if (got != ((int)e[0]!, (int)e[1]!)) { if (bad++ < 10) Console.WriteLine($"     fullscreen {c.ToJsonString()} got {got}"); }
+        }
+        foreach (var c in d["lists"]!.AsArray())
+        {
+            var modes = c!["modes"]!.AsArray().Select(m => ((int)m![0]!, (int)m[1]!)).ToList();
+            var de = c["desktop"] as JsonArray;
+            var got = RenderSizes.FullscreenResolutions(modes, de != null ? ((int)de[0]!, (int)de[1]!) : null);
+            if (!got.SequenceEqual(c["expect"]!.AsArray().Select(x => (string)x!))) { if (bad++ < 15) Console.WriteLine($"     list {c.ToJsonString()} got {string.Join(",", got)}"); }
+        }
+        Eq(bad, 0, "answers that differ from port_options.py");
+    }
+
     // ---------------- folders inside (refuse_player_folders) ----------------
     static void TestPlayerFoldersInsideTheProgramFilesAreFound()
     {
