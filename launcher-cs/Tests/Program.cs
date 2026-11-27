@@ -618,6 +618,12 @@ static class T
         True(File.Exists(vdf + ".bak"), "backup kept");
         // the id Steam gives it: CRC32 of the quoted exe + name, top bit set (Python zlib.crc32)
         Eq(Steam.ShortcutId("\"C:\\a.exe\"", "A"), 0xfe27fa28u, "id as Python's zlib.crc32 gives it");
+        // the entry an earlier launcher made for UnchartedLauncher.exe becomes the one for Uncharted.exe (M6)
+        Eq(Steam.AddShortcut(vdf, "Uncharted", @"C:\Games\uc\Uncharted.exe", @"C:\Games\uc", "z.exe", "--play", new[] { @"C:\Games\uc\UnchartedLauncher.exe" }), "updated", "the older entry replaced");
+        at = 0; list = (List<Steam.Item>)Steam.Parse(File.ReadAllBytes(vdf), ref at)[0].Value;
+        Eq(list.Count, 2, "still two entries");
+        Eq(((List<Steam.Item>)list[0].Value).First(f => f.Key == "Exe").Value.ToString(), "\"C:\\Games\\uc\\Uncharted.exe\"", "now Uncharted.exe");
+        True(!File.Exists(vdf + ".launcher.tmp"), "no temporary file left");
     }
 
     // ---------------- saves and trophies (on the user's test saves and a real release, read only) ----------------

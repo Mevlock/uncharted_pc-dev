@@ -82,9 +82,11 @@ public static class Steam
         };
     }
 
-    /// <summary>Adds the shortcut, or updates the entry that starts the same exe (keeping play time and tags). The old
-    /// file is kept as shortcuts.vdf.bak. Returns "added" or "updated".</summary>
-    public static string AddShortcut(string vdfPath, string name, string exe, string startDir, string icon, string options = "")
+    /// <summary>Adds the shortcut, or updates the entry that starts the same exe, or one of `replaces` (an older entry
+    /// of the same installation; keeping play time and tags). The old file is kept as shortcuts.vdf.bak; the new one
+    /// is written through a temporary file and a rename. Returns "added" or "updated".</summary>
+    public static string AddShortcut(string vdfPath, string name, string exe, string startDir, string icon, string options = "",
+                                     IEnumerable<string>? replaces = null)
     {
         var data = File.Exists(vdfPath) ? File.ReadAllBytes(vdfPath) : Array.Empty<byte>();
         int at = 0;
@@ -92,9 +94,11 @@ public static class Steam
         var shortcuts = root.FirstOrDefault(i => i.Kind == MAP && i.Key.Equals("shortcuts", StringComparison.OrdinalIgnoreCase))?.Value as List<Item>;
         if (shortcuts == null) { shortcuts = new(); root.Add(new Item(MAP, "shortcuts", shortcuts)); }
         var fresh = Entry(name, exe, startDir, icon, options);
-        var target = $"\"{exe}\"".ToLowerInvariant();
+        var targets = new[] { exe }.Concat(replaces ?? Array.Empty<string>()).Select(x => $"\"{x}\"".ToLowerInvariant()).ToHashSet();
         string result = "added";
-        int index = shortcuts.FindIndex(e => e.Kind == MAP && ((List<Item>)e.Value).Any(f => f.Key.Equals("exe", StringComparison.OrdinalIgnoreCase) && f.Value.ToString()!.ToLowerInvariant() == target));
+        bool Starts(Item e, string t) => e.Kind == MAP && ((List<Item>)e.Value).Any(f => f.Key.Equals("exe", StringComparison.OrdinalIgnoreCase) && f.Value.ToString()!.ToLowerInvariant() == t);
+        int index = shortcuts.FindIndex(e => Starts(e, $"\"{exe}\"".ToLowerInvariant()));
+        if (index < 0) index = shortcuts.FindIndex(e => targets.Any(t => Starts(e, t)));
         if (index >= 0)
         {
             var old = ((List<Item>)shortcuts[index].Value).GroupBy(f => f.Key.ToLowerInvariant()).ToDictionary(g => g.Key, g => g.Last());
@@ -105,7 +109,10 @@ public static class Steam
         else shortcuts.Add(new Item(MAP, shortcuts.Count.ToString(), fresh));
         if (data.Length > 0) File.WriteAllBytes(vdfPath + ".bak", data);
         Directory.CreateDirectory(Path.GetDirectoryName(vdfPath)!);
-        File.WriteAllBytes(vdfPath, Dump(root).Append(END).ToArray());
+        // (a crash mid-write leaves the old file, never a broken one)
+        var tmp = vdfPath + ".launcher.tmp";
+        using (var f = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None)) { f.Write(Dump(root).Append(END).ToArray()); f.Flush(true); }
+        File.Move(tmp, vdfPath, true);
         return result;
     }
 

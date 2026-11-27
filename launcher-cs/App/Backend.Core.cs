@@ -271,13 +271,23 @@ public sealed partial class Backend
     }
 
     // ---------------- desktop shortcut ----------------
+    /// <summary>What shortcuts and the Steam entry start: the installation's Uncharted.exe, which every release has
+    /// (its window hands over to this launcher, its --play starts the game), never a path under versions\ (a launcher
+    /// started from a kept backup), and never UnchartedLauncher.exe, which a release before it lacks: a switch back
+    /// moves it into versions\, where Prune or Remove backups later deletes it. A source tree: this exe.</summary>
+    string ShortcutTarget()
+    {
+        var py = Path.Combine(installation, "Uncharted.exe");
+        return File.Exists(py) ? py : Environment.ProcessPath ?? Path.Combine(paths.PortDir, "UnchartedLauncher.exe");
+    }
+
     void MakeShortcut()
     {
-        // Uncharted.lnk to this launcher (the Python launcher's points at Uncharted.exe; this one replaces it).
-        var exe = Environment.ProcessPath ?? Path.Combine(paths.PortDir, "UnchartedLauncher.exe");
+        // Uncharted.lnk to the installation's Uncharted.exe (as the Python launcher's: ShortcutTarget)
+        var exe = ShortcutTarget();
         string Q(string x) => x.Replace("'", "''");
         var script = "$s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Desktop')+'\\Uncharted.lnk');" +
-                     $"$s.TargetPath='{Q(exe)}';$s.WorkingDirectory='{Q(paths.PortDir)}';$s.IconLocation='{Q(exe)},0';$s.Save()";
+                     $"$s.TargetPath='{Q(exe)}';$s.WorkingDirectory='{Q(installation)}';$s.IconLocation='{Q(exe)},0';$s.Save()";
         try
         {
             using var p = Process.Start(new ProcessStartInfo("powershell", new[] { "-NoProfile", "-Command", script })

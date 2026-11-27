@@ -26,11 +26,9 @@ public sealed class SwitchIncompleteException : IOException
 
 public static class Versions
 {
-    /// <summary>The new launcher's own program files, on top of the Python package's list: a switch moves them out with
-    /// the release they belong to (an older release does not ship them, so they would otherwise stay behind).</summary>
-    public static readonly string[] OwnProgramFiles = { "UnchartedLauncher.exe", "launcher-cs" };
-
-    public static List<string> ProgramFiles => Tables.Strings("program_files").Concat(OwnProgramFiles).ToList();
+    /// <summary>What a switch moves out with the release (uncharted_launcher.py PROGRAM_FILES, the new launcher's own
+    /// files included: an older release does not ship them, so they leave with the release they belong to).</summary>
+    public static List<string> ProgramFiles => Tables.Strings("program_files");
     public static HashSet<string> SwitchKeep => Tables.Strings("switch_keep").ToHashSet(StringComparer.OrdinalIgnoreCase);
     public static List<string> WholeRelease => Tables.Strings("whole_release");
     public static string ReleaseFile => (string)Tables.Launcher["release_file"]!;

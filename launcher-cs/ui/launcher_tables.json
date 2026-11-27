@@ -544,7 +544,9 @@
   "LICENSE",
   "README.txt",
   "commit.txt",
-  "release.txt"
+  "release.txt",
+  "UnchartedLauncher.exe",
+  "launcher-cs"
  ],
  "switch_keep": [
   "user",

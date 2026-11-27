@@ -87,9 +87,12 @@ KEEP_BACKUPS = 1
 # The first release with Advanced > Version: an older one comes back to the newest through its Update button.
 FIRST_SWITCH_VERSION = (0, 3, 6, 65)
 # The top-level entries of the Windows package (packaging/windows/package.sh): what a version switch moves into
-# the backup, together with whatever else the incoming release ships.
+# the backup, together with whatever else the incoming release ships. The new launcher (UnchartedLauncher.exe, and
+# launcher-cs in a source-tree layout) is one of them: a switch to a release without it takes it into the backup with
+# its release, so a later hand-over never starts another release's launcher on this one's files.
 PROGRAM_FILES = ('Uncharted.exe', '_internal', 'Play Uncharted.exe', 'bin', 'launcher', 'scripts', 'shaders',
-                 'notes', 'licenses', 'run.py', 'LICENSE', 'README.txt', 'commit.txt', RELEASE_FILE)
+                 'notes', 'licenses', 'run.py', 'LICENSE', 'README.txt', 'commit.txt', RELEASE_FILE,
+                 'UnchartedLauncher.exe', 'launcher-cs')
 # Never moved or replaced by a version switch: the player's files, the backups, the opt-in FSR 4 download.
 SWITCH_KEEP = USER_FILES + ('versions', 'fsr4_shaders')
 # The folders a player chooses (the saves folder with the shader cache, the game folders): never inside what a
