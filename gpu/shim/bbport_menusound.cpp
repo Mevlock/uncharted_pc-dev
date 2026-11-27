@@ -3,11 +3,13 @@
 
 #include "bbport_menusound.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <string>
 #include <thread>
 #include <vector>
@@ -20,6 +22,11 @@ extern "C" int runtime_uncharted_game; // runtime_ultrawide.c: 1, 2, 3 once the 
 // src/runtime_at9wave.h (bb-probe): a whole ATRAC9 wave file to 16-bit mono.
 extern "C" int16_t* runtime_at9_wave_decode(const unsigned char* wave, size_t size, size_t* samples, int* rate);
 extern "C" void runtime_at9_wave_free(int16_t* pcm);
+// src/runtime_audio.c: SDL audio is the game's audio's (its WASAPI -> DirectSound switch restarts it). The menu's
+// device and streams are used only between these two; begin gives the count of those restarts so far (-1: no SDL
+// audio). A restart destroys them: they are opened again.
+extern "C" int runtime_audio_side_begin(void);
+extern "C" void runtime_audio_side_end(void);
 
 namespace BbMenuSound {
 
@@ -52,6 +59,7 @@ std::atomic<int> state{Unread};
 Sound sounds[KindCount];
 constexpr int Voices = 4;
 SDL_AudioStream* voices[Voices]{};
+int voices_restarts = -1; // runtime_audio_side_begin's count when the voices were opened
 
 // ---- the bank ------------------------------------------------------------------------------------------------------
 uint32_t U32(const std::vector<uint8_t>& d, size_t at) {
@@ -200,6 +208,36 @@ bool ReadBank(const std::string& path) {
     return found != 0;
 }
 
+/// A reading thread: a playback device of the menu's own (SDL mixes it with the game's), a few streams on it. SDL audio
+/// itself is runtime_audio.c's (no SDL_InitSubSystem here).
+bool OpenVoices() {
+    const int restarts = runtime_audio_side_begin();
+    bool ok = restarts >= 0;
+    const SDL_AudioDeviceID device = ok ? SDL_OpenAudioDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, nullptr) : 0;
+    ok = device != 0;
+    const SDL_AudioSpec spec{SDL_AUDIO_S16, 1, 48000};
+    for (int v = 0; v < Voices && ok; ++v) {
+        voices[v] = SDL_CreateAudioStream(&spec, nullptr);
+        ok = voices[v] && SDL_BindAudioStream(device, voices[v]);
+    }
+    if (!ok) {
+        std::printf("Overlay: no menu sounds (audio: %s)\n", restarts >= 0 ? SDL_GetError() : "off");
+    }
+    voices_restarts = restarts;
+    runtime_audio_side_end();
+    return ok;
+}
+
+/// After SDL audio restarted on another driver: the voices again, on it.
+void Reopen() {
+    const bool ok = OpenVoices();
+    if (ok) {
+        std::printf("Overlay: menu sounds on the restarted audio driver\n");
+    }
+    std::fflush(stdout);
+    state.store(ok ? Ready : Unavailable, std::memory_order_release);
+}
+
 /// The reading thread: the running game's bank (a game not known: any), then the voices.
 void Read() {
     const char* audio = std::getenv("BB_AUDIO");
@@ -229,18 +267,7 @@ void Read() {
         }
     }
     if (ok) {
-        // A playback device of the menu's own (SDL mixes it with the game's), a few streams on it.
-        ok = SDL_InitSubSystem(SDL_INIT_AUDIO);
-        const SDL_AudioDeviceID device = ok ? SDL_OpenAudioDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, nullptr) : 0;
-        ok = device != 0;
-        const SDL_AudioSpec spec{SDL_AUDIO_S16, 1, 48000};
-        for (int v = 0; v < Voices && ok; ++v) {
-            voices[v] = SDL_CreateAudioStream(&spec, nullptr);
-            ok = voices[v] && SDL_BindAudioStream(device, voices[v]);
-        }
-        if (!ok) {
-            std::printf("Overlay: no menu sounds (audio: %s)\n", SDL_GetError());
-        }
+        ok = OpenVoices();
     }
     std::fflush(stdout);
     state.store(ok ? Ready : Unavailable, std::memory_order_release);
@@ -253,6 +280,16 @@ int next_voice = 0;
 void Start(Kind kind, float volume) {
     const Sound& sound = sounds[kind];
     if (!sound.pcm) {
+        return;
+    }
+    // (between begin and end the game's audio cannot restart SDL audio, which would destroy the voices)
+    const int restarts = runtime_audio_side_begin();
+    if (restarts != voices_restarts) {
+        // SDL audio restarted on another driver since the voices were opened (or is gone): they went with it.
+        std::fill(std::begin(voices), std::end(voices), nullptr);
+        runtime_audio_side_end();
+        state.store(Reading, std::memory_order_relaxed);
+        std::thread(Reopen).detach(); // (this sound is missed: a device opens in tens of milliseconds)
         return;
     }
     // A voice that has played out, else the next in turn (its rest is cut).
@@ -273,6 +310,7 @@ void Start(Kind kind, float volume) {
     SDL_SetAudioStreamGain(voice, sound.gain * volume);
     SDL_PutAudioStreamData(voice, sound.pcm, int(sound.samples * sizeof(int16_t)));
     SDL_FlushAudioStream(voice);
+    runtime_audio_side_end();
     played_ms = SDL_GetTicks();
 }
 
