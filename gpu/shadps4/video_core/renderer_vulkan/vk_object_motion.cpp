@@ -620,6 +620,12 @@ void ObjectMotion::EnsureImage(u32 width, u32 height) {
     }
     const auto device = instance.GetDevice();
     if (image) {
+        static u32 lines = 0;
+        if (lines < 16) {
+            ++lines;
+            std::printf("Object motion: motion image %ux%u -> %ux%u (frame %llu)\n", image_width, image_height, width,
+                        height, (unsigned long long)frame);
+        }
         scheduler.Finish();
     }
     view.reset();
@@ -650,6 +656,14 @@ void ObjectMotion::EnsureImage(u32 width, u32 height) {
 
 void ObjectMotion::Attach(RenderState& state, u32 width, u32 height) {
     constexpr u32 slot = Shader::MotionVectors::Output;
+    // With the character vectors the image only grows (review 2026-11-27 #4): a motion pass of another size in the
+    // frame (a reduced stand-in pass and a full one, Uncharted's aligned larger targets) draws into its top left,
+    // which the compose pass accepts (PrepareRead). Recreating it for each size cost a full wait for the GPU on
+    // the recording thread and cleared the vectors the frame's earlier passes had written.
+    if (Shader::MotionVectors::characters && image) {
+        width = std::max(width, image_width);
+        height = std::max(height, image_height);
+    }
     EnsureImage(width, height);
     auto& attachment = state.color_attachments[slot];
     attachment = {};
