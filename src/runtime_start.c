@@ -75,6 +75,20 @@ static const ContinueBuild builds[]={
      0xa7f048,0x142c30,{0},
      0x14ad70,0x91c,{0x8b,0x83,0x1c,0x09,0x00,0x00,0xff,0xc8},
      0,0,0x149e23,9,10,25},
+    /* The 1.00 code (EU and US 1.00), found by the same code patterns in the 1.00 images: the same handler cases, host,
+     * load step and request fields; the save manager from a lea of it in the handler (U1 and U3 1.00: lea rbx). */
+    {3,100,"Uncharted 3 1.00",0x1e54b0,{0x48,0x81,0xec,0x08,0x03,0x00,0x00,0x89,0x95,0xfc,0xfc,0xff,0xff},
+     0x1441ac0,0x2714bd,{0},
+     0x1e99e0,0x2980,{0x8b,0x83,0x80,0x29,0x00,0x00,0xff,0xc8},
+     0,0,0x1e7c3a,TITLE_START,CONTINUE_ID,13},
+    {2,100,"Uncharted 2 1.00",0x29e980,{0x48,0x81,0xec,0x68,0x01,0x00,0x00,0x89,0x95,0x8c,0xfe,0xff,0xff},
+     0xf2e350,0x249766,{0},
+     0x2a2250,0x27fc,{0x8b,0x83,0xfc,0x27,0x00,0x00,0xff,0xc8},
+     0,0,0x2a0659,TITLE_START,CONTINUE_ID,13},
+    {1,100,"Uncharted 1 1.00",0x148a30,{0x4c,0x8b,0x25,0x60,0xde,0x83,0x00,0x49,0x8b,0x04,0x24,0x48,0x89},
+     0xabb148,0x1429b0,{0},
+     0x14a8b0,0x91c,{0x8b,0x83,0x1c,0x09,0x00,0x00,0xff,0xc8},
+     0,0,0x149e04,9,10,25},
 };
 
 static double now_s(void) {
@@ -100,6 +114,13 @@ static const ContinueBuild *find_build(int game, int code) {
 
 static int32_t rel32(uint64_t image, uint64_t at) { int32_t v; memcpy(&v,(const void *)(uintptr_t)(image+at),4); return v; }
 
+/* The target (image offset) of a lea r64, [rip+rel32] at `at`, 0 when there is none. */
+static uint64_t lea_target(uint64_t image, uint64_t at) {
+    const unsigned char *l=(const unsigned char *)(uintptr_t)(image+at);
+    if (!at || (l[0]&0xfb)!=0x48 || l[1]!=0x8d || (l[2]&0xc7)!=0x05) return 0;
+    return (uint64_t)((int64_t)at+7+(int64_t)rel32(image,at+3));
+}
+
 
 /* The boot route (bbport_start.cpp): whether the start can be made now, before the title: the boot has read the save in
  * play and its save manager is idle. The Continue case's code is checked first (its save data interface load and
@@ -118,9 +139,9 @@ int runtime_start_boot_ready(int game, int code, uint64_t image) {
     if (!runtime_savedata_campaign_reads()) return 0;
     /* The boot's own save reads (the profile, the collection's, the save in play) are done: the save manager is idle,
      * by the game's own test. A start made while they still ran waited 10-12 s for its first save (runs s3, s5, s6). */
-    static const unsigned char lea_rdi[3]={0x48,0x8d,0x3d};
-    if (!b->savemgr_lea || !code_at(image,b->savemgr_lea,lea_rdi,3)) return -1;
-    const uint8_t *mgr=(const uint8_t *)(uintptr_t)(image+b->savemgr_lea+7+rel32(image,b->savemgr_lea+3));
+    const uint64_t mgr_at=lea_target(image,b->savemgr_lea);
+    if (!mgr_at) return -1;
+    const uint8_t *mgr=(const uint8_t *)(uintptr_t)(image+mgr_at);
     if (*(const volatile uint64_t *)(mgr+0x1d8)) {
         for (int i=0;i<4;++i) {
             const uint32_t st=*(const volatile uint32_t *)(mgr+0x40+i*0x70);
@@ -147,9 +168,7 @@ int runtime_start_continue(int game, int code, uint64_t image, int boot, const c
     if (b->host) {
         /* lea r64, [rip+rel32] of the host in one of the game's own uses of it (U3: lea rdi before a handler call, U2:
          * lea rbx in the menu host's page code): its target must be the host. */
-        const unsigned char *l=(const unsigned char *)(uintptr_t)(image+b->host_lea);
-        if (l[0]!=0x48 || l[1]!=0x8d || (l[2]&0xc7)!=0x05 ||
-            (int64_t)b->host_lea+7+(int64_t)rel32(image,b->host_lea+3)!=(int64_t)b->host) { *why="the menu host is not where expected"; return -1; }
+        if (lea_target(image,b->host_lea)!=b->host) { *why="the menu host is not where expected"; return -1; }
         host=(void *)(uintptr_t)(image+b->host);
     } else {
         host=(void *)(uintptr_t)runtime_menumouse_u2_host_now();
@@ -208,9 +227,9 @@ int runtime_start_continue(int game, int code, uint64_t image, int boot, const c
 void runtime_start_trace(int game, int code, uint64_t image, double ms) {
     const ContinueBuild *b=find_build(game,code);
     if (!b || !b->savemgr_lea) return;
-    static const unsigned char lea_rdi[3]={0x48,0x8d,0x3d};
-    if (!code_at(image,b->savemgr_lea,lea_rdi,3)) return;
-    const uint8_t *mgr=(const uint8_t *)(uintptr_t)(image+b->savemgr_lea+7+rel32(image,b->savemgr_lea+3));
+    const uint64_t mgr_at=lea_target(image,b->savemgr_lea);
+    if (!mgr_at) return;
+    const uint8_t *mgr=(const uint8_t *)(uintptr_t)(image+mgr_at);
     static uint32_t last[4][6];
     static uint32_t last_host[3]={~0u,~0u,~0u};
     static int first=1;
@@ -242,8 +261,8 @@ void runtime_start_trace(int game, int code, uint64_t image, double ms) {
 /* BB_START_TRACE=1: the status of the save manager's request slot `i` (0-3), -1 without the boot route's addresses. */
 int runtime_start_slot_status(int game, int code, uint64_t image, int i) {
     const ContinueBuild *b=find_build(game,code);
-    static const unsigned char lea_rdi[3]={0x48,0x8d,0x3d};
-    if (!b || !b->savemgr_lea || !code_at(image,b->savemgr_lea,lea_rdi,3)) return -1;
-    const uint8_t *mgr=(const uint8_t *)(uintptr_t)(image+b->savemgr_lea+7+rel32(image,b->savemgr_lea+3));
+    const uint64_t mgr_at=b ? lea_target(image,b->savemgr_lea) : 0;
+    if (!mgr_at) return -1;
+    const uint8_t *mgr=(const uint8_t *)(uintptr_t)(image+mgr_at);
     return (int)*(const volatile uint32_t *)(mgr+0x40+i*0x70);
 }
