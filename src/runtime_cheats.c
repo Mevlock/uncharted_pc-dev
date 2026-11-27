@@ -63,7 +63,7 @@ typedef struct {
 } Site;
 typedef struct {
     uint64_t at;
-    unsigned char value, original;   /* while on; as the file has it (written once when it goes off) */
+    unsigned char value, original;   /* while on; the game's own value when it went on (written once when it goes off) */
     unsigned owners;
     int state;
 } Keep;
@@ -75,6 +75,7 @@ typedef struct {
     int code, boot, keeps;           /* how many parts of each kind */
     int live;
     const char *why;
+    const char *broken;              /* a part of it is not in this session: the cheat stays off (all its parts) */
 } Cheat;
 
 static unsigned char *image;
@@ -111,6 +112,32 @@ static int owner_on(unsigned owners) {
     return 0;
 }
 static int in_image(uint64_t at, uint64_t bytes) { return at<image_size && bytes<=image_size-at; }
+
+/* A cheat with a part left out (its code not as the table has it, another cheat's code, no room) or not installed
+ * would be half on: one site of a pair (a count up without its count down) can break the game's logic. It stays off
+ * for this session, every part of it: not applied, its installed sites at their original code, its boot sites put
+ * back while the image is still being loaded (`image_writable`), its kept switches and its hook's flag off. */
+static void break_cheat(Cheat *c, const char *why, int image_writable) {
+    if (c->broken) return;
+    c->broken=why;
+    const int was_on=c->applied;
+    c->wanted=c->applied=0;
+    const unsigned bit=bit_of(c);
+    for (unsigned i=0;i<nsites;++i) {
+        Site *s=&sites[i];
+        if (!(s->owners&bit)) continue;
+        if (s->kind==SITE_BOOT) {
+            if (s->installed && image_writable && !owner_on(s->owners) && !memcmp(image+s->at,s->now,s->len)) {
+                memcpy(image+s->at,s->original,s->len);
+                s->installed=0;
+            }
+        } else if (s->installed) {
+            __atomic_store_n(s->slot,owner_on(s->owners) ? s->on_path : s->off_path,__ATOMIC_SEQ_CST);
+        }
+    }
+    if (c->flag && !strcmp(c->name,"onehit")) __atomic_store_n(&runtime_cheat_onehit,0,__ATOMIC_SEQ_CST);
+    printf("Cheats: %s stays off in this session (%s)%s\n",c->name,why,was_on ? ", though it was asked for" : "");
+}
 
 static int hex_digit(char c) {
     return c>='0' && c<='9' ? c-'0' : c>='a' && c<='f' ? c-'a'+10 : c>='A' && c<='F' ? c-'A'+10 : -1;
@@ -222,6 +249,24 @@ void runtime_cheats_install(void) {
         if (!s->installed)
             printf("Cheats: the code site at %#llx is left as it is (%s)\n",(unsigned long long)s->at,s->why);
     }
+    for (unsigned i=0;i<nsites;++i)
+        if (sites[i].kind!=SITE_BOOT && !sites[i].installed)
+            for (unsigned c=0;c<ncheats;++c)
+                if (sites[i].owners>>c&1) break_cheat(&cheats[c],sites[i].why,1);
+}
+
+/* After the last load-time pass (probe.c, the red zone pass), the image still writable: a site whose jump a later pass
+ * changed would run that pass's code, not its stub (none does); its cheats stay off. */
+void runtime_cheats_check(void) {
+    for (unsigned i=0;i<nsites;++i) {
+        Site *s=&sites[i];
+        if (s->kind!=SITE_BOOT && s->installed && memcmp(image+s->at,s->now,s->len)) {
+            s->installed=0;
+            s->why="a load-time pass changed its jump";
+            for (unsigned c=0;c<ncheats;++c)
+                if (s->owners>>c&1) break_cheat(&cheats[c],s->why,1);
+        }
+    }
 }
 
 unsigned runtime_cheats_targets(uint64_t *out, unsigned room) {
@@ -277,7 +322,8 @@ void runtime_cheats_load(const char *path, unsigned char *base, uint64_t size) {
         const char *kind=word[0];
         if (!strcmp(kind,"on")) {
             Cheat *c=find(word[1]);
-            if (c) c->wanted=c->applied=1;
+            if (c && !c->broken) c->wanted=c->applied=1;
+            else if (c) printf("Cheats: %s: not applied (%s)\n",word[1],c->broken);
             else printf("Cheats: %s is not in this game's table; not applied\n",word[1]);
             continue;
         }
@@ -286,7 +332,11 @@ void runtime_cheats_load(const char *path, unsigned char *base, uint64_t size) {
         if (!strcmp(kind,"flag")) { c->flag=1; continue; }
         const uint64_t at=words>=3 ? strtoull(word[2],NULL,16) : 0;
         if (!strcmp(kind,"keep") && words==4) {
-            if (nkeeps==MAX_KEEPS || !in_image(at,1)) { printf("Cheats: %s: switch %#llx left out\n",c->name,(unsigned long long)at); continue; }
+            if (nkeeps==MAX_KEEPS || !in_image(at,1)) {
+                printf("Cheats: %s: switch %#llx left out\n",c->name,(unsigned long long)at);
+                break_cheat(c,"a switch of it is left out",1);
+                continue;
+            }
             Keep *k=&keeps[nkeeps++];
             k->at=at; k->value=(unsigned char)strtoul(word[3],NULL,0); k->original=image[at];
             k->owners=bit_of(c); k->state=0;
@@ -297,18 +347,25 @@ void runtime_cheats_load(const char *path, unsigned char *base, uint64_t size) {
         const unsigned len=words>=4 ? hex_bytes(word[3],original,sizeof(original)) : 0;
         Site *s;
         if (!strcmp(kind,"stub") && words==6 && len>=5) {
-            if (!(s=add_site(c,SITE_STUB,at,original,len))) continue;
+            if (!(s=add_site(c,SITE_STUB,at,original,len))) { break_cheat(c,"a part of its code is left out",1); continue; }
             s->off_code=copy_text(word[4]); s->on_code=copy_text(word[5]);
-            if (!s->off_code || !s->on_code) { --nsites; continue; }
+            if (!s->off_code || !s->on_code) {
+                free(s->off_code); free(s->on_code);
+                --nsites;
+                break_cheat(c,"no memory for a part of it",1);
+                continue;
+            }
             ++c->code;
         } else if (!strcmp(kind,"call") && words==4 && len==5 && original[0]==0xe8) {
             if ((s=add_site(c,SITE_CALL,at,original,len))) ++c->code;   /* (a call two cheats share counts for each) */
+            else break_cheat(c,"a part of its code is left out",1);
         } else if (!strcmp(kind,"boot") && words==5 && len && hex_bytes(word[4],on,sizeof(on))==len) {
-            if (!(s=add_site(c,SITE_BOOT,at,original,len))) continue;
+            if (!(s=add_site(c,SITE_BOOT,at,original,len))) { break_cheat(c,"a part of its code is left out",1); continue; }
             memcpy(s->now,on,len);
             ++c->boot;
         } else {
             printf("Cheats: a line of the table is not understood (%s %s)\n",kind,c->name);
+            break_cheat(c,"a line of it is not understood",1);
         }
     }
     fclose(f);
@@ -374,6 +431,7 @@ static void *keep_thread(void *argument) {
             Keep *k=&keeps[i];
             volatile unsigned char *at=image+k->at;
             if (owner_on(k->owners)) {
+                if (!k->state) k->original=*at;   /* (the game's own value now: it may have set it since the load) */
                 if (*at!=k->value) *at=k->value;
                 k->state=1;
             } else if (k->state) {
@@ -393,21 +451,13 @@ static void *keep_thread(void *argument) {
 void runtime_cheats_start(int frame_hooked) {
     if (!image || started) return;
     frame_hook=frame_hooked;
-    /* (a site whose jump a later pass changed would run that pass's code, not its stub: none does) */
-    for (unsigned i=0;i<nsites;++i) {
-        Site *s=&sites[i];
-        if (s->kind!=SITE_BOOT && s->installed && memcmp(image+s->at,s->now,s->len)) {
-            s->installed=0;
-            s->why="a load-time pass changed its jump";
-        }
-    }
     char live[256]="", later[640]="";
     for (unsigned i=0;i<ncheats;++i) {
         Cheat *c=&cheats[i];
-        c->why=NULL;
-        if (!c->code && !c->boot && !c->keeps && !c->flag) c->why="no part of it is in this version of the game";
-        else if (c->boot) c->why="it is set when the game starts";
-        else if ((c->code || c->flag) && !frame_hook) c->why="the game's frame start was not found";
+        c->why=c->broken;   /* (a part of it not in this session: off, the reason) */
+        if (!c->why && !c->code && !c->boot && !c->keeps && !c->flag) c->why="no part of it is in this version of the game";
+        else if (!c->why && c->boot) c->why="it is set when the game starts";
+        else if (!c->why && (c->code || c->flag) && !frame_hook) c->why="the game's frame start was not found";
         for (unsigned k=0;k<nsites && !c->why;++k)
             if ((sites[k].owners>>i&1) && !sites[k].installed) c->why=sites[k].why;
         c->live=!c->why;

@@ -3776,6 +3776,9 @@ int main(int argc, char **argv) {
         free(loaded);
     }
 #endif
+    /* The cheats' sites as the passes left them (a cheat missing a part stays off, all of it), before the image is
+     * protected. */
+    runtime_cheats_check();
     protect(traps, round_page((import_count + 1) * 32), 5);
     protect(image, round_page(size), 0);
     int executable_entry = 0;
