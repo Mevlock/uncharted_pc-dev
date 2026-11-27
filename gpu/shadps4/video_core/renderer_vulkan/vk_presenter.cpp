@@ -184,6 +184,15 @@ static vk::Rect2D FitImage(s32 frame_width, s32 frame_height, s32 swapchain_widt
                          dst_rect.offset.x, dst_rect.offset.y);
 }
 
+// bbport: the same, inside `area` of the swapchain image (the output's place: the whole image, or a fullscreen
+// picture below the screen's size scaled into it, Presenter::OutputRect).
+[[nodiscard]] vk::ImageBlit MakeImageBlitFitIn(s32 frame_width, s32 frame_height, const vk::Rect2D& area,
+                                               bool fill) {
+    const auto& dst_rect = FitImage(frame_width, frame_height, s32(area.extent.width), s32(area.extent.height), fill);
+    return MakeImageBlit(frame_width, frame_height, dst_rect.extent.width, dst_rect.extent.height,
+                         area.offset.x + dst_rect.offset.x, area.offset.y + dst_rect.offset.y);
+}
+
 // bbport: screenshot capture and ImGui overlays removed; the port presents directly.
 
 Presenter::Presenter(Frontend::WindowSDL& window_, AmdGpu::Liverpool* liverpool_)
@@ -197,7 +206,12 @@ Presenter::Presenter(Frontend::WindowSDL& window_, AmdGpu::Liverpool* liverpool_
     const u32 num_images = swapchain.GetImageCount();
     const vk::Device device = instance.GetDevice();
 
-    // Create presentation frames.
+    // Create presentation frames (made at the output size from the first one on: the window's, or the fullscreen
+    // resolution below the screen's).
+    {
+        const vk::Extent2D output = OutputSize(swapchain.GetExtent());
+        SetExpectedGameSize(s32(output.width), s32(output.height));
+    }
     present_frames.resize(num_images);
     for (u32 i = 0; i < num_images; i++) {
         Frame& frame = present_frames[i];
@@ -1545,7 +1559,13 @@ bool Presenter::PresentImage(Frame* frame, vk::Image image, bool last, u64 laten
 
     {
         const vk::Extent2D extent = swapchain.GetExtent();
-        SetExpectedGameSize(s32(extent.width), s32(extent.height));
+        // The next frames at the output size (the window's; a fullscreen picture below the screen's: scaled below).
+        const vk::Extent2D output = OutputSize(extent);
+        SetExpectedGameSize(s32(output.width), s32(output.height));
+        const vk::Rect2D output_area = OutputRect(extent);
+        if (last) {
+            NoteChain(frame, extent);
+        }
         const vk::ImageSubresourceRange color_range{
             .aspectMask = vk::ImageAspectFlagBits::eColor,
             .baseMipLevel = 0,
@@ -1589,8 +1609,7 @@ bool Presenter::PresentImage(Frame* frame, vk::Image image, bool last, u64 laten
                                vk::DependencyFlagBits::eByRegion, clear_done, {}, {});
         cmdbuf.blitImage(image, vk::ImageLayout::eTransferSrcOptimal, swapchain_image,
                          vk::ImageLayout::eTransferDstOptimal,
-                         MakeImageBlitFit(frame->width, frame->height, extent.width, extent.height,
-                                          frame->fill),
+                         MakeImageBlitFitIn(frame->width, frame->height, output_area, frame->fill),
                          vk::Filter::eLinear);
         if (last && thumbnail_game_frame && image == frame->image && !frame->is_hdr && !thumbnail.failed &&
             !thumbnail.pending && BbThumbnail::Wanted()) {
@@ -1755,6 +1774,8 @@ bool Presenter::PresentImage(Frame* frame, vk::Image image, bool last, u64 laten
                         swapchain.last_present_call_ms);
         }
     }
+    // bbport: the window (made hidden at its final size and mode) is shown with its first picture.
+    window.NotePresented();
     // Recreate (its Destroy) waits for the device under the submit lock: after releasing it.
     if (!presented && window.GetWidth() != 0 && window.GetHeight() != 0) {
         swapchain.Recreate(window.GetWidth(), window.GetHeight());
@@ -1802,6 +1823,50 @@ Frame* Presenter::GetRenderFrame(bool fill) {
     frame->fill = fill;
 
     return frame;
+}
+
+vk::Extent2D Presenter::OutputSize(vk::Extent2D extent) const {
+    const s32 w = window.GetOutputWidth(), h = window.GetOutputHeight();
+    // The picture is the window's size (every case but a lower Fullscreen resolution): the swapchain's, as before.
+    if (w <= 0 || h <= 0 || (w == window.GetWidth() && h == window.GetHeight())) {
+        return extent;
+    }
+    return {u32(w), u32(h)};
+}
+
+vk::Rect2D Presenter::OutputRect(vk::Extent2D extent) const {
+    const vk::Extent2D output = OutputSize(extent);
+    if (output == extent || !output.width || !output.height || !extent.width || !extent.height) {
+        return {{0, 0}, extent};
+    }
+    // (any output fits: also one of another size for a frame while the window thread changes the size)
+    const double scale = std::min(double(extent.width) / output.width, double(extent.height) / output.height);
+    const u32 w = std::min<u32>(extent.width, u32(std::lround(output.width * scale)));
+    const u32 h = std::min<u32>(extent.height, u32(std::lround(output.height * scale)));
+    return {{s32((extent.width - w) / 2), s32((extent.height - h) / 2)}, {w, h}};
+}
+
+void Presenter::NoteChain(const Frame* frame, vk::Extent2D extent) {
+    static u32 seen[5]{};
+    static int lines = 0; // (menus and gameplay switch the frame's shape on wide screens: the first 40 changes)
+    const vk::Extent2D output = OutputSize(extent);
+    const u32 now[5] = {frame->width, frame->height, output.width, extent.width, extent.height};
+    if (std::equal(std::begin(now), std::end(now), std::begin(seen)) || lines >= 40) {
+        return;
+    }
+    ++lines;
+    std::copy(std::begin(now), std::end(now), std::begin(seen));
+    const char* scene = std::getenv("BB_SCENE_SIZE");
+    const char* render = scene && scene[0] ? scene : std::getenv("BB_RENDER_RES");
+    const char* upscaled = std::getenv("BB_OUTPUT_RES");
+    const vk::Rect2D area = OutputRect(extent);
+    std::printf("Picture: render %s -> output %s -> frame %ux%u%s -> screen %ux%u (swapchain; the output %ux%u%s)\n",
+                render && render[0] ? render : "1920x1080 (the game's own)",
+                upscaled && upscaled[0] ? upscaled : render && render[0] ? render : "1920x1080",
+                frame->width, frame->height, frame->fill ? " (fills the output)" : " (16:9 in the output)",
+                extent.width, extent.height, area.extent.width, area.extent.height,
+                output == extent ? "" : ", a fullscreen resolution below the screen's, scaled by the GPU");
+    std::fflush(stdout);
 }
 
 void Presenter::SetExpectedGameSize(s32 width, s32 height) {

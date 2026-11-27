@@ -137,6 +137,14 @@ private:
                       s64 hold_until = 0, s64 hold_flip = -1);
 
     void SetExpectedGameSize(s32 width, s32 height);
+    /// bbport (bbport_sizes.h): the size the frames are made at, the window's output size (a fullscreen picture below
+    /// the screen's: BB_FULLSCREEN_RES); `extent` (the swapchain's) when it gives none.
+    vk::Extent2D OutputSize(vk::Extent2D extent) const;
+    /// Where in a swapchain image of `extent` the output is shown: all of it, or the output scaled to fit it, shape
+    /// kept, centred (borderless fullscreen below the screen's size).
+    vk::Rect2D OutputRect(vk::Extent2D extent) const;
+    /// Logs the picture's chain (render -> output -> frame -> screen) when it changes.
+    void NoteChain(const Frame* frame, vk::Extent2D extent);
 
     /// bbport (HDR10 output): the overlay drawn into `overlay_image` (the swapchain's SDR format,
     /// cleared) and blended onto the swapchain image (ColorAttachmentOptimal) at the overlay's

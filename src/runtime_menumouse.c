@@ -533,6 +533,7 @@ static uint32_t menu_mouse_buttons(const bool *k, uint32_t mouse, uint64_t now) 
         SDL_GetMouseState(&mx,&my);
         SDL_GetWindowSize(w,&ww,&wh);
         if (ww<=0 || wh<=0) return 0;
+        bbgpu_window_to_picture(&mx,&my,&ww,&wh);   /* port: a scaled fullscreen picture (Fullscreen resolution) */
         if (bbgpu_frame_fills_window()) {   /* a play frame over the whole window */
             ux=mx/(float)ww*UI_WIDTH; uy=my/(float)wh*UI_HEIGHT;
             /* (16:10, Vert+: its UI is squeezed back to 16:9 vertically, runtime_ultrawide_scale < 0: the UI's height is that share of the window's) */
@@ -1433,6 +1434,7 @@ static uint32_t u3_menu_buttons(uint32_t mouse, uint64_t now) {
         SDL_GetMouseState(&mx,&my);
         SDL_GetWindowSize(w,&ww,&wh);
         if (ww<=0 || wh<=0) return 0;
+        bbgpu_window_to_picture(&mx,&my,&ww,&wh);   /* port: a scaled fullscreen picture (Fullscreen resolution) */
         if (bbgpu_frame_fills_window()) {   /* a play frame over the whole window */
             ux=mx/(float)ww*UI_WIDTH; uy=my/(float)wh*UI_HEIGHT;
             /* (16:10, Vert+: its UI is squeezed back to 16:9 vertically, runtime_ultrawide_scale < 0: the UI's height is that share of the window's) */

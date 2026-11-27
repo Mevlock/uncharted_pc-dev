@@ -25,6 +25,14 @@ public:
     ~WindowSDL();
     s32 GetWidth() const { return width.load(std::memory_order_relaxed); }
     s32 GetHeight() const { return height.load(std::memory_order_relaxed); }
+    /// bbport: the size the picture is made at (the presenter's frames; gpu/shim/bbport_sizes.h): the window's pixels,
+    /// or in fullscreen the Fullscreen resolution (BB_FULLSCREEN_RES) when one below the screen's is chosen. The
+    /// swapchain stays at the window's size and the presenter scales the picture into it (borderless only).
+    s32 GetOutputWidth() const { return output_width.load(std::memory_order_relaxed); }
+    s32 GetOutputHeight() const { return output_height.load(std::memory_order_relaxed); }
+    /// bbport: the presenter's first picture is on the swapchain: the window, created hidden at its final size and
+    /// mode, is shown (the window thread; no empty window or resize before the first picture).
+    void NotePresented() { presented.store(true, std::memory_order_release); }
     SDL_Window* GetSDLWindow() const { return window; }
     WindowSystemInfo GetWindowInfo() const { return window_info; }
     bool IsOpen() const { return is_open.load(std::memory_order_relaxed); }
@@ -37,6 +45,14 @@ public:
 
 private:
     std::atomic<s32> width, height;
+    std::atomic<s32> output_width{0}, output_height{0};
+    std::atomic<bool> presented{false};
+    bool shown{false};
+    u64 created_ns{0};
+    /// Window thread: output_width / output_height from the window's size and mode (logged when they change).
+    void UpdateOutputSize();
+    /// Window thread: shows the hidden window once the first picture is presented (or after 10 s without one).
+    void ShowWhenPresented();
     std::atomic<bool> is_open{true};
     std::mutex text_mutex;
     bool text_requested{}, text_active{};
