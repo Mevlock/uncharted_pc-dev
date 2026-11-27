@@ -426,6 +426,15 @@ u64 PresentRelease::NsToTicks(s64 ns) const {
 }
 
 u32 PresentRelease::TakeSlot() {
+    // Mode 2 (the release queue; only it has fences): the slot's last hold there (Slots holds
+    // ago) is long done; a bounded wait all the same. Still running after it (a GPU stall over
+    // 1 s): Slots (none), as its fence, command buffer and timestamps are in use; RecordReady's
+    // frame is then shown without a hold. The other modes never wait here.
+    if (fences[next] &&
+        instance.GetDevice().waitForFences(*fences[next], VK_TRUE, 1'000'000'000) != vk::Result::eSuccess) {
+        std::printf("Even presents: a hold's command buffer was still in use after 1 s: the frame is not held\n");
+        return Slots;
+    }
     Slot& slot = slots[next];
     if (slot.pending) {
         // Never polled (no present for a while): its times are dropped.
@@ -434,11 +443,6 @@ u32 PresentRelease::TakeSlot() {
     }
     const u32 index = next;
     next = (next + 1) % Slots;
-    // Its last run (Slots holds ago) is long done; a bounded wait all the same.
-    if (fences[index] &&
-        instance.GetDevice().waitForFences(*fences[index], VK_TRUE, 1'000'000'000) != vk::Result::eSuccess) {
-        std::printf("Even presents: a hold's command buffer was still in use after 1 s\n");
-    }
     if (stamps) {
         stamps[index] = 0;
     }
@@ -995,6 +999,9 @@ void PresentRelease::RecordFence(vk::CommandBuffer cmdbuf) {
 
 s32 PresentRelease::RecordReady(vk::CommandBuffer cmdbuf) {
     const u32 index = TakeSlot();
+    if (index == Slots) {
+        return -1; // its slot still in use: no hold (Submit refuses -1, the present waits for the blit)
+    }
     cmdbuf.resetQueryPool(*pool, index * 3, 3);
     cmdbuf.writeTimestamp(vk::PipelineStageFlagBits::eBottomOfPipe, *pool, index * 3);
     return s32(index);
