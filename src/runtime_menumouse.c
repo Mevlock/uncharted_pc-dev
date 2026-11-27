@@ -1321,6 +1321,7 @@ static void u3_page(uint64_t self, uint64_t image) {
  * focus. Hidden pages are updated too: requiring the cursor inside the child keeps a page behind a dialog from taking it. */
 static volatile uint64_t u2_host;
 static volatile uint64_t u2_nopage_us;   /* the last jump found no focused page (a Yes/No over the menu): the d-pad steps for a second */
+uint64_t runtime_menumouse_u2_host_now(void) { return u2_host; } /* runtime_start.c: the title's Continue */
 void runtime_menumouse_u2_host(uint64_t host) {
     if (host!=u2_host) printf("Menu mouse: Uncharted 2 menu host %#llx (direct jump to the row under the cursor)\n",(unsigned long long)host);
     u2_host=host;

@@ -24,6 +24,7 @@ int runtime_checkpoint_practice(void);   // runtime_checkpoint.c
 /// runtime_start.c: the game's own Continue, at the title, on the game's thread: 1 made, 0 not yet (the title is
 /// not ready for it), -1 not in this release (`why` says).
 int runtime_start_continue(int game, int code, uint64_t image, const char** why);
+void runtime_start_use_title_route(void); // runtime_start.c: the title's items from here on (the fallback)
 }
 
 namespace BbStart {
@@ -36,6 +37,7 @@ constexpr double WaitMax = 300.0;     ///< for the title (a cold driver cache re
 constexpr double LoadMax = 120.0;     ///< the jump or Continue to play
 constexpr double ContinueTry = 20.0;  ///< the title not taking the Continue this long: given up
 constexpr double PlayFor = 2.0;       ///< gameplay frames in a row: play began
+constexpr double DirectMax = 30.0;    ///< the direct Continue load to play: else the title's items once
 
 s64 NowNs() {
     return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch())
@@ -58,6 +60,7 @@ struct Start {
     std::string fail;
     s64 first_ns = 0, title_ns = 0, phase_ns = 0;
     std::atomic<s64> gameplay_ns{0};
+    bool title_route = false; ///< the Continue fell back to the title's items
 };
 Start s;
 
@@ -254,6 +257,17 @@ extern "C" void bbport_start_game_frame(int game, int code, uint64_t image) {
             Fail("checkpoint jumps are not supported in this release", now);
             return;
         }
+    }
+    if (s.kind == Kind::Continue && !s.title_route && Seconds(now - s.phase_ns) > DirectMax &&
+        GameplaySeconds() < PlayFor) {
+        std::printf("Start: no play %.0f s after the direct Continue load: the title's items instead (fallback)\n",
+                    DirectMax);
+        std::fflush(stdout);
+        s.title_route = true;
+        runtime_start_use_title_route();
+        s.title_ns = 0;
+        Enter(Phase::Waiting, now);
+        return;
     }
     if (GameplaySeconds() >= PlayFor) {
         std::printf("Start: in play %.1f s after the %s\n", Seconds(now - s.phase_ns),
