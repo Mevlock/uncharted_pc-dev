@@ -357,6 +357,15 @@ static int campaign_reads;
 int runtime_savedata_campaign_reads(void) { return __atomic_load_n(&campaign_reads,__ATOMIC_ACQUIRE); }
 /* Whether the running game (1-3) has a campaign save (SAVEDATA0<game>0 to 9 with its USR-DATA) in the saves folder: on a
  * fresh install it has none, and the boot reads none (runtime_start.c does not wait for that read then). */
+/* Whether the running game has its profile save (SAVEDATA0<game>P with its USR-DATA): a fresh profile has none and the
+ * game asks for its language first (runtime_start.c). */
+int runtime_savedata_has_profile(int game) {
+    char base[600], path[700];
+    struct stat st;
+    root(last_user,NULL,base,sizeof(base));
+    snprintf(path,sizeof(path),"%s/SAVEDATA0%dP/USR-DATA",base,game);
+    return !stat(path,&st);
+}
 int runtime_savedata_has_campaign(int game) {
     char base[600], path[700];
     struct stat st;

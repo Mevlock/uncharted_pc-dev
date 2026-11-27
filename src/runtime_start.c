@@ -334,3 +334,35 @@ int runtime_start_slot_status(int game, int code, uint64_t image, int i) {
     const uint8_t *mgr=(const uint8_t *)(uintptr_t)(image+mgr_at);
     return (int)*(const volatile uint32_t *)(mgr+0x40+i*0x70);
 }
+
+/* A fresh profile: Uncharted 3 asks for the game's language first (its first-start language list, menu item
+ * 0xfdef355a; run frlang). Answered the game's own way, as picking a row does: the handler with that item and the row
+ * whose language is the console language the port reports (BB_LANGUAGE, the launcher's language; 1 English) - the
+ * case sets the language (0xf31ce0 / 1.00 0x5d2fc0) and saves the new profile. The rows: the item's table (1.02
+ * image+0x1acd198, 1.00 +0x193a160): row i's language record index at +0x4a4+4i, the record's language code at
+ * +8 + 0x38*index. 1 answered, 0 not this release or no such row. */
+int runtime_start_answer_language(int game, int code, uint64_t image) {
+    const ContinueBuild *b=find_build(game,code);
+    if (!b || game!=3 || !b->host) return 0;
+    const uint64_t table=code==102 ? 0x1acd198 : 0x193a160;
+    static const unsigned char cmp_102[7]={0x41,0x81,0xff,0x5a,0x35,0xef,0xfd};
+    const uint64_t cmp_at=code==102 ? 0x650889 : 0x1e7c09;
+    if (!code_at(image,cmp_at,cmp_102,7) || lea_target(image,cmp_at+20)!=table) return 0;
+    const char *v=getenv("BB_LANGUAGE");
+    const int want=v ? atoi(v) : 1;
+    const uint8_t *t=(const uint8_t *)(uintptr_t)(image+table);
+    for (int i=0;i<32;++i) {
+        const uint32_t rec=*(const volatile uint32_t *)(t+0x4a4+4*i);
+        if (rec>64) break;
+        const int lang=*(const volatile int32_t *)(t+8+0x38*(uint64_t)rec);
+        if (lang==want) {
+            printf("Start: %s: the first-start language list answered with row %d (language %d, as the console reports)\n",
+                   b->name,i,want);
+            fflush(stdout);
+            ((MenuHandler)(uintptr_t)(image+b->handler))((void *)(uintptr_t)(image+b->host),0xfdef355au,i);
+            return 1;
+        }
+    }
+    printf("Start: %s: no row of the first-start language list has language %d\n",b->name,want);
+    return 0;
+}

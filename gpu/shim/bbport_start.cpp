@@ -22,6 +22,8 @@ extern "C" {
 volatile extern int runtime_title_shown; // runtime_menumouse.c: a game menu showed (the title, after the boot)
 int runtime_savedata_mounted(void);      // runtime_savedata.c
 int runtime_savedata_has_campaign(int game); // runtime_savedata.c: a campaign save of this game exists
+int runtime_savedata_has_profile(int game);  // runtime_savedata.c: the game's profile save exists
+int runtime_start_answer_language(int game, int code, uint64_t image); // runtime_start.c: a fresh profile's language
 int runtime_checkpoint_practice(void);   // runtime_checkpoint.c
 /// runtime_start.c: the game's own Continue, at the title, on the game's thread: 1 made, 0 not yet (the title is
 /// not ready for it), -1 not in this release (`why` says).
@@ -78,6 +80,8 @@ struct Start {
     s64 ready_ns = 0;
     bool item_made = false; ///< the boot route's Continue start item was run
     bool cover_off_logged = false;
+    int fresh_profile = -1;   ///< no profile save at the first frame hook: the game asks for its language first
+    bool language_answered = false;
 };
 Start s;
 
@@ -310,6 +314,25 @@ extern "C" void bbport_start_game_frame(int game, int code, uint64_t image) {
     if (phase == Phase::Waiting && s.kind == Kind::Continue && !runtime_savedata_has_campaign(game)) {
         // A fresh install: nothing to continue (the game's Continue would have no save either).
         Fail("this game has no save to continue", now);
+        return;
+    }
+    if (phase == Phase::Waiting && s.fresh_profile < 0) {
+        s.fresh_profile = runtime_savedata_has_profile(game) ? 0 : 1;
+    }
+    if (phase == Phase::Waiting && game == 3 && s.fresh_profile == 1 && !s.language_answered) {
+        // A fresh profile (a new install): the game's first-start language list comes before anything else; it is
+        // answered when it shows, the game's own way (runtime_start.c), and the start waits for that (the profile
+        // it saves then). A jump made before it reached play with a black picture (run fr1).
+        if (!runtime_title_shown) {
+            if (Seconds(now - s.first_ns) > WaitMax) {
+                Fail("the game's first-start screen did not come within 300 s", now);
+            }
+            return;
+        }
+        s.language_answered = true;
+        if (!runtime_start_answer_language(game, code, image)) {
+            Fail("a fresh profile: the game's first-start language list could not be answered", now);
+        }
         return;
     }
     if (phase == Phase::Waiting) {
