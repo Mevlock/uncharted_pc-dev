@@ -11,6 +11,7 @@
 #include "runtime.h"
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -46,6 +47,26 @@ static int u3_continue(int code, uint64_t image, const char **why) {
     void *host=(void *)(uintptr_t)(image+0x17bd080);
     const MenuHandler handler=(MenuHandler)(uintptr_t)(image+at);
     const double t=now_s();
+    /* Direct (the default; BB_START_VIA_TITLE=1: the title's items as above): what the Continue item's case itself
+     * does, without the title's items: the host's load request 5 (host+0x2980) and the host's load step
+     * (1.02 image+0x6526a0, (host, 0)), which takes the request (case 5: the save load, the host's state 6). */
+    static const unsigned char load_102[]={0x55,0x48,0x89,0xe5,0x41,0x57,0x41,0x56,0x53,0x48,0x83,0xec,0x78,0x48,0x89,0xfb};
+    static const unsigned char load_req_102[]={0x8b,0x83,0x80,0x29,0x00,0x00,0xff,0xc8,0x83,0xf8,0x04};
+    const char *via=getenv("BB_START_VIA_TITLE");
+    if (!(via && via[0]=='1')) {
+        if (memcmp((const void *)(uintptr_t)(image+0x6526a0),load_102,sizeof(load_102)) ||
+            memcmp((const void *)(uintptr_t)(image+0x6526be),load_req_102,sizeof(load_req_102))) {
+            printf("Start: Uncharted 3: the host's load step is not where expected: the title's items instead\n");
+        } else {
+            typedef void (__attribute__((sysv_abi)) *LoadStep)(void *host, int flag);
+            printf("Start: Uncharted 3: the host's Continue load (request 5, load step; menu host %p)\n",host);
+            fflush(stdout);
+            *(volatile int *)((unsigned char *)host+0x2980)=5;
+            ((LoadStep)(uintptr_t)(image+0x6526a0))(host,0);
+            *why="Uncharted 3 menu host: Continue's load request and load step, no title item";
+            return 1;
+        }
+    }
     if (step==0) {
         printf("Start: Uncharted 3: the title's start item (menu host %p)\n",host);
         fflush(stdout);
