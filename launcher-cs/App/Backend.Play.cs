@@ -100,6 +100,7 @@ public sealed partial class Backend
         run.OnLine += OnGameLine;
         run.OnExit += code => OnGameExit(code, start);
         run.Begin();
+        SavesWhileRunning(true);
         SendState();
         if (closing) _ = Task.Delay(5000).ContinueWith(_ => RequestClose());
     }
@@ -154,6 +155,7 @@ public sealed partial class Backend
             }
         }
         watch = null;
+        SavesWhileRunning(false);
         SendState();
         if (crashed) Send(new JsonObject { ["t"] = "crashed", ["text"] = statusText });
         if (crashed && !w.Entered && !w.Preparing) OfferRollback();

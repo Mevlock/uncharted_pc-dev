@@ -30,28 +30,52 @@ function renderCheats() {
 }
 
 /* ---- Saves ---- */
+// The groups of the game's own menu: your games, plus (when there are any) the practice saves (made while practice
+// mode was on: Load makes one your next game) and the Undo copy (the save a New save or a load replaced).
+// Redrawn live when the save folders change: the scroll place and the focused button are kept.
 handlers.saves = m => {
   if (m.game !== curGame()) return;
-  const b = $('#savesBody'); b.innerHTML = '';
+  const b = $('#savesBody'), pg = $('#p-saves'), top = pg ? pg.scrollTop : 0;
+  const focused = document.activeElement && b.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+  b.innerHTML = '';
   const s = section(b, GAME_NAMES[m.game] + ' · your games');
   if (m.noFolder) { s.append(el('div', 'line muted', 'Choose the game folder on the Game page first.')); return; }
   if (!m.games.length) { s.append(el('div', 'line muted', 'No saved games yet: they appear here once the game has saved.')); }
-  const grid = el('div', 'slots'); s.append(grid);
-  for (const g of m.games) {
+  const card = (grid, g, kind, title, loadTip, canDelete) => {
     const c = el('div', 'slot' + (g.playing ? ' on' : ''));
     const pic = el('div', 'pic' + (g.picture ? '' : ' logo'));
     if (g.picture) pic.style.backgroundImage = `url("${g.picture}")`;
     const where = g.known ? `Chapter ${g.chapter} · ${g.chapterTitle}` : 'Checkpoint not known';
-    c.append(pic, el('div', 't', esc(`Game ${g.digit + 1}`) + (g.playing ? ' <span class="tag">playing</span>' : '')),
+    c.append(pic, el('div', 't', esc(title) + (g.playing ? ' <span class="tag">playing</span>' : '')),
              el('div', 's', esc(where)), el('div', 's', esc(g.date)));
     const acts = el('div', 'acts');
-    const load = el('button', 'btn sm', 'Load'); load.title = 'Starts the game; Continue starts at this game.';
-    load.onclick = () => cmd('saves.load', { game: m.game, digit: g.digit }); load.disabled = ST.running;
+    const load = el('button', 'btn sm', 'Load'); load.title = loadTip; load.dataset.key = `load:${kind}:${g.digit}`;
+    load.onclick = () => cmd('saves.load', { game: m.game, digit: g.digit, kind }); load.disabled = ST.running;
     acts.append(load);
-    if (!g.playing) { const del = el('button', 'btn sm ghost', 'Delete'); del.onclick = () => cmd('saves.delete', { game: m.game, digit: g.digit }); del.disabled = ST.running; acts.append(del); }
+    if (canDelete) {
+      const del = el('button', 'btn sm ghost', 'Delete'); del.dataset.key = `del:${kind}:${g.digit}`;
+      del.onclick = () => cmd('saves.delete', { game: m.game, digit: g.digit, kind }); del.disabled = ST.running; acts.append(del);
+    }
     c.append(acts); grid.append(c);
+  };
+  const grid = el('div', 'slots'); s.append(grid);
+  for (const g of m.games) card(grid, g, 'game', `Game ${g.digit + 1}`, 'Starts the game; Continue starts at this game.', !g.playing);
+  if (m.practice && m.practice.length) {
+    const p = section(b, 'Practice');
+    p.append(el('div', 'line muted', 'Saved while practice mode was on (checkpoint jumps). Load makes one of them your next game and starts it; the next practice session starts these afresh.'));
+    const pgrid = el('div', 'slots'); p.append(pgrid);
+    for (const g of m.practice)
+      card(pgrid, g, 'practice', g.new ? 'New save in practice' : `Game ${g.digit + 1} · played on in practice`, 'Makes it one of your games (the next free number) and starts the game there.', true);
   }
-  const r = el('div', 'btnrow'); const o = el('button', 'btn sm ghost', 'Open the saves folder'); o.onclick = () => cmd('saves.open', { game: m.game }); r.append(o); s.append(r);
+  if (m.undo) {
+    const u = section(b, 'Undo');
+    u.append(el('div', 'line muted', 'The save that was replaced last (by a New save or a load). Load puts it back; the save it replaces becomes the next Undo.'));
+    const ugrid = el('div', 'slots'); u.append(ugrid);
+    card(ugrid, m.undo, 'undo', `Game ${m.undo.digit + 1} · before it was replaced`, 'Puts this save back and starts the game there.', false);
+  }
+  const r = el('div', 'btnrow'); const o = el('button', 'btn sm ghost', 'Open the saves folder'); o.dataset.key = 'open'; o.onclick = () => cmd('saves.open', { game: m.game }); r.append(o); s.append(r);
+  if (pg) pg.scrollTop = top;
+  if (focused) { const f = b.querySelector(`[data-key="${focused}"]`); if (f) f.focus(); }
 };
 
 /* ---- Checkpoints ---- */

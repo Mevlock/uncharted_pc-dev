@@ -3,13 +3,15 @@
 // the campaign saves SAVEDATA0<game><digit> in <saves>/savedata/1/<title id>, the one in play (active.txt in
 // <savedata>.backups/u<game>, else the newest), each save's checkpoint (the Blowfish-encrypted task id at 0xc + 0x9a8
 // of USR-DATA, looked up in the checkpoint table), Load (pending-load.txt "u<game> continue <save>", applied by the
-// game at its next start) and Delete (moved to savedata-deleted, never erased).
+// game at its next start) and Delete (moved to savedata-deleted, never erased). Also the saves the game keeps beside
+// them in <savedata>.backups/u<game>: the practice saves (practice/: the game saves there while practice mode is on,
+// a New save included) and the Undo copy (overwrite/: the save a New save or a load replaced).
 using System.Text.Json.Nodes;
 
 namespace Uncharted.Logic;
 
 public sealed record Checkpoint(uint Task, bool Known, int Row, int Number, int Chapter, string ChapterTitle, string Name);
-public sealed record GameSave(int Digit, bool Playing, Checkpoint Checkpoint, string Date, string? Picture);
+public sealed record GameSave(int Digit, bool Playing, Checkpoint Checkpoint, string Date, string? Picture, bool New = false);
 
 public static class Saves
 {
@@ -93,23 +95,140 @@ public static class Saves
     }
 
     /// <summary>Your games of one title (as in the game's own lists).</summary>
-    public static List<GameSave> Games(string savedata, int g)
+    public static List<GameSave> Games(string savedata, int g) => Read(savedata, g, ActiveDigit(savedata, g));
+
+    static GameSave? ReadOne(string folder, int g, int d, int active)
+    {
+        var name = CampaignName(g, d);
+        var dir = Path.Combine(folder, name);
+        if (!File.Exists(Path.Combine(dir, "USR-DATA"))) return null;
+        var meta = Path.Combine(folder, name + ".sce_sys");
+        var param = Path.Combine(meta, "param.bin");
+        var date = File.Exists(param) ? File.GetLastWriteTime(param).ToString("yyyy-MM-dd HH:mm") : "";
+        var picture = new[] { "thumb.png", "icon0.png" }.Select(n => Path.Combine(meta, n)).FirstOrDefault(f => File.Exists(f) && new FileInfo(f).Length > 0);
+        return new GameSave(d, d == active, ReadCheckpoint(g, dir) ?? new Checkpoint(0, false, -1, 0, 0, "", ""), date, picture);
+    }
+
+    static List<GameSave> Read(string folder, int g, int active)
     {
         var list = new List<GameSave>();
-        if (!Directory.Exists(savedata)) return list;
-        var active = ActiveDigit(savedata, g);
-        for (int d = 0; d <= 9; d++)
+        if (!Directory.Exists(folder)) return list;
+        for (int d = 0; d <= 9; d++) if (ReadOne(folder, g, d, active) is { } s) list.Add(s);
+        return list;
+    }
+
+    public static string PracticeDir(string savedata, int g) => Path.Combine(Backups(savedata, g), "practice");
+
+    /// <summary>The practice saves that hold something of their own: a New save made in practice mode, or a game played
+    /// on there (the unchanged copies practice mode starts with are left out).</summary>
+    public static List<GameSave> Practice(string savedata, int g)
+    {
+        var practice = PracticeDir(savedata, g);
+        var list = new List<GameSave>();
+        foreach (var s in Read(practice, g, -1))
         {
-            var name = CampaignName(g, d);
-            var dir = Path.Combine(savedata, name);
-            if (!File.Exists(Path.Combine(dir, "USR-DATA"))) continue;
-            var meta = Path.Combine(savedata, name + ".sce_sys");
-            var param = Path.Combine(meta, "param.bin");
-            var date = File.Exists(param) ? File.GetLastWriteTime(param).ToString("yyyy-MM-dd HH:mm") : "";
-            var picture = new[] { "thumb.png", "icon0.png" }.Select(n => Path.Combine(meta, n)).FirstOrDefault(f => File.Exists(f) && new FileInfo(f).Length > 0);
-            list.Add(new GameSave(d, d == active, ReadCheckpoint(g, dir) ?? new Checkpoint(0, false, -1, 0, 0, "", ""), date, picture));
+            var main = Path.Combine(savedata, CampaignName(g, s.Digit), "USR-DATA");
+            if (File.Exists(main) && SameBytes(main, Path.Combine(practice, CampaignName(g, s.Digit), "USR-DATA"))) continue;
+            list.Add(s with { New = !File.Exists(main) });
         }
         return list;
+    }
+
+    static bool SameBytes(string a, string b)
+    {
+        try { return new FileInfo(a).Length == new FileInfo(b).Length && File.ReadAllBytes(a).AsSpan().SequenceEqual(File.ReadAllBytes(b)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    public static string UndoDir(string savedata, int g) => Path.Combine(Backups(savedata, g), "overwrite");
+
+    /// <summary>The Undo copy (overwrite/name.txt names it, saved.txt says when), or null.</summary>
+    public static GameSave? Undo(string savedata, int g)
+    {
+        var dir = UndoDir(savedata, g);
+        try
+        {
+            var file = Path.Combine(dir, "name.txt");
+            if (!File.Exists(file)) return null;
+            var name = File.ReadAllText(file).Trim();
+            var prefix = CampaignName(g, 0)[..^1];
+            int d = name.Length == prefix.Length + 1 && name.StartsWith(prefix) && char.IsAsciiDigit(name[^1]) ? name[^1] - '0' : -1;
+            if (d < 0 || ReadOne(dir, g, d, -1) is not { } s) return null;
+            var saved = Path.Combine(dir, "saved.txt");
+            return File.Exists(saved) && File.ReadLines(saved).FirstOrDefault()?.Trim() is { Length: > 0 } when ? s with { Date = when } : s;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>Load of the Undo copy: the game puts it back at its next start (the save it replaces becomes the next Undo).</summary>
+    public static void RequestUndo(string savedata, int g)
+    {
+        if (Undo(savedata, g) == null) throw new IOException("There is nothing to undo.");
+        var file = Path.Combine(savedata + ".backups", "pending-load.txt");
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllText(file, $"u{g} undo\n");
+    }
+
+    /// <summary>A practice save made one of your games (the next free number, as the game's Keep this progress), while
+    /// the game is not running: copied beside the saves first, then renamed into place, and only then taken out of the
+    /// practice folder (the other practice saves stay). Returns the new game's digit.</summary>
+    public static int KeepPractice(string savedata, int g, int digit)
+    {
+        var from = CampaignName(g, digit);
+        var practice = PracticeDir(savedata, g);
+        if (!File.Exists(Path.Combine(practice, from, "USR-DATA"))) throw new IOException("That practice save is not there any more.");
+        int to = Enumerable.Range(0, 10).Where(d => !Directory.Exists(Path.Combine(savedata, CampaignName(g, d))) &&
+                                                    !Directory.Exists(Path.Combine(savedata, CampaignName(g, d) + ".sce_sys"))).DefaultIfEmpty(-1).First();
+        if (to < 0) throw new IOException("There is no room for another game: delete one first.");
+        var toName = CampaignName(g, to);
+        Directory.CreateDirectory(savedata);
+        var made = new List<string>();
+        try
+        {
+            foreach (var suffix in new[] { "", ".sce_sys" })
+            {
+                var src = Path.Combine(practice, from + suffix);
+                if (!Directory.Exists(src)) continue;
+                var temp = Path.Combine(savedata, toName + suffix + ".bbkeep");
+                if (Directory.Exists(temp)) Directory.Delete(temp, true);
+                CopyDir(src, temp); made.Add(temp);
+            }
+            for (int i = 0; i < made.Count; i++)
+            {
+                var dest = made[i][..^".bbkeep".Length];
+                Directory.Move(made[i], dest); made[i] = dest;
+            }
+        }
+        catch
+        {
+            foreach (var d in made) try { Directory.Delete(d, true); } catch { }
+            throw;
+        }
+        // (a new game shows the game's icon until it is saved by hand, as with the game's own Keep this progress)
+        try { File.Delete(Path.Combine(savedata, toName + ".sce_sys", "thumb.png")); } catch (IOException) { }
+        foreach (var suffix in new[] { "", ".sce_sys" })
+            try { if (Directory.Exists(Path.Combine(practice, from + suffix))) Directory.Delete(Path.Combine(practice, from + suffix), true); } catch (IOException) { }
+        return to;
+    }
+
+    static void CopyDir(string from, string to)
+    {
+        Directory.CreateDirectory(to);
+        foreach (var f in Directory.GetFiles(from)) File.Copy(f, Path.Combine(to, Path.GetFileName(f)));
+        foreach (var d in Directory.GetDirectories(from)) CopyDir(d, Path.Combine(to, Path.GetFileName(d)));
+    }
+
+    /// <summary>A practice save moved to savedata-deleted (never erased). Returns where it went.</summary>
+    public static string DeletePractice(string savedata, string userDir, int g, int digit)
+    {
+        var name = CampaignName(g, digit);
+        var host = Path.Combine(PracticeDir(savedata, g), name);
+        if (!Directory.Exists(host)) throw new IOException("That practice save is not there any more.");
+        var trash = Path.Combine(userDir, "savedata-deleted", "1", Path.GetFileName(savedata), $"practice-{name}-{DateTime.Now:yyyyMMdd-HHmmss}");
+        Directory.CreateDirectory(trash);
+        Directory.Move(host, Path.Combine(trash, name));
+        if (Directory.Exists(host + ".sce_sys")) Directory.Move(host + ".sce_sys", Path.Combine(trash, name + ".sce_sys"));
+        return trash;
     }
 
     /// <summary>Load: the save is made the one Continue starts at the game's next start (as the in-game Load).</summary>

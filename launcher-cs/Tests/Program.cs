@@ -883,6 +883,52 @@ static class T
         Eq(WindowPlace.Read(new JsonObject { ["window_place"] = WindowPlace.ToJson(saved) }), saved, "round trip");
     }
 
+    // ---------------- Saves: practice saves and the Undo copy ----------------
+    static void MakeSave(string folder, string name, byte fill, bool picture = true)
+    {
+        Directory.CreateDirectory(Path.Combine(folder, name));
+        File.WriteAllBytes(Path.Combine(folder, name, "USR-DATA"), Enumerable.Repeat(fill, 0x1000).ToArray());
+        Directory.CreateDirectory(Path.Combine(folder, name + ".sce_sys"));
+        File.WriteAllBytes(Path.Combine(folder, name + ".sce_sys", "param.bin"), new byte[] { 1 });
+        if (picture) File.WriteAllBytes(Path.Combine(folder, name + ".sce_sys", "thumb.png"), new byte[] { 2 });
+    }
+
+    static void TestPracticeSavesAndTheUndoCopy()
+    {
+        var sd = P("savestest", "savedata", "1", "CUSA02343");
+        var bk = Path.Combine(sd + ".backups", "u3");
+        MakeSave(sd, "SAVEDATA030", 1);
+        var practice = Path.Combine(bk, "practice");
+        MakeSave(practice, "SAVEDATA030", 1);   // the unchanged copy practice mode starts with: not listed
+        MakeSave(practice, "SAVEDATA031", 3);   // a New save made in practice mode
+        var list = Saves.Practice(sd, 3);
+        True(list.Count == 1 && list[0].Digit == 1 && list[0].New, $"only the practice save of its own: {string.Join(",", list)}");
+        File.WriteAllBytes(Path.Combine(practice, "SAVEDATA030", "USR-DATA"), Enumerable.Repeat((byte)9, 0x1000).ToArray());
+        list = Saves.Practice(sd, 3);
+        True(list.Count == 2 && !list.First(s => s.Digit == 0).New, "a game played on in practice is listed too");
+
+        var to = Saves.KeepPractice(sd, 3, 1);
+        True(to == 1 && File.ReadAllBytes(Path.Combine(sd, "SAVEDATA031", "USR-DATA"))[0] == 3, "kept as game 2");
+        True(!File.Exists(Path.Combine(sd, "SAVEDATA031.sce_sys", "thumb.png")) && File.Exists(Path.Combine(sd, "SAVEDATA031.sce_sys", "param.bin")), "its folders, the jump's picture left out");
+        True(!Directory.Exists(Path.Combine(practice, "SAVEDATA031")) && Directory.Exists(Path.Combine(practice, "SAVEDATA030")), "out of practice; the other practice save stays");
+        True(!Directory.EnumerateDirectories(sd).Any(d => d.EndsWith(".bbkeep")), "no temporary folders");
+        to = Saves.KeepPractice(sd, 3, 0);
+        True(to == 2 && Directory.Exists(Path.Combine(sd, "SAVEDATA032")) && File.ReadAllBytes(Path.Combine(sd, "SAVEDATA030", "USR-DATA"))[0] == 1, "a played-on copy becomes a new game, the original stays");
+
+        MakeSave(practice, "SAVEDATA034", 4);
+        var trash = Saves.DeletePractice(sd, P("savestest"), 3, 4);
+        True(File.Exists(Path.Combine(trash, "SAVEDATA034", "USR-DATA")) && !Directory.Exists(Path.Combine(practice, "SAVEDATA034")), "practice delete moves to savedata-deleted");
+
+        True(Saves.Undo(sd, 3) == null, "no undo yet");
+        var ow = Path.Combine(bk, "overwrite");
+        MakeSave(ow, "SAVEDATA030", 5);
+        File.WriteAllText(Path.Combine(ow, "name.txt"), "SAVEDATA030\n"); File.WriteAllText(Path.Combine(ow, "saved.txt"), "2026-11-27 14:00\n");
+        var u = Saves.Undo(sd, 3);
+        True(u != null && u.Digit == 0 && u.Date == "2026-11-27 14:00", $"the undo copy: {u}");
+        Saves.RequestUndo(sd, 3);
+        True(File.ReadAllText(Path.Combine(sd + ".backups", "pending-load.txt")) == "u3 undo\n", "undo request");
+    }
+
     // ---------------- the controller probe (stand-in bb-probe) ----------------
     static void TestTheSpeedCheckCountsOnlyTheGame()
     {

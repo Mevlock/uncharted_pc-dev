@@ -14,22 +14,38 @@ public sealed partial class Backend
         On("saves", m => SendSaves(Game(m)));
         On("saves.load", m =>
         {
-            var g = Game(m); int digit = (int?)m["digit"] ?? -1;
+            var g = Game(m); int digit = (int?)m["digit"] ?? -1; var kind = (string?)m["kind"] ?? "game";
             if (run != null) { Toast("Close the game first: Load starts it at that game."); return; }
             string? dir; lock (gate) dir = Saves.SavedataDir(paths, ls.S, g);
-            try { Saves.RequestContinue(dir!, Saves.GameNumber(g), digit); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Toast(e.Message, "error"); return; }
+            if (dir == null) return;
+            var n = Saves.GameNumber(g);
+            try
+            {
+                if (kind == "undo") Saves.RequestUndo(dir, n);
+                else
+                {
+                    // a practice save first becomes one of your games (the next free number), then loads as one
+                    if (kind == "practice") { digit = Saves.KeepPractice(dir, n, digit); Toast($"The practice save is now game {digit + 1}.", "gold"); }
+                    Saves.RequestContinue(dir, n, digit);
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Toast(e.Message, "error"); SendSaves(g); return; }
             // (Continue in the game starts at it: the game applies the request at its next start)
             Play(g, false, false);
         });
         On("saves.delete", m =>
         {
-            var g = Game(m); int digit = (int?)m["digit"] ?? (int.TryParse((string?)m["ctx"], out var c) ? c : -1);
+            var g = Game(m);
+            // ctx "<kind>:<digit>" on the answer (kind: game or practice)
+            var ctx = ((string?)m["ctx"] ?? "").Split(':');
+            var kind = (string?)m["kind"] ?? (ctx.Length == 2 ? ctx[0] : "game");
+            int digit = (int?)m["digit"] ?? (ctx.Length == 2 && int.TryParse(ctx[1], out var c) ? c : -1);
+            var practice = kind == "practice";
             if ((string?)m["id"] != "yes")
             {
                 if ((string?)m["id"] == "no") return;
-                Ask("Delete", $"Delete game {digit + 1}? It moves to the savedata-deleted folder (not erased), so it can be put back.",
-                    "saves.delete", new[] { ("yes", "Delete", true), ("no", "Cancel", false) }, digit.ToString());
+                Ask("Delete", $"Delete {(practice ? "this practice save" : $"game {digit + 1}")}? It moves to the savedata-deleted folder (not erased), so it can be put back.",
+                    "saves.delete", new[] { ("yes", "Delete", true), ("no", "Cancel", false) }, $"{kind}:{digit}");
                 pendingDeleteGame = g;
                 return;
             }
@@ -37,7 +53,13 @@ public sealed partial class Backend
             if (run != null) { Toast("Close the game first."); return; }
             string? dir; string user;
             lock (gate) { dir = Saves.SavedataDir(paths, ls.S, g); user = GameFiles.Str(ls.S, "user_dir").Trim(); }
-            try { Saves.Delete(dir!, user.Length > 0 ? user : paths.UserDir, Saves.GameNumber(g), digit); Toast($"Game {digit + 1} deleted (moved to savedata-deleted).", "gold"); }
+            try
+            {
+                var userDir = user.Length > 0 ? user : paths.UserDir;
+                if (practice) Saves.DeletePractice(dir!, userDir, Saves.GameNumber(g), digit);
+                else Saves.Delete(dir!, userDir, Saves.GameNumber(g), digit);
+                Toast($"{(practice ? "The practice save" : $"Game {digit + 1}")} deleted (moved to savedata-deleted).", "gold");
+            }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Toast(e.Message, "error"); }
             SendSaves(g);
         });
@@ -67,17 +89,65 @@ public sealed partial class Backend
     void SendSaves(string g)
     {
         string? dir; lock (gate) dir = Saves.SavedataDir(paths, ls.S, g);
-        var arr = new JsonArray();
+        savesShown = g;
+        WatchSaves(dir);
+        var n = Saves.GameNumber(g);
+        JsonObject Item(GameSave s, string kind) => new()
+        {
+            ["digit"] = s.Digit, ["playing"] = s.Playing, ["date"] = s.Date, ["new"] = s.New,
+            ["picture"] = s.Picture != null ? $"/local/save/{g}/{(kind == "game" ? "" : kind[0])}{s.Digit}?{File.GetLastWriteTimeUtc(s.Picture).Ticks}" : null,
+            ["chapter"] = s.Checkpoint.Known ? s.Checkpoint.Chapter : null, ["chapterTitle"] = s.Checkpoint.ChapterTitle,
+            ["number"] = s.Checkpoint.Number, ["name"] = s.Checkpoint.Name, ["known"] = s.Checkpoint.Known,
+        };
+        var games = new JsonArray(); var practice = new JsonArray(); JsonObject? undo = null;
         if (dir != null)
-            foreach (var s in Saves.Games(dir, Saves.GameNumber(g)))
-                arr.Add(new JsonObject
-                {
-                    ["digit"] = s.Digit, ["playing"] = s.Playing, ["date"] = s.Date,
-                    ["picture"] = s.Picture != null ? $"/local/save/{g}/{s.Digit}?{File.GetLastWriteTimeUtc(s.Picture).Ticks}" : null,
-                    ["chapter"] = s.Checkpoint.Known ? s.Checkpoint.Chapter : null, ["chapterTitle"] = s.Checkpoint.ChapterTitle,
-                    ["number"] = s.Checkpoint.Number, ["name"] = s.Checkpoint.Name, ["known"] = s.Checkpoint.Known,
-                });
-        Send(new JsonObject { ["t"] = "saves", ["game"] = g, ["games"] = arr, ["folder"] = dir, ["noFolder"] = dir == null });
+        {
+            foreach (var s in Saves.Games(dir, n)) games.Add(Item(s, "game"));
+            foreach (var s in Saves.Practice(dir, n)) practice.Add(Item(s, "practice"));
+            if (Saves.Undo(dir, n) is { } u) undo = Item(u, "undo");
+        }
+        Send(new JsonObject { ["t"] = "saves", ["game"] = g, ["games"] = games, ["practice"] = practice, ["undo"] = undo, ["folder"] = dir, ["noFolder"] = dir == null });
+    }
+
+    // Live: the saves folder watched (its .backups beside it too) while the Saves page has been asked for, so a save made
+    // meanwhile shows without a restart; 1 s of quiet first. Off while the game runs (nothing is read then; the page
+    // is refreshed once when it exits).
+    string? savesShown, watchedRoot;
+    FileSystemWatcher? savesWatcher;
+    CancellationTokenSource? savesDebounce;
+
+    void WatchSaves(string? savedata)
+    {
+        var root = savedata != null ? Path.GetDirectoryName(savedata) : null;   // <saves>/savedata/1: the title's folder and its .backups
+        lock (gate)
+        {
+            if (root == watchedRoot && savesWatcher != null) { savesWatcher.EnableRaisingEvents = run == null; return; }
+            savesWatcher?.Dispose(); savesWatcher = null; watchedRoot = root;
+            if (root == null || !Directory.Exists(root)) return;
+            try
+            {
+                var w = new FileSystemWatcher(root) { IncludeSubdirectories = true, NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite };
+                FileSystemEventHandler h = (_, _) => SavesChanged();
+                w.Changed += h; w.Created += h; w.Deleted += h; w.Renamed += (_, _) => SavesChanged();
+                w.EnableRaisingEvents = run == null;
+                savesWatcher = w;
+            }
+            catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException) { Log.Write("saves: not watched: " + e.Message); }
+        }
+    }
+
+    void SavesChanged()
+    {
+        var cts = new CancellationTokenSource();
+        Interlocked.Exchange(ref savesDebounce, cts)?.Cancel();
+        Task.Delay(1000, cts.Token).ContinueWith(t => { if (!t.IsCanceled && run == null && savesShown is { } g) SendSaves(g); }, TaskScheduler.Default);
+    }
+
+    /// <summary>The game started (watching off) or exited (on again, and the page brought up to date).</summary>
+    void SavesWhileRunning(bool running)
+    {
+        lock (gate) if (savesWatcher != null) try { savesWatcher.EnableRaisingEvents = !running; } catch (Exception) { }
+        if (!running && savesShown != null) SavesChanged();
     }
 
     void SendCheckpoints(string g)
@@ -127,10 +197,16 @@ public sealed partial class Backend
     {
         var part = name.Split('/');
         if (part.Length != 3 || !Tables.GameKeys.Contains(part[1])) return null;
-        if (part[0] == "save" && int.TryParse(part[2], out var digit))
+        // save/<game>/<digit> (your games), p<digit> (practice), u<digit> (the Undo copy)
+        var kind = part[2].Length > 0 && char.IsAsciiLetter(part[2][0]) ? part[2][0] : 'g';
+        if (part[0] == "save" && int.TryParse(kind == 'g' ? part[2] : part[2][1..], out var digit))
         {
             string? dir; lock (gate) dir = Saves.SavedataDir(paths, ls.S, part[1]);
-            var save = dir != null ? Saves.Games(dir, Saves.GameNumber(part[1])).FirstOrDefault(s => s.Digit == digit) : null;
+            if (dir == null) return null;
+            var n = Saves.GameNumber(part[1]);
+            var save = kind == 'p' ? Saves.Practice(dir, n).FirstOrDefault(s => s.Digit == digit)
+                     : kind == 'u' ? Saves.Undo(dir, n)
+                     : Saves.Games(dir, n).FirstOrDefault(s => s.Digit == digit);
             return save?.Picture != null ? (File.ReadAllBytes(save.Picture), "image/png") : null;
         }
         if (part[0] == "trophy" && System.Text.RegularExpressions.Regex.IsMatch(part[2], @"^(TROP\d+|ICON0)\.PNG$"))
