@@ -17,11 +17,27 @@ static class Program
     [STAThread]
     static int Main(string[] args)
     {
-        var dataDir = DataDir();
-        Directory.CreateDirectory(dataDir);
+        // The launcher's own data (log, web view, caches): <user dir>\launcher in the installation (Logic/LauncherData).
+        // The log starts in the default user folder's; a user_dir set elsewhere (peeked from the settings file) moves
+        // it there once, before anything else is made.
+        var paths = new Paths();
+        var test = Environment.GetEnvironmentVariable("UNCHARTED_TEST_ROOT");
+        string dataDir, why;
+        if (!string.IsNullOrEmpty(test)) { dataDir = Path.Combine(Path.GetFullPath(test), "launcher"); why = "UNCHARTED_TEST_ROOT"; Directory.CreateDirectory(dataDir); }
+        else (dataDir, why) = LauncherData.Choose("", paths.UserDir, LauncherData.Fallback());
         Log.FilePath = Path.Combine(dataDir, "launcher.log");
         Log.Write("start " + string.Join(' ', args));
-        var paths = new Paths();
+        if (string.IsNullOrEmpty(test) && LauncherData.PeekUserDir(paths.ConfigFile) is { Length: > 0 } userDir)
+        {
+            var (other, otherWhy) = LauncherData.Choose(userDir, paths.UserDir, LauncherData.Fallback());
+            if (!string.Equals(Path.GetFullPath(other), Path.GetFullPath(dataDir), StringComparison.OrdinalIgnoreCase))
+            {
+                Log.Write("launcher data: the saves folder is elsewhere (user_dir): moving to " + other);
+                (dataDir, why) = (other, otherWhy);
+                Log.FilePath = Path.Combine(dataDir, "launcher.log");
+            }
+        }
+        Log.Write($"launcher data: {dataDir} ({why})");
 
         if (args.Length >= 2 && args[0] == "--print-env") return PrintEnv(paths, args);
         if (args.Length == 5 && args[0] == "--switch-version")
@@ -69,17 +85,6 @@ static class Program
         app.Shutdown();
         Log.Write("end");
         return 0;
-    }
-
-    /// <summary>The launcher's own working data (web view cache, log). Under UNCHARTED_TEST_ROOT everything stays there.</summary>
-    static string DataDir()
-    {
-        var test = Environment.GetEnvironmentVariable("UNCHARTED_TEST_ROOT");
-        if (!string.IsNullOrEmpty(test)) return Path.Combine(Path.GetFullPath(test), "launcher");
-        if (OperatingSystem.IsWindows())
-            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Uncharted", "launcher");
-        var xdg = Environment.GetEnvironmentVariable("XDG_CACHE_HOME");
-        return Path.Combine(string.IsNullOrEmpty(xdg) ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cache") : xdg, "uncharted-launcher");
     }
 
     /// <summary>The switcher's last step: the launcher of the release now in target (this one when it has it, else the
