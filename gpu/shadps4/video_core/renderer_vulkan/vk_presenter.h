@@ -115,6 +115,8 @@ public:
     Frame* PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& attribute,
                         VAddr cpu_address);
 
+    /// bbport: nullptr on the present thread while it holds the paused frame (PreparePausedFrame) and no other frame
+    /// is free: only that thread gives frames back, so it must not wait for one then (the next tick tries again).
     Frame* PrepareBlankFrame(bool present_thread);
 
     /// flip_arg: the game's flip argument of this frame (low latency mode; -1: none).
@@ -124,12 +126,18 @@ public:
     /// bbport: the present thread, while the game stands still behind the port's menu: the last frame shown, to be
     /// shown again as it is (Present with is_reusing_frame), kept out of the free list until ReleasePausedFrame (or
     /// the next frame presented) so the GPU thread cannot prepare a frame in it meanwhile. nullptr: none to show
-    /// (none yet, or the GPU thread already took it for a new frame).
+    /// (none yet, or the GPU thread already took it for a new frame). The last game frame: frames presented without
+    /// the game (the preparation page's blank frames) neither replace it nor end the pause's hold on it.
     Frame* PreparePausedFrame();
+    /// bbport: a game frame to show again is known (none yet, or a blank frame was drawn into it).
+    bool HasLastGameFrame() const {
+        return last_submit_frame != nullptr;
+    }
     void ReleasePausedFrame();
 
 private:
-    Frame* GetRenderFrame(bool fill = false);
+    /// wait false (bbport): nullptr when none is free.
+    Frame* GetRenderFrame(bool fill = false, bool wait = true);
 
     void RecreateFrame(Frame* frame, u32 width, u32 height);
     /// bbport: the images frame generation writes for `frame` (its size, made once).
@@ -189,7 +197,7 @@ private:
     vk::UniqueCommandPool command_pool;
     std::vector<Frame> present_frames;
     std::queue<Frame*> free_queue;
-    Frame* last_submit_frame = nullptr;
+    Frame* last_submit_frame = nullptr; ///< (the present thread) the last game frame presented
     Frame* paused_frame = nullptr; ///< (the present thread) PreparePausedFrame's, out of the free list
     std::mutex free_mutex;
     std::condition_variable free_cv;

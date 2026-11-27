@@ -837,8 +837,10 @@ void VideoOutDriver::Flip(const Request& req) {
 
 void VideoOutDriver::DrawBlankFrame() {
     RunPresenter([this] {
-        const auto empty_frame = presenter->PrepareBlankFrame(true);
-        presenter->Present(empty_frame, false, false);
+        // (none while the menu's paused frame is held and every other one is the GPU thread's: the next tick)
+        if (const auto empty_frame = presenter->PrepareBlankFrame(true)) {
+            presenter->Present(empty_frame, false, false);
+        }
     }, true);
 }
 
@@ -849,6 +851,11 @@ void VideoOutDriver::DrawPausedFrame() {
     RunPresenter([this] {
         if (Vulkan::Frame* frame = presenter->PreparePausedFrame()) {
             presenter->Present(frame, true);
+        } else if (!presenter->HasLastGameFrame()) {
+            // no game frame to show again (none yet, or a blank frame was drawn into it): the menu over a blank one
+            if (const auto empty_frame = presenter->PrepareBlankFrame(true)) {
+                presenter->Present(empty_frame, false, false);
+            }
         }
     }, true);
 }
