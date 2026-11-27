@@ -68,9 +68,10 @@ PATCHES = {
     US['big3-ps4_Shipping.elf']: {'health': (0x9f9295, '4180bfa7000000007436', 'e9320300009090909090'),
                                   'ammo': (0xd517ac, '4c8d257d92aa0066418b442462', '40b701e9110100009090909090')},
 }
-# One Hit Kills in Uncharted 1 and 2 is a switch of the runtime's own hooks on the NPCs' damage code
-# (src/runtime_onehit.c; Uncharted 3 has a debug switch, KEEP).
-HOOK_FLAGS = {code: ('onehit',) for table in (EU, US) for exe, code in table.items() if exe != 'big3-ps4_Shipping.elf'}
+# One Hit Kills is a switch of the runtime's own hooks on the NPCs' damage code (src/runtime_onehit.c), all three
+# games; Uncharted 3's also sets Naughty Dog's debug switch (KEEP), whose bullets the armour still stopped (#341):
+# the hook makes the damage after armour lethal.
+HOOK_FLAGS = {code: ('onehit',) for table in (EU, US) for code in table.values()}
 # devmode: Naughty Dog's developer mode (the debug menu, the game's own debug text). The check
 # "cmp byte [m+A],0 / jne skip / mov cl,[m+B] / test cl,cl / je skip" becomes "mov byte [m+A],0 / jmp / mov byte [m+B],1 /
 # jmp": the two flags are set and the developer path runs. On the 1.00 code byte for byte DeathRGH's GoldHEN "Enable

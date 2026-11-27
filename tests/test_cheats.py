@@ -210,11 +210,11 @@ class CheatTableTests(unittest.TestCase):
                 self.assertTrue(code_text.fullmatch(off) and code_text.fullmatch(on), (off, on))
                 self.assertNotEqual(off, on)
 
-    def test_hook_flags_are_uncharted_1_and_2(self):
+    def test_hook_flags_are_all_three_games(self):
+        # Uncharted 3's One Hit Kills: its debug switch (KEEP) and the runtime's hook after the armour step
         for codes in (self.cheats.EU, self.cheats.US):
-            self.assertEqual(self.cheats.HOOK_FLAGS[codes['eboot.bin']], ('onehit',))
-            self.assertEqual(self.cheats.HOOK_FLAGS[codes['big2-ps4_Shipping.elf']], ('onehit',))
-            self.assertNotIn(codes['big3-ps4_Shipping.elf'], self.cheats.HOOK_FLAGS)
+            for exe in ('eboot.bin', 'big2-ps4_Shipping.elf', 'big3-ps4_Shipping.elf'):
+                self.assertEqual(self.cheats.HOOK_FLAGS[codes[exe]], ('onehit',))
 
     def test_keep_table_is_consistent(self):
         u2, u3 = 'big2-ps4_Shipping.elf', 'big3-ps4_Shipping.elf'
