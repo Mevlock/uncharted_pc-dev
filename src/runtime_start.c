@@ -60,9 +60,9 @@ static const ContinueBuild builds[]={
      0x6526a0,0x2980,{0x8b,0x83,0x80,0x29,0x00,0x00,0xff,0xc8},
      0x650d9d,0x650de7,0x6516c4},
     {2,102,"Uncharted 2 1.02",0x5c8840,{0x48,0x81,0xe4,0xe0,0xff,0xff,0xff,0x48,0x81,0xec,0x40,0x02,0x00},
-     0,0,{0},
+     0x1136640,0x5eba46,{0},
      0x5ccad0,0x27fc,{0x8b,0x83,0xfc,0x27,0x00,0x00,0xff,0xc8},
-     0,0,0},
+     0x5cb0e6,0x5cb0ef,0x5cb5d9},
 };
 
 static double now_s(void) {
@@ -134,7 +134,11 @@ int runtime_start_continue(int game, int code, uint64_t image, int boot, const c
     }
     void *host=NULL;
     if (b->host) {
-        if (!code_at(image,b->host_lea,b->host_lea_code,sizeof(b->host_lea_code))) { *why="the menu host is not where expected"; return -1; }
+        /* lea r64, [rip+rel32] of the host in one of the game's own uses of it (U3: lea rdi before a handler call, U2:
+         * lea rbx in the menu host's page code): its target must be the host. */
+        const unsigned char *l=(const unsigned char *)(uintptr_t)(image+b->host_lea);
+        if (l[0]!=0x48 || l[1]!=0x8d || (l[2]&0xc7)!=0x05 ||
+            (int64_t)b->host_lea+7+(int64_t)rel32(image,b->host_lea+3)!=(int64_t)b->host) { *why="the menu host is not where expected"; return -1; }
         host=(void *)(uintptr_t)(image+b->host);
     } else {
         host=(void *)(uintptr_t)runtime_menumouse_u2_host_now();
