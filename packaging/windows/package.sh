@@ -73,6 +73,18 @@ if [ "${GITHUB_REF_TYPE:-}" = tag ] && [ -n "${GITHUB_REF_NAME:-}" ]; then
     printf '%s\n' "$GITHUB_REF_NAME" > "$dest/release.txt"
 fi
 cp packaging/windows/README-Uncharted.txt "$dest/README.txt"
+# The new launcher (launcher-cs, C# + WebView2, GPL-3.0-or-later; its window code is the Triforce launcher's): one
+# self-contained UnchartedLauncher.exe next to Uncharted.exe, which stays for run.py (--run), --install-update and the
+# FSR 4 build. Its version is the port's tag (v0.4.0), else the Python launcher's VERSION. UNCHARTED_SKIP_CS=1 leaves
+# it out (a build without the .NET SDK).
+if [ "${UNCHARTED_SKIP_CS:-0}" != 1 ]; then
+    cs_version=${GITHUB_REF_NAME:-v$(sed -n "s/^VERSION = '\([^']*\)'.*/\1/p" launcher/uncharted_launcher.py)}
+    powershell -NoProfile -ExecutionPolicy Bypass -File launcher-cs/build.ps1 -Version "$cs_version" -Rid win-x64
+    cp launcher-cs/out/UnchartedLauncher.exe "$dest/"
+    mkdir -p "$dest/licenses"
+    cp launcher-cs/LICENSE "$dest/licenses/UnchartedLauncher-GPL-3.0.txt"
+    cp launcher-cs/README.md "$dest/licenses/UnchartedLauncher-README.md"
+fi
 # The newest release notes (the launcher's What's new window): the five newest docs/releases/v*.md.
 mkdir -p "$dest/notes"
 ls docs/releases/v*.md | grep -vi draft | sort -V | tail -5 | while read -r note; do cp "$note" "$dest/notes/"; done
