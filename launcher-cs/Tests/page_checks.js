@@ -22,6 +22,22 @@
   await check('no refresh rate on other rows', async () =>
     document.querySelectorAll('[data-opt] .d .hz').length === 2 ? '' : 'rows with it: ' + document.querySelectorAll('[data-opt] .d .hz').length);
 
+  await check('fullscreen resolutions: every size that fits, the desktop\'s shape first', async () => {
+    const sel = document.querySelector('[data-opt="fullscreen_resolution"] select');
+    if (!sel) return 'no Fullscreen resolution row';
+    const vals = [...sel.options].map(o => o.value);
+    if (vals[0] !== 'desktop') return 'Desktop is not first: ' + vals.join(',');
+    if (JSON.stringify(vals) !== JSON.stringify(ST.fsres)) return `order ${vals.join(',')} vs ${ST.fsres.join(',')}`;
+    const d = ST.display; if (!d) return '';
+    const shape = (w, h) => { const r = w / h; return r >= 1.55 && r <= 1.65 ? '16:10' : r >= 1.7 && r <= 1.8 ? '16:9' : r >= 2.3 && r <= 2.45 ? '21:9' : r >= 3.4 && r <= 3.7 ? '32:9' : ''; };
+    const sizes = vals.slice(1).map(v => v.split('x').map(Number));
+    if (sizes.some(([w, h]) => w > d.w || h > d.h || (w === d.w && h === d.h))) return 'a size larger than the desktop ' + d.w + 'x' + d.h;
+    const ds = shape(d.w, d.h), firstOther = sizes.findIndex(([w, h]) => shape(w, h) !== ds);
+    if (ds && firstOther >= 0 && sizes.slice(firstOther).some(([w, h]) => shape(w, h) === ds)) return 'the desktop\'s shape is not first';
+    send({ t: 'log', s: `CHECK note fullscreen list on ${d.w}x${d.h}: ${[...sel.options].map(o => o.textContent).join(' | ')}` });
+    return '';
+  });
+
   // typed entry beside a slider (menu_size: 70-160 %, step 5)
   const box = () => document.querySelector('[data-opt="menu_size"] .rngv');
   const type = (text, how = 'enter') => {

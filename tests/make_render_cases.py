@@ -27,6 +27,6 @@ for choice in [v for v, _n in po.FULLSCREEN_RESOLUTIONS] + ['junk', '100x100', '
 modes = [(1280, 720), (1920, 1080), (2560, 1440), (3440, 1440), (2560, 1080), (1600, 900)]
 lists = [{'modes': [list(m) for m in mm], 'desktop': list(d) if d else None,
           'expect': [v for v, _n in po.fullscreen_resolutions(mm, d)]}
-         for mm in (modes, []) for d in ((3440, 1440), (1920, 1080), (2560, 1440))]   # (None would ask this PC)
+         for mm in (modes, []) for d in ((3440, 1440), (1920, 1080), (2560, 1440), (3840, 2160), (5120, 1440), (2560, 1600), (1280, 1024))]   # (None would ask this PC)
 Path(sys.argv[1]).write_text(json.dumps({'render': cases, 'fullscreen': fs, 'lists': lists}), encoding='utf-8')
 print(len(cases), 'render cases,', len(fs), 'fullscreen cases,', len(lists), 'lists')

@@ -36,20 +36,36 @@ public static class RenderSizes
         return desktop;
     }
 
-    /// <summary>The Fullscreen resolution values to offer here: Desktop and each listed size below the desktop's that the
-    /// main display has a mode for (every listed one below it when the modes are not known): fullscreen_resolutions.</summary>
+    /// <summary>'16:9', '16:10', '21:9' (the 2.33-2.4 ultrawides) or '32:9', else "" (port_options.screen_shape).</summary>
+    public static string ScreenShape(int w, int h)
+    {
+        double r = (double)w / Math.Max(1, h);
+        foreach (var (name, lo, hi) in new[] { ("16:10", 1.55, 1.65), ("16:9", 1.7, 1.8), ("21:9", 2.3, 2.45), ("32:9", 3.4, 3.7) })
+            if (lo <= r && r <= hi) return name;
+        return "";
+    }
+
+    /// <summary>The Fullscreen resolution values to offer here: Desktop, then each listed size that fits within the
+    /// desktop (both axes; the desktop's own size is Desktop), the desktop's shape first, each group small to large. No
+    /// display-mode filter: fullscreen is borderless and the presenter scales the frame (modes: not used). Desktop not
+    /// known: every listed size in the list's order. (port_options.fullscreen_resolutions)</summary>
     public static List<string> FullscreenResolutions(List<(int W, int H)> modes, (int W, int H)? desktop)
     {
         var all = Store.ByKey["fullscreen_resolution"].Values.Select(v => v.Value).ToList();
-        var out_ = new List<string> { all[0] };
-        foreach (var v in all.Skip(1))
+        var sizes = new List<(string V, (int W, int H) Z, int I)>();
+        foreach (var (v, i) in all.Skip(1).Select((v, i) => (v, i)))
         {
             var z = ParseSize(v)!.Value;
-            if (modes.Count > 0 && !modes.Contains(z)) continue;
             if (desktop is { } d && (z.W > d.W || z.H > d.H || z == d)) continue;
-            out_.Add(v);
+            sizes.Add((v, z, i));
         }
-        return out_;
+        if (desktop is { } dd)
+        {
+            var shape = ScreenShape(dd.W, dd.H);
+            sizes = sizes.OrderBy(x => shape.Length == 0 || ScreenShape(x.Z.W, x.Z.H) != shape)
+                         .ThenBy(x => (long)x.Z.W * x.Z.H).ThenBy(x => x.Z.W).ThenBy(x => x.I).ToList();
+        }
+        return new[] { all[0] }.Concat(sizes.Select(x => x.V)).ToList();
     }
 
     /// <summary>BB_RENDER_HEIGHT_ALIGN (2, 4, 8, 16, 32), else 4.</summary>
