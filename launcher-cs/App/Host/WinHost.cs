@@ -204,7 +204,8 @@ public sealed class WinHost : IHost
         if (Environment.GetEnvironmentVariable("UNCHARTED_SHOT") is { Length: > 0 })
         {
             // (Uncharted) a screenshot run (tests): far off the screens and never activated, so it takes nobody's focus
-            SetWindowPos(hwnd, IntPtr.Zero, -32000, -32000, 0, 0, 0x0001 | 0x0004 | 0x0010);   // NOSIZE | NOZORDER | NOACTIVATE
+            int right = GetSystemMetrics(76) + GetSystemMetrics(78) + 200;   // past the right edge of every screen (not -32000: that is where Windows parks minimized windows)
+            SetWindowPos(hwnd, IntPtr.Zero, right, 0, 0, 0, 0x0001 | 0x0004 | 0x0010);   // NOSIZE | NOZORDER | NOACTIVATE
             ShowWindow(hwnd, 4);   // SW_SHOWNOACTIVATE
             return;
         }
@@ -349,6 +350,7 @@ public sealed class WinHost : IHost
     [DllImport("user32", CharSet = CharSet.Unicode)] static extern IntPtr LoadCursor(IntPtr i, int id);
     [DllImport("user32", CharSet = CharSet.Unicode)] static extern IntPtr LoadIcon(IntPtr i, IntPtr id);
     [DllImport("user32")] static extern uint GetDpiForSystem();
+    [DllImport("user32")] static extern int GetSystemMetrics(int index);
     [DllImport("user32")] static extern bool SetProcessDpiAwarenessContext(IntPtr v);
     [DllImport("user32")] static extern bool SystemParametersInfo(uint a, uint b, ref RECT r, uint c);
     [DllImport("user32")] static extern IntPtr MonitorFromWindow(IntPtr h, uint f);

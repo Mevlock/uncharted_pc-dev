@@ -66,7 +66,8 @@ handlers.checkpoints = m => {
     r.append(el('span', 'n', String(c.number)), el('span', '', esc(c.name.replace(/-/g, ' '))));
     sec.append(r);
   }
-  const now = $('.cp.now', b); if (now) setTimeout(() => now.scrollIntoView({ block: 'center' }), 0);
+  const now = $('.cp.now', b);
+  if (now) requestAnimationFrame(() => { const pg = $('#p-checkpoints'); pg.scrollTop = Math.max(0, now.offsetTop - pg.clientHeight / 2); });
 };
 
 /* ---- Trophies ---- */
