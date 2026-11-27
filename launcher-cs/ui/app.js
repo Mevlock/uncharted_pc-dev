@@ -40,6 +40,7 @@ handlers.schema = m => {
   SCHEMA = m;
   for (const o of m.options) OPT[o.key] = o;
   buildPages();
+  render();   // (a state that came first is drawn now)
 };
 handlers.state = m => { ST = m; render(); };
 handlers.toast = m => toast(m.text, m.kind);
@@ -565,7 +566,7 @@ function renderRun() {
   const pl = $('#prepLine'); if (pl && ST.prepStatus) { pl.textContent = ST.prepStatus.text; pl.className = 'line ' + (ST.prepStatus.kind || ''); }
 }
 function renderFacts() {
-  if (!ST) return;
+  if (!SCHEMA || !ST) return;   // (a controller message can come before the options table)
   const st = ST.store, d = ST.display;
   const [sw, sh] = (ST.chain.screen || '').split('x').map(Number);
   const wide = st.ultrawide !== 'off' && sw / sh > 1.8 ? 'Hor+' : '';
