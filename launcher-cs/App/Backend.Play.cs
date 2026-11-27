@@ -31,7 +31,7 @@ public sealed partial class Backend
         On("stop", _ => run?.Stop());
         On("prepAgain", _ =>
         {
-            if (run != null) return;
+            if (GameBusy) return;
             string start;
             lock (gate) { start = GameFiles.Str(ls.S, "start"); Shaders.ForgetPreparation(paths, ls.S, start); }
             Play(null, true, false);
@@ -48,84 +48,116 @@ public sealed partial class Backend
     /// <summary>A start straight into play, for one start only (the game side: gpu/shim/bbport_start.cpp): the save
     /// Load made active (BB_START_CONTINUE=1, the title's own Continue) or a checkpoint in practice mode
     /// (BB_START_CHECKPOINT=&lt;task id&gt;). Text names it in the log header.</summary>
-    public sealed record StartInto(string Env, string Value, string Text);
+    public sealed record StartInto(string Env, string Value, string Text) { public string Text { get; set; } = Text; }
 
-    void Play(string? game, bool prepare, bool collection, bool bench = false, StartInto? into = null, bool benchmark = false)
+    /// <summary>Starts a game: false when none started (a start already running or claimed, or a check failed; said
+    /// in a toast). The claim (`starting`, and the installation's game role across processes) is taken in the same
+    /// lock as the checks, so a repeated Play (a double click, a held Enter) never starts a second game. before: runs
+    /// once the start is claimed and the checks passed, before the game starts (Load's request for the game; an
+    /// IOException from it ends the start, said in a toast). failed: runs when no game started after `before` ran
+    /// (that request taken back).</summary>
+    bool Play(string? game, bool prepare, bool collection, bool bench = false, StartInto? into = null, bool benchmark = false,
+              Action? before = null, Action? failed = null)
     {
         JsonObject s; string start;
+        Instances.Lease? lease;
         lock (gate)
         {
-            if (run != null) return;
+            if (run != null || starting) return false;   // (a repeated command: ignored)
+            if (updating) { Toast("A version change or update is in progress."); return false; }
             if (collection) game = "u1";   // Uncharted 1's executable with the collection's menu
             if (game != null && Tables.GameKeys.Contains(game)) ls.S["start"] = game;
             start = GameFiles.Str(ls.S, "start");
-            if (prepare && Shaders.List(paths, start) == null) { Toast("There is no shader list for this game yet."); return; }
+            if (prepare && Shaders.List(paths, start) == null) { Toast("There is no shader list for this game yet."); return false; }
             var unsupported = GameFiles.UnsupportedVersion(ls.S, start);
-            if (prepare && unsupported.Length > 0) { Toast($"Shader preparation is not available for this copy of the game (version {unsupported})."); return; }
+            if (prepare && unsupported.Length > 0) { Toast($"Shader preparation is not available for this copy of the game (version {unsupported})."); return false; }
             ls.SaveQuiet();
             var folder = GameFiles.GameFolder(ls.S, start);
-            if (folder.Length == 0 || !Directory.Exists(folder)) { Toast("Choose the game folder with eboot.bin.", "error"); Go("game"); return; }
-            if (!GameFiles.Available(ls.S, start)) { Toast("This game is not in the chosen folder.", "error"); return; }
+            if (folder.Length == 0 || !Directory.Exists(folder)) { Toast("Choose the game folder with eboot.bin.", "error"); Go("game"); return false; }
+            if (!GameFiles.Available(ls.S, start)) { Toast("This game is not in the chosen folder.", "error"); return false; }
+            // (a game started by another launcher on this installation: a shortcut's --play, the Python launcher)
+            lease = Instances.Claim("game", Instances.Installation(paths.PortDir));
+            if (lease == null) { Toast("The game is already running (started from a shortcut or another launcher)."); return false; }
+            starting = true;
             s = ls.S;
         }
-        Send(new JsonObject { ["t"] = "logset", ["text"] = "" });
-        Dictionary<string, string> env;
-        bool closing;
-        string header;
-        lock (gate)
-        {
-            env = GameEnv.Build(paths, s, null, vramMib);
-            if (collection) env.Remove("BB_SKIP_COLLECTION_MENU");
-            if (prepare)
-            {
-                env["BB_PREPARE_ONLY"] = "1";
-                bench = false;
-                env.TryAdd("BB_VARIANT_SHIP", Shaders.List(paths, start)!.Value.Ship);
-            }
-            if (bench) env["BB_FPS_LOG"] = "1";
-            if (benchmark && !prepare && !collection)
-            {
-                env.Remove("BB_START_CONTINUE"); env.Remove("BB_START_CHECKPOINT");
-                env["BB_BENCHMARK"] = "1";
-                into = null;
-            }
-            else benchmark = false;
-            if (into != null && !prepare && !collection)
-            {
-                env.Remove("BB_START_CONTINUE"); env.Remove("BB_START_CHECKPOINT");
-                env[into.Env] = into.Value;
-            }
-            else into = null;
-            closing = ls.On("close_on_play") && !prepare && !bench && !benchmark;
-            header = GameEnv.LogHeader(paths, s, version);
-            if (into != null) header += "start: " + into.Text + "\n";
-            if (benchmark) header += $"start: benchmark (BB_BENCHMARK=1: {Benchmarks.SceneName(start)}, practice mode, 60 s)\n";
-        }
-        var (logDir, _) = GameEnv.LogLocation(paths, s);
-        string? logFile = null;
+        GameRun? started = null;
+        bool closing = false, beforeRan = false;
+        string header = "";
         try
         {
-            if (closing)
+            if (before != null) { beforeRan = true; before(); }
+            Send(new JsonObject { ["t"] = "logset", ["text"] = "" });
+            Dictionary<string, string> env;
+            lock (gate)
             {
-                // The game writes into last_run.log itself: a pipe nobody reads once the launcher is gone would stop the
-                // scripts at their next print (a game switch, an in-game restart).
-                using (var w = GameEnv.OpenRunLog(logDir)) GameEnv.WriteLogText(w, header);
-                logFile = Path.Combine(logDir, "last_run.log");
+                env = GameEnv.Build(paths, s, null, vramMib);
+                if (collection) env.Remove("BB_SKIP_COLLECTION_MENU");
+                if (prepare)
+                {
+                    env["BB_PREPARE_ONLY"] = "1";
+                    bench = false;
+                    env.TryAdd("BB_VARIANT_SHIP", Shaders.List(paths, start)!.Value.Ship);
+                }
+                if (bench) env["BB_FPS_LOG"] = "1";
+                if (benchmark && !prepare && !collection)
+                {
+                    env.Remove("BB_START_CONTINUE"); env.Remove("BB_START_CHECKPOINT");
+                    env["BB_BENCHMARK"] = "1";
+                    into = null;
+                }
+                else benchmark = false;
+                if (into != null && !prepare && !collection)
+                {
+                    env.Remove("BB_START_CONTINUE"); env.Remove("BB_START_CHECKPOINT");
+                    env[into.Env] = into.Value;
+                }
+                else into = null;
+                closing = ls.On("close_on_play") && !prepare && !bench && !benchmark;
+                header = GameEnv.LogHeader(paths, s, version);
+                if (into != null) header += "start: " + into.Text + "\n";
+                if (benchmark) header += $"start: benchmark (BB_BENCHMARK=1: {Benchmarks.SceneName(start)}, practice mode, 60 s)\n";
             }
-            else
+            var (logDir, _) = GameEnv.LogLocation(paths, s);
+            string? logFile = null;
+            try
             {
-                runLog = GameEnv.OpenRunLog(logDir);
-                GameEnv.WriteLogText(runLog, header);
+                if (closing)
+                {
+                    // The game writes into last_run.log itself: a pipe nobody reads once the launcher is gone would stop the
+                    // scripts at their next print (a game switch, an in-game restart).
+                    using (var w = GameEnv.OpenRunLog(logDir)) GameEnv.WriteLogText(w, header);
+                    logFile = Path.Combine(logDir, "last_run.log");
+                }
+                else
+                {
+                    runLog = GameEnv.OpenRunLog(logDir);
+                    GameEnv.WriteLogText(runLog, header);
+                }
             }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { runLog = null; logFile = null; }
+            // (the game's run.py inherits the game role: it stays held while the game runs, also once a launcher that
+            // closes on Play is gone)
+            lease.Inheritable(true);
+            try { started = GameRun.Start(paths, env, logFile); }
+            catch (Exception e)
+            {
+                AppendLog("Could not start: " + e.Message + "\n");
+                runLog?.Dispose(); runLog = null;
+            }
+            finally { lease.Inheritable(false); }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { runLog = null; logFile = null; }
-        try { run = GameRun.Start(paths, env, logFile); }
-        catch (Exception e)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Toast(e.Message, "error"); }
+        finally
         {
-            AppendLog("Could not start: " + e.Message + "\n");
-            runLog?.Dispose(); runLog = null;
-            return;
+            if (started == null)
+            {
+                lease.Dispose();
+                if (beforeRan) try { failed?.Invoke(); } catch (Exception e) { Log.Write("taking back a start's request: " + e.Message); }
+            }
+            lock (gate) { run = started; gameLease = started != null ? lease : null; starting = false; }
         }
+        if (started == null) { SendState(); return false; }
         watch = new RunWatch(Tables.GameTitle(start), prepare);
         prepText = prepare ? "Preparing shaders…" : null;
         Status(prepare ? "Preparing shaders…" : "Preparing the game; it opens in its own window…");
@@ -133,13 +165,39 @@ public sealed partial class Backend
         speed = bench ? new SpeedCheck() : null;
         benchRun = benchmark ? (start, DateTime.UtcNow) : null;
         if (benchmark) Send(new JsonObject { ["t"] = "bench", ["running"] = true, ["scene"] = Benchmarks.SceneName(start) });
-        run.OnLine += OnGameLine;
-        run.OnExit += code => OnGameExit(code, start);
-        run.Begin();
+        started.OnLine += OnGameLine;
+        started.OnExit += code => OnGameExit(code, start);
+        started.Begin();
         SavesWhileRunning(true);
         SendState();
         if (closing) _ = Task.Delay(5000).ContinueWith(_ => RequestClose());
+        return true;
     }
+
+    /// <summary>A game runs or is being started: by this window, or by another launcher on this installation.</summary>
+    bool GameBusy
+    {
+        get
+        {
+            lock (gate) if (run != null || starting) return true;
+            return Instances.Held("game", Instances.Installation(paths.PortDir));
+        }
+    }
+    bool starting;
+    Instances.Lease? gameLease;
+
+    /// <summary>Claimed for a step no game may run beside (Delete, Clear cache): no game runs or is starting, and none
+    /// starts until ReleaseIdle. False when one does.</summary>
+    bool ClaimIdle()
+    {
+        lock (gate)
+        {
+            if (run != null || starting || Instances.Held("game", Instances.Installation(paths.PortDir))) return false;
+            starting = true;
+            return true;
+        }
+    }
+    void ReleaseIdle() { lock (gate) starting = false; }
 
     void OnGameLine(string line)
     {
@@ -180,7 +238,7 @@ public sealed partial class Backend
         }
         try { runLog?.Dispose(); } catch { }
         runLog = null;
-        run?.Dispose(); run = null;
+        lock (gate) { run?.Dispose(); run = null; gameLease?.Dispose(); gameLease = null; }
         if (closed) return;
         AppendLog($"\n— the game exited (code {code}) —\n");
         var exit = w.ExitStatus(code, stopping, out var crashed);

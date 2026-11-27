@@ -1075,8 +1075,51 @@ static class T
         File.WriteAllText(Path.Combine(ow, "name.txt"), "SAVEDATA030\n"); File.WriteAllText(Path.Combine(ow, "saved.txt"), "2026-11-27 14:00\n");
         var u = Saves.Undo(sd, 3);
         True(u != null && u.Digit == 0 && u.Date == "2026-11-27 14:00", $"the undo copy: {u}");
-        Saves.RequestUndo(sd, 3);
-        True(File.ReadAllText(Path.Combine(sd + ".backups", "pending-load.txt")) == "u3 undo\n", "undo request");
+        var req = Saves.RequestUndo(sd, 3);
+        var pending = Path.Combine(sd + ".backups", "pending-load.txt");
+        True(File.ReadAllText(pending) == "u3 undo\n" && req == "u3 undo\n", "undo request");
+        // a start that did not happen takes its request back; a newer request is left alone
+        var cont = Saves.RequestContinue(sd, 3, 0);
+        Saves.CancelRequest(sd, req);
+        True(File.ReadAllText(pending) == cont, "another request stays");
+        Saves.CancelRequest(sd, cont);
+        True(!File.Exists(pending), "the request taken back");
+    }
+
+    static void TestADeleteThatStopsHalfwayPutsTheSaveBack()
+    {
+        var sd = P("deltest", "savedata", "1", "CUSA02343");
+        MakeSave(sd, "SAVEDATA030", 1); MakeSave(sd, "SAVEDATA031", 1);
+        var d = Saves.ActiveDigit(sd, 3) == 1 ? 0 : 1;
+        var name = Saves.CampaignName(3, d);
+        // a file held open in the .sce_sys folder: the second move fails
+        using (File.Open(Path.Combine(sd, name + ".sce_sys", "param.bin"), FileMode.Open, FileAccess.Read, FileShare.None))
+            Throws<Exception>(() => Saves.Delete(sd, P("deltest"), 3, d), "the move of a folder with a held file");
+        True(File.Exists(Path.Combine(sd, name, "USR-DATA")) && Directory.Exists(Path.Combine(sd, name + ".sce_sys")), "both back in place");
+        var trash = Saves.Delete(sd, P("deltest"), 3, d);
+        True(Directory.Exists(Path.Combine(trash, name)) && Directory.Exists(Path.Combine(trash, name + ".sce_sys")), "then deleted whole");
+    }
+
+    // ---------------- one installation, several processes (Instances) ----------------
+    static void TestAnInstallationsRolesAreHeldOnce()
+    {
+        var port = Directory.CreateDirectory(P("port")).FullName;
+        var other = Directory.CreateDirectory(P("other")).FullName;
+        Eq(Instances.Name("game", port), Instances.Name("game", port.ToUpperInvariant() + "\\"), "case and a trailing slash aside");
+        True(Instances.Name("game", port) != Instances.Name("game", other) && Instances.Name("game", port) != Instances.Name("switch", port), "per role and folder");
+        True(!Instances.Held("game", port), "free");
+        using (var a = Instances.Claim("game", port))
+        {
+            True(a != null && Instances.Held("game", port), "claimed");
+            True(Instances.Claim("game", port) == null, "a second claim is refused");
+            True(!Instances.Held("game", other), "another installation is free");
+            using var joined = Instances.Join("game", port);
+            a!.Dispose();
+            True(Instances.Held("game", port), "held while any holder has it open (the hand-over to a switcher)");
+        }
+        True(!Instances.Held("game", port) && Instances.WaitFree("game", port, TimeSpan.Zero), "free again");
+        Eq(Instances.Installation(Path.Combine(port, "versions", "0.3.6.60")), Path.Combine(port), "a launcher in a kept backup belongs to the installation");
+        Eq(Instances.Installation(port), port, "the installation itself");
     }
 
     // ---------------- the controller probe (stand-in bb-probe) ----------------

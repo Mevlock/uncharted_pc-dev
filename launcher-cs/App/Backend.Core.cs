@@ -81,9 +81,10 @@ public sealed partial class Backend
         });
         On("clearCache", _ =>
         {
-            if (run != null) return;
+            if (!ClaimIdle()) { Toast("Close the game first."); return; }
             try { Shaders.ClearCache(paths); }
             catch (Exception e) { Toast(e.Message, "error"); return; }
+            finally { ReleaseIdle(); }
             Toast("Shader cache cleared. The next start stutters for a while as it is rebuilt.");
             SendState();
         });
@@ -174,7 +175,7 @@ public sealed partial class Backend
             ["aa"] = new JsonArray(Upscalers.AvailableModes(paths).Select(x => (JsonNode)x).ToArray()),
             ["fsr4"] = Upscalers.Fsr4Status(paths),
             ["keys"] = new JsonObject(Controls.KeyBindings(s).Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value))),
-            ["running"] = run != null, ["preparing"] = watch?.Preparing ?? false, ["entered"] = watch?.Entered ?? false,
+            ["running"] = run != null || starting, ["preparing"] = watch?.Preparing ?? false, ["entered"] = watch?.Entered ?? false,
             ["fixedEnv"] = new JsonArray(Store.Options.Where(op => op.Env.Any(n => Environment.GetEnvironmentVariable(n) != null)).Select(op => (JsonNode)op.Key).ToArray()),
         };
         if (run == null) o["status"] = new JsonObject { ["text"] = statusText ?? (GameFiles.Info(GameFiles.GameFolder(s, start)) != null ? "Ready: " + Tables.GameTitle(start) : "No game folder yet."), ["kind"] = statusKind ?? "muted" };
@@ -282,7 +283,7 @@ public sealed partial class Backend
 
     void DetectController(bool test)
     {
-        if (run != null) { SendController("", "Unavailable while the game is running.", false, false); return; }
+        if (GameBusy) { SendController("", "Unavailable while the game is running.", false, false); return; }
         int strength; lock (gate) strength = Controls.VibrationStrength(ls.S);
         ControllerInfo info;
         lock (probeGate) info = Controllers.Probe(paths, test, strength);

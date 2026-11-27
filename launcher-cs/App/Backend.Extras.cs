@@ -127,7 +127,7 @@ public sealed partial class Backend
         // ---- Prepare all three games: one after the other, prepared ones and ones without a list skipped ----
         On("prepareAll", _ =>
         {
-            if (run != null) return;
+            if (GameBusy) return;
             lock (gate)
             {
                 prepQueue.Clear();

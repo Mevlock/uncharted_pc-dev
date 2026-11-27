@@ -161,7 +161,7 @@ function ask(m) {
 function toggle(on, onChange) {
   const t = el('span', 'tog' + (on ? ' on' : '')); t.tabIndex = 0;
   t.addEventListener('click', () => { t.classList.toggle('on'); onChange(t.classList.contains('on')); });
-  t.addEventListener('keydown', e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); t.click(); } });
+  t.addEventListener('keydown', e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); if (!e.repeat) t.click(); } });
   return t;
 }
 function select(values, current, onChange) {
@@ -563,7 +563,8 @@ function renderHome() {
       cv.append(ed, rs);
       c.addEventListener('click', () => cmd('set', { key: 'start', value: g.key }));
       c.addEventListener('dblclick', () => cmd('play', { game: g.key }));
-      c.addEventListener('keydown', e => { if (e.key === 'Enter') cmd('play', { game: g.key }); });
+      // (a held Enter repeats: only its first press plays)
+      c.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.repeat) cmd('play', { game: g.key }); });
       box.append(c);
     }
     coversDrawn = true;
@@ -815,8 +816,10 @@ document.addEventListener('keydown', e => {
   if (t.tagName === 'INPUT' && t.type !== 'range' || t.tagName === 'SELECT') return;
   if (e.key === 'ArrowDown' || e.key === 'ArrowRight' && !t.matches('input')) { moveFocus(1); e.preventDefault(); }
   else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft' && !t.matches('input')) { moveFocus(-1); e.preventDefault(); }
-  else if (e.key === 'Enter' && t && t.click && !t.matches('button')) { t.click(); }
+  else if (e.key === 'Enter' && !e.repeat && t && t.click && !t.matches('button')) { t.click(); }
 });
+// A held Enter or Space on a button presses it once (the key's repeats would press Play, Load, Continue again).
+document.addEventListener('keydown', e => { if (e.repeat && !capturing && (e.key === 'Enter' || e.key === ' ') && e.target.closest('button')) e.preventDefault(); }, true);
 document.addEventListener('mousedown', () => document.body.classList.remove('kbnav'));
 (() => {
   // The controller: d-pad / left stick move, A presses, B goes back (closes a window, else the home page), LB/RB pages.
