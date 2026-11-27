@@ -394,6 +394,11 @@ bool LoadShaderMeta(Serialization::Archive& ar, Shader::Info& info,
         meta.Read(in.reads);
     }
 
+    // bbport: a meta shorter than its fields (Serialization::Archive::Failed): stale, removed and translated again,
+    // never an assert at every start.
+    if (ar.Failed()) {
+        return false;
+    }
     // bbport: BB_VS_CHECK instruments every vertex shader: none comes from the cache.
     if (info.hw_stage == Shader::HwStage::Vertex && Shader::VertexCheck::address) {
         return false;
@@ -887,7 +892,9 @@ static std::optional<ListedVariant> ParseVariantLine(const std::string& line) {
             UnhexBytes(f["fetch"], bytes.data(), bytes.size());
             Serialization::Archive ar{std::move(bytes)};
             Shader::Gcn::FetchShaderData fetch;
-            fetch.Deserialize(ar);
+            if (!fetch.Deserialize(ar)) {
+                return std::nullopt;
+            }
             v.spec.fetch_shader_data = fetch;
         }
         return v;
@@ -1383,6 +1390,9 @@ static void DumpSpecs(Storage::DataBase& db, const char* path) {
                 r.Read(ud_reads);
                 reads = u32(ud_reads.size()) + 1;
             }
+        }
+        if (ar.Failed()) {
+            return; // a damaged meta
         }
         const auto& rt = spec.runtime_info;
         std::string line = fmt::format("{:016x}\t{}\t{}\treads={}\tprops={}", info.pgm_hash, perm_idx,
@@ -2036,6 +2046,11 @@ void PipelineCache::WarmUpThread() {
         } else {
             entry.gkey.Deserialize(ar);
             entry.gsdata.Deserialize(ar);
+        }
+        if (ar.Failed()) {
+            // Shorter than a key (Serialization::Archive::Failed): it can never load, dropped as an old layout is.
+            db.Remove(Storage::BlobType::PipelineKey, names[i]);
+            return;
         }
         entry.parsed = true;
     });
@@ -4029,7 +4044,7 @@ bool Info::Deserialize(Serialization::Archive& ar) {
     }
     info.Read(flattened_ud_buf);
 
-    return srt_info.Deserialize(ar);
+    return srt_info.Deserialize(ar) && !ar.Failed();
 }
 
 bool Info::DeserializeRaw(Serialization::Archive& ar) {
@@ -4041,7 +4056,7 @@ bool Info::DeserializeRaw(Serialization::Archive& ar) {
     vs_step_rate_reads = 0;
     info.Read(flattened_ud_buf);
 
-    return srt_info.DeserializeRaw(ar);
+    return srt_info.DeserializeRaw(ar) && !ar.Failed();
 }
 
 void Gcn::FetchShaderData::Serialize(Serialization::Archive& ar) const {
@@ -4062,7 +4077,7 @@ bool Gcn::FetchShaderData::Deserialize(Serialization::Archive& ar) {
     fetch.Read(instance_offset_sgpr);
     fetch.Read(attributes);
 
-    return true;
+    return !ar.Failed();
 }
 
 void PersistentSrtInfo::Serialize(Serialization::Archive& ar) const {
@@ -4083,11 +4098,17 @@ bool PersistentSrtInfo::Deserialize(Serialization::Archive& ar) {
     srt.Read(flattened_bufsize_dw);
     walker_func = nullptr;
     if (walker_func_size) {
+        // bbport: the walker's code is copied from the archive: never more than it holds (a damaged meta).
+        if (!ar.Has(walker_func_size)) {
+            ar.Fail();
+            walker_func_size = 0;
+            return false;
+        }
         walker_func = RegisterWalkerCode(ar.CurrPtr(), walker_func_size);
         ar.Advance(walker_func_size);
     }
 
-    return true;
+    return !ar.Failed();
 }
 
 bool PersistentSrtInfo::DeserializeRaw(Serialization::Archive& ar) {
@@ -4096,11 +4117,16 @@ bool PersistentSrtInfo::DeserializeRaw(Serialization::Archive& ar) {
     srt.Read(this, sizeof(*this));
     walker_func = nullptr;
     if (walker_func_size) {
+        if (!ar.Has(walker_func_size)) {
+            ar.Fail();
+            walker_func_size = 0;
+            return false;
+        }
         walker_func = RegisterWalkerCode(ar.CurrPtr(), walker_func_size);
         ar.Advance(walker_func_size);
     }
 
-    return true;
+    return !ar.Failed();
 }
 
 void StageSpecialization::Serialize(Serialization::Archive& ar) const {
@@ -4133,6 +4159,11 @@ bool StageSpecialization::Deserialize(Serialization::Archive& ar) {
 
     std::string bits{};
     spec.Read(bits);
+    // bbport: std::bitset throws on any character but 0 and 1 (a damaged meta): failed instead.
+    if (!std::ranges::all_of(bits, [](char c) { return c == '0' || c == '1'; })) {
+        ar.Fail();
+        return false;
+    }
     bitset = std::bitset<MaxStageResources>(bits);
 
     u64 fetch_data_size{};
@@ -4150,7 +4181,7 @@ bool StageSpecialization::Deserialize(Serialization::Archive& ar) {
     spec.Read(fmasks);
     spec.Read(samplers);
 
-    return true;
+    return !ar.Failed();
 }
 
 } // namespace Shader
