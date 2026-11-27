@@ -78,7 +78,7 @@ All six releases start straight into play at the boot (EU runs; US shares each v
 |---|---|---|---|
 | U3 1.02 | 4.4 s after the Continue, made 0.1 s after the first hook (c3c) | #18, 4.9 s (k3) | no title level, no title music |
 | U3 1.00 | 4.5 s (v3_100) | #18, 4.4 s (ck_u3_100) | no title level, no title music |
-| U2 1.02 | 4.6 s (c2_cont, c2b_cont) | #25, 4.3 s (u2k) | the title level (menu-temple) loads in the background for ~0.5 s, never shown, no title music |
+| U2 1.02 | 4.6 s (c2_cont, c2b_cont) | #25, 4.3 s (u2k) | no title level (menu-temple, see below), no title music |
 | U2 1.00 | 4.6 s (v2_100) | #25, 5.2 s (ck_u2_100) | as 1.02 |
 | U1 1.02 | 3.8-4.0 s (m1_cont, m1b_cont) | #6, 3.3 s (m1_ckpt) | no front-end music (the save read at the boot, Continue 0.2 s after the first hook), see below |
 | U1 1.00 | 3.9 s (m1_v100) | #6, 3.8 s (ck_u1_100) | no front-end music, no menu level |
@@ -110,6 +110,11 @@ the same in all three games:
   that entry resets the host to its title state 4, which draws a black full-screen quad until the title level is up;
   a Continue made before it was undone and the picture stayed black in play (runs m4, u2c-u2v, found with the menu
   host trace). Made right after it, the host ends in state 0 as at the title.
+- Uncharted 2's title task asks for its title level (menu-temple) in its first update with no condition (U3's skips it
+  while a load is under way), and the task keeps updating through the load's fade, so the level loaded hidden for
+  ~0.5 s (runs c2_cont, v2_100). For a start that first request is skipped once (`probe.c`, patch_u2_title_level;
+  1.02 0x4d48f4, 1.00 0x8f0e9f); a later title task (back to the main menu) asks for it as always, and a normal start
+  is unchanged.
 - A release with a boot route waits for that route, not for the title (the start item's page counts as the title).
 - A fresh profile (no profile save): Uncharted 3's first-start language list is answered the game's own way (its item
   0xfdef355a with the row of the console language the port reports, BB_LANGUAGE / the launcher's language), then the

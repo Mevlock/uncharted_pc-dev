@@ -1560,6 +1560,57 @@ static void install_game_frame_start(uint64_t image_size) {
         printf("Frame clock: %s, the game's own frame time read kept\n",variable ? "unexpected bytes at the read" : "no memory near the image");
     }
 }
+/* A start straight into play was asked for (BB_START_CHECKPOINT, BB_START_CONTINUE, BB_BENCHMARK). */
+static int start_into_play(void) {
+    const char *const starts[]={"BB_START_CHECKPOINT","BB_START_CONTINUE","BB_BENCHMARK"};
+    for (size_t i=0;i<3;++i) { const char *v=getenv(starts[i]); if (v && v[0] && strcmp(v,"0")) return 1; }
+    return 0;
+}
+/* Uncharted 2, a start straight into play: its title task's first update does not ask for the title level. The title
+ * task (its manager: Enter 1.02 0x4d4a30, the menu host's entry; Update 0x4d48b0 / 1.00 0x8f0e60; Exit 0x4d46b0)
+ * asks for "menu-temple" in its first update (task+0x14c clear) with no condition - U3's title update skips it while a
+ * load is under way, U2's has no such test - and its Exit takes the request back. A start's Continue has to follow
+ * the task's Enter (the entry resets the menu host to its black title state; runtime_start.c) and the task keeps
+ * updating through the load's fade, so the title level loaded hidden under the cover for ~0.5 s (runs c2_cont,
+ * v2_100). For a start the first update's request is skipped once (a thunk on that call; its Exit then finds nothing
+ * to take back); later title tasks (back to the main menu) ask for it as always. 1.02: cmp byte [r14+0x14c], 0; jne;
+ * lea rbx, [levels]; lea rsi, ["menu-temple"]; mov rdi, rbx; call; mov byte [rbp-0x21], 1. 1.00: the same with rbx /
+ * r14 swapped and a short jne. */
+static void patch_u2_title_level(uint64_t image_size) {
+    if (!start_into_play()) return;
+    static const char p102[]="41 80 be 4c 01 00 00 00 0f 85 ?? ?? ?? ?? 48 8d 1d ?? ?? ?? ?? 48 8d 35 ?? ?? ?? ?? "
+                             "48 89 df e8 ?? ?? ?? ?? c6 45 df 01";
+    static const char p100[]="80 bb 4c 01 00 00 00 75 ?? 4c 8d 35 ?? ?? ?? ?? 48 8d 35 ?? ?? ?? ?? 4c 89 f7 "
+                             "e8 ?? ?? ?? ?? c6 45 df 01";
+    int64_t at=find_masked(p102,image_size);
+    int name_lea=21, call=31;
+    if (at<0) { at=find_masked(p100,image_size); name_lea=16; call=26; }
+    if (at<0) return;   /* (not Uncharted 2) */
+    int32_t rel;
+    memcpy(&rel,image+at+name_lea+3,4);
+    const char *name=(const char *)(image+at+name_lea+7+rel);
+    if (strcmp(name,"menu-temple")) {
+        printf("Start: Uncharted 2's title task asks for another level (%.32s): left as it is\n",name);
+        return;
+    }
+    unsigned char *const site=image+at+call;
+    memcpy(&rel,site+1,4);
+    unsigned char *const target=site+5+rel;
+    unsigned char *t=near_image_memory(32);
+    if (!t) { printf("Start: no thunk memory: Uncharted 2's title task asks for its title level\n"); return; }
+    unsigned char *const flag=t+31;
+    size_t k=0;
+    t[k++]=0x80; t[k++]=0x3d; rel=(int32_t)(flag-(t+k+5)); memcpy(t+k,&rel,4); k+=4; t[k++]=0x00; /* cmp byte [flag], 0 */
+    t[k++]=0x74; t[k++]=0x08;                                                                      /* je the request */
+    t[k++]=0xc6; t[k++]=0x05; rel=(int32_t)(flag-(t+k+5)); memcpy(t+k,&rel,4); k+=4; t[k++]=0x00; /* mov byte [flag], 0 */
+    t[k++]=0xc3;                                                                                    /* ret (skipped) */
+    t[k++]=0xe9; rel=(int32_t)(target-(t+k+4)); memcpy(t+k,&rel,4); k+=4;                          /* jmp the request */
+    *flag=1;
+    rel=(int32_t)(t-(site+5));
+    memcpy(site+1,&rel,4);
+    printf("Start: a start straight into play: Uncharted 2's title task does not ask for its title level (menu-temple) "
+           "the first time (its request at %#" PRIx64 ")\n",(uint64_t)(at+call));
+}
 static void patch_collection_skip(uint64_t image_size) {
     const char *skip=getenv("BB_SKIP_COLLECTION_MENU");
     if (!skip || skip[0]!='1') return;
@@ -1607,10 +1658,7 @@ static void patch_collection_skip(uint64_t image_size) {
      * at its entry (0x14bc51), with its music: the Continue waited for that save, and 534_NatesTheme opened under the
      * cover (runs u1c, mu1_cont). For a start the 1.02 test is 1.00's: cmp byte [cfg+0x4814], 0; jne. Nothing else
      * changes (cfg+0x39c0 stays as the game set it: the collection's menus, the deferred requests 0x5bfa32). */
-    const char *const starts[]={"BB_START_CHECKPOINT","BB_START_CONTINUE","BB_BENCHMARK"};
-    int start=0;
-    for (size_t i=0;i<3;++i) { const char *v=getenv(starts[i]); if (v && v[0] && strcmp(v,"0")) start=1; }
-    if (start) {
+    if (start_into_play()) {
         /* SetRequest(mgr, 2, 0xb, 4, 5, -1); lea rax, [cfg]; cmp byte [rax+0x39c0], 0; je +0x28; mov rdi, rbx;
          * call (the profile load); mov esi, 2; mov edx, 0xe (1.02 0x5bf4d3; 1.00 has cmp [rax+0x4814]; jne) */
         static const char first[]="be 02 00 00 00 ba 0b 00 00 00 b9 04 00 00 00 41 b8 05 00 00 00 41 b9 ff ff ff ff "
@@ -3522,6 +3570,7 @@ int main(int argc, char **argv) {
         install_job_idle_yield(image_end);
         patch_eop_tick_wait(image_end);
         patch_collection_skip(image_end);
+        patch_u2_title_level(image_end);
         patch_unlock_chapters(image_end);
         patch_u1_sticky(image_end);
         patch_u1_frame_time(image_end);
