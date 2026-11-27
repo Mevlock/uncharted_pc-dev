@@ -2970,12 +2970,14 @@ void TextureCache::ReportVram() {
     namespace V = Vulkan::Vram;
     struct Seen {
         u64 evictions, evicted_bytes, recreated, recreated_bytes, uploads, upload_bytes, upload_ns,
-            creates, create_ns, stalls, load_cleanups, load_cleanup_bytes;
+            creates, create_ns, stalls, load_cleanups, load_cleanup_bytes, copy_wait_ns;
     };
     const Seen t{V::evictions.load(),      V::evicted_bytes.load(),   V::recreated.load(),
                  V::recreated_bytes.load(), V::uploads.load(),        V::upload_bytes.load(),
                  V::upload_ns.load(),       V::creates.load(),        V::create_ns.load(),
-                 V::stalls.load(),          V::load_cleanups.load(),  V::load_cleanup_bytes.load()};
+                 V::stalls.load(),          V::load_cleanups.load(),  V::load_cleanup_bytes.load(),
+                 // submissions waiting for the copy threads (texture and buffer uploads), always timed
+                 BbStats::host_copies_wait_ns.load() + BbStats::copy_threads_wait_ns.load()};
     static Seen prev{};
     const bool moving = t.evictions != prev.evictions || t.recreated != prev.recreated ||
                         t.stalls != prev.stalls || t.load_cleanups != prev.load_cleanups;
@@ -2992,7 +2994,7 @@ void TextureCache::ReportVram() {
         "VRAM: game %.0f of budget %.0f MiB (images %.0f MiB; marks %llu/%llu/%llu%s); last %.0f s: "
         "evicted %llu (%.0f MiB, %.1f/s), made again after eviction %llu (%.0f MiB), load "
         "clean-up %llu (%.0f MiB); uploads %llu (%.0f MiB, %.1f ms, max %.2f ms), new images %llu "
-        "(%.1f ms, max %.2f ms), stalls >= 2 ms %llu; priorities lowered %llu, raised %llu\n",
+        "(%.1f ms, max %.2f ms), stalls >= 2 ms %llu, submissions waited %.1f ms for upload copies; priorities lowered %llu, raised %llu\n",
         mib(total_used_memory), mib(gc_budget_now), mib(V::image_bytes.load(std::memory_order_relaxed)),
         (unsigned long long)(trigger_gc_memory >> 20), (unsigned long long)(pressure_gc_memory >> 20),
         (unsigned long long)(critical_gc_memory >> 20), tight_budget ? ", live" : "", seconds,
@@ -3006,7 +3008,7 @@ void TextureCache::ReportVram() {
         double(t.upload_ns - prev.upload_ns) / 1e6, double(upload_max) / 1e6,
         (unsigned long long)(t.creates - prev.creates), double(t.create_ns - prev.create_ns) / 1e6,
         double(create_max) / 1e6, (unsigned long long)(t.stalls - prev.stalls),
-        (unsigned long long)V::demoted.load(), (unsigned long long)V::promoted.load());
+        double(t.copy_wait_ns - prev.copy_wait_ns) / 1e6, (unsigned long long)V::demoted.load(), (unsigned long long)V::promoted.load());
     prev = t;
 }
 
