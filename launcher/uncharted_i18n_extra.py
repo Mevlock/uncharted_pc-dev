@@ -3529,3 +3529,58 @@ _ADDED = {
 }
 for _code, _texts in _ADDED.items():
     EXTRA_TRANSLATIONS[_code].update(_texts)
+
+
+# Fullscreen resolution (2026-11-27; the in-game menu shows the same English texts).
+_FULLSCREEN_DESC = ("Fullscreen is borderless at your desktop's resolution. A lower one makes the whole picture (menus "
+                    'and HUD too) at that size and scales it to the screen, keeping its shape: no display mode change, '
+                    'so Alt+Enter and Alt+Tab stay instant. Desktop: the screen itself.')
+_FULLSCREEN = {
+    'es': {'Picture: {}': 'Imagen: {}', 'screen {} (scaled)': 'pantalla {} (escalada)',
+           'Fullscreen resolution': 'Resolución de pantalla completa',
+           "Desktop (the screen's own resolution)": 'Escritorio (la resolución de la pantalla)',
+           _FULLSCREEN_DESC: 'La pantalla completa es sin bordes a la resolución de tu escritorio. Una menor crea toda '
+           'la imagen (menús y HUD incluidos) a ese tamaño y la escala a la pantalla, manteniendo su forma: sin cambio '
+           'de modo de pantalla, así que Alt+Enter y Alt+Tab siguen siendo instantáneos. Escritorio: la propia '
+           'pantalla.'},
+    'pt': {'Picture: {}': 'Imagem: {}', 'screen {} (scaled)': 'tela {} (escalada)',
+           'Fullscreen resolution': 'Resolução de tela cheia',
+           "Desktop (the screen's own resolution)": 'Área de trabalho (a resolução da tela)',
+           _FULLSCREEN_DESC: 'A tela cheia é sem bordas na resolução da sua área de trabalho. Uma menor cria a imagem '
+           'inteira (menus e HUD também) nesse tamanho e a escala para a tela, mantendo a forma: sem troca de modo de '
+           'vídeo, então Alt+Enter e Alt+Tab continuam instantâneos. Área de trabalho: a própria tela.'},
+    'fr': {'Picture: {}': 'Image : {}', 'screen {} (scaled)': "écran {} (mis à l'échelle)",
+           'Fullscreen resolution': 'Résolution plein écran',
+           "Desktop (the screen's own resolution)": "Bureau (la résolution de l'écran)",
+           _FULLSCREEN_DESC: "Le plein écran est sans bordure à la résolution de votre bureau. Une résolution plus "
+           "basse crée toute l'image (menus et HUD compris) à cette taille et la met à l'échelle de l'écran en gardant "
+           "ses proportions : aucun changement de mode d'affichage, Alt+Entrée et Alt+Tab restent instantanés. "
+           "Bureau : l'écran lui-même."},
+    'de': {'Picture: {}': 'Bild: {}', 'screen {} (scaled)': 'Bildschirm {} (skaliert)',
+           'Fullscreen resolution': 'Vollbildauflösung',
+           "Desktop (the screen's own resolution)": 'Desktop (die Auflösung des Bildschirms)',
+           _FULLSCREEN_DESC: 'Der Vollbildmodus ist randlos in der Auflösung deines Desktops. Eine niedrigere erzeugt '
+           'das ganze Bild (auch Menüs und HUD) in dieser Größe und skaliert es auf den Bildschirm, mit gleichem '
+           'Seitenverhältnis: kein Wechsel des Anzeigemodus, Alt+Enter und Alt+Tab bleiben sofort. Desktop: der '
+           'Bildschirm selbst.'},
+    'it': {'Picture: {}': 'Immagine: {}', 'screen {} (scaled)': 'schermo {} (scalata)',
+           'Fullscreen resolution': 'Risoluzione a schermo intero',
+           "Desktop (the screen's own resolution)": 'Desktop (la risoluzione dello schermo)',
+           _FULLSCREEN_DESC: "Lo schermo intero è senza bordi alla risoluzione del desktop. Una più bassa crea "
+           "l'intera immagine (anche menu e HUD) a quella dimensione e la scala sullo schermo, mantenendone la forma: "
+           'nessun cambio di modalità video, quindi Alt+Invio e Alt+Tab restano istantanei. Desktop: lo schermo stesso.'},
+    'ja': {'Picture: {}': '画像：{}', 'screen {} (scaled)': '画面 {}（拡大）',
+           'Fullscreen resolution': 'フルスクリーン解像度',
+           "Desktop (the screen's own resolution)": 'デスクトップ（画面本来の解像度）',
+           _FULLSCREEN_DESC: 'フルスクリーンはデスクトップの解像度のボーダーレスです。低い解像度を選ぶと、メニューや HUD '
+           'を含む画面全体をその大きさで作り、縦横比を保って画面に拡大します。表示モードは切り替わらないため、'
+           'Alt+Enter と Alt+Tab はすぐに切り替わります。デスクトップ：画面そのもの。'},
+    'ru': {'Picture: {}': 'Изображение: {}', 'screen {} (scaled)': 'экран {} (масштабировано)',
+           'Fullscreen resolution': 'Разрешение полноэкранного режима',
+           "Desktop (the screen's own resolution)": 'Рабочий стол (разрешение экрана)',
+           _FULLSCREEN_DESC: 'Полноэкранный режим — без рамки, в разрешении рабочего стола. Более низкое разрешение '
+           'создаёт всё изображение (меню и HUD тоже) в этом размере и масштабирует его на экран с сохранением '
+           'пропорций: режим экрана не меняется, поэтому Alt+Enter и Alt+Tab срабатывают сразу. Рабочий стол: сам экран.'},
+}
+for _code, _texts in _FULLSCREEN.items():
+    EXTRA_TRANSLATIONS[_code].update(_texts)
