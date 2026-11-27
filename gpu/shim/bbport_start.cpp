@@ -21,6 +21,7 @@
 extern "C" {
 volatile extern int runtime_title_shown; // runtime_menumouse.c: a game menu showed (the title, after the boot)
 int runtime_savedata_mounted(void);      // runtime_savedata.c
+int runtime_savedata_has_campaign(int game); // runtime_savedata.c: a campaign save of this game exists
 int runtime_checkpoint_practice(void);   // runtime_checkpoint.c
 /// runtime_start.c: the game's own Continue, at the title, on the game's thread: 1 made, 0 not yet (the title is
 /// not ready for it), -1 not in this release (`why` says).
@@ -284,6 +285,11 @@ extern "C" void bbport_start_game_frame(int game, int code, uint64_t image) {
         runtime_start_trace(game, code, image, ms);
     }
     if (phase == Phase::Off || phase == Phase::Playing || phase == Phase::Failed) {
+        return;
+    }
+    if (phase == Phase::Waiting && s.kind == Kind::Continue && !runtime_savedata_has_campaign(game)) {
+        // A fresh install: nothing to continue (the game's Continue would have no save either).
+        Fail("this game has no save to continue", now);
         return;
     }
     if (phase == Phase::Waiting) {

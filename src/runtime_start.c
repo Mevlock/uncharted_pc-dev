@@ -26,6 +26,7 @@
 
 uint64_t runtime_menumouse_u2_host_now(void); /* runtime_menumouse.c */
 int runtime_savedata_campaign_reads(void);     /* runtime_savedata.c */
+int runtime_savedata_has_campaign(int game);   /* runtime_savedata.c: a campaign save of this game exists */
 
 typedef void (__attribute__((sysv_abi)) *MenuHandler)(void *host, uint32_t id, int index);
 typedef void (__attribute__((sysv_abi)) *LoadStep)(void *host, int flag);
@@ -136,7 +137,7 @@ int runtime_start_boot_ready(int game, int code, uint64_t image) {
         !code_at(image,b->subnode_call+15,call_tail,3))) return -1;
     /* The save in play read at the boot: the port saw a campaign save of this game mounted read-only and closed
      * (runtime_savedata.c). (GetRestoreTaskSubnode is no test of it: without a saved task it returns a default one.) */
-    if (!runtime_savedata_campaign_reads()) return 0;
+    if (!runtime_savedata_campaign_reads() && runtime_savedata_has_campaign(game)) return 0;
     /* The boot's own save reads (the profile, the collection's, the save in play) are done: the save manager is idle,
      * by the game's own test. A start made while they still ran waited 10-12 s for its first save (runs s3, s5, s6). */
     const uint64_t mgr_at=lea_target(image,b->savemgr_lea);
