@@ -152,8 +152,9 @@ void Swapchain::UpdateHdrMetadata() {
 void Swapchain::Recreate(u32 width_, u32 height_) {
     LOG_DEBUG(Render_Vulkan, "Recreate the swapchain: width={} height={} HDR={}", width_, height_,
               needs_hdr);
-    if (PresentModeChanged()) {
-        // bbport: the Presentation chosen in the in-game menu since the swapchain was made.
+    if (PresentModeChanged() || present_modes_unknown) {
+        // bbport: the Presentation chosen in the in-game menu since the swapchain was made (or
+        // the modes could not be queried last time: FIFO meanwhile).
         FindPresentMode();
         std::printf("Swapchain: presentation mode %s from here\n", vk::to_string(present_mode).c_str());
     }
@@ -391,8 +392,15 @@ void Swapchain::FindPresentMode() {
         LOG_ERROR(Render, "Failed to query available present modes, falling back to Fifo as "
                           "guaranteed supported option.");
         present_mode = vk::PresentModeKHR::eFifo;
+        // bbport: the mode it was chosen for all the same (as a mode the GPU lacks): else
+        // PresentModeChanged() stayed true and every present made the swapchain again (a device
+        // wait each). The next Recreate (a resize, a mode change) asks again.
+        requested_present_mode = BbLive::Present().present_mode;
+        present_modes_unknown = true;
+        BbPerfMon::SetPresentMode("FIFO");
         return;
     }
+    present_modes_unknown = false;
 
     // bbport: the Presentation of the launcher and the in-game menu (BbLive: BB_PRESENT_MODE at start, Mailbox when
     // it is not set or not a mode). "FIFO Relaxed" from spacepepperoni's Linux port (fd92c745); a GPU without it
