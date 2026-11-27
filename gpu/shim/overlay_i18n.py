@@ -1261,6 +1261,8 @@ TRANSLATIONS = {
         'Back / Share', 'Back / Share', 'Back / Share', 'Back / Share', 'Back / Share', 'Back / Share'),
     '3840 × 2160 (4K)': L(
         '3840 × 2160 (4K)', '3840 × 2160 (4K)', '3840 × 2160 (4K)', '3840 × 2160 (4K)', '3840 × 2160 (4K)', '3840 × 2160 (4K)'),
+    '3840 × 2160 (16:9, 4K)': L(
+        '3840 × 2160 (16:9, 4K)', '3840 × 2160 (16:9, 4K)', '3840 × 2160 (16:9, 4K)', '3840 × 2160 (16:9, 4K)', '3840 × 2160 (16:9, 4K)', '3840 × 2160 (16:9, 4K)'),
     'FIFO Relaxed': L(
         'FIFO Relaxed', 'FIFO Relaxed', 'FIFO Relaxed', 'FIFO Relaxed', 'FIFO Relaxed', 'FIFO Relaxed'),
     '120 FPS': L(
@@ -1642,6 +1644,8 @@ TRANSLATIONS = {
         'IMAGEN', 'IMAGEM', 'IMAGE', 'BILD', 'IMMAGINE', '映像'),
     'Render size': L(
         'Tamaño de renderizado', 'Tamanho de renderização', 'Taille de rendu', 'Renderauflösung', 'Dimensione di rendering', 'レンダリングサイズ'),
+    'Output size': L(
+        'Tamaño de salida', 'Tamanho de saída', 'Taille de sortie', 'Ausgabegröße', 'Dimensione di uscita', '出力サイズ'),
     'off': L(
         'desactivado', 'desligado', 'désactivé', 'aus', 'disattivo', 'オフ'),
     'on': L(
@@ -1884,6 +1888,7 @@ RUSSIAN = {
     'Start / Options': 'Start / Options',
     'Back / Share': 'Back / Share',
     '3840 × 2160 (4K)': '3840 × 2160 (4K)',
+    '3840 × 2160 (16:9, 4K)': '3840 × 2160 (16:9, 4K)',
     'FIFO Relaxed': 'FIFO Relaxed',
     '120 FPS': '120 FPS',
     '30 FPS': '30 FPS',
@@ -2056,6 +2061,7 @@ RUSSIAN = {
     'Frame limit wait': 'Ожидание лимита кадров',
     'PICTURE': 'КАРТИНКА',
     'Render size': 'Размер рендеринга',
+    'Output size': 'Размер вывода',
     'off': 'выкл.',
     'on': 'вкл.',
     '%s %dx  ·  %.0f shown': '%s %dx  ·  показано %.0f',
