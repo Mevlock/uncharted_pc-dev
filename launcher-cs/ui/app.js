@@ -32,7 +32,7 @@ if (HOST) document.documentElement.classList.add('host-' + HOST);
 window.addEventListener('error', e => send({ t: 'log', s: 'page error: ' + e.message + ' @' + e.lineno }));
 
 /* ---------------- state ---------------- */
-let SCHEMA = null, ST = null, cheatGame = null, capturing = null, lastPage = 'play';
+let SCHEMA = null, ST = null, capturing = null, lastPage = 'play';
 const OPT = {};   // options by store key
 const GAMES = [['u1', "Drake's Fortune", 'Uncharted 1 · 2007'], ['u2', 'Among Thieves', 'Uncharted 2 · 2009'], ['u3', "Drake's Deception", 'Uncharted 3 · 2011']];
 
@@ -92,6 +92,7 @@ function show(p) {
   if (p !== 'play') lastPage = p;
   if (p === 'controls') cmd('controller', { test: false });
   if (p === 'advanced') cmd('versions.load');
+  if (['saves', 'checkpoints', 'trophies', 'cheats'].includes(p)) { trLast = ''; refreshGamePage(); }
 }
 $$('.rail a').forEach(a => a.addEventListener('click', () => show(a.dataset.p)));
 document.addEventListener('click', e => {
@@ -325,8 +326,7 @@ function buildPages() {
   const tst = el('button', 'btn sm', 'Test vibration'); tst.id = 'ctlTest'; tst.disabled = true; tst.onclick = () => cmd('controller', { test: true });
   vb.append(det, tst); vib.append(vb);
   // Cheats: one game at a time (the shared game switcher)
-  const cg = $('#cheatGames'); cg.innerHTML = '';
-  for (const [k] of GAMES) { const b = el('b', '', GAME_NAMES[k]); b.dataset.g = k; b.tabIndex = 0; b.onclick = () => { cheatGame = k; renderCheats(); }; cg.append(b); }
+  buildSwitchers();
   const ch = $('#cheatsBody'); ch.innerHTML = '';
   for (const [k, title, sub] of GAMES) {
     const wrap = el('div'); wrap.dataset.g = k; ch.append(wrap);
@@ -457,12 +457,6 @@ function render() {
   const vn = $('#vramNote'); if (vn) { vn.hidden = !ST.vramNote; $('.warn', vn).textContent = ST.vramNote; }
   const pl = $('#prepLine'); if (pl) { pl.textContent = ST.prepStatus.text; pl.className = 'line ' + (ST.prepStatus.kind || ''); }
   $('#notesHide').classList.toggle('on', !!ST.settings.notes_hide_after_update);
-}
-function renderCheats() {
-  if (!ST) return;
-  const g = cheatGame || ST.start;
-  $$('#cheatGames b').forEach(b => b.classList.toggle('on', b.dataset.g === g));
-  $$('#cheatsBody > div').forEach(d => d.hidden = d.dataset.g !== g);
 }
 function renderHome() {
   const box = $('#covers');

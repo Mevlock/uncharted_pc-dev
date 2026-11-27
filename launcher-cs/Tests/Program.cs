@@ -521,6 +521,43 @@ static class T
         Eq(Steam.ShortcutId("\"C:\\a.exe\"", "A"), 0xfe27fa28u, "id as Python's zlib.crc32 gives it");
     }
 
+    // ---------------- saves and trophies (on the user's test saves and a real release, read only) ----------------
+    static void TestBlowfishTestVector() => True(Blowfish.SelfTest(), "Schneier's test vector");
+
+    static void TestTheTestSavesCheckpointsAreKnown()
+    {
+        var root = @"C:\Users\rgegg\github\uncharted_saves\uc3";
+        if (!Directory.Exists(root)) { Console.WriteLine("     (no test saves here: skipped)"); return; }
+        int known = 0, all = 0;
+        foreach (var snap in Directory.EnumerateDirectories(root))
+        {
+            var c = Saves.ReadCheckpoint(3, Path.Combine(snap, "SAVEDATA030"));
+            if (c == null) continue;
+            all++; if (c.Known) known++;
+            Console.WriteLine($"     {Path.GetFileName(snap)}: chapter {c.Chapter} {c.ChapterTitle} #{c.Number} {c.Name}");
+        }
+        True(all > 0 && known == all, $"{known} of {all} test saves at a known checkpoint");
+    }
+
+    static void TestTrophiesAsPythonMakesThem()
+    {
+        var game = @"D:\Uncharted\US CUSA02320 v1.02";
+        if (!Directory.Exists(game)) { Console.WriteLine("     (no game folder: skipped)"); return; }
+        var script = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, @"..\..\..\..\..\scripts\trophies.py"));
+        foreach (var key in new[] { "u1", "u2", "u3" })
+        {
+            var cs = P("cs", key); var py = P("py", key);
+            True(Trophies.Prepare(game, key, cs, 1, false) != null, key + " prepared");
+            var psi = new System.Diagnostics.ProcessStartInfo("python", new[] { "-I", script, game, "--out", py, "--exe", key })
+            { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true };
+            using (var pr = System.Diagnostics.Process.Start(psi)!) { pr.StandardOutput.ReadToEnd(); pr.WaitForExit(); }
+            // (the stamp line names the pack's path as each one resolves it: compared without it)
+            string Body(string d) => string.Join("\n", File.ReadAllLines(Path.Combine(d, "trophies.txt")).Where(l => !l.StartsWith("stamp\t")));
+            Eq(Body(cs), Body(py), key + " trophies.txt");
+            Eq(Directory.GetFiles(cs, "*.PNG").Length, Directory.GetFiles(py, "*.PNG").Length, key + " icons");
+        }
+    }
+
     // ---------------- folders inside (refuse_player_folders) ----------------
     static void TestPlayerFoldersInsideTheProgramFilesAreFound()
     {

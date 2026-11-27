@@ -33,6 +33,7 @@ public sealed partial class Backend
         RegisterPlay();
         RegisterVersions();
         RegisterExtras();
+        RegisterPages();
         if (ls.On("check_updates")) Task.Run(() => CheckUpdate(false));
         // (start-up, as the Python launcher: the cleared caches deleted, the card's memory asked, the old update folder)
         Task.Run(() => Shaders.DeleteClearedCaches(paths));
@@ -129,6 +130,7 @@ public sealed partial class Backend
     /// <summary>local/art_u1 etc.: the player's own cover pictures (settings art_u1..3, art_banner).</summary>
     (byte[] data, string mime)? LocalFile(string name)
     {
+        if (name.StartsWith("save/") || name.StartsWith("trophy/")) return PagePicture(name);
         string path;
         lock (gate) path = GameFiles.Str(ls.S, Path.GetFileNameWithoutExtension(name));
         if (!name.StartsWith("art_") || path.Length == 0 || !File.Exists(path)) return null;

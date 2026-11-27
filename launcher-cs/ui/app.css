@@ -160,3 +160,21 @@ pre.log{background:#0b0a08;border:1px solid var(--line);border-radius:6px;paddin
 .kbnav :focus{outline:2px solid #d8b36c;outline-offset:2px}
 .opt.folderrow{grid-template-columns:240px 1fr}.opt.folderrow .d{grid-column:2;margin-top:-8px}
 .bc .edit.reset{right:auto;left:8px}
+/* Saves, Checkpoints, Trophies */
+.slots{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;padding:14px 16px}
+.slot{border:1px solid #3a2f22;border-radius:5px;background:rgba(20,16,11,.75);padding:8px}
+.slot.on{border-color:var(--brass)}
+.slot .pic{aspect-ratio:16/9;border-radius:3px;background:#120f0b center/cover no-repeat;margin-bottom:6px}
+.slot .pic.logo{background-image:url(img/emblem.svg);background-size:30%}
+.slot .t{font-size:14px}.slot .s{font-size:12px;color:#7f735f}.slot .acts{display:flex;gap:6px;margin-top:8px}
+.tag{font-size:10px;color:#c9a86a;border:1px solid #8a6a3a;border-radius:2px;padding:0 5px;margin-left:4px;vertical-align:1px}
+.cp{display:flex;gap:14px;padding:6px 16px;border-bottom:1px solid #221c15;font-size:13.5px;color:#a6987d}
+.cp:last-child{border-bottom:none}.cp .n{width:34px;text-align:right;color:#7f735f}
+.cp.done{color:#cfc0a2}.cp.now{background:rgba(120,84,40,.25);color:#efe2c5;box-shadow:inset 3px 0 0 var(--brass)}
+.trl{display:flex;flex-direction:column;gap:6px}
+.tr{display:flex;gap:12px;align-items:center;border:1px solid var(--line);border-radius:5px;padding:8px 14px 8px 8px;background:var(--card)}
+.tr .ic{width:52px;height:52px;flex:none;border-radius:4px;background:#120f0b center/cover;filter:grayscale(.85) brightness(.55)}
+.tr.got .ic{filter:none}
+.tr .mid{flex:1}.tr .t{font-size:14px;color:#a6987d}.tr.got .t{color:#efe2c5}.tr .s{font-size:12px;color:#7f735f}
+.tr .side{text-align:right;flex:none}.tr .g{font:600 12px 'Segoe UI';color:#7f735f}
+.tr.got .gP{color:#9fd0f5}.tr.got .gG{color:#e2a64a}.tr.got .gS{color:#cfd3da}.tr.got .gB{color:#cf8548}

@@ -8,6 +8,7 @@ hand. The file is checked in; `--check` fails when it is out of date (run it aft
     python tools/export_options.py [--check]
 """
 import json
+import re
 from pathlib import Path
 import sys
 
@@ -88,7 +89,22 @@ def launcher_tables():
         'collection_title_ids': sorted(prepare.COLLECTION_TITLE_IDS),
         'ui_languages': [list(x) for x in uncharted_i18n.LANGUAGES],
         'version': L.VERSION,
+        'checkpoints': checkpoints(),
+        # Naughty Dog's test entries and a bookkeeping step the overlay's Checkpoints page leaves out
+        # (bbport_saves.cpp HiddenTask)
+        'hidden_tasks': [[1, 0x626acf3c], [1, 0x6f29e9e5], [2, 0x5d5e2861], [2, 0xcdfaf8f7], [2, 0x74d7c0f9],
+                         [3, 0x490efeff]],
     }
+
+
+def checkpoints():
+    """gpu/shim/bbport_checkpoints.inc (tools/make_checkpoint_table.py) as [game, task, number, chapter, chapter
+    title, task name] rows, in game order."""
+    rows = []
+    text = (ROOT / 'gpu' / 'shim' / 'bbport_checkpoints.inc').read_text(encoding='utf-8')
+    for m in re.finditer(r'\{(\d+), 0x([0-9a-f]+)u, (\d+), (\d+), "((?:[^"\\]|\\.)*)", "((?:[^"\\]|\\.)*)"\}', text):
+        rows.append([int(m[1]), int(m[2], 16), int(m[3]), int(m[4]), m[5].replace('\\"', '"'), m[6].replace('\\"', '"')])
+    return rows
 
 
 def dump(data):

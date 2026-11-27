@@ -91,7 +91,9 @@ public sealed class WinHost : IHost
     {
         try
         {
-            var opt = new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required --disable-features=msSmartScreenProtection");
+            // (Uncharted) a screenshot run draws off-screen: Chromium must not stop drawing a window it thinks is hidden
+            var hidden = Environment.GetEnvironmentVariable("UNCHARTED_SHOT") is { Length: > 0 } ? ",CalculateNativeWinOcclusion --disable-renderer-backgrounding --disable-backgrounding-occluded-windows" : "";
+            var opt = new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required --disable-features=msSmartScreenProtection" + hidden);
             env = await CoreWebView2Environment.CreateAsync(null, dataDir, opt);
             ctl = await env.CreateCoreWebView2ControllerAsync(hwnd);
             ctl.DefaultBackgroundColor = System.Drawing.Color.FromArgb(255, 15, 13, 10);
