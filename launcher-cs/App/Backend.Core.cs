@@ -270,45 +270,36 @@ public sealed partial class Backend
     }
 
     // ---------------- controller (bb-probe --controller-info / --controller-test N) ----------------
+    // ---------------- the controller: probed at start, on the Controls page, and when a device comes or goes ----------------
+    string? controllerKnown;   // the name of the controller found last ("" none, null not probed yet)
+    readonly object probeGate = new();
+    CancellationTokenSource? deviceDebounce;
+
     void DetectController(bool test)
     {
-        if (run != null) { SendController("", "Unavailable while the game is running.", false); return; }
-        var probe = new[] { paths.GetEnv("BB_PROBE"), Path.Combine(paths.PortDir, "bin", "bb-probe.exe"), Path.Combine(paths.PortDir, "out", "bb-probe.exe") }
-            .FirstOrDefault(x => !string.IsNullOrEmpty(x) && File.Exists(x));
-        if (probe == null) { SendController("Not available", "bb-probe.exe was not found.", false); return; }
+        if (run != null) { SendController("", "Unavailable while the game is running.", false, false); return; }
         int strength; lock (gate) strength = Controls.VibrationStrength(ls.S);
-        try
-        {
-            var psi = new ProcessStartInfo(probe, test ? $"--controller-test {strength}" : "--controller-info")
-            { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
-            if (!File.Exists(Path.Combine(Path.GetDirectoryName(probe)!, "SDL3.dll")))
-            {
-                var clang = Path.Combine(paths.GetEnv("MSYS2_ROOT") ?? @"C:\msys64", "clang64", "bin");
-                if (Directory.Exists(clang)) psi.Environment["PATH"] = clang + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH");
-            }
-            using var p = Process.Start(psi)!;
-            var outTask = p.StandardOutput.ReadToEndAsync(); var errTask = p.StandardError.ReadToEndAsync();
-            if (!p.WaitForExit(5000)) { try { p.Kill(true); } catch { } throw new TimeoutException("the controller probe did not answer"); }
-            if (p.ExitCode != 0) throw new IOException(errTask.Result.Trim() is { Length: > 0 } e ? e : "controller probe failed");
-            var v = outTask.Result.Split('\n').Where(l => l.Contains('=')).Select(l => l.Split('=', 2))
-                .GroupBy(a => a[0].Trim()).ToDictionary(g => g.Key, g => g.Last()[1].Trim());
-            bool connected = v.GetValueOrDefault("connected") == "1", rumble = v.GetValueOrDefault("rumble") == "1", tested = v.GetValueOrDefault("tested") == "1";
-            if (!connected) { SendController("No controller detected", "Connect a controller, then detect again.", false); return; }
-            var name = v.GetValueOrDefault("name") is { Length: > 0 } n ? n : "Game controller";
-            var status = !rumble ? "Connected · Vibration not supported"
-                : test ? (tested ? "Connected · Vibration test completed" : "Connected · Vibration test failed")
-                : "Connected · Vibration supported";
-            SendController(name, status, rumble);
-        }
-        catch (Exception e)
-        {
-            var msg = e.Message.Length > 120 ? e.Message[..120] : e.Message;
-            SendController("Not available", "Could not detect the controller: " + msg, false);
-        }
+        ControllerInfo info;
+        lock (probeGate) info = Controllers.Probe(paths, test, strength);
+        var name = info.Connected ? info.Name : "";
+        Log.Write($"controller: {(info.Connected ? info.Name : "none")} ({info.Status})");
+        if (controllerKnown != null && name != controllerKnown && !test)
+            Toast(name.Length > 0 ? $"Controller connected: {name}" : "Controller disconnected", "gold");
+        controllerKnown = name;
+        SendController(info.Name, info.Status, info.CanTest, info.Connected);
     }
 
-    void SendController(string name, string status, bool canTest) =>
-        Send(new JsonObject { ["t"] = "controller", ["name"] = name, ["status"] = status, ["canTest"] = canTest });
+    /// <summary>A device arrived or left (WM_DEVICECHANGE, HID and XInput classes): the probe again after 500 ms of quiet,
+    /// in the background, never while the game runs.</summary>
+    public void DevicesChanged()
+    {
+        var cts = new CancellationTokenSource();
+        Interlocked.Exchange(ref deviceDebounce, cts)?.Cancel();
+        Task.Delay(500, cts.Token).ContinueWith(t => { if (!t.IsCanceled && run == null) DetectController(false); }, TaskScheduler.Default);
+    }
+
+    void SendController(string name, string status, bool canTest, bool connected = false) =>
+        Send(new JsonObject { ["t"] = "controller", ["name"] = name, ["status"] = status, ["canTest"] = canTest, ["connected"] = connected });
 
     /// <summary>The launcher's language: the chosen one, or (Automatic) the Windows display language when the launcher
     /// has it (port_options.ui_language), else English.</summary>

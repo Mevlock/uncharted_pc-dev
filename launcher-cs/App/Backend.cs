@@ -51,6 +51,7 @@ public sealed partial class Backend
         // (start-up, as the Python launcher: the cleared caches deleted, the card's memory asked, the old update folder)
         Task.Run(() => Shaders.DeleteClearedCaches(paths));
         Task.Run(() => { vramMib = SystemInfo.DetectVram(paths); Log.Write($"graphics card memory: {vramMib} MiB"); SendState(); });
+        Task.Run(() => DetectController(false));   // (the home page's quick fact from the start)
         Task.Run(() =>
         {
             try
@@ -163,6 +164,13 @@ public sealed partial class Backend
         host.Close();
     }
     volatile bool closed;
+
+    // ---------------- the window's remembered place (WindowPlace) ----------------
+    public WindowPlace.Saved? LoadPlace() { lock (gate) return WindowPlace.Read(ls.S); }
+    public void SavePlace(WindowPlace.Saved p, bool now)
+    {
+        lock (gate) { ls.S["window_place"] = WindowPlace.ToJson(p); if (now) ls.SaveQuiet(); }
+    }
 
     public void Shutdown()
     {

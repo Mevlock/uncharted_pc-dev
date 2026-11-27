@@ -60,6 +60,9 @@ static class Program
 #endif
         Log.Write($"port {paths.PortDir} (packaged: {paths.Frozen}), settings {paths.ConfigFile}");
         var app = new Backend(host, content, paths, dataDir);
+#if WINDOWS
+        if (host is WinHost wh) { wh.LoadPlace = app.LoadPlace; wh.SavePlace = app.SavePlace; wh.DevicesChanged = app.DevicesChanged; }
+#endif
         Log.Write("backend ready; opening the window");
         host.Message += app.OnMessage;
         host.Run();

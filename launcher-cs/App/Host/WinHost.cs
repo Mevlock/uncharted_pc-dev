@@ -4,6 +4,7 @@
 using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using Microsoft.Web.WebView2.Core;
+using Uncharted.Logic;
 
 namespace Uncharted.Launcher.Host;
 
@@ -56,13 +57,14 @@ public sealed class WinHost : IHost
         };
         RegisterClassEx(ref wc);
 
-        // Size: 1280 x 800 at the system's scale, never bigger than 92 % of the work area (keeps the 16:10 shape).
-        var dpi = GetDpiForSystem();
-        var work = new RECT(); SystemParametersInfo(0x0030, 0, ref work, 0);
-        double k = dpi / 96.0, ww = work.right - work.left, wh = work.bottom - work.top;
-        k = Math.Min(k, Math.Min(ww * .92 / width, wh * .92 / height));
-        int w = (int)(width * k), h = (int)(height * k);
-        int x = work.left + (int)(ww - w) / 2, y = work.top + (int)(wh - h) / 2;
+        // (Uncharted) Where and how big: the remembered place when the window fits wholly in a connected monitor's work
+        // area there (matched by bounds, not by display names), else centred on the primary monitor; 1280 x 800 at that
+        // monitor's own scale, never more than 92 % of its work area. Set while the window is still hidden: no jump.
+        var monitors = Monitors();
+        var (place, remembered) = WindowPlace.Choose(LoadPlace?.Invoke(), monitors, width, height);
+        int x = place.L, y = place.T, w = place.W, h = place.H;
+        Log.Write($"window: {(remembered ? "remembered place" : "centred on the primary monitor")} {x},{y} {w}x{h}; monitors: " +
+                  string.Join("; ", monitors.Select(mo => $"{mo.Bounds.L},{mo.Bounds.T} {mo.Bounds.W}x{mo.Bounds.H} {mo.Dpi} dpi{(mo.Primary ? " primary" : "")}")));
         // (Uncharted) overlapped window minus the sizing border and the maximize box: one fixed size, never a jump to
         // another one (the page draws its own – and ✕).
         const uint style = 0x00CF0000 & ~0x00040000u & ~0x00010000u;
@@ -70,6 +72,7 @@ public sealed class WinHost : IHost
         var m = new MARGINS { cyBottomHeight = 1 };
         DwmExtendFrameIntoClientArea(hwnd, ref m);          // keeps Windows' own shadow and rounded corners
         int dark = 1; DwmSetWindowAttribute(hwnd, 20, ref dark, 4);
+        RegisterDevices();
         SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0, 0x0027);  // frame changed: our WM_NCCALCSIZE takes effect
 
         SynchronizationContext.SetSynchronizationContext(new Ctx(this));
@@ -205,6 +208,61 @@ public sealed class WinHost : IHost
         PostMessage(hwnd, WM_RUN, IntPtr.Zero, IntPtr.Zero);
     }
 
+    // ---------------- (Uncharted) the window's place, monitors, device changes ----------------
+    public Func<WindowPlace.Saved?>? LoadPlace;
+    public Action<WindowPlace.Saved, bool>? SavePlace;
+    public Action? DevicesChanged;
+    static readonly IntPtr PlaceTimer = new(0x55C1);
+
+    void KeepPlace(bool now)
+    {
+        if (IsIconic(hwnd) || !GetWindowRect(hwnd, out var r)) return;
+        var mon = MonitorFromWindow(hwnd, 2);
+        var mi = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+        if (!GetMonitorInfo(mon, ref mi)) return;
+        var place = new WindowPlace.Saved(r.left, r.top, new WindowPlace.Rect(mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right, mi.rcMonitor.bottom), (int)GetDpiForWindow(hwnd));
+        try { SavePlace?.Invoke(place, now); } catch (Exception e) { Log.Write("window place: " + e.Message); }
+    }
+
+    static List<WindowPlace.Monitor> Monitors()
+    {
+        var list = new List<WindowPlace.Monitor>();
+        EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (hm, _, _, _) =>
+        {
+            var mi = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+            if (GetMonitorInfo(hm, ref mi))
+            {
+                uint dx = 96, dy = 96;
+                try { GetDpiForMonitor(hm, 0, out dx, out dy); } catch { }
+                list.Add(new WindowPlace.Monitor(new WindowPlace.Rect(mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right, mi.rcMonitor.bottom),
+                                                 new WindowPlace.Rect(mi.rcWork.left, mi.rcWork.top, mi.rcWork.right, mi.rcWork.bottom), (int)dx, (mi.dwFlags & 1) != 0));
+            }
+            return true;
+        }, IntPtr.Zero);
+        return list;
+    }
+
+    void RegisterDevices()
+    {
+        // HID (DualSense, DualShock, most pads) and the XInput class (Xbox pads)
+        foreach (var g in new[] { new Guid("4D1E55B2-F16F-11CF-88CB-001111000030"), new Guid("EC87F1E3-C13B-4100-B5F7-8B84D54260CB") })
+        {
+            var f = new DEV_BROADCAST_DEVICEINTERFACE { dbcc_size = Marshal.SizeOf<DEV_BROADCAST_DEVICEINTERFACE>(), dbcc_devicetype = 5, dbcc_classguid = g };
+            if (RegisterDeviceNotification(hwnd, ref f, 0) == IntPtr.Zero) Log.Write("devices: could not watch " + g);
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct DEV_BROADCAST_DEVICEINTERFACE { public int dbcc_size, dbcc_devicetype, dbcc_reserved; public Guid dbcc_classguid; public short dbcc_name; }
+    delegate bool MonitorEnumProc(IntPtr hm, IntPtr hdc, IntPtr rect, IntPtr data);
+    [DllImport("user32")] static extern bool EnumDisplayMonitors(IntPtr hdc, IntPtr clip, MonitorEnumProc proc, IntPtr data);
+    [DllImport("shcore")] static extern int GetDpiForMonitor(IntPtr hm, int type, out uint dx, out uint dy);
+    [DllImport("user32")] static extern uint GetDpiForWindow(IntPtr h);
+    [DllImport("user32")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+    [DllImport("user32")] static extern IntPtr SetTimer(IntPtr h, IntPtr id, uint ms, IntPtr fn);
+    [DllImport("user32")] static extern bool KillTimer(IntPtr h, IntPtr id);
+    [DllImport("user32", CharSet = CharSet.Unicode)] static extern IntPtr RegisterDeviceNotification(IntPtr h, ref DEV_BROADCAST_DEVICEINTERFACE f, uint flags);
+
     bool shown;
     void ShowOnce()
     {
@@ -290,6 +348,16 @@ public sealed class WinHost : IHost
                 return IntPtr.Zero;
             case 0x0003: // WM_MOVE
                 ctl?.NotifyParentWindowPositionChanged();
+                if (shown) SetTimer(h, PlaceTimer, 600, IntPtr.Zero);   // (Uncharted) the place kept once the window rests
+                break;
+            case 0x0232: // WM_EXITSIZEMOVE (Uncharted): the end of a drag
+                if (shown) KeepPlace(true);
+                break;
+            case 0x0113: // WM_TIMER
+                if (wp == PlaceTimer) { KillTimer(h, PlaceTimer); KeepPlace(true); return IntPtr.Zero; }
+                break;
+            case 0x0219: // WM_DEVICECHANGE (Uncharted): a HID / XInput device arrived or left
+                if (wp.ToInt64() is 0x8000 or 0x8004) { Log.Write($"devices: {(wp.ToInt64() == 0x8000 ? "arrived" : "removed")}"); DevicesChanged?.Invoke(); }
                 break;
             case 0x0006: // WM_ACTIVATE: give the page the keyboard back (and so the controller)
                 if ((wp.ToInt64() & 0xFFFF) != 0) ctl?.MoveFocus(CoreWebView2MoveFocusReason.Programmatic);
@@ -299,6 +367,7 @@ public sealed class WinHost : IHost
                 SetWindowPos(h, IntPtr.Zero, rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top, 0x0014);
                 return IntPtr.Zero;
             case 0x0002: // WM_DESTROY
+                if (shown) KeepPlace(false);   // (Uncharted) saved with the settings at the end
                 PostQuitMessage(0);
                 return IntPtr.Zero;
         }

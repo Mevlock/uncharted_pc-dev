@@ -7,6 +7,13 @@
 //   --install-update T P / anything else: writes its arguments and its folder to stub-calls.txt in its folder
 var self = Path.GetDirectoryName(Environment.ProcessPath)!;
 void Record(string what) { try { File.AppendAllText(Path.Combine(self, "stub-calls.txt"), what + "\n"); } catch { } }
+if (args.Length > 0 && args[0] is "--controller-info" or "--controller-test")
+{   // the controller probe's answer: STUB_CONTROLLER ("|" between lines), else no controller
+    var file = Environment.GetEnvironmentVariable("STUB_CONTROLLER_FILE");
+    var answer = file != null && File.Exists(file) ? File.ReadAllText(file).Trim() : Environment.GetEnvironmentVariable("STUB_CONTROLLER");
+    Console.Out.Write((answer ?? "connected=0").Replace('|', '\n') + '\n');
+    return 0;
+}
 if (args.Length > 0 && args[0] == "--sleep") { Record("child " + Environment.ProcessId); Thread.Sleep(60000); return 0; }
 if (args.Length > 0 && args[0] == "--run")
 {

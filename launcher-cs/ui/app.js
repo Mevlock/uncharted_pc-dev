@@ -50,7 +50,8 @@ handlers.log = m => appendLog(m.text, m.max || 6000);
 handlers.logset = m => { $('#log').textContent = m.text; };
 handlers.crashed = () => show('log');
 handlers.controller = m => { const n = $('#ctlName'), s = $('#ctlStatus'), t = $('#ctlTest');
-  if (n) n.textContent = m.name; if (s) s.textContent = m.status; if (t) t.disabled = !m.canTest; controllerName = m.name; renderFacts(); };
+  if (n) n.textContent = m.name; if (s) s.textContent = m.status; if (t) t.disabled = !m.canTest;
+  controllerName = m.connected ? m.name + ' · connected' : '—'; renderFacts(); };
 handlers.run = m => {
   if (!ST) return;
   ST.status = m.status ? { text: m.status, kind: 'gold' } : ST.status; ST.entered = m.entered;
