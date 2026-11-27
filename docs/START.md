@@ -26,13 +26,13 @@ thread). The benchmark (`BENCHMARK.md`) starts its scene through the checkpoint 
 2. **The boot route** (Uncharted 3 1.02; `runtime_start_boot_ready`): once the boot has read the save in play (the port
    saw a campaign save of this game mounted read-only and closed, `runtime_savedata_campaign_reads`) and the game's
    save manager is idle by the game's own test (its four request slots, status at +0x40, busy = 1, 2 or above 5;
-   image+0x631a60) for 0.5 s - about 0.6 s after the first frame hook - the start is made before the title task
+   image+0x631a60) - at once, about 0.1 s after the first frame hook (runs c3c, k3; with 0.5 s of idle on top the title task won the race in run c3_cont and its title level loaded under the cover) - the start is made before the title task
    (TaskManagerMainMenu, image+0x575690) asks for its title level (`title-screen`, `sky-desert-teaser`) or its
    music (534_natestheme):
    - checkpoint: the Checkpoints page's jump (`BbSaves::Jump`), as before;
-   - Continue: the title's start item (`BUTTON_TITLE_START`: its one-time set-up, the save manager request
-     `SetRequest(mgr, 1, 11, 0, 5, -1)`, the friends' table, then its main menu page) at the first frame hook, and when
-     ready (and at least 0.5 s after the item) the menu host's own load: request 5 and the load step (image+0x6526a0).
+   - Continue: the title's start item's set-up (`BUTTON_TITLE_START`'s one-time set-up: the save manager request
+     `SetRequest(mgr, 1, 11, 0, 5, -1)`, the friends' table; not the item itself, see Coverage) at the first frame hook, and when
+     ready (the set-up's own save request done too) the menu host's own load: request 5 and the load step (image+0x6526a0).
      The load step's case 5 runs the host's state 6, whose end (after its fade) is the game's
      `RestoreActiveTaskAndGameClocks` (save data interface vtable+0x38 on the game state's save stream,
      image+0x654aec): what the title's Continue does.
@@ -70,14 +70,58 @@ Every failure logs `Start: <target>: <why>; the game stays at its title`, remove
 
 The benchmark turns these into its exit codes (61 / 63).
 
-## Coverage (2026-11-27)
+## Coverage (2026-11-27, evening)
 
-| | U1 1.00 | U1 1.02 | U2 1.00 | U2 1.02 | U3 1.00 | U3 1.02 |
-|---|---|---|---|---|---|---|
-| `BB_START_CHECKPOINT` | jump code present, start not run | not run | jump code present, start not run | not run | jump code present, start not run | **at the boot, no title** (EU, #18: s10, b1) |
-| `BB_START_CONTINUE` | not located | not located | not located | title route built, not run; no boot route | not located | **at the boot, no title level or music** (EU: s4, s14; one start in three slow, see above) |
+All six releases start straight into play at the boot (EU runs; US shares each version's code):
 
-The boot route needs per release: the Continue case's save data interface load and GetRestoreTaskSubnode call (checked
-bytes), the save manager's `lea` in the start item. Uncharted 2 1.02 has the item handler and load step; its boot-route
-addresses are not located yet (it uses the title route). Uncharted 1 builds its menus in code (`runtime_exit_menu.c`):
-its Continue is not located yet.
+| | Continue | Checkpoint | Notes |
+|---|---|---|---|
+| U3 1.02 | 4.4 s after the Continue, made 0.1 s after the first hook (c3c) | #18, 4.9 s (k3) | no title level, no title music |
+| U3 1.00 | 4.5 s (v3_100) | #18, 4.4 s (ck_u3_100) | no title level, no title music |
+| U2 1.02 | 4.6 s (c2_cont, c2b_cont) | #25, 4.3 s (u2k) | the title level (menu-temple) loads in the background for ~0.5 s, never shown, no title music |
+| U2 1.00 | 4.6 s (v2_100) | #25, 5.2 s (ck_u2_100) | as 1.02 |
+| U1 1.02 | 3.8-4.0 s (m1_cont, m1b_cont) | #6, 3.3 s (m1_ckpt) | no front-end music (the save read at the boot, Continue 0.2 s after the first hook), see below |
+| U1 1.00 | 3.9 s (m1_v100) | #6, 3.8 s (ck_u1_100) | no front-end music, no menu level |
+
+US releases: the same code as the EU ones of each version (identical executable images), not run (no US saves).
+
+How each game's Continue is made at the boot (`runtime_start.c`, every address checked against the game's bytes first),
+the same in all three games:
+
+- At the first frame hook, the title's start item's session set-up, made without the item (`session_setup`): picking
+  the item runs its case's set-up and then the UI, the main menu page and the handler's select sound (U2/U3: the menu
+  sound 0 at the handler's end; U1: "select"), which played under the cover (the click heard at a U2 Continue). The
+  set-up: in 1.02 once (a flag of its own) the save manager's request (1, data id 0xb, 0, 5, -1); in all six releases
+  the friends' data table reset and its ready flag (the game's own functions; U2/U3 1.02 have the reset inline in the
+  case, their out-of-line copies are checked against it). Without it the load stopped on the "Friend Stats are not
+  available when offline" notice (run 7).
+- Once the boot has read the save in play (a campaign save mounted read-only and closed; none on a fresh install) and
+  the save manager is idle (no time on top): the menu host's own load, request 5 and its load step - what each game's
+  Continue case does once the save's level is there (U1 0x14b0b0 with 5, U2/U3 BUTTON_CONTINUE). No menu item runs.
+- Uncharted 1 1.02 reads the save in play at the boot only for a start: its save manager's first update requests the
+  profile (01P) and the latest save (010) unless cfg+0x39c0 is clear, and u1data's gameconfig.txt "showbootloader"
+  clears it (its parser 0x5cf263), so U1's front end requested them at its entry, with its music (534_NatesTheme,
+  837_UCCMenuEdit opened under the cover, runs u1c, mu1_cont). 1.00 tests the command line's flag (cfg+0x4814, not set)
+  and reads them at the boot. For a start the 1.02 test is 1.00's (`probe.c`, patch_collection_skip); a normal start
+  is unchanged (Nate's theme at the menu, run m1_menu).
+- The title route (`BB_START_VIA_TITLE=1`, the fallback) still picks the title's items (start item, then the main
+  menu's Continue; U3 the host's own load).
+- Uncharted 2 waits for the title task's entry into the menu host (host+0x27f8, its Enter 0x5ccce0 / 1.00 0x2a2485):
+  that entry resets the host to its title state 4, which draws a black full-screen quad until the title level is up;
+  a Continue made before it was undone and the picture stayed black in play (runs m4, u2c-u2v, found with the menu
+  host trace). Made right after it, the host ends in state 0 as at the title.
+- A release with a boot route waits for that route, not for the title (the start item's page counts as the title).
+- A fresh profile (no profile save): Uncharted 3's first-start language list is answered the game's own way (its item
+  0xfdef355a with the row of the console language the port reports, BB_LANGUAGE / the launcher's language), then the
+  start; without it a jump reached play with a black picture (run fr1). A Continue with no save fails at once.
+- The cover goes with the level's first frame after the load's gap (the game's own fade-in shows); the controls stay
+  held until play is counted as begun (2 s of gameplay frames). The performance display is drawn over the cover.
+
+The 10-12 s hold at the first level frame was DLSS's feature creation: NGX JIT-compiles its CUDA kernels, and NVIDIA's
+default ComputeCache stored no new entries on the test PC. The port now keeps CUDA's cache in `user/cache/cuda`
+(`CUDA_CACHE_PATH`, probe.c) and makes the DLSS feature ahead on a thread of its own (`bb:DlssCreate`). The first start
+after a new cache fills it (~11 s); the next made the feature in 124 ms (runs c3, c4).
+
+`BB_START_TRACE=1` (diagnosis): the save manager's request slots, the menu host's state (U2: also its fade and the
+title camera flag), the presenter's scene frames and frame-hook gaps, timed; every thread's stack once if the frame
+hook stands still or a save request runs 1.5 s.

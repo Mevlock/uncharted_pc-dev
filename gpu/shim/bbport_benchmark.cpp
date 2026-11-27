@@ -70,7 +70,20 @@ constexpr const char* GameNames[] = {"", "Uncharted: Drake's Fortune", "Uncharte
                                      "Uncharted 3: Drake's Deception"};
 
 // The timings (seconds).
-constexpr double PanSeconds = 60.0;      ///< the measured turn
+constexpr double PanSeconds = 60.0;      ///< one measured turn (a pass)
+/// BB_BENCHMARK_PASSES=<1-5> (default 1): that many turns in a row, measured as one run; the JSON has each pass's
+/// average too (repeatability within a run vs between runs).
+int Passes() {
+    static const int n = [] {
+        const char* v = std::getenv("BB_BENCHMARK_PASSES");
+        const int p = v ? std::atoi(v) : 1;
+        return std::clamp(p, 1, 5);
+    }();
+    return n;
+}
+double MeasureSeconds() {
+    return PanSeconds * Passes();
+}
 constexpr double SettleSeconds = 10.0;   ///< steady play before it (the streaming and the crowd settle)
 constexpr double SettleMaxSeconds = 40.0;
 constexpr double ResultsSeconds = 10.0;
@@ -417,7 +430,28 @@ void WriteJson() {
     j << "    \"character_motion\": " << JsonText(Env("BB_CHARACTER_MOTION")) << ",\n";
     j << "    \"ultrawide\": " << JsonText(Env("BB_ULTRAWIDE")) << "\n  },\n";
     j << "  \"settings_key\": " << JsonText(g.settings_key) << ",\n";
-    j << "  \"pan\": {\"seconds\": " << PanSeconds << ", \"degrees\": " << g.pan_degrees.load()
+    j << "  \"passes\": " << Passes() << ",\n";
+    j << "  \"pass_avg_fps\": [";
+    {
+        double t = 0, sum = 0;
+        u32 n = 0;
+        int pass = 1;
+        bool first = true;
+        for (const float& m : g.ms) {
+            t += m;
+            sum += m;
+            ++n;
+            if (t >= 1000.0 * PanSeconds * pass || &m == &g.ms.back()) {
+                j << (first ? "" : ", ") << (sum > 0 ? 1000.0 * double(n) / sum : 0.0);
+                first = false;
+                sum = 0;
+                n = 0;
+                ++pass;
+            }
+        }
+    }
+    j << "],\n";
+    j << "  \"pan\": {\"seconds\": " << MeasureSeconds() << ", \"degrees\": " << g.pan_degrees.load()
       << ", \"steered\": " << (g.pan_closed.load() ? "true" : "false") << "},\n";
     j << "  \"settle_timeout\": " << (g.settle_timeout ? "true" : "false") << ",\n";
     j << "  \"frames_not_gameplay\": " << g.gameplay_lost << ",\n";
@@ -497,6 +531,25 @@ void LogResult() {
                 g.scene->id, r.frames, r.seconds, r.avg_fps, r.low1, r.low01, r.worst_ms, r.over25, r.over33,
                 r.over50, double(g.pan_degrees.load()), g.pan_closed.load() ? "steered" : "fixed stick", g.compiles,
                 g.worker_compiles);
+    if (Passes() > 1) {
+        // each pass's average (repeatability within the run)
+        std::printf("Benchmark: passes:");
+        double t = 0, sum = 0;
+        u32 n = 0;
+        int pass = 1;
+        for (size_t i = 0; i < g.ms.size(); ++i) {
+            t += g.ms[i];
+            sum += g.ms[i];
+            ++n;
+            if (t >= 1000.0 * PanSeconds * pass || i + 1 == g.ms.size()) {
+                std::printf(" %.1f", sum > 0 ? 1000.0 * double(n) / sum : 0.0);
+                sum = 0;
+                n = 0;
+                ++pass;
+            }
+        }
+        std::printf(" fps\n");
+    }
     std::fflush(stdout);
 }
 
@@ -593,9 +646,9 @@ void GameFrame(s64 at_ns) {
             g.settle_timeout = Seconds(now - g.settle_ns) < SettleSeconds;
             std::printf("Benchmark: %s after %.1f s: measuring %.0f s\n",
                         g.settle_timeout ? "no steady play (settle time out)" : "steady", Seconds(now - g.state_ns),
-                        PanSeconds);
+                        MeasureSeconds());
             g.ms.clear();
-            g.ms.reserve(size_t(PanSeconds * 600));
+            g.ms.reserve(size_t(MeasureSeconds() * 600));
             g.compiles_at_start = Vulkan::g_bb_compiles_total.load(std::memory_order_relaxed);
             g.worker_compiles_at_start = Vulkan::g_bb_worker_compiles_total.load(std::memory_order_relaxed);
             g.pan_ns = now;
@@ -621,7 +674,7 @@ void GameFrame(s64 at_ns) {
             g.live_fps = sum > 0 ? float(1000.0 * double(n) / sum) : 0.0f;
             g.live_low1 = float(Compute(g.ms).low1);
         }
-        if (Seconds(now - g.pan_ns) >= PanSeconds) {
+        if (Seconds(now - g.pan_ns) >= MeasureSeconds()) {
             g.compiles = Vulkan::g_bb_compiles_total.load(std::memory_order_relaxed) - g.compiles_at_start;
             g.worker_compiles =
                 Vulkan::g_bb_worker_compiles_total.load(std::memory_order_relaxed) - g.worker_compiles_at_start;
@@ -773,7 +826,7 @@ extern "C" int bbport_bench_pad(uint8_t* right_x, uint8_t* right_y) {
     }
     const bool closed = heading_ns && Seconds(now - heading_ns) < 1.0;
     const float done = sign ? turned * float(sign) : std::abs(turned);
-    const float target = 360.0f * std::min(1.0f, t / float(PanSeconds));
+    const float target = 360.0f * std::min(float(Passes()), t / float(PanSeconds));
     float stick = g.scene->stick;
     if (closed) {
         // position error (degrees) -> stick: proportional plus a slow integral (it finds the deflection the game's
@@ -782,7 +835,7 @@ extern "C" int bbport_bench_pad(uint8_t* right_x, uint8_t* right_y) {
         integral = std::clamp(integral + 0.0015f * error * dt, -0.5f, 0.5f);
         stick = std::clamp(g.scene->stick + 0.006f * error + integral, 0.15f, 1.0f);
     }
-    if (t >= float(PanSeconds)) {
+    if (t >= float(MeasureSeconds())) {
         stick = 0;
     }
     g.pan_degrees.store(done, std::memory_order_relaxed);
@@ -826,10 +879,10 @@ void Draw(float scale, ImFont* game_font) {
             graph[graph_count++] = g.recent[(g.recent_next + i) % n];
         }
         if (state == State::Measuring) {
-            const double left = std::max(0.0, PanSeconds - Seconds(now - g.pan_ns));
+            const double left = std::max(0.0, MeasureSeconds() - Seconds(now - g.pan_ns));
             view.status = T("Measuring");
             std::snprintf(status_value, sizeof(status_value), T("%.0f s left"), std::ceil(left));
-            view.progress = float(1.0 - left / PanSeconds);
+            view.progress = float(1.0 - left / MeasureSeconds());
             view.fps = g.live_fps;
             view.frame_ms = g.live_fps > 0 ? 1000.0f / g.live_fps : 0.0f;
             view.low1 = g.ms.size() >= 100 ? g.live_low1 : -1.0f;

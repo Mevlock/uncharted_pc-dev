@@ -41,6 +41,14 @@ top left during the run (live FPS, lows, frame-time graph, time left), the resul
 performance display is hidden during the run. Texts go through the menu's translation table (`T()`); they are
 English until translated.
 
+## Repeatability
+
+Six U3 market runs on one PC (2026-11-27, 3440x1440 DLAA): 192.6-201.8 fps, mean 198.3, about 1.7 % spread. Within each
+run the six 10 s parts keep the same shape (the first and last 10 s slower: the view turns over the busy square) and
+move together from run to run, so the difference is between whole runs, not short events in one.
+`BB_BENCHMARK_PASSES=<1-5>` turns that many times in one run and writes each pass's average (`pass_avg_fps`, and a
+`Benchmark: passes:` log line), to tell repeatability within a run from between runs.
+
 ## Exit codes
 
 | Code | Meaning |
