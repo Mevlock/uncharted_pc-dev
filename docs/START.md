@@ -10,7 +10,7 @@ thread). The benchmark (`BENCHMARK.md`) starts its scene through the checkpoint 
 |---|---|
 | `BB_START_CHECKPOINT=<id>` | the game starts at that checkpoint, in practice mode. `<id>`: the task id in hex (`14d77ec3`, `0x14d77ec3`), the checkpoint number as the Checkpoints page shows it (`#18`), or the games' task name (`market`). Any checkpoint the page lists. |
 | `BB_START_CONTINUE=1` | the game starts in the save the title's Continue would load. A Load chosen in the launcher (or the Saves page) writes `pending-load.txt` as before; it is applied before the game opens its saves, so Continue then loads that save. |
-| `BB_START_VIA_TITLE=1` | Continue through the title's own items (start item, then the main menu's Continue) instead of the direct load request (A/B, fallback). |
+| `BB_START_DIRECT=1` | Continue: after the title's start item (the session set-up), the menu host's own load request instead of the main menu's Continue item (no main menu item run). Opt-in: not verified yet (see below). `BB_START_VIA_TITLE=1` forces the item route. |
 
 `run.py` takes Uncharted 1 past the collection menu by itself for these (`BB_SKIP_COLLECTION_MENU=1`, with the
 `403382eb` fix: the boot-loader task completes the game's own way, U1's main menu task with its music).
@@ -22,10 +22,15 @@ thread). The benchmark (`BENCHMARK.md`) starts its scene through the checkpoint 
 2. When the title is up **and** the shader warm-up has finished (and no save is being written), one second later:
    - checkpoint: the Checkpoints page's jump (`BbSaves::Jump`: practice copy of the campaign saves, then the game's
      task jump at the next frame hook);
-   - Continue (Uncharted 3, 1.02 code): the menu host's own load request: `host+0x2980 = 5` and the host's load step
-     (`image+0x6526a0`) on the game's one menu host (`image+0x17bd080`), exactly what the Continue item's case does.
-     With `BB_START_VIA_TITLE=1` or when those bytes do not match: the menu host's item handler (`image+0x64ce90`)
-     with `BUTTON_TITLE_START` (`0x2bbbb5c5`), then 0.5 s later `BUTTON_CONTINUE` (`0x161522f1`).
+   - Continue (Uncharted 3 and 2, 1.02 code): the menu host's item handler (U3 `image+0x64ce90`, U2 `image+0x5c8840`)
+     with `BUTTON_TITLE_START` (`0x2bbbb5c5`; its case is the session set-up: the NP context with the offline NP ID,
+     the profile save mount, the friends' data request), then 0.5 s later `BUTTON_CONTINUE` (`0x161522f1`). The host:
+     U3's one menu host object (`image+0x17bd080`, from the game's own `lea` at `image+0x76da2b`), U2's menu builder's
+     (kept by the menu data hook). With `BB_START_DIRECT=1` the second step is the Continue case's own work instead:
+     the host's load request 5 (U3 `host+0x2980`, U2 `host+0x27fc`) and its load step (U3 `image+0x6526a0`, U2
+     `image+0x5ccad0`); a direct load with no play in 30 s falls back to the item route. Skipping the start item made
+     the load stop on the "Friend Stats are not available when offline" notice (run 7): the start item's set-up is
+     what normally prevents it.
 3. Play began = two seconds of gameplay frames in a row (`Start: in play ...`). The cover goes, the controls are the
    player's.
 
@@ -46,7 +51,7 @@ The benchmark turns these into its exit codes (61 / 63).
 | | U1 1.00 | U1 1.02 | U2 1.00 | U2 1.02 | U3 1.00 | U3 1.02 |
 |---|---|---|---|---|---|---|
 | `BB_START_CHECKPOINT` | jump code present (matrix 15/15 in Nov.), start not run | not run | jump code present, start not run | not run | jump code present, start not run | **tested** (EU, #16 and #18) |
-| `BB_START_CONTINUE` | not located | not located | not located | not located | not located | **tested** (EU, title items; direct load built, see report) |
+| `BB_START_CONTINUE` | not located | not located | not located | built, not run | not located | **tested** (EU, item route, run 6; direct load: reaches play by the log in runs 8/9, picture not verified: the screenshots of those runs were stale captures) |
 
 Continue in Uncharted 2 uses the same menu data ids (`BUTTON_TITLE_START 0x2bbbb5c5`, `BUTTON_CONTINUE 0x161522f1`)
 and the item handler is known (1.02 `image+0x5c8840`, 1.00 `image+0x29e980`, hooked by `runtime_exit_menu.c`); its
