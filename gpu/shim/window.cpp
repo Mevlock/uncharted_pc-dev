@@ -284,7 +284,8 @@ static void BackgroundPause(bool away) {
     }
     frozen = pause;
     runtime_freeze_reason(2, pause ? 1 : 0, "the game's window is in the background");
-    if (!pause && was_gameplay) {
+    // (not with the port's menu open: the player comes back to that menu, and closing it goes on from the same moment)
+    if (!pause && was_gameplay && !BbOverlay::MenuOpen()) {
         back_request.store(1, std::memory_order_release);
     }
 }

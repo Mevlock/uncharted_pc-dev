@@ -225,6 +225,10 @@ static inline void runtime_freeze_point(void) {
     if (__builtin_expect(runtime_freeze_flag, 0)) runtime_freeze_wait();
 }
 void runtime_freeze_guest(int on);
+/* runtime_thread.c: the freeze's reasons (bits, runtime_freeze_reason) and how often the game ran again after one. */
+void runtime_freeze_reason(unsigned reason,int on,const char *why);
+unsigned runtime_freeze_reasons(void);
+unsigned runtime_freeze_resume_count(void);
 void runtime_wait_print(double now);
 void runtime_wait_caller(uint64_t caller, uint64_t arg);
 #endif
