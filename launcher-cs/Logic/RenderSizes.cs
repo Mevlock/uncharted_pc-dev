@@ -36,20 +36,22 @@ public static class RenderSizes
         return desktop;
     }
 
-    /// <summary>The Fullscreen resolution values to offer here: Desktop and each listed size below the desktop's that the
-    /// main display has a mode for (every listed one below it when the modes are not known): fullscreen_resolutions.</summary>
+    /// <summary>The Fullscreen resolution values to offer here: Desktop, then each listed size that fits within the
+    /// desktop (both axes; the desktop's own size is Desktop), smallest to largest (width, then height). No
+    /// display-mode filter: fullscreen is borderless and the presenter scales the frame (modes: not used). Desktop not
+    /// known: every listed size. (port_options.fullscreen_resolutions)</summary>
     public static List<string> FullscreenResolutions(List<(int W, int H)> modes, (int W, int H)? desktop)
     {
         var all = Store.ByKey["fullscreen_resolution"].Values.Select(v => v.Value).ToList();
-        var out_ = new List<string> { all[0] };
-        foreach (var v in all.Skip(1))
+        var sizes = new List<(string V, (int W, int H) Z, int I)>();
+        foreach (var (v, i) in all.Skip(1).Select((v, i) => (v, i)))
         {
             var z = ParseSize(v)!.Value;
-            if (modes.Count > 0 && !modes.Contains(z)) continue;
             if (desktop is { } d && (z.W > d.W || z.H > d.H || z == d)) continue;
-            out_.Add(v);
+            sizes.Add((v, z, i));
         }
-        return out_;
+        sizes = sizes.OrderBy(x => x.Z.W).ThenBy(x => x.Z.H).ThenBy(x => x.I).ToList();
+        return new[] { all[0] }.Concat(sizes.Select(x => x.V)).ToList();
     }
 
     /// <summary>BB_RENDER_HEIGHT_ALIGN (2, 4, 8, 16, 32), else 4.</summary>
