@@ -511,6 +511,11 @@ private:
     PrecreatedContext precreated{}; ///< written by precreate_thread, read after joining it
     std::jthread precreate_thread;
     bool precreate_started = false;
+    /// bbport: the DLSS feature made ahead of the scene on a thread of its own (StartDlssPrecreate): creating it
+    /// (NGX loads and JIT-compiles its CUDA kernels) took 0.2 s to 10 s and held the first scene frame that long.
+    void StartDlssPrecreate(u32 w, u32 h, u32 ow, u32 oh);
+    std::jthread dlss_precreate_thread;
+    bool dlss_precreate_started = false;
     bool resources_ready = false; ///< images below match width/height/out size
     bool resources_fsr4 = false;  ///< made for FSR 4 (no FSR 3 context)
     bool resources_taa = false;
