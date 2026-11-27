@@ -10,6 +10,7 @@
 #include <cstring>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <imgui.h>
 
 #include "bbport_i18n.h"
@@ -20,6 +21,9 @@
 extern "C" {
 volatile extern int runtime_title_shown; // runtime_menumouse.c: a game menu showed (the title, after the boot)
 int runtime_savedata_mounted(void);      // runtime_savedata.c
+int runtime_savedata_has_campaign(int game); // runtime_savedata.c: a campaign save of this game exists
+int runtime_savedata_has_profile(int game);  // runtime_savedata.c: the game's profile save exists
+int runtime_start_answer_language(int game, int code, uint64_t image); // runtime_start.c: a fresh profile's language
 int runtime_checkpoint_practice(void);   // runtime_checkpoint.c
 /// runtime_start.c: the game's own Continue, at the title, on the game's thread: 1 made, 0 not yet (the title is
 /// not ready for it), -1 not in this release (`why` says).
@@ -27,7 +31,11 @@ int runtime_start_continue(int game, int code, uint64_t image, int boot, const c
 /// runtime_start.c: the Continue can be made before the title (the save in play is read): 1 yes, 0 not yet, -1 no boot
 /// route in this release.
 int runtime_start_boot_ready(int game, int code, uint64_t image);
+int runtime_start_boot_entered(int game, int code, uint64_t image); // runtime_start.c: the title task entered (U2)
 void runtime_start_use_title_route(void); // runtime_start.c: the title's items from here on (the fallback)
+void runtime_start_trace(int game, int code, uint64_t image, double ms); // runtime_start.c: BB_START_TRACE=1
+int runtime_start_slot_status(int game, int code, uint64_t image, int i); // runtime_start.c: BB_START_TRACE=1
+extern void (*bbgpu_thread_stack_dump)(const char* reason); // bbgpu.cpp (probe.c): every thread's stack, once
 }
 
 namespace BbStart {
@@ -63,16 +71,25 @@ struct Start {
     std::string fail;
     s64 first_ns = 0, title_ns = 0, phase_ns = 0;
     std::atomic<s64> gameplay_ns{0};
+    /// a frame without the 3D scene since the jump or Continue (its loading screen or black): the scene frames after it
+    /// are the level's (a start at the title keeps drawing the title's scene until the load takes over)
+    std::atomic<bool> load_gap{false};
     bool title_route = false; ///< the Continue fell back to the title's items
     bool boot = false;        ///< the start is made at the boot, before the title (BB_START_VIA_TITLE=1: never)
     s64 boot_ns = 0;
     s64 ready_ns = 0;
     bool item_made = false; ///< the boot route's Continue start item was run
+    bool cover_off_logged = false;
+    int fresh_profile = -1;   ///< no profile save at the first frame hook: the game asks for its language first
+    bool language_answered = false;
 };
 Start s;
 
 void Enter(Phase p, s64 now) {
     s.phase_ns = now;
+    if (p == Phase::Loading) {
+        s.load_gap.store(false, std::memory_order_relaxed);
+    }
     s.phase.store(p, std::memory_order_release);
 }
 
@@ -144,8 +161,72 @@ void RequestCheckpoint(uint32_t task) {
     s.requested_task.store(task);
 }
 
+/// BB_START_TRACE=1 (diagnosis): the frame hook's gaps, the save manager and menu host (runtime_start.c), the
+/// presenter's scene frames, with the time since the first frame hook; until 30 s after it.
+bool Tracing() {
+    static const bool on = [] {
+        const char* v = std::getenv("BB_START_TRACE");
+        return v && v[0] == '1';
+    }();
+    return on && s.first_ns && Seconds(NowNs() - s.first_ns) < 30.0;
+}
+
+/// BB_START_TRACE=1: every thread's stack into the log once (probe.c), when the frame hook stood still or a save
+/// request was in progress for 1.5 s: what the game waits for.
+std::atomic<s64> hook_ns{0};
+std::atomic<int> hook_game{0}, hook_code{0};
+std::atomic<u64> hook_image{0};
+void StartWatchdog() {
+    std::thread([] {
+        s64 busy_since[4] = {};
+        for (;;) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            if (!Tracing()) {
+                if (s.first_ns) {
+                    return;
+                }
+                continue;
+            }
+            const s64 now = NowNs(), hook = hook_ns.load();
+            std::string why;
+            if (hook && Seconds(now - hook) > 1.5) {
+                why = "start trace: the frame hook stood still 1.5 s";
+            }
+            for (int i = 0; i < 4; ++i) {
+                const int st = runtime_start_slot_status(hook_game.load(), hook_code.load(), hook_image.load(), i);
+                busy_since[i] = st == 2 ? (busy_since[i] ? busy_since[i] : now) : 0;
+                if (busy_since[i] && Seconds(now - busy_since[i]) > 1.5) {
+                    why = "start trace: save slot " + std::to_string(i) + " in progress 1.5 s";
+                }
+            }
+            if (!why.empty()) {
+                std::printf("StartTrace %8.1f ms: %s: thread stacks\n", Seconds(now - s.first_ns) * 1000.0, why.c_str());
+                std::fflush(stdout);
+                if (bbgpu_thread_stack_dump) {
+                    bbgpu_thread_stack_dump(why.c_str());
+                }
+                return;
+            }
+        }
+    }).detach();
+}
+
 void SceneFrame(bool gameplay) {
+    if (Tracing()) {
+        static int last = -1;
+        static u64 frames = 0;
+        ++frames;
+        if (int(gameplay) != last) {
+            std::printf("StartTrace %8.1f ms: presenter: %s frames from frame %llu\n",
+                        Seconds(NowNs() - s.first_ns) * 1000.0, gameplay ? "scene" : "no-scene",
+                        (unsigned long long)frames);
+            last = int(gameplay);
+        }
+    }
     if (!gameplay) {
+        if (Current() == Phase::Loading) {
+            s.load_gap.store(true, std::memory_order_relaxed);
+        }
         s.gameplay_ns.store(0, std::memory_order_relaxed);
     } else if (!s.gameplay_ns.load(std::memory_order_relaxed)) {
         s.gameplay_ns.store(NowNs(), std::memory_order_relaxed);
@@ -158,6 +239,15 @@ double GameplaySeconds() {
 }
 
 bool Covering() {
+    // The cover goes with the level's first frame (the game's own fade-in shows), not 2 s later when play is
+    // counted as begun: its music and sounds started under the black cover meanwhile (user, 2026-11-27).
+    const Phase p = Current();
+    return p == Phase::Waiting ||
+           (p == Phase::Loading && !(s.load_gap.load(std::memory_order_relaxed) &&
+                                     s.gameplay_ns.load(std::memory_order_relaxed) != 0));
+}
+
+bool HoldsInput() {
     const Phase p = Current();
     return p == Phase::Waiting || p == Phase::Loading;
 }
@@ -198,12 +288,52 @@ extern "C" void bbport_start_game_frame(int game, int code, uint64_t image) {
         ReadRequest();
     }
     const Phase phase = Current();
+    const s64 now = NowNs();
+    if (phase != Phase::Off && !s.first_ns) {
+        s.first_ns = now;
+    }
+    if (Tracing()) {
+        static s64 last_ns = 0;
+        const double ms = Seconds(now - s.first_ns) * 1000.0;
+        if (last_ns && Seconds(now - last_ns) > 0.05) {
+            std::printf("StartTrace %8.1f ms: frame hook gap %.0f ms\n", ms, Seconds(now - last_ns) * 1000.0);
+        }
+        last_ns = now;
+        if (!hook_ns.load()) {
+            hook_game = game;
+            hook_code = code;
+            hook_image = image;
+            StartWatchdog();
+        }
+        hook_ns = now;
+        runtime_start_trace(game, code, image, ms);
+    }
     if (phase == Phase::Off || phase == Phase::Playing || phase == Phase::Failed) {
         return;
     }
-    const s64 now = NowNs();
-    if (!s.first_ns) {
-        s.first_ns = now;
+    if (phase == Phase::Waiting && s.kind == Kind::Continue && !runtime_savedata_has_campaign(game)) {
+        // A fresh install: nothing to continue (the game's Continue would have no save either).
+        Fail("this game has no save to continue", now);
+        return;
+    }
+    if (phase == Phase::Waiting && s.fresh_profile < 0) {
+        s.fresh_profile = runtime_savedata_has_profile(game) ? 0 : 1;
+    }
+    if (phase == Phase::Waiting && game == 3 && s.fresh_profile == 1 && !s.language_answered) {
+        // A fresh profile (a new install): the game's first-start language list comes before anything else; it is
+        // answered when it shows, the game's own way (runtime_start.c), and the start waits for that (the profile
+        // it saves then). A jump made before it reached play with a black picture (run fr1).
+        if (!runtime_title_shown) {
+            if (Seconds(now - s.first_ns) > WaitMax) {
+                Fail("the game's first-start screen did not come within 300 s", now);
+            }
+            return;
+        }
+        s.language_answered = true;
+        if (!runtime_start_answer_language(game, code, image)) {
+            Fail("a fresh profile: the game's first-start language list could not be answered", now);
+        }
+        return;
     }
     if (phase == Phase::Waiting) {
         // The boot route: the start as soon as the game has read the save in play (its own Continue test), before
@@ -228,7 +358,8 @@ extern "C" void bbport_start_game_frame(int game, int code, uint64_t image) {
             } else if (!s.ready_ns) {
                 s.ready_ns = now;
             }
-            if (ready && Seconds(now - s.ready_ns) >= 0.5) {
+            if (ready && Seconds(now - s.ready_ns) >= 0.5 &&
+                (s.kind != Kind::Continue || runtime_start_boot_entered(game, code, image))) {
                 s.boot = true;
                 s.boot_ns = now;
                 std::printf("Start: the save in play is read, the saves idle (%.1f s after the first frame hook): the %s at the "
@@ -258,6 +389,17 @@ extern "C" void bbport_start_game_frame(int game, int code, uint64_t image) {
             return;
         }
         if (!s.boot) {
+            // A release with the boot route waits for it (the boot's save reads), not for the title: the start item
+            // made at the first frame hook opens the main menu page, which counts as the title (Uncharted 1 1.02:
+            // the title's Continue came 1.1 s in, before the boot had read the save, and loaded nothing; run u1a).
+            // The fallback to the title route stays (no play 30 s after a boot start).
+            const bool boot_route = !via_title && !s.title_route && runtime_start_boot_ready(game, code, image) >= 0;
+            if (boot_route) {
+                if (Seconds(now - s.first_ns) > WaitMax) {
+                    Fail("the boot did not read its saves within 300 s", now);
+                }
+                return;
+            }
             if (!runtime_title_shown || !BbOverlay::PreparationFinished()) {
                 if (Seconds(now - s.first_ns) > WaitMax) {
                     Fail("the title did not come within 300 s", now);
@@ -335,6 +477,12 @@ extern "C" void bbport_start_game_frame(int game, int code, uint64_t image) {
         Enter(Phase::Waiting, now);
         return;
     }
+    if (!Covering() && !s.cover_off_logged) {
+        s.cover_off_logged = true;
+        std::printf("Start: the level shows (cover off) %.1f s after the %s\n", Seconds(now - s.phase_ns),
+                    s.kind == Kind::Continue ? "Continue" : "jump");
+        std::fflush(stdout);
+    }
     if (GameplaySeconds() >= PlayFor) {
         std::printf("Start: in play %.1f s after the %s\n", Seconds(now - s.phase_ns),
                     s.kind == Kind::Continue ? "Continue" : "jump");
@@ -348,5 +496,5 @@ extern "C" void bbport_start_game_frame(int game, int code, uint64_t image) {
 /// The pad thread: the start holds the controls (nothing pressed) until play begins, so the title and its menus
 /// take no input meanwhile.
 extern "C" int bbport_start_holds_input(void) {
-    return BbStart::Covering();
+    return BbStart::HoldsInput();
 }

@@ -448,7 +448,63 @@ TemporalUpscaler::TemporalUpscaler(const Instance& instance_, Scheduler& schedul
     }
 }
 
+// bbport: the DLSS feature made ahead of the scene. Creating it (NVIDIA NGX: the DLSS model's CUDA kernels loaded and
+// JIT-compiled) took 0.2 s, and in some starts 10 s, inline on the recording thread at the first scene frame: the game's
+// frame job then waited for that frame's GPU end of pipe (2 s at a time) and the picture held (2026-11-27 runs t4, u2h-u2o:
+// a start straight into play took 15 s instead of 5). Here it is made on a thread of its own, behind the menus or the
+// start's cover, with its own command pool; the submission takes the graphics queue's lock. RecordDlss joins the thread
+// first and uses the feature when it is the one wanted (else makes its own, as before).
+void TemporalUpscaler::StartDlssPrecreate(u32 w, u32 h, u32 ow, u32 oh) {
+    dlss_precreate_started = true;
+    Dlss* dlss = Dlss::Get();
+    if (!dlss || !dlss->Available() || !w || !h || !ow || !oh || std::getenv("BB_NO_PRECREATE")) {
+        return;
+    }
+    const Dlss::FeatureDesc desc{w, h, ow, oh, Dlss::QualityForScale(float(ow) / float(w)), true,
+                                 BbLive::Render().dlss_model};
+    dlss_precreate_thread = std::jthread([this, desc] {
+        Common::SetCurrentThreadName("bb:DlssCreate");
+        const auto start = std::chrono::steady_clock::now();
+        const vk::Device device = instance.GetDevice();
+        const auto pool = device.createCommandPoolUnique(
+            {.flags = vk::CommandPoolCreateFlagBits::eTransient,
+             .queueFamilyIndex = instance.GetGraphicsQueueFamilyIndex()});
+        if (pool.result != vk::Result::eSuccess) {
+            return;
+        }
+        const auto buffers = device.allocateCommandBuffers(
+            {.commandPool = *pool.value, .level = vk::CommandBufferLevel::ePrimary, .commandBufferCount = 1});
+        if (buffers.result != vk::Result::eSuccess || buffers.value.empty()) {
+            return;
+        }
+        const vk::CommandBuffer cmd = buffers.value[0];
+        (void)cmd.begin({.flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit});
+        const bool ok = Dlss::Get()->CreateFeature(cmd, desc);
+        (void)cmd.end();
+        if (ok) {
+            const auto fence = device.createFenceUnique({});
+            if (fence.result == vk::Result::eSuccess) {
+                const vk::SubmitInfo submit{.commandBufferCount = 1, .pCommandBuffers = &cmd};
+                vk::Result r;
+                {
+                    std::scoped_lock lock{g_graphics_queue_mutex};
+                    r = instance.GetGraphicsQueue().submit(1, &submit, *fence.value);
+                }
+                if (r == vk::Result::eSuccess) {
+                    (void)device.waitForFences(*fence.value, VK_TRUE, UINT64_MAX);
+                }
+            }
+        }
+        std::printf("DLSS: feature %ux%u -> %ux%u made ahead of the scene in %.1f ms%s\n", desc.input_width,
+                    desc.input_height, desc.output_width, desc.output_height,
+                    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count(),
+                    ok ? "" : " (failed: made at the first scene frame instead)");
+        std::fflush(stdout);
+    });
+}
+
 TemporalUpscaler::~TemporalUpscaler() {
+    dlss_precreate_thread = {}; // joins
     precreate_thread = {}; // joins
     if (precreated.context) {
         ffxVkPortableUpscaleContextDestroy(precreated.context);
@@ -757,6 +813,12 @@ bool TemporalUpscaler::OnFrameStart() {
             StartContextPrecreate(render_width, render_height, render_width, render_height, true,
                                   upscaler == BbSettings::UpscalerFsr3);
         }
+    }
+    // The DLSS feature for the scene ahead of it (before the post-processing, HDR input: RecordDlss's first call).
+    if (!dlss_precreate_started && enabled && scaled_session && early_native && UseDlss()) {
+        const bool scaled = early_scene_width && early_scene_height;
+        StartDlssPrecreate(scaled ? early_scene_width : render_width, scaled ? early_scene_height : render_height,
+                           render_width, render_height);
     }
     // DLSS rework 12: the scene's stand-ins at the wanted size while the upscaler is on.
     if (EarlyScaled()) {
@@ -4490,6 +4552,12 @@ bool TemporalUpscaler::RecordDlss(vk::CommandBuffer cmdbuf, const Dlss::Resource
     const Dlss::FeatureDesc desc{w, h, ow, oh, Dlss::QualityForScale(float(ow) / float(w)), hdr,
                                  BbLive::Render().dlss_model};
     bool ok = true;
+    if (dlss_precreate_thread.joinable()) {
+        dlss_precreate_thread = {}; // joins: a feature still being made ahead is waited for
+        if (!dlss->HasFeature(desc)) {
+            std::printf("DLSS: the feature made ahead is not the one wanted (%ux%u -> %ux%u): made again\n", w, h, ow, oh);
+        }
+    }
     if (!dlss->HasFeature(desc)) {
         // The previous feature may still be in use by submitted work; `cmdbuf` stays open.
         scheduler.WaitSubmitted();

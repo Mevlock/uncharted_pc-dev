@@ -4210,13 +4210,14 @@ void Render(vk::CommandBuffer cmdbuf, vk::ImageView view, vk::Extent2D extent) {
         Menu();
         BbMenuStyle::Pop();
     }
+    // A start straight into play: its cover over the game's picture until the level shows (the background draw list,
+    // drawn first: the performance display stays over it, shown steadily from the first frame).
+    BbStart::Draw(base_scale, game_font);
     if (BbPerfHud::Shown()) {
         // The performance display (bbport_perfhud.h), also behind the open menu (the background draw list: over the
         // menu's dimming, under its window), so the menu's Performance display and Corner rows show at once.
         BbPerfHud::Draw(base_scale, game_font);
     }
-    // A start straight into play: its cover over the title until play begins; the benchmark's window over it.
-    BbStart::Draw(base_scale, game_font);
     if (BbBench::Shown()) {
         BbBench::Draw(base_scale, game_font);
     }
