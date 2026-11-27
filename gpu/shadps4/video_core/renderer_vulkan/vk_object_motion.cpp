@@ -18,6 +18,7 @@
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_pipeline_cache.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
+#include "video_core/renderer_vulkan/vk_vram.h"
 
 namespace Vulkan {
 
@@ -301,9 +302,19 @@ ObjectMotion::ObjectMotion(const Instance& instance_, Scheduler& scheduler_)
     }
     void* mapped = nullptr;
     u64 params_address = 0, positions_address = 0;
+    // feature/low-vram (BB_LEAN_MOTION, on; =0: the full buffer always): the position history (2 x 4 Mi vertices of
+    // 16 bytes, 128 MiB of video memory) is written and read only for draws ObjectMotion::PrepareDraw gave a parameter,
+    // which only character motion vectors do (Shader::MotionVectors::characters, fixed before this). Without them
+    // every motion draw has parameter 0, whose entry (zeroed below) holds no vertices: its shader branches around
+    // both accesses (EmitVertexMotion). The buffer is then a small one; its address stays non-zero, as the pipelines'
+    // motion selection needs (motion_possible), and reaches the shaders as a push constant (MotionPushData), so their
+    // code is the same.
+    lean_positions = !Shader::MotionVectors::characters && Vram::OnUnlessZero("BB_LEAN_MOTION");
+    const vk::DeviceSize positions_size =
+        lean_positions ? vk::DeviceSize(64) << 10 : vk::DeviceSize(1 + 2 * PositionsPerFrame) * 16;
     if (!CreateBuffer(instance, vk::DeviceSize(1 + FrameSlots * ParamsPerFrame) * 32, true,
                       params_buffer, params_allocation, &mapped, params_address) ||
-        !CreateBuffer(instance, vk::DeviceSize(1 + 2 * PositionsPerFrame) * 16, false,
+        !CreateBuffer(instance, positions_size, false,
                       positions_buffer, positions_allocation, nullptr, positions_address)) {
         std::printf("Object motion: buffer creation failed, off\n");
         return;
@@ -324,8 +335,11 @@ ObjectMotion::ObjectMotion(const Instance& instance_, Scheduler& scheduler_)
     }
     // (The motion shaders embed these addresses: a twin the driver keeps from an earlier start is found again only
     // when they are the same.)
-    std::printf("Object motion: on (%u vertices per frame; buffers at %llx, %llx)\n", PositionsPerFrame,
-                (unsigned long long)params_address, (unsigned long long)positions_address);
+    std::printf("Object motion: on (%u vertices per frame; buffers at %llx, %llx)%s\n", PositionsPerFrame,
+                (unsigned long long)params_address, (unsigned long long)positions_address,
+                lean_positions ? "; no position history: character motion vectors are off (128 MiB of video "
+                                 "memory saved; BB_LEAN_MOTION=0: kept)"
+                               : "");
 }
 
 ObjectMotion::~ObjectMotion() {
@@ -460,7 +474,8 @@ void ObjectMotion::OnFrameStart() {
 
 u32 ObjectMotion::PrepareDraw(const DrawInfo& draw) {
     last_load = false;
-    if (!enabled || BbToggle::Disabled(1u << 29) || params_used >= ParamsPerFrame) {
+    // (lean_positions: no history buffer to store into; only character motion vectors come here, and they are off)
+    if (!enabled || lean_positions || BbToggle::Disabled(1u << 29) || params_used >= ParamsPerFrame) {
         return 0;
     }
     ++(draw.placement ? placed : unplaced);

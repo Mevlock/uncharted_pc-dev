@@ -267,6 +267,19 @@ void BuildFull(Panel& panel, const BbPerfMon::Stats& s, const BbPerfMon::Config&
         vram.cells[1].Number("%.1f GB", gb(s.vram_used_mb));
         vram.cells[2].Number(T("of %.1f GB"), gb(s.vram_total_mb));
         vram.cells[3].Number(T("game %.1f GB"), gb(s.vram_game_mb));
+        if (s.vram_simulated) {
+            vram.cells[0].Set(style.accent, "VRAM (sim)");
+        }
+        // feature/low-vram: the texture cache's evictions, images made again after one, and stalls (a create or
+        // upload of 2 ms or more), per second
+        Line& textures = panel.Add(Line::Table);
+        textures.cells[0].Set(style.dim, "%s", T("Textures"));
+        textures.cells[1].Number(T("evict %.0f/s"), s.tex_evicted_s);
+        textures.cells[2].Number(T("again %.0f/s"), s.tex_remade_s);
+        textures.cells[3].Number(T("stalls %.1f/s"), s.tex_stalls_s);
+        if (s.tex_stalls_s > 0.0f) {
+            textures.cells[3].color = style.alert;
+        }
     }
     if (shown(BbSettings::PerfShowCpu)) {
         Line& cpu = panel.Add(Line::Table);

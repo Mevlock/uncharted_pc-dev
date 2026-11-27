@@ -66,6 +66,7 @@
 #include "bbport_settings.h"
 #include "common/thread.h"
 #include "video_core/renderer_vulkan/vk_gpu_timer.h"
+#include "video_core/renderer_vulkan/vk_vram.h"
 
 namespace Vulkan {
 extern std::atomic<u32> g_bb_compiles_total, g_bb_worker_compiles_total; // vk_pipeline_cache.cpp
@@ -229,11 +230,15 @@ struct Machine {
     float cpu_total_pct, cpu_game_pct, cpu_temp_c;
     float ram_used_mb, ram_total_mb, ram_game_mb;
     float gpu_pct, gpu_temp_c, gpu_power_w, gpu_clock_mhz, vram_used_mb, vram_total_mb, vram_game_mb;
+    float tex_evicted_s, tex_remade_s, tex_stalls_s; ///< feature/low-vram (Stats)
+    bool vram_simulated;
 
     void Clear() {
         cpu_total_pct = cpu_game_pct = cpu_temp_c = -1.0f;
         ram_used_mb = ram_total_mb = ram_game_mb = -1.0f;
         gpu_pct = gpu_temp_c = gpu_power_w = gpu_clock_mhz = vram_used_mb = vram_total_mb = vram_game_mb = -1.0f;
+        tex_evicted_s = tex_remade_s = tex_stalls_s = -1.0f;
+        vram_simulated = false;
     }
 };
 
@@ -808,6 +813,46 @@ void VulkanMemory(const Gpu& g, Machine& m) {
     }
 }
 
+/// feature/low-vram: BB_VRAM_SIMULATE_MIB's ballast is not the game's (the display showed 13.3 GB "game" on a 16 GB
+/// card simulating 6 GB: 9.8 GB of it ballast); and the texture cache's counters (vk_vram.h) as rates.
+void VramAdjust(Machine& m) {
+    const float ballast = float(Vulkan::Vram::sim_ballast_bytes.load(std::memory_order_relaxed) >> 20);
+    if (ballast > 0.0f) {
+        m.vram_simulated = true;
+        if (m.vram_used_mb >= 0.0f) {
+            m.vram_used_mb = std::max(0.0f, m.vram_used_mb - ballast);
+        }
+        if (m.vram_game_mb >= 0.0f) {
+            m.vram_game_mb = std::max(0.0f, m.vram_game_mb - ballast);
+        }
+        m.vram_total_mb = float(Vulkan::Vram::sim_size_bytes.load(std::memory_order_relaxed) >> 20);
+    }
+    static auto last = std::chrono::steady_clock::now();
+    static u64 evictions = 0, remade = 0, stalls = 0;
+    static bool seen = false;
+    const auto now = std::chrono::steady_clock::now();
+    const u64 e = Vulkan::Vram::evictions.load(std::memory_order_relaxed);
+    const u64 r = Vulkan::Vram::recreated.load(std::memory_order_relaxed);
+    const u64 st = Vulkan::Vram::stalls.load(std::memory_order_relaxed);
+    const double seconds = std::chrono::duration<double>(now - last).count();
+    static float rates[3] = {0.0f, 0.0f, 0.0f};
+    if (seen && seconds >= 0.25) {
+        rates[0] = float(double(e - evictions) / seconds);
+        rates[1] = float(double(r - remade) / seconds);
+        rates[2] = float(double(st - stalls) / seconds);
+    }
+    if (!seen || seconds >= 0.25) {
+        evictions = e;
+        remade = r;
+        stalls = st;
+        last = now;
+        seen = true;
+    }
+    m.tex_evicted_s = rates[0];
+    m.tex_remade_s = rates[1];
+    m.tex_stalls_s = rates[2];
+}
+
 void Sampler() {
     Common::SetCurrentThreadName("bb:perfmon");
     Machine m{};
@@ -855,6 +900,9 @@ void Sampler() {
                 AdlOpen(g.name);
             }
             AdlSample(m, vendor);
+        }
+        if (needs & NeedVram) {
+            VramAdjust(m);
         }
         lock.lock();
         machine = m;
@@ -1038,6 +1086,10 @@ void Snapshot(Stats& out) {
         stats.vram_used_mb = machine.vram_used_mb;
         stats.vram_total_mb = machine.vram_total_mb;
         stats.vram_game_mb = machine.vram_game_mb;
+        stats.tex_evicted_s = machine.tex_evicted_s;
+        stats.tex_remade_s = machine.tex_remade_s;
+        stats.tex_stalls_s = machine.tex_stalls_s;
+        stats.vram_simulated = machine.vram_simulated;
     }
     const int graph_frames = config.graph_frames;
     for (int i = 0; i < graph_frames; ++i) { // oldest first; frames not seen yet read 0

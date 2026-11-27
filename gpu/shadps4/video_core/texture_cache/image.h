@@ -220,6 +220,9 @@ public:
     /// when a write came another way or too many pages were written.
     boost::container::small_vector<std::pair<VAddr, u64>, 4> cpu_write_pages;
     bool whole_check_needed = false;
+    /// feature/low-vram (BB_VRAM_PRIORITY): the memory priority given to this image's dedicated
+    /// allocations (0.5: the driver's default, never changed), TextureCache::UpdateMemoryPriorities.
+    float vram_priority = 0.5f;
     /// bbport: noted pages whose write watch this image dropped on its own (the rest of the image
     /// stays watched, so writes to other pages fault and are noted too). TextureCache::
     /// RestoreWatchHoles adds the watches back before the tracked range changes.

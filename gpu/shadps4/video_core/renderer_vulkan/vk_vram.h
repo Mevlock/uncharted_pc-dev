@@ -12,6 +12,7 @@
 #pragma once
 
 #include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 
@@ -100,6 +101,60 @@ inline std::atomic<u64> failed_allocs{0}, recovered_allocs{0}, host_fallbacks{0}
 /// The game's share of a discrete card's video memory at start (the driver's budget less the
 /// system reserve; the simulated size with BB_VRAM_SIMULATE_MIB). 0: integrated GPU or not known.
 inline std::atomic<u64> startup_budget{0};
+
+// feature/low-vram: counters that are always kept (relaxed atomics, a few per texture event), for
+// the "VRAM:" log line (TextureCache::ReportVram, every 5 s while something happens, else every
+// 30 s) and the performance display's Textures row (bbport_perfhud.cpp).
+//   evictions / evicted_bytes:    images the texture cache's collector evicted (FreeImage)
+//   recreated / recreated_bytes:  new images with the key of one evicted in the last minutes (the
+//                                 eviction was undone: it cost an upload and gained nothing)
+//   uploads / upload_bytes / upload_ns / upload_max_ns: texture uploads (RefreshImage) and the
+//                                 recording thread's time in them
+//   creates / create_ns / create_max_ns: Vulkan images made (Image::Image), and their time
+//   stalls:                       creates and uploads that took 2 ms or more each
+//   load_cleanups / load_cleanup_bytes: collections at a level or area load (BB_GC_LOAD_CLEAN)
+//   demoted / promoted:           memory priority changes (BB_VRAM_PRIORITY)
+inline std::atomic<u64> evictions{0}, evicted_bytes{0}, recreated{0}, recreated_bytes{0};
+inline std::atomic<u64> uploads{0}, upload_bytes{0}, upload_ns{0}, upload_max_ns{0};
+inline std::atomic<u64> creates{0}, create_ns{0}, create_max_ns{0}, stalls{0};
+inline std::atomic<u64> load_cleanups{0}, load_cleanup_bytes{0}, demoted{0}, promoted{0};
+/// BB_VRAM_SIMULATE_MIB: the ballast and the simulated size (set by the instance; 0: not simulating),
+/// so the performance display can leave the ballast out.
+inline std::atomic<u64> sim_ballast_bytes{0}, sim_size_bytes{0};
+
+/// A stall threshold for the counters above: one create or upload of 2 ms or more.
+inline constexpr u64 StallNs = 2'000'000;
+
+inline void NoteMax(std::atomic<u64>& max, u64 value) {
+    u64 seen = max.load(std::memory_order_relaxed);
+    while (value > seen && !max.compare_exchange_weak(seen, value, std::memory_order_relaxed)) {
+    }
+}
+
+/// Times one create or upload into the counters above (steady clock, two reads).
+struct EventTimer {
+    std::atomic<u64>& count;
+    std::atomic<u64>& total_ns;
+    std::atomic<u64>& max_ns;
+    std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
+    ~EventTimer() {
+        const u64 ns = u64(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                               std::chrono::steady_clock::now() - start)
+                               .count());
+        count.fetch_add(1, std::memory_order_relaxed);
+        total_ns.fetch_add(ns, std::memory_order_relaxed);
+        NoteMax(max_ns, ns);
+        if (ns >= StallNs) {
+            stalls.fetch_add(1, std::memory_order_relaxed);
+        }
+    }
+};
+
+/// A switch that is on unless set to 0 (feature/low-vram: every new behaviour has one).
+inline bool OnUnlessZero(const char* name) {
+    const char* env = std::getenv(name);
+    return !(env && env[0] == '0');
+}
 
 /// A discrete card whose budget at start is under the texture cache's small-card line (5.5 GB):
 /// memory placements that save video memory are chosen. BB_VRAM_LEGACY=1: never.

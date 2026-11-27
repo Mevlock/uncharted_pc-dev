@@ -437,6 +437,31 @@ bool Instance::CreateDevice() {
     }
     image_view_min_lod = add_extension(VK_EXT_IMAGE_VIEW_MIN_LOD_EXTENSION_NAME);
     supports_memory_budget = add_extension(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
+    // feature/low-vram (BB_VRAM_PRIORITY, on in this test build; =0: the device is created as before):
+    // VK_EXT_memory_priority with VK_EXT_pageable_device_local_memory, whose vkSetDeviceMemoryPriorityEXT lets the
+    // texture cache give its render targets a high priority and long-unused textures a low one, so a driver short of
+    // video memory moves the cold textures out first (TextureCache::UpdateMemoryPriorities).
+    if (Vram::OnUnlessZero("BB_VRAM_PRIORITY")) {
+        const auto has = [&](std::string_view extension) {
+            return std::ranges::find(available_extensions, extension) != available_extensions.end();
+        };
+        bool features_ok = false;
+        if (has(VK_EXT_MEMORY_PRIORITY_EXTENSION_NAME) && has(VK_EXT_PAGEABLE_DEVICE_LOCAL_MEMORY_EXTENSION_NAME)) {
+            const auto chain = physical_device.getFeatures2<vk::PhysicalDeviceFeatures2,
+                                                            vk::PhysicalDeviceMemoryPriorityFeaturesEXT,
+                                                            vk::PhysicalDevicePageableDeviceLocalMemoryFeaturesEXT>();
+            features_ok = chain.get<vk::PhysicalDeviceMemoryPriorityFeaturesEXT>().memoryPriority &&
+                          chain.get<vk::PhysicalDevicePageableDeviceLocalMemoryFeaturesEXT>().pageableDeviceLocalMemory;
+        }
+        pageable_memory = features_ok && add_extension(VK_EXT_MEMORY_PRIORITY_EXTENSION_NAME) &&
+                          add_extension(VK_EXT_PAGEABLE_DEVICE_LOCAL_MEMORY_EXTENSION_NAME);
+        std::printf("GPU: memory priorities %s\n",
+                    pageable_memory ? "on (render targets high, textures unused for a while low; BB_VRAM_PRIORITY=0: off)"
+                                    : "not available (the driver lacks VK_EXT_memory_priority or "
+                                      "VK_EXT_pageable_device_local_memory)");
+    } else {
+        std::printf("GPU: memory priorities off (BB_VRAM_PRIORITY=0)\n");
+    }
     // bbport: FSR 4 v07 INT8 (vk_temporal_upscaler): quad derivatives in compute shaders.
     compute_shader_derivatives = add_extension(VK_KHR_COMPUTE_SHADER_DERIVATIVES_EXTENSION_NAME);
     // bbport: FSR 4.1.1 passes (dot2 of halves accumulated in float, as vkd3d-proton translates them).
@@ -797,7 +822,17 @@ bool Instance::CreateDevice() {
         vk::PhysicalDeviceGraphicsPipelineLibraryFeaturesEXT{
             .graphicsPipelineLibrary = true,
         },
+        vk::PhysicalDeviceMemoryPriorityFeaturesEXT{
+            .memoryPriority = true,
+        },
+        vk::PhysicalDevicePageableDeviceLocalMemoryFeaturesEXT{
+            .pageableDeviceLocalMemory = true,
+        },
     };
+    if (!pageable_memory) {
+        device_chain.unlink<vk::PhysicalDeviceMemoryPriorityFeaturesEXT>();
+        device_chain.unlink<vk::PhysicalDevicePageableDeviceLocalMemoryFeaturesEXT>();
+    }
     if (!graphics_pipeline_library) {
         device_chain.unlink<vk::PhysicalDeviceGraphicsPipelineLibraryFeaturesEXT>();
     }
@@ -979,6 +1014,10 @@ void Instance::CreateAllocator() {
     if (const u64 test_limit = Vram::TestLimit()) {
         local_heap = std::min(local_heap, test_limit);
     }
+    // feature/low-vram: BB_VRAM_SIMULATE_MIB simulates the block size of the card it stands for too.
+    if (const u64 simulated = Vram::EnvMiB("BB_VRAM_SIMULATE_MIB") << 20; simulated >= 1_GB) {
+        local_heap = std::min(local_heap, simulated);
+    }
     const bool small_card = !IsIntegrated() && !Vram::Legacy() && local_heap <= 6_GB;
     const VmaAllocatorCreateInfo allocator_info = {
         // bbport: with VK_EXT_memory_budget VMA_ALLOCATION_CREATE_WITHIN_BUDGET_BIT (images,
@@ -1105,6 +1144,8 @@ void Instance::CollectPhysicalMemoryInfo() {
                 }
                 vram_ballast_bytes = held;
                 vram_simulated_bytes = target;
+                Vram::sim_ballast_bytes.store(held, std::memory_order_relaxed);
+                Vram::sim_size_bytes.store(target, std::memory_order_relaxed);
                 total_memory_budget = std::min<u64>(total_memory_budget, target);
                 std::printf("GPU: simulating %llu MiB of VRAM (BB_VRAM_SIMULATE_MIB): %llu MiB held as "
                             "ballast, budget %llu MiB\n",

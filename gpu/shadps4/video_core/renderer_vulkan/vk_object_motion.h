@@ -333,6 +333,7 @@ private:
     const Instance& instance;
     Scheduler& scheduler;
     bool enabled = false;
+    bool lean_positions = false; ///< feature/low-vram: BB_LEAN_MOTION (no position history buffer)
 
     // Parameter ring (host visible): FrameSlots frames of ParamsPerFrame entries (two u32x4),
     // element 0 all zero (motion off).
