@@ -75,6 +75,7 @@ public sealed class LauncherSettings
     public static LauncherSettings Load(Paths p)
     {
         var saved = LoadJson(p.ConfigFile, out var unreadable, out var kept);
+        var raw = (JsonObject)saved.DeepClone();   // (the file as read, before the changes made here at the start)
         if (saved.Count > 0 && !saved.ContainsKey("mouse_camera_vertical"))
         {
             string? Scaled(string key, double factor, double low, double high)
@@ -87,7 +88,9 @@ public sealed class LauncherSettings
             if (Scaled("mouse_aim_sensitivity", 0.6, Controls.RatioMin, Controls.RatioMax) is { } b) saved["mouse_aim_sensitivity"] = b;
             saved["mouse_camera_vertical"] = "2.0";
         }
-        try { Store.Migrate(p.IniPath, saved); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        // (never from a settings file that could not be read: an empty one would mark the store migrated without them)
+        if (unreadable == null)
+            try { Store.Migrate(p.IniPath, saved); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         var defaults = AppDefaults;
         var s = (JsonObject)defaults.DeepClone();
         foreach (var (k, v) in saved) s[k] = v?.DeepClone();
@@ -98,6 +101,13 @@ public sealed class LauncherSettings
         catch (StoreUnreadableException e) { storeProblem = e.Message; }
         s["portable"] = p.Portable;
         var ls = new LauncherSettings(p, s) { StoreProblem = storeProblem, Unreadable = unreadable, KeptBroken = kept };
+        // What the start changed against the file (the older mouse settings scaled, the store's values, which win)
+        // counts as changed here: the first save writes it. A key only the defaults give stays unchanged.
+        foreach (var (k, v) in s)
+        {
+            var inRaw = raw.TryGetPropertyValue(k, out var r);
+            if (inRaw ? !JsonNode.DeepEquals(r, v) : saved.ContainsKey(k)) ls.Baseline.Remove(k);
+        }
         // (the controls the in-game menu changed differ from Baseline: the merge writes them)
         if (Controls.ImportGameControls(p, s).Count > 0)
         {

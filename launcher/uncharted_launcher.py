@@ -1004,7 +1004,8 @@ def load_settings():
     # The options live in bbport.ini (the store): once, what settings.json held becomes the store's values
     # (port_options.migrate); from then on the store's values are the ones shown and used.
     try:
-        port_options.migrate(ini_path(), saved)
+        if not SETTINGS_UNREADABLE:   # (an empty one would mark the store migrated without the player's settings)
+            port_options.migrate(ini_path(), saved)
     except OSError:
         pass
     try:

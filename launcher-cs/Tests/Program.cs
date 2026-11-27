@@ -1180,6 +1180,13 @@ static class T
         b.S["launcher_text_size"] = "larger"; b.Save();
         a.S["launcher_text_size"] = "normal"; a.Save();
         Eq((string?)((JsonObject)JsonNode.Parse(File.ReadAllText(p.ConfigFile))!)["launcher_text_size"], "normal", "the last change of a key wins");
+        // what the start changes against the file (older mouse settings scaled) is written by the first save
+        File.WriteAllText(p.ConfigFile, "{\"mouse_sensitivity\": \"1.0\"}");
+        var c = LauncherSettings.Load(p);
+        c.Save();
+        file = (JsonObject)JsonNode.Parse(File.ReadAllText(p.ConfigFile))!;
+        Eq((string?)file["mouse_sensitivity"], "2.80", "scaled once, kept");
+        Eq((string?)file["mouse_camera_vertical"], "2.0", "with the marker that it was");
     }
 
     static void TestInstanceNamesMatchThePythonLaunchers()
