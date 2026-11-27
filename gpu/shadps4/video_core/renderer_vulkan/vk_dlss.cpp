@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -78,7 +79,15 @@ struct Dlss::Impl {
     std::optional<FrameGenDesc> frame_gen;
     int frame_gen_max{};
     std::string problem;
-    bool eligible{true}, instance_ready{}, device_ready{}, initialized{}, available{};
+    bool eligible{true}, instance_ready{}, device_ready{}, initialized{};
+    /// Set once by Initialize (device creation, before any other thread uses DLSS), cleared by Disable and Shutdown;
+    /// read without the lock (Available, FrameGenMaxCount: every frame, they must not wait for a feature creation).
+    std::atomic<bool> available{};
+    /// bbport (code review 2026-11-27 #2): every NGX call and the feature state, one thread at a time. NGX is not
+    /// documented as thread-safe, and the DLSS feature is made ahead of the scene on a thread of its own
+    /// (TemporalUpscaler::StartDlssPrecreate) while Frame Generation and shutdown run on others.
+    mutable std::mutex mutex;
+    std::atomic<bool> creating{}; ///< a DLSS feature creation holds `mutex` (Creating)
 
     void Disable(std::string_view reason) {
         eligible = available = false;
@@ -182,6 +191,7 @@ void Dlss::AppendDeviceExtensions(vk::Instance instance, vk::PhysicalDevice phys
 }
 
 void Dlss::Initialize(vk::Instance instance, vk::PhysicalDevice physical, vk::Device device) {
+    std::scoped_lock lk{impl->mutex};
     if (!impl->eligible || !impl->device_ready || impl->initialized) {
         return;
     }
@@ -191,7 +201,6 @@ void Dlss::Initialize(vk::Instance instance, vk::PhysicalDevice physical, vk::De
                                VULKAN_HPP_DEFAULT_DISPATCHER.vkGetDeviceProcAddr)) {
         return impl->Disable("NVIDIA NGX initialization failed (update the GPU driver)");
     }
-    impl->available = true;
     std::printf("DLSS: ready\n");
     if (impl->api->abi >= 2) {
         impl->frame_gen_max = std::max(0, impl->api->FrameGenMaxCount());
@@ -199,18 +208,24 @@ void Dlss::Initialize(vk::Instance instance, vk::PhysicalDevice physical, vk::De
         std::printf("DLSS: bbport_dlss.dll predates Frame Generation (rebuild it with "
                     "packaging/windows/build_dlss.sh)\n");
     }
+    impl->available.store(true, std::memory_order_release); // after frame_gen_max (FrameGenMaxCount reads it)
 }
 
 bool Dlss::Available() const {
-    return impl->available;
+    return impl->available.load(std::memory_order_acquire);
 }
 
 std::string Dlss::Problem() const {
-    return impl->problem;
+    return impl->problem; // written only while the device is made
 }
 
 bool Dlss::HasFeature(const FeatureDesc& desc) const {
+    std::scoped_lock lk{impl->mutex};
     return impl->feature && *impl->feature == desc;
+}
+
+bool Dlss::Creating() const {
+    return impl->creating.load(std::memory_order_acquire);
 }
 
 /// bbport: the DLSS model (NVSDK_NGX_DLSS_Hint_Render_Preset) of a feature: the one chosen (FeatureDesc::model; the
@@ -238,9 +253,15 @@ static u32 DlssPreset(int quality, u32 chosen_model) {
 }
 
 bool Dlss::CreateFeature(vk::CommandBuffer command, const FeatureDesc& desc) {
+    std::scoped_lock lk{impl->mutex};
     if (!impl->available) {
         return false;
     }
+    impl->creating.store(true, std::memory_order_release);
+    struct Done {
+        std::atomic<bool>& flag;
+        ~Done() { flag.store(false, std::memory_order_release); }
+    } done{impl->creating};
     impl->feature.reset();
     const BbDlssFeature feature{desc.input_width,  desc.input_height, desc.output_width,
                                 desc.output_height, desc.quality,      0,
@@ -253,6 +274,7 @@ bool Dlss::CreateFeature(vk::CommandBuffer command, const FeatureDesc& desc) {
 }
 
 bool Dlss::Evaluate(vk::CommandBuffer command, const Frame& frame) {
+    std::scoped_lock lk{impl->mutex};
     if (!impl->available || !impl->feature) {
         return false;
     }
@@ -272,6 +294,7 @@ bool Dlss::Evaluate(vk::CommandBuffer command, const Frame& frame) {
 }
 
 void Dlss::ReleaseFeature() {
+    std::scoped_lock lk{impl->mutex};
     impl->feature.reset();
     if (impl->api) {
         impl->api->ReleaseFeature();
@@ -279,15 +302,17 @@ void Dlss::ReleaseFeature() {
 }
 
 int Dlss::FrameGenMaxCount() const {
-    return impl->available ? impl->frame_gen_max : 0;
+    return impl->available.load(std::memory_order_acquire) ? impl->frame_gen_max : 0; // frame_gen_max: Initialize
 }
 
 bool Dlss::HasFrameGen(const FrameGenDesc& desc) const {
+    std::scoped_lock lk{impl->mutex};
     return impl->frame_gen && *impl->frame_gen == desc;
 }
 
 bool Dlss::CreateFrameGen(vk::CommandBuffer command, const FrameGenDesc& desc) {
-    if (FrameGenMaxCount() < 1) {
+    std::scoped_lock lk{impl->mutex};
+    if (!impl->available || impl->frame_gen_max < 1) {
         return false;
     }
     impl->frame_gen.reset();
@@ -301,6 +326,7 @@ bool Dlss::CreateFrameGen(vk::CommandBuffer command, const FrameGenDesc& desc) {
 }
 
 bool Dlss::EvaluateFrameGen(vk::CommandBuffer command, const FrameGenFrame& frame) {
+    std::scoped_lock lk{impl->mutex};
     if (!impl->frame_gen) {
         return false;
     }
@@ -359,6 +385,7 @@ bool Dlss::EvaluateFrameGen(vk::CommandBuffer command, const FrameGenFrame& fram
 }
 
 void Dlss::ReleaseFrameGen() {
+    std::scoped_lock lk{impl->mutex};
     impl->frame_gen.reset();
     if (impl->api && impl->api->abi >= 2) {
         impl->api->FrameGenRelease();
@@ -366,6 +393,7 @@ void Dlss::ReleaseFrameGen() {
 }
 
 void Dlss::Shutdown() {
+    std::scoped_lock lk{impl->mutex};
     impl->available = false;
     impl->feature.reset();
     impl->frame_gen.reset();
@@ -394,6 +422,9 @@ std::string Dlss::Problem() const {
     return {};
 }
 bool Dlss::HasFeature(const FeatureDesc&) const {
+    return false;
+}
+bool Dlss::Creating() const {
     return false;
 }
 bool Dlss::CreateFeature(vk::CommandBuffer, const FeatureDesc&) {

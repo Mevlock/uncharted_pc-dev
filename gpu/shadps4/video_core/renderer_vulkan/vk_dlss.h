@@ -64,6 +64,9 @@ public:
     /// DLSS quality mode for an output/render size ratio (0 DLAA .. 4 Ultra Performance).
     static int QualityForScale(float scale);
     [[nodiscard]] bool HasFeature(const FeatureDesc& desc) const;
+    /// Whether a DLSS feature is being made right now (on the thread that makes it ahead of the scene: 0.2-10 s).
+    /// Every other call waits for it (all calls go one at a time): a caller that must not wait checks this first.
+    [[nodiscard]] bool Creating() const;
     /// Records the feature creation. The GPU must be done with the previous one.
     bool CreateFeature(vk::CommandBuffer command, const FeatureDesc& desc);
     bool Evaluate(vk::CommandBuffer command, const Frame& frame);

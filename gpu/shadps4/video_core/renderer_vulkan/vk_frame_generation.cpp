@@ -760,6 +760,12 @@ u32 FrameGenerator::GenerateDlss(vk::CommandBuffer cmdbuf, vk::Image color,
         Fail(BbSettings::FrameGenDlss, "DLSS Frame Generation is unavailable");
         return 0;
     }
+    if (dlss->Creating()) {
+        // The DLSS feature is being made ahead of the scene (0.2-10 s, its own thread; NGX calls go one at a time):
+        // no generated frames until it is done, rather than the presenter waiting for it. The next ones start anew.
+        reset = true;
+        return 0;
+    }
     const Dlss::FrameGenDesc desc{width, height, ColorFormat, input_width, input_height};
     if (!dlss->HasFrameGen(desc)) {
         // The previous feature may still be used by submitted work; `cmdbuf` stays open.
