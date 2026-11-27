@@ -525,7 +525,6 @@ function renderContinue() {
   sub.innerHTML = '';
   if (c) {
     const parts = [c.known ? `Chapter ${c.chapter} · ${c.chapterTitle}` : 'Checkpoint not known', saveWhen(c.date)];
-    if (c.practice) parts.push('practice');
     parts.forEach((t, i) => { if (i) sub.append(document.createTextNode(' · ')); sub.append(el('span', '', esc(t))); });
   }
   fitPlayRow();

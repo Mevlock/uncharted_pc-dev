@@ -943,14 +943,19 @@ static class T
         void Age(string folder, string name, int minutes) => File.SetLastWriteTime(Path.Combine(folder, name + ".sce_sys", "param.bin"), DateTime.Now.AddMinutes(-minutes));
         Age(sd, "SAVEDATA030", 30); Age(sd, "SAVEDATA031", 60);
         var l = Saves.Latest(sd, 3);
-        True(l is { Practice: false } && l.Value.Save.Digit == 0, "the newer of two games: " + l);
+        True(l != null && l.Digit == 0, "the newer of two games: " + l);
+        // practice saves (newer, a new one and a played-on copy) and the Undo copy never count
         var practice = Path.Combine(sd + ".backups", "u3", "practice");
-        MakeSave(practice, "SAVEDATA032", 3); Age(practice, "SAVEDATA032", 5);
+        MakeSave(practice, "SAVEDATA032", 3); Age(practice, "SAVEDATA032", 1);
+        MakeSave(practice, "SAVEDATA031", 7); Age(practice, "SAVEDATA031", 2);
+        var undo = Path.Combine(sd + ".backups", "u3", "overwrite");
+        MakeSave(undo, "SAVEDATA031", 8); Age(undo, "SAVEDATA031", 0);
+        File.WriteAllText(Path.Combine(undo, "name.txt"), "SAVEDATA031\n");
         l = Saves.Latest(sd, 3);
-        True(l is { Practice: true } && l.Value.Save.Digit == 2, "a practice save newest: " + l);
-        MakeSave(practice, "SAVEDATA030", 1); Age(practice, "SAVEDATA030", 1);   // an unchanged copy (practice start): not a save of its own
-        l = Saves.Latest(sd, 3);
-        True(l is { Practice: true } && l.Value.Save.Digit == 2, "unchanged practice copies do not count: " + l);
+        True(l != null && l.Digit == 0, "a newer practice save or Undo copy is ignored: " + l);
+        var only = P("latest2", "savedata", "1", "CUSA02343");
+        MakeSave(Path.Combine(only + ".backups", "u3", "practice"), "SAVEDATA030", 3);
+        True(Saves.Latest(only, 3) == null, "only practice saves: none (PLAY)");
         True(Saves.Latest(sd, 1) == null, "another game of the collection: its own saves only");
     }
 
