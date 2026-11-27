@@ -103,6 +103,7 @@ static int speaker_count(void) {
     return known;
 }
 static int explicit_driver; /* SDL_AUDIO_DRIVER or BB_AUDIO names the backend: never switch away from it */
+static int driver_switches; /* SDL audio restarted on another driver (open_stream); under sdl_lock */
 static int sdl_audio(void) {
     if (sdl_ready<0) {
         const char *mode=getenv("BB_AUDIO"), *hint=SDL_GetHint(SDL_HINT_AUDIO_DRIVER);
@@ -160,6 +161,7 @@ static SDL_AudioStream *open_stream(int id, const SDL_AudioSpec *want) {
     switched=1;
     audio_note("Runtime: audio port %d: WASAPI failed; switching SDL audio to the directsound driver\n",id);
     pthread_mutex_lock(&sdl_lock);
+    ++driver_switches; /* (the menu sounds' device goes with it: they open theirs again, runtime_audio_side_begin) */
     SDL_QuitSubSystem(SDL_INIT_AUDIO);
     SDL_SetHint(SDL_HINT_AUDIO_DRIVER,"directsound");
     if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) {
@@ -433,4 +435,18 @@ static const RuntimeExport exports[]={
     {"sceAudioOutGetLastOutputTime",audio_last_time},
 };
 uintptr_t runtime_audio_resolve(const char *name) { return RUNTIME_LOOKUP(exports,name); }
+/* SDL audio for the overlay's menu sounds (bbport_menusound.cpp): this file is the one owner of SDL audio. A
+ * reference of their own (SDL_InitSubSystem) would keep the WASAPI -> DirectSound switch above from restarting SDL
+ * audio, and the ports opened after it silent. Their device and streams are used only between begin and end (always
+ * paired), which hold off the switch. begin: the count of switches so far, or -1 when SDL audio is not there (BB_AUDIO
+ * none, a failed start or restart). A switch destroys every SDL device and stream, theirs too: when the count
+ * changed, they open new ones. */
+int runtime_audio_side_begin(void) {
+    pthread_mutex_lock(&table_lock);
+    int ready=sdl_audio();
+    pthread_mutex_unlock(&table_lock);
+    pthread_mutex_lock(&sdl_lock);
+    return ready && sdl_ready>0 ? driver_switches : -1;
+}
+void runtime_audio_side_end(void) { pthread_mutex_unlock(&sdl_lock); }
 void runtime_audio_report(void) { printf("Runtime: audio ports opened=%zu, buffers output=%zu\n",ports_opened,buffers_out); }

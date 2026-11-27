@@ -19,9 +19,11 @@ uint64_t Be40(const uint8_t* p) {
     return (uint64_t(p[0]) << 32) | uint64_t(Be32(p + 1));
 }
 
-} // namespace
+// The Collection's archives use 64 KiB blocks. A larger block field is a damaged (or not a PS4) archive: the reader
+// holds two blocks at a time, so it is bounded (a field of 0xFFFFFFFF asked for twice 4 GiB).
+constexpr uint32_t kMaxBlock = 1u << 24;
 
-bool ReadFiles(const std::string& path, const std::vector<std::string>& wanted, std::vector<std::vector<uint8_t>>& out) {
+bool Read(const std::string& path, const std::vector<std::string>& wanted, std::vector<std::vector<uint8_t>>& out) {
     std::ifstream in(path, std::ios::binary);
     if (!in) {
         return false;
@@ -32,7 +34,7 @@ bool ReadFiles(const std::string& path, const std::vector<std::string>& wanted, 
         return false;
     }
     const uint32_t toc_len = Be32(head + 12), entry_size = Be32(head + 16), entries = Be32(head + 20), block = Be32(head + 24);
-    if (toc_len < 32 || entry_size < 30 || entries == 0 || block == 0 || toc_len > (64u << 20)) {
+    if (toc_len < 32 || entry_size < 30 || entries == 0 || block == 0 || block > kMaxBlock || toc_len > (64u << 20)) {
         return false;
     }
     std::vector<uint8_t> toc(toc_len - 32);
@@ -40,7 +42,7 @@ bool ReadFiles(const std::string& path, const std::vector<std::string>& wanted, 
     if (size_t(in.gcount()) != toc.size() || toc.size() < size_t(entries) * entry_size) {
         return false;
     }
-    const size_t width = block <= 0x10000 ? 2 : block <= 0x1000000 ? 3 : 4;
+    const size_t width = block <= 0x10000 ? 2 : 3;
     const size_t table_at = size_t(entries) * entry_size;
     const auto block_size = [&](size_t i) {
         uint32_t v = 0;
@@ -87,31 +89,53 @@ bool ReadFiles(const std::string& path, const std::vector<std::string>& wanted, 
     if (!read_entry(0, manifest)) {
         return false;
     }
-    const std::string names(manifest.begin(), manifest.end());
-    out.assign(wanted.size(), {});
-    size_t start = 0;
-    uint32_t index = 1;
-    bool all = true;
-    while (start <= names.size() && index < entries) {
-        size_t end = names.find('\n', start);
+    // The manifest: entry n's path on line n (entry 0 is the manifest itself).
+    const std::string text(manifest.begin(), manifest.end());
+    std::vector<std::string> names; // names[i]: entry i + 1
+    for (size_t start = 0; start <= text.size() && names.size() + 1 < entries;) {
+        size_t end = text.find('\n', start);
         if (end == std::string::npos) {
-            end = names.size();
+            end = text.size();
         }
-        const std::string name = names.substr(start, end - start);
-        for (size_t w = 0; w < wanted.size(); ++w) {
-            if (name.size() >= wanted[w].size() && name.compare(name.size() - wanted[w].size(), wanted[w].size(), wanted[w]) == 0) {
-                if (!read_entry(index, out[w])) {
-                    return false;
-                }
-            }
-        }
-        ++index;
+        names.push_back(text.substr(start, end - start));
         start = end + 1;
     }
-    for (const auto& d : out) {
-        all = all && !d.empty();
+    // The first file: the first entry whose path ends with it. The others: from the same folder (a font's metrics and
+    // its atlas are one folder's pair, never one file from each of two copies).
+    std::string folder;
+    out.assign(wanted.size(), {});
+    for (size_t w = 0; w < wanted.size(); ++w) {
+        size_t i = 0;
+        for (; i < names.size(); ++i) {
+            const std::string& name = names[i];
+            if (w == 0 ? name.size() >= wanted[0].size() &&
+                             name.compare(name.size() - wanted[0].size(), wanted[0].size(), wanted[0]) == 0
+                       : name == folder + wanted[w]) {
+                break;
+            }
+        }
+        if (i == names.size()) {
+            return false;
+        }
+        if (w == 0) {
+            folder = names[i].substr(0, names[i].size() - wanted[0].size());
+        }
+        if (!read_entry(uint32_t(i + 1), out[w]) || out[w].empty()) {
+            return false;
+        }
     }
-    return all;
+    return true;
+}
+
+} // namespace
+
+bool ReadFiles(const std::string& path, const std::vector<std::string>& wanted, std::vector<std::vector<uint8_t>>& out) {
+    try {
+        return Read(path, wanted, out);
+    } catch (...) { // (std::bad_alloc on a file too large for the memory left: not a reason to end the game)
+        out.clear();
+        return false;
+    }
 }
 
 } // namespace BbPsarc

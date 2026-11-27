@@ -38,6 +38,12 @@ void NotePresent();
 /// lows and frame time graph of the FPS counter.
 void NoteGameFrame();
 
+/// Present thread: the HDR tune file changed these settings ("key=value", BbSettings::SetHdrKey). They are saved as a
+/// change in the menu is (BbOptions::SaveTick): the table's keys keep the store's values, so a value the renderer runs
+/// with in place of the player's (an upscaler or frame generation fallen back, the peak brightness Windows reports
+/// for "auto") is never written over the player's choice.
+void SaveTunedSettings(const std::vector<std::string>& applied);
+
 /// Any thread: queues the notice of an earned trophy (grade 1 platinum .. 4 bronze, `png` the
 /// trophy's icon file or empty). Notices are shown at the top of the screen one after the other.
 void NotifyTrophy(int grade, std::string game, std::string name, std::vector<unsigned char> png);
@@ -71,7 +77,8 @@ void PrintPreparationProgress();
 
 /// The menu is open or a text entry is shown: the game's input is held neutral.
 bool CapturesInput();
-/// Any thread: opens the menu on its Controls tab (the games' Options > Controls > Keyboard / Mouse row).
+/// Any thread: opens the menu on its Controls tab (the games' Options > Controls > Keyboard / Mouse row), from the
+/// window thread's next event poll.
 void OpenControls();
 /// ImGui draws its own cursor (the menu or the save list is open): the system cursor is hidden meanwhile (window.cpp).
 bool DrawsCursor();

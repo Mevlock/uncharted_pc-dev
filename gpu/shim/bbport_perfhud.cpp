@@ -228,18 +228,20 @@ void BuildFps(Panel& panel, const BbPerfMon::Stats& s) {
     const Picture& p = ThePicture();
     char upscaler[24];
     UpscalerName(upscaler, sizeof(upscaler), v.upscaler);
-    char text[72];
-    int n = std::snprintf(text, sizeof(text), "%s %s", upscaler, p.render.c_str());
+    // (a string: the render size is any text BB_RENDER_RES gives, a fixed buffer would overflow on a long one)
+    std::string text = std::string(upscaler) + " " + p.render;
     if (p.mode_letter) {
-        n += std::snprintf(text + n, sizeof(text) - n, " %c%s", p.mode_letter, p.before_post ? " pre" : "");
+        text += std::string(" ") + p.mode_letter + (p.before_post ? " pre" : "");
     }
     if (Generating(s)) {
-        n += std::snprintf(text + n, sizeof(text) - n, "  FG %dx %.0f", Multiplier(), double(s.shown_fps));
+        char fg[48];
+        std::snprintf(fg, sizeof(fg), "  FG %dx %.0f", Multiplier(), double(s.shown_fps));
+        text += fg;
     }
     if (const char* latency = Vulkan::LowLatency::Name()) {
-        std::snprintf(text + n, sizeof(text) - n, "  %s", latency);
+        text += std::string("  ") + latency;
     }
-    panel.Add(Line::Text).cells[0].Set(style.dim, "%s", text);
+    panel.Add(Line::Text).cells[0].Set(style.dim, "%s", text.c_str());
 }
 
 /// The full panel: the frame rate, then the parts the settings show (BbSettings::PerfShow), in a fixed order.

@@ -85,8 +85,8 @@ bool Parse(const std::vector<uint8_t>& fnt, const std::vector<uint8_t>& tga, Fac
             if (Field(line, "id", id) && Field(line, "x", g.x) && Field(line, "y", g.y) && Field(line, "width", g.w) &&
                 Field(line, "height", g.h) && Field(line, "xoffset", g.xo) && Field(line, "yoffset", g.yo) &&
                 Field(line, "xadvance", g.advance) && Field(line, "page", page) && Field(line, "chnl", chnl) && id >= 0 &&
-                page == 0 && g.x >= 0 && g.y >= 0 && g.w >= 0 && g.h >= 0 && g.x + g.w <= face.atlas_w &&
-                g.y + g.h <= face.atlas_h) {
+                page == 0 && g.x >= 0 && g.y >= 0 && g.w >= 0 && g.h >= 0 && g.x <= face.atlas_w &&
+                g.w <= face.atlas_w - g.x && g.y <= face.atlas_h && g.h <= face.atlas_h - g.y) { // (no int overflow)
                 // chnl: 1 blue, 2 green, 4 red, 8 alpha (15: all of them, any will do)
                 g.channel = chnl == 1 ? 0 : chnl == 2 ? 1 : chnl == 4 ? 2 : chnl == 8 ? 3 : 1;
                 face.glyphs[unsigned(id)] = g;

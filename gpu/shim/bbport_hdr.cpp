@@ -10,6 +10,7 @@
 #include <string>
 #include <system_error>
 
+#include "bbport_overlay.h"
 #include "bbport_saves.h"
 #include "bbport_settings.h"
 
@@ -150,7 +151,7 @@ void PollTuneFile() {
     if (!file) {
         return;
     }
-    bool any = false;
+    std::vector<std::string> changes;
     char line[256];
     std::string applied;
     while (std::fgets(line, sizeof(line), file)) {
@@ -175,11 +176,11 @@ void PollTuneFile() {
             continue;
         }
         std::printf("HDR tune: %s (file)\n", applied.c_str());
-        any = true;
+        changes.push_back(applied);
     }
     std::fclose(file);
-    if (any) {
-        BbSettings::Save();
+    if (!changes.empty()) {
+        BbOverlay::SaveTunedSettings(changes);
         std::fflush(stdout);
     }
 }

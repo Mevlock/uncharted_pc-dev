@@ -21,7 +21,7 @@ int main() {
     s.upscaler = UpscalerTaa;
     s.preset = Performance;
     assert(RenderPreset() == NativeAA && s.preset == Performance);
-    Save();
+    WriteFile(Snapshot()); // (as the menu writes the file, BbOptions::SaveTick)
     s.upscaler = UpscalerOff;
     Load();
     assert(s.upscaler == UpscalerTaa && s.preset == Performance);
