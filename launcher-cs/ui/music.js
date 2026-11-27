@@ -11,13 +11,14 @@ function musicPlay() {
   Music.src = Music.ctx.createBufferSource(); Music.src.buffer = Music.buf; Music.src.loop = true; Music.src.connect(Music.gain);
   Music.src.start();
   Music.gain.gain.linearRampToValueAtTime(musicVolume(), Music.ctx.currentTime + 1.2);
-  $('#bMusic') && $('#bMusic').classList.add('on');
+  $('#bMusic') && $('#bMusic').classList.add('on', 'playing');
 }
 function musicStop() {
   if (!Music.src) return;
   const src = Music.src, g = Music.gain, t = Music.ctx.currentTime;
   g.gain.cancelScheduledValues(t); g.gain.setValueAtTime(g.gain.value, t); g.gain.linearRampToValueAtTime(0, t + 0.6);
   src.stop(t + 0.65); Music.src = null;
+  $('#bMusic') && $('#bMusic').classList.remove('playing');
 }
 async function musicLoad(url) {
   if (Music.buf || Music.loading) return;
@@ -40,7 +41,8 @@ function musicUpdate() {
 }
 handlers.music = m => { if (m.none) { const b = $('#bMusic'); if (b) b.title = 'No music found in the game files'; return; } musicLoad(m.url); };
 (() => {
-  const b = el('b', 'mus off', '&#9835; Music'); b.id = 'bMusic'; b.title = "The collection's menu theme, from your own game files";
+  // (the now-playing equaliser: three bars that move while the music plays, flat when it is off or paused for the game)
+  const b = el('b', 'mus off', '<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>&#9835; Music'); b.id = 'bMusic'; b.title = "The collection's menu theme, from your own game files";
   b.onclick = () => cmd('set', { key: 'launcher_music', value: !(ST && ST.settings.launcher_music) });
   const box = el('div', 'actl'); box.append(b); $('#stage').append(box);
 })();
