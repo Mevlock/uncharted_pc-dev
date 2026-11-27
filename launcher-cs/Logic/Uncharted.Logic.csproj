@@ -15,6 +15,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\ThirdParty\LibAtrac9\LibAtrac9.csproj" />
     <EmbeddedResource Include="..\ui\options.json" LogicalName="options.json" />
     <EmbeddedResource Include="..\ui\launcher_tables.json" LogicalName="launcher_tables.json" />
   </ItemGroup>

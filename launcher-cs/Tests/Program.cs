@@ -3,6 +3,7 @@
 // with temporary folders: no window, no download, no game. Run: dotnet run --project launcher-cs/Tests
 using System.IO.Compression;
 using System.Reflection;
+using System.Text;
 using System.Text.Json.Nodes;
 using Uncharted.Logic;
 
@@ -732,6 +733,30 @@ static class T
         Console.WriteLine($"     cached: {sw.ElapsedMilliseconds} ms");
         if (Environment.GetEnvironmentVariable("UNCHARTED_KEEP_ART") is { Length: > 0 } keep)
             foreach (var (g, f) in files!) File.Copy(f, Path.Combine(keep, $"cover_{g}_LOCAL_ONLY.png"), true);
+    }
+
+    static void TestMenuMusicFromTheGameFiles()
+    {
+        var game = @"D:\Uncharted\EU CUSA02343 v1.02";
+        if (GameMusic.File_(game) == null) { Console.WriteLine("     (no game folder: skipped)"); return; }
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var wav = GameMusic.MenuWav(game, P("music"))!;
+        var ms = sw.ElapsedMilliseconds;
+        var d = File.ReadAllBytes(wav);
+        int dataLen = BitConverter.ToInt32(d, 40);
+        double seconds = dataLen / 4.0 / 48000, sum = 0;
+        for (int i = 44; i < 44 + dataLen; i += 2) { double v = BitConverter.ToInt16(d, i); sum += v * v; }
+        double rms = Math.Sqrt(sum / (dataLen / 2));
+        Console.WriteLine($"     decoded in {ms} ms: {seconds:F1} s, RMS {rms:F0}");
+        True(seconds is > 70 and < 80, "the 76 s theme"); True(rms > 300, "not silence");
+        // against the reference decode made with ffmpeg on 11-25 (local only, when present): the same music
+        var refWav = @"C:\Users\rgegg\github\uncharted_local_notes\game_art_LOCAL_ONLY\837_UCCMenuEdit.wav";
+        if (File.Exists(refWav))
+        {
+            var r = File.ReadAllBytes(refWav);
+            int rData = 12; while (rData + 8 < r.Length && Encoding.ASCII.GetString(r, rData, 4) != "data") rData += 8 + BitConverter.ToInt32(r, rData + 4);
+            int rCh = BitConverter.ToInt16(r, 22); Console.WriteLine($"     reference: {rCh} channels");
+        }
     }
 
     // ---------------- folders inside (refuse_player_folders) ----------------

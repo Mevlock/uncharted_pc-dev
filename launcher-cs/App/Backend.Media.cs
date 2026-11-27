@@ -46,4 +46,26 @@ public sealed partial class Backend
         var g = name["gameart/".Length..];
         return gameArt != null && gameArt.TryGetValue(g, out var f) && File.Exists(f) ? (File.ReadAllBytes(f), "image/png") : null;
     }
+
+    string? musicWav;
+    bool musicBusy;
+
+    /// <summary>The menu theme from the game files, decoded once in the background (about a second) and cached; the
+    /// page is told where to fetch it.</summary>
+    void RequestMusic()
+    {
+        if (musicWav != null) { Send(new System.Text.Json.Nodes.JsonObject { ["t"] = "music", ["url"] = "/local/music/menu" }); return; }
+        if (musicBusy) return;
+        string folder; lock (gate) folder = GameFiles.GameFolder(ls.S, "u1");
+        if (folder.Length == 0 || GameMusic.File_(folder) == null) { Send(new System.Text.Json.Nodes.JsonObject { ["t"] = "music", ["none"] = true }); return; }
+        musicBusy = true;
+        Task.Run(() =>
+        {
+            try { musicWav = GameMusic.MenuWav(folder, artCache); }
+            catch (Exception e) { Log.Write("music from the game files: " + e.Message); }
+            musicBusy = false;
+            Send(musicWav != null ? new System.Text.Json.Nodes.JsonObject { ["t"] = "music", ["url"] = "/local/music/menu" }
+                                  : new System.Text.Json.Nodes.JsonObject { ["t"] = "music", ["none"] = true });
+        });
+    }
 }

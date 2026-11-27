@@ -71,6 +71,7 @@ public sealed partial class Backend
             try { OpenFolder(path); } catch (Exception e) { Toast(e.Message, "error"); }
         });
         On("url", m => OpenUrl((string?)m["url"] ?? ""));
+        On("music", _ => RequestMusic());
         On("reset", m =>
         {
             if ((string?)m["id"] == "no") return;

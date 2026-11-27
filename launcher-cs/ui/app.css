@@ -184,3 +184,6 @@ pre.log{background:#0b0a08;border:1px solid var(--line);border-radius:6px;paddin
 .bench span{font-size:11px;letter-spacing:.12em;color:#8d8069;text-transform:uppercase}
 .bc .cv.slow{transition:transform .15s,opacity .6s ease-out}
 .bc:focus,.tog:focus,.key:focus,.gsel b:focus,.rail a:focus{outline:none}.kbnav .bc:focus,.kbnav .tog:focus,.kbnav .key:focus,.kbnav .gsel b:focus,.kbnav .rail a:focus{outline:2px solid #d8b36c;outline-offset:2px}
+.actl{position:absolute;top:0;right:92px;display:flex;z-index:60}
+.actl b{height:34px;padding:0 12px;display:flex;align-items:center;gap:6px;color:#c9a86a;font:400 13px 'Segoe UI';cursor:pointer}
+.actl b:hover{background:rgba(120,84,40,.3);color:#e8dcc6}.actl b.off{color:#5a5040}

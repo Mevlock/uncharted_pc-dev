@@ -99,6 +99,7 @@ public sealed class WinHost : IHost
             ctl.DefaultBackgroundColor = System.Drawing.Color.FromArgb(255, 15, 13, 10);
             Resize();
             web = ctl.CoreWebView2;
+            if (Environment.GetEnvironmentVariable("UNCHARTED_SHOT") is { Length: > 0 }) web.IsMuted = true;   // (Uncharted) test runs make no sound
             var s = web.Settings;
             s.AreDevToolsEnabled = devTools;
             s.AreDefaultContextMenusEnabled = devTools;

@@ -134,6 +134,7 @@ public sealed partial class Backend
     {
         if (name.StartsWith("save/") || name.StartsWith("trophy/")) return PagePicture(name);
         if (name.StartsWith("gameart/")) return GameArtFile(name);
+        if (name == "music/menu") return musicWav != null && File.Exists(musicWav) ? (File.ReadAllBytes(musicWav), "audio/wav") : null;
         string path;
         lock (gate) path = GameFiles.Str(ls.S, Path.GetFileNameWithoutExtension(name));
         if (!name.StartsWith("art_") || path.Length == 0 || !File.Exists(path)) return null;

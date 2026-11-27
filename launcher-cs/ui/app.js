@@ -337,6 +337,8 @@ function buildPages() {
   const a = $('#advBody'); a.innerHTML = '';
   const lang = section(a, 'Launcher');
   lsToggle(lang, 'close_on_play', 'Close the launcher when the game starts');
+  lsToggle(lang, 'launcher_music', 'Music', "The collection's menu theme while the launcher is open, read from your own game files (nothing of the game comes with the launcher). It stops while the game runs.");
+  lsSlider(lang, 'launcher_music_volume', 'Music volume', '', 0, 100, 5, x => Math.round(x) + '%');
   lsText(lang, 'extra_env', 'Environment', 'Extra variables for the game, NAME=value separated by spaces.', true);
   const sizeRow = row('Text size', null, 'The size of the launcher\'s text (after a restart of the launcher).'); lang.append(sizeRow);
   lsRows.push(() => { const cc = $('.ctl', sizeRow); cc.innerHTML = ''; cc.append(select([['', 'Normal'], ['large', 'Large'], ['larger', 'Larger']], ST.settings.launcher_text_size || '', v => setLs('launcher_text_size', v))); });
@@ -456,6 +458,7 @@ function render() {
   const vn = $('#vramNote'); if (vn) { vn.hidden = !ST.vramNote; $('.warn', vn).textContent = ST.vramNote; }
   const pl = $('#prepLine'); if (pl) { pl.textContent = ST.prepStatus.text; pl.className = 'line ' + (ST.prepStatus.kind || ''); }
   $('#notesHide').classList.toggle('on', !!ST.settings.notes_hide_after_update);
+  if (typeof musicUpdate === 'function') musicUpdate();
 }
 function renderHome() {
   const box = $('#covers');
