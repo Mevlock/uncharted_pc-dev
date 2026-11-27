@@ -985,6 +985,14 @@ public:
 
     static std::mutex submit_mutex;
 
+    /// bbport: vkDeviceWaitIdle with every queue externally synchronized, as Vulkan requires:
+    /// the submit lock (GPU command thread, presenter) and each queue's own lock (the recording
+    /// thread submits with BB_ASYNC_SUBMIT under the graphics queue lock only; the release and
+    /// side queues have theirs). Without them a window resize or Alt+Enter waited while the
+    /// recording thread submitted on the graphics queue: the device was lost in game work right
+    /// after. The caller must hold none of these locks.
+    static vk::Result WaitDeviceIdle(vk::Device device);
+
 private:
     /// `invalidate_dynamic` false on the recording thread (the dynamic state is the caller's).
     void AllocateWorkerCommandBuffers(bool invalidate_dynamic = true);

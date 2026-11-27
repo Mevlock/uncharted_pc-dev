@@ -347,9 +347,8 @@ void Presenter::RenderOverlayHdr(vk::CommandBuffer cmdbuf, vk::Extent2D extent) 
     if (!overlay_image || overlay_extent != extent) {
         if (overlay_image) {
             // The previous image may still be read by a frame in flight. vkDeviceWaitIdle needs the
-            // queues externally synchronized: under the submit lock (not held here).
-            std::scoped_lock submit_lock{Scheduler::submit_mutex};
-            Check(device.waitIdle());
+            // queues externally synchronized: Scheduler::WaitDeviceIdle (no lock held here).
+            Check(Scheduler::WaitDeviceIdle(device));
             device.destroyImageView(overlay_view);
             vmaDestroyImage(instance.GetAllocator(), overlay_image, overlay_allocation);
             overlay_image = vk::Image{};

@@ -28,6 +28,7 @@
 #include "imgui/renderer/texture_manager.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_low_latency.h"
+#include "video_core/renderer_vulkan/vk_present_release.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
 #include "video_core/renderer_vulkan/vk_draw_pipe.h"
 #include "bbport_threads.h"
@@ -101,6 +102,14 @@ struct GpuBusy {
 } // namespace
 
 std::mutex Scheduler::submit_mutex;
+
+vk::Result Scheduler::WaitDeviceIdle(vk::Device device) {
+    // The same order as everywhere else: the submit lock first, then a queue's own (no thread
+    // holds two queue locks at once).
+    std::scoped_lock submit_lock{submit_mutex};
+    std::scoped_lock queue_locks{g_graphics_queue_mutex, g_release_queue_mutex, g_side_queue_mutex};
+    return device.waitIdle();
+}
 
 extern void (*g_gpu_stall_report)();
 extern "C" void (*bbgpu_thread_stack_dump)(const char* reason); // bbgpu.cpp

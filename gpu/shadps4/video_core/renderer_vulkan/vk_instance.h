@@ -28,6 +28,8 @@ namespace Vulkan {
 /// bbport: one lock for every submission, sparse bind and present on the graphics queue (the
 /// Vulkan recording thread submits too with BB_ASYNC_SUBMIT=1).
 inline std::mutex g_graphics_queue_mutex;
+/// bbport: the buffer cache's side queue (read-backs on the GPU thread, landings on bb:Landing).
+inline std::mutex g_side_queue_mutex;
 /// BB_ASYNC_SUBMIT=1: draw scheduler flushes handed to its recording thread, and those submitted.
 inline std::atomic<u64> g_async_submits_queued{0}, g_async_submits_done{0};
 /// bbport even presents: the draw scheduler flush (its timeline value) the recording thread holds

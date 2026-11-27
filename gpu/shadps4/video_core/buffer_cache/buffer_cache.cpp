@@ -135,7 +135,9 @@ struct BufferCache::SideQueue {
     vk::Queue queue;
     std::vector<std::unique_ptr<Slot>> slots;
     std::mutex mutex;
-    std::mutex submit_mutex; ///< the queue: read-backs (GPU thread) and landings (bb:Landing)
+    /// the queue: read-backs (GPU thread) and landings (bb:Landing); shared so that
+    /// Scheduler::WaitDeviceIdle holds it too
+    std::mutex& submit_mutex = Vulkan::g_side_queue_mutex;
 };
 
 /// A side queue read-back between its submission (GPU thread) and its completion.

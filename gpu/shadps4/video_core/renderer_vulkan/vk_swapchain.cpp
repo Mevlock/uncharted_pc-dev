@@ -396,12 +396,11 @@ void Swapchain::SetSurfaceProperties() {
 void Swapchain::Destroy() {
     LowLatency::OnSwapchainDestroy();
     vk::Device device = instance.GetDevice();
-    // bbport: vkDeviceWaitIdle needs the queues externally synchronized: the GPU command thread
-    // submits under submit_mutex while the presenter recreates the swapchain (a window resize, a
-    // display mode change). From moistman7's PR #156 to BilalReloaded's port (display changes
-    // with DLSS lost the device). Callers must not hold submit_mutex.
-    std::scoped_lock submit_lock{Scheduler::submit_mutex};
-    const auto wait_result = device.waitIdle();
+    // bbport: vkDeviceWaitIdle needs every queue externally synchronized while the presenter
+    // recreates the swapchain (a window resize, Alt+Enter, a display mode change); the submit
+    // lock alone (moistman7's PR #156 to BilalReloaded's port) left the recording thread's
+    // submissions free. Callers must hold no submit or queue lock.
+    const auto wait_result = Scheduler::WaitDeviceIdle(device);
     if (wait_result != vk::Result::eSuccess) {
         LOG_WARNING(Render_Vulkan, "Failed to wait for device to become idle: {}",
                     vk::to_string(wait_result));
