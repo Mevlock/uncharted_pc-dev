@@ -123,6 +123,41 @@ class PackTests(unittest.TestCase):
         trophies.prepare(self.game, 'u1', out, 1)
         self.assertEqual(trophies.read_cache(out)['trophies'][1][3], 'Erster')
 
+    def test_a_cache_cut_short_is_made_again(self):
+        fixture(self.game)
+        out = Path(self.temp.name) / 'out'
+        trophies.prepare(self.game, 'u1', out, 1)
+        text = (out / 'trophies.txt').read_text(encoding='utf-8')
+        self.assertTrue(text.endswith('end\t3\n'))
+        # Cut after the first trophy line: the stamp line is still there, the end line is not.
+        cut = text[:text.index('\ntrophy\t1')] + '\n'
+        (out / 'trophies.txt').write_text(cut, encoding='utf-8', newline='\n')
+        self.assertIsNone(trophies.read_cache(out))
+        self.assertEqual(trophies.prepare(self.game, 'u1', out, 1), out)
+        self.assertEqual(len(trophies.read_cache(out)['trophies']), 3)
+        self.assertEqual(sorted(p.name for p in out.iterdir() if p.name.endswith('.tmp')), [])
+
+    def test_the_stamp_has_no_path(self):
+        # (the C# launcher writes the same stamp: a folder named two ways is no reason to write the cache again)
+        fixture(self.game)
+        pack = self.game / 'sce_sys/trophy/trophy01.trp'
+        stat = pack.stat()
+        self.assertEqual(trophies.trp_stamp(pack, 8), f'{stat.st_size}|{stat.st_mtime_ns}|8')
+
+    def test_a_cache_that_cannot_be_written_keeps_the_one_there(self):
+        fixture(self.game)
+        out = Path(self.temp.name) / 'out'
+        trophies.prepare(self.game, 'u1', out, 1)
+        before = (out / 'trophies.txt').read_bytes()
+
+        def held(*_a, **_k):
+            raise PermissionError('held by a reader')
+        from unittest.mock import patch
+        with patch.object(trophies.os, 'replace', held):
+            self.assertEqual(trophies.prepare(self.game, 'u1', out, 8), out)   # (another language: made again)
+        self.assertEqual((out / 'trophies.txt').read_bytes(), before)
+        self.assertEqual(sorted(p.name for p in out.iterdir() if p.name.endswith('.tmp')), [])
+
     def test_game_without_a_pack_has_no_cache(self):
         out = Path(self.temp.name) / 'out'
         out.mkdir()

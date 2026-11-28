@@ -644,6 +644,34 @@ static class T
         True(all > 0 && known == all, $"{known} of {all} test saves at a known checkpoint");
     }
 
+    static void TestTrophyCacheCutShortIsNotTaken()
+    {
+        var dir = P("trophy-cut");
+        Directory.CreateDirectory(dir);
+        var txt = Path.Combine(dir, "trophies.txt");
+        var whole = "format\t3\nstamp\t1|2|1\nnpcommid\tNPWR09798_00\ntitle\tT\ndetail\tD\ngroups\t0\n" +
+                    "trophy\t0\tP\t0\tAll\tall\ntrophy\t1\tB\t0\tFirst\tfirst\nend\t2\n";
+        File.WriteAllText(txt, whole);
+        Eq(Trophies.ReadCache(dir)?.Trophies.Count, 2, "a whole cache");
+        File.WriteAllText(txt, whole[..whole.IndexOf("trophy\t1", StringComparison.Ordinal)]);
+        True(Trophies.ReadCache(dir) == null, "a cache cut after its first trophy (no end line) is not taken");
+        File.WriteAllText(txt, whole.Replace("end\t2", "end\t3"));
+        True(Trophies.ReadCache(dir) == null, "a cache whose end line counts other trophies is not taken");
+        // The unlock log read while the game holds it open for appending (its fopen "a": write sharing only).
+        var log = Path.Combine(dir, "trophy", "NPWR09798_00.log");
+        Directory.CreateDirectory(Path.GetDirectoryName(log)!);
+        File.WriteAllText(log, "1 100\n");
+        using (var game = new FileStream(log, FileMode.Append, FileAccess.Write, FileShare.ReadWrite))
+            Eq(Trophies.Unlocks(dir, "NPWR09798_00").Count, 1, "the log read while the game has it open");
+        // ...and the game's open while the launcher reads it (the old ReadAllText shared read only: the append failed).
+        using (var reader = new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        using (var game = new FileStream(log, FileMode.Append, FileAccess.Write, FileShare.ReadWrite)) game.WriteByte((byte)'\n');
+        var pack = Path.Combine(dir, "trophy01.trp");
+        File.WriteAllBytes(pack, new byte[123]);
+        var fi = new FileInfo(pack);
+        Eq(Trophies.Stamp(pack, 8), $"123|{(fi.LastWriteTimeUtc - DateTime.UnixEpoch).Ticks * 100}|8", "the stamp: size, time, language (no path)");
+    }
+
     static void TestTrophiesAsPythonMakesThem()
     {
         var game = @"D:\Uncharted\US CUSA02320 v1.02";
@@ -656,9 +684,8 @@ static class T
             var psi = new System.Diagnostics.ProcessStartInfo("python", new[] { "-I", script, game, "--out", py, "--exe", key })
             { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true };
             using (var pr = System.Diagnostics.Process.Start(psi)!) { pr.StandardOutput.ReadToEnd(); pr.WaitForExit(); }
-            // (the stamp line names the pack's path as each one resolves it: compared without it)
-            string Body(string d) => string.Join("\n", File.ReadAllLines(Path.Combine(d, "trophies.txt")).Where(l => !l.StartsWith("stamp\t")));
-            Eq(Body(cs), Body(py), key + " trophies.txt");
+            // (the same bytes, the stamp line included: neither side takes the other's cache for stale)
+            Eq(File.ReadAllText(Path.Combine(cs, "trophies.txt")), File.ReadAllText(Path.Combine(py, "trophies.txt")), key + " trophies.txt");
             Eq(Directory.GetFiles(cs, "*.PNG").Length, Directory.GetFiles(py, "*.PNG").Length, key + " icons");
         }
     }

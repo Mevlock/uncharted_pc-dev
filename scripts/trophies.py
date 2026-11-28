@@ -15,6 +15,7 @@ files. Unlocks are kept in <saves folder>/trophy/<NPWR id>.log, one "id unix-tim
 """
 import argparse
 import re
+import os
 import struct
 import sys
 import xml.etree.ElementTree as ET
@@ -26,7 +27,7 @@ TROPHY_KEY = bytes.fromhex('21F41A6BAD8A1D3ECA7AD586C101B7A9')
 # every NPWR number (slow, a few seconds, once: the answer is kept).
 GAMES = {'u1': ('trophy01.trp', 'NPWR09798_00'), 'u2': ('trophy02.trp', 'NPWR09799_00'),
          'u3': ('trophy03.trp', 'NPWR09801_00')}
-FORMAT = 2  # bump when trophies.txt changes: caches of older scripts are rebuilt
+FORMAT = 3  # bump when trophies.txt changes: caches of older scripts are rebuilt (3: the end line)
 TRP_MAGIC = 0xDCA24D00
 FLAG_ENCRYPTED = 3
 GRADE_NAMES = {'P': 'Platinum', 'G': 'Gold', 'S': 'Silver', 'B': 'Bronze'}
@@ -285,7 +286,24 @@ def trp_for(game_dir, key, own=False):
     return None
 
 
+def write_replacing(path, data):
+    """path replaced by data in one rename, once it is on disk. The temporary name is this process's own: the C#
+    launcher's Trophies page may write the same cache at the same time (it writes the same bytes)."""
+    temp = path.with_name(f'{path.name}.{os.getpid()}.tmp')
+    try:
+        with open(temp, 'wb') as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(temp, path)
+    except OSError:
+        temp.unlink(missing_ok=True)
+        raise
+
+
 def write_cache(info, out, trp_stamp):
+    """The pictures first, trophies.txt last, each written whole and renamed into place: a cache cut short (Stop, a
+    crash, a power cut) has no trophies.txt for the new stamp, and every reader requires the end line."""
     out.mkdir(parents=True, exist_ok=True)
     lines = ['format\t%d' % FORMAT, 'stamp\t' + trp_stamp, 'npcommid\t' + info['npcommid'],
              'title\t' + escape(info['title']), 'detail\t' + escape(info['detail']),
@@ -293,9 +311,18 @@ def write_cache(info, out, trp_stamp):
     for number, t in sorted(info['trophies'].items()):
         lines.append('\t'.join(['trophy', str(number), t['grade'], '1' if t['hidden'] else '0', escape(t['name']),
                                 escape(t['detail'])]))
+    lines.append('end\t%d' % len(info['trophies']))
     for name, blob in info['icons'].items():
-        (out / name).write_bytes(blob)
-    (out / 'trophies.txt').write_text('\n'.join(lines) + '\n', encoding='utf-8', newline='\n')
+        write_replacing(out / name, blob)
+    write_replacing(out / 'trophies.txt', ('\n'.join(lines) + '\n').encode('utf-8'))
+
+
+def trp_stamp(trp, lang):
+    """What the cache was made from, as both launchers and this script write it: the pack's size and time and the
+    language (no path: Python's resolve() and .NET's GetFullPath name a junction, a mapped drive or the case of a
+    folder differently, and each side then took the other's cache for stale and wrote it again at every look)."""
+    stat = Path(trp).stat()
+    return f'{stat.st_size}|{stat.st_mtime_ns}|{int(lang)}'
 
 
 def read_cache(out):
@@ -305,15 +332,19 @@ def read_cache(out):
     except OSError:
         return None
     info = {'npcommid': '', 'title': '', 'detail': '', 'trophies': []}
+    end = None
     for line in lines:
         part = line.split('\t')
         if part[0] == 'format' and (len(part) < 2 or part[1] != str(FORMAT)):
             return None
+        if part[0] == 'end' and len(part) > 1 and part[1].isdigit():
+            end = int(part[1])
         if part[0] in ('npcommid', 'title', 'detail') and len(part) > 1:
             info[part[0]] = unescape(part[1])
         elif part[0] == 'trophy' and len(part) >= 6 and part[1].isdigit():
             info['trophies'].append((int(part[1]), part[2], part[3] == '1', unescape(part[4]), unescape(part[5])))
-    return info if info['trophies'] else None
+    # (no end line, or another count: a file cut short)
+    return info if info['trophies'] and end == len(info['trophies']) else None
 
 
 def prepare(game_dir, key, out, lang=1, own=False):
@@ -324,8 +355,7 @@ def prepare(game_dir, key, out, lang=1, own=False):
     if not trp:
         (out / 'trophies.txt').unlink(missing_ok=True)
         return None
-    stat = trp.stat()
-    stamp = f'{trp.resolve()}|{stat.st_size}|{stat.st_mtime_ns}|{int(lang)}'
+    stamp = trp_stamp(trp, lang)
     try:
         current = next((line.split('\t', 1)[1] for line in (out / 'trophies.txt').read_text(encoding='utf-8').splitlines()
                         if line.startswith('stamp\t')), '')
@@ -335,11 +365,15 @@ def prepare(game_dir, key, out, lang=1, own=False):
         return out
     try:
         info = load_trp(trp, game_dir, lang, GAMES[key][1])
-        write_cache(info, out, stamp)
     except (TrophyError, ET.ParseError, OSError, struct.error) as error:
         print(f'Trophies: {key}: {error}')
         (out / 'trophies.txt').unlink(missing_ok=True)
         return None
+    try:
+        write_cache(info, out, stamp)
+    except OSError as error:   # (a file held for a moment: the cache there stays as it was, made again next time)
+        print(f'Trophies: {key}: the cache could not be written ({error})')
+        return out if read_cache(out) else None
     print(f'Trophies: {info["npcommid"]}, {len(info["trophies"])} trophies')
     return out
 
