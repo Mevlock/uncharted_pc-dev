@@ -383,8 +383,7 @@ bool StreamBuffer::PrepareMap(u64 size, u64 alignment, bool allow_wait) {
             const double secs = std::chrono::duration<double>(now - lap_log_start).count();
             if (secs >= 30.0) {
                 std::printf("Stream buffer: %s %llu MiB: %llu laps in %.0f s (%.2f s per lap); waits for "
-                            "the GPU %llu (%.1f ms)
-",
+                            "the GPU %llu (%.1f ms)\n",
                             std::string(BufferTypeName(mem_type)).c_str(),
                             static_cast<unsigned long long>(size_bytes >> 20),
                             static_cast<unsigned long long>(lap_log_laps), secs, secs / lap_log_laps,

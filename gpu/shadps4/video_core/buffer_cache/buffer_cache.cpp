@@ -291,8 +291,7 @@ BufferCache::BufferCache(const Vulkan::Instance& instance_, Vulkan::Scheduler& s
             instance, 0, bda_pagetable_size, MemoryType::DeviceLocal, "BDA Page Table Buffer");
         runtime.FillBuffer(bda_pagetable_buffer.get(), 0u, bda_pagetable_size, 0u);
     }
-    std::printf("GPU: BDA page table %s (%llu MiB of address space%s)
-",
+    std::printf("GPU: BDA page table %s (%llu MiB of address space%s)\n",
                 bda_sparse ? "sparse: backed per arena page" : "dense",
                 static_cast<unsigned long long>(bda_pagetable_size >> 20),
                 bda_sparse ? ", 512 KiB of memory per 4 GiB arena page" : "; BB_BDA_SPARSE");
