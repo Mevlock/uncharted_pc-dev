@@ -3446,7 +3446,9 @@ void TextureCache::EvictImage(ImageId image_id, bool download) {
             .page = page,
             .evicted_us = gc_clock_us,
             .idle_us = gc_clock_us - std::min(image.touched_clock_us, gc_clock_us),
-            .bytes = BackingBytes(image),
+            // fix/mip-evict: a low image made again costs the upload of all its levels (the
+            // protect window's signal; with what it held, v2's window fell to its base).
+            .bytes = image.IsLow() ? image.full_bytes : BackingBytes(image),
         };
     }
     FreeImage(image_id);
@@ -4227,14 +4229,16 @@ void TextureCache::RestoreWantedMips() {
     }
     std::sort(wanted.begin(), wanted.end(),
               [](const Wanted& a, const Wanted& b) { return a.touched_us > b.touched_us; });
-    // Room: under the pressure mark after the restore, and clear of the driver's budget (the
-    // smart collector's near-budget rule).
+    // Room: under the critical mark after the restore (the collector takes the pressure mark back
+    // from textures unused for longer; under the pressure mark the simulator, texsim.py on the
+    // 4 GB museum trace, left textures blurry ~30x as long for the same made-again count), and
+    // clear of the driver's budget (the smart collector's near-budget rule).
     const u64 driver_headroom = std::max<u64>(gc_budget_now / 32, 128_MB);
     for (const Wanted& entry : wanted) {
         Image& image = slot_images[entry.id];
         const u64 low_bytes = BackingBytes(image);
         const u64 extra = image.full_bytes > low_bytes ? image.full_bytes - low_bytes : 0;
-        if (pressure_gc_memory != 0 && total_used_memory + extra >= pressure_gc_memory) {
+        if (critical_gc_memory != 0 && total_used_memory + extra >= critical_gc_memory) {
             break;
         }
         if (gc_budget_now != 0 &&
