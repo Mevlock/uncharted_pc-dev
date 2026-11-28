@@ -56,6 +56,16 @@ struct Frame {
     };
     std::array<Generated, FrameGenerator::MaxGenerated> generated{};
     u32 generated_count{};
+    /// bbport: the image of the presenter's other frame size (16:9 / filling the window), kept
+    /// for a switch back and made ahead (Presenter::RecreateFrame, GetRenderFrame).
+    struct Other {
+        u32 width{};
+        u32 height{};
+        bool is_hdr{};
+        VmaAllocation allocation{};
+        vk::Image image{};
+        vk::ImageView image_view{};
+    } other{};
 };
 
 enum SchedulerType {
@@ -132,6 +142,18 @@ private:
     Frame* GetRenderFrame(bool fill = false);
 
     void RecreateFrame(Frame* frame, u32 width, u32 height);
+    /// bbport: makes the other frame size's image of `frame` ahead (kept aside).
+    void PrewarmFrame(Frame* frame, u32 width, u32 height);
+    [[nodiscard]] bool KeepFrameSizes() const;
+    /// bbport: makes `frame`'s image at width x height (its view, size and HDR mode set). `ahead`
+    /// (the other size, made ahead): only within the live budget, false and nothing made when it
+    /// does not fit. Otherwise it never fails: past the budget, then system memory, then a clean stop.
+    bool MakeFrameImage(Frame* frame, u32 width, u32 height, bool ahead);
+    void DestroyOther(Frame* frame);
+    /// bbport: whether `bytes` more video memory fit the live budget with room to spare.
+    [[nodiscard]] bool FitsBudget(u64 bytes) const;
+    /// bbport: stops keeping both frame sizes for the session (an image found no room).
+    void DropFrameSizes(const char* why);
     /// bbport: the images frame generation writes for `frame` (its size, made once).
     void EnsureGenerated(Frame* frame);
     void DestroyGenerated(Frame* frame);
@@ -168,6 +190,8 @@ private:
     float expected_ratio{1920.0 / 1080.0f};
     /// bbport: the window's size, for frames that fill it (widened gameplay frames).
     u32 window_frame_width{1920}, window_frame_height{1080};
+    /// bbport: both frame sizes no longer kept (KeepFrameSizes): an image found no room.
+    std::atomic<bool> frame_sizes_dropped{false};
     u32 expected_frame_width{1920};
     u32 expected_frame_height{1080};
 

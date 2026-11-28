@@ -27,6 +27,7 @@
 #include "video_core/renderer_vulkan/vk_pipeline_serialization.h"
 #include "video_core/renderer_vulkan/vk_low_latency.h"
 #include "video_core/renderer_vulkan/vk_rasterizer.h"
+#include "video_core/renderer_vulkan/vk_vram.h"
 #include "video_core/texture_cache/image.h"
 
 #include <algorithm>
@@ -292,6 +293,10 @@ Presenter::~Presenter() {
         DestroyGenerated(&frame);
         vmaDestroyImage(instance.GetAllocator(), frame.image, frame.allocation);
         device.destroyImageView(frame.image_view);
+        if (frame.other.image) {
+            device.destroyImageView(frame.other.image_view);
+            vmaDestroyImage(instance.GetAllocator(), frame.other.image, frame.other.allocation);
+        }
         device.destroyFence(frame.present_done);
     }
     if (hudless_frame.image) {
@@ -433,16 +438,55 @@ bool Presenter::IsVideoOutSurface(const AmdGpu::ColorBuffer& color_buffer) const
     return std::ranges::find(vo_buffers_addr, color_buffer.Address()) != vo_buffers_addr.cend();
 }
 
-void Presenter::RecreateFrame(Frame* frame, u32 width, u32 height) {
-    const vk::Device device = instance.GetDevice();
-    if (frame->image_view) {
-        device.destroyImageView(frame->image_view);
-    }
-    if (frame->image) {
-        vmaDestroyImage(instance.GetAllocator(), frame->image, frame->allocation);
-    }
-    DestroyGenerated(frame); // made again at the new size when needed
+bool Presenter::KeepFrameSizes() const {
+    // bbport: both frame sizes stay allocated (about 20 MiB a frame more at 3440x1440, plus the FSR
+    // pass's images when it runs) unless video memory is tight: a card or budget under 5 GB, as the
+    // staging pool's and the texture cache's own rules (GetTotalMemoryBudget already is the
+    // simulated card's with BB_VRAM_SIMULATE_MIB / BB_TEST_VRAM_MB). BB_KEEP_FRAME_SIZES=0/1
+    // overrides. Off for the rest of the session once an image made ahead found no room.
+    static const bool keep = [this] {
+        const char* env = std::getenv("BB_KEEP_FRAME_SIZES");
+        const bool on = env ? env[0] != '0' : instance.GetTotalMemoryBudget() >= 5_GB;
+        std::printf("Presenter: both frame sizes kept: %s (budget %llu MiB, %s)\n", on ? "yes" : "no",
+                    static_cast<unsigned long long>(instance.GetTotalMemoryBudget() >> 20),
+                    env ? "BB_KEEP_FRAME_SIZES" : "5 GB rule");
+        return on;
+    }();
+    return keep && !frame_sizes_dropped.load(std::memory_order_relaxed);
+}
 
+bool Presenter::FitsBudget(u64 bytes) const {
+    // bbport: an image made ahead only when it fits the live budget with room to spare, counted as
+    // the texture cache counts it (fix/review-vram): free space inside VMA's blocks is free.
+    if (!instance.CanReportMemoryUsage()) {
+        return true; // the 5 GB rule alone
+    }
+    u64 usage = 0, budget = 0;
+    instance.QueryMemory(usage, budget);
+    const u64 holes = Vram::Legacy() ? 0 : instance.VmaFreeBlockBytes();
+    usage = usage > holes ? usage - holes : 0;
+    return budget != 0 && usage + bytes + 512_MB <= budget;
+}
+
+void Presenter::DropFrameSizes(const char* why) {
+    if (!frame_sizes_dropped.exchange(true, std::memory_order_relaxed)) {
+        std::printf("Presenter: both frame sizes kept: no longer (%s); the kept images go as each "
+                    "frame changes size\n",
+                    why);
+        std::fflush(stdout);
+    }
+}
+
+void Presenter::DestroyOther(Frame* frame) {
+    if (frame->other.image) {
+        instance.GetDevice().destroyImageView(frame->other.image_view);
+        vmaDestroyImage(instance.GetAllocator(), frame->other.image, frame->other.allocation);
+    }
+    frame->other = {};
+}
+
+bool Presenter::MakeFrameImage(Frame* frame, u32 width, u32 height, bool ahead) {
+    const vk::Device device = instance.GetDevice();
     const vk::Format format = FrameGenerator::ColorFormat;
     const vk::ImageCreateInfo image_info = {
         .flags = vk::ImageCreateFlagBits::eMutableFormat,
@@ -455,27 +499,82 @@ void Presenter::RecreateFrame(Frame* frame, u32 width, u32 height) {
         .usage = vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eTransferDst |
                  vk::ImageUsageFlagBits::eTransferSrc | vk::ImageUsageFlagBits::eSampled,
     };
-
-    const VmaAllocationCreateInfo alloc_info = {
+    VmaAllocationCreateInfo alloc_info = {
         .flags = VMA_ALLOCATION_CREATE_WITHIN_BUDGET_BIT,
         .usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE,
-        .requiredFlags = 0,
-        .preferredFlags = 0,
-        .pool = VK_NULL_HANDLE,
-        .pUserData = nullptr,
     };
-
+    const VkImageCreateInfo unsafe_image_info = static_cast<VkImageCreateInfo>(image_info);
+    const vk::DeviceImageMemoryRequirements req{.pCreateInfo = &image_info};
+    const u64 bytes = device.getImageMemoryRequirements(req).memoryRequirements.size;
+    if (ahead && (!FitsBudget(bytes) || !Vram::Allows(bytes))) {
+        return false;
+    }
     VkImage unsafe_image{};
-    VkImageCreateInfo unsafe_image_info = static_cast<VkImageCreateInfo>(image_info);
-
-    VkResult result = vmaCreateImage(instance.GetAllocator(), &unsafe_image_info, &alloc_info,
-                                     &unsafe_image, &frame->allocation, nullptr);
+    VmaAllocation allocation{};
+    VkResult result = VK_ERROR_OUT_OF_DEVICE_MEMORY;
+    if (Vram::Allows(bytes)) {
+        result = vmaCreateImage(instance.GetAllocator(), &unsafe_image_info, &alloc_info,
+                                &unsafe_image, &allocation, nullptr);
+    }
+    if (result != VK_SUCCESS && ahead) {
+        return false;
+    }
+    if (result != VK_SUCCESS && !Vram::Legacy()) {
+        // bbport (window_scaling review C3): a frame the presenter needs now found no room within
+        // the budget (a card near it, at a gameplay/menu switch). Not an assertion: the kept other
+        // size goes first, then the driver may place it over the budget (it pages other memory
+        // out), then system memory, as the texture cache does for its images (image.cpp).
+        Vram::failed_allocs.fetch_add(1, std::memory_order_relaxed);
+        Vram::urgent.store(true, std::memory_order_relaxed);
+        const char* outcome = "made over the budget";
+        if (frame->other.image) {
+            DestroyOther(frame);
+            DropFrameSizes("a frame found no room within the budget");
+            if (Vram::Allows(bytes)) {
+                result = vmaCreateImage(instance.GetAllocator(), &unsafe_image_info, &alloc_info,
+                                        &unsafe_image, &allocation, nullptr);
+            }
+            outcome = "made within the budget once the kept other size went";
+        }
+        if (result != VK_SUCCESS && (!Vram::Strict() || Vram::Allows(bytes))) {
+            alloc_info.flags &= ~VMA_ALLOCATION_CREATE_WITHIN_BUDGET_BIT;
+            result = vmaCreateImage(instance.GetAllocator(), &unsafe_image_info, &alloc_info,
+                                    &unsafe_image, &allocation, nullptr);
+            outcome = "made over the budget";
+        }
+        if (result != VK_SUCCESS) {
+            alloc_info.flags &= ~VMA_ALLOCATION_CREATE_WITHIN_BUDGET_BIT;
+            alloc_info.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
+            result = vmaCreateImage(instance.GetAllocator(), &unsafe_image_info, &alloc_info,
+                                    &unsafe_image, &allocation, nullptr);
+            outcome = "made in system memory";
+            if (result == VK_SUCCESS) {
+                Vram::host_fallbacks.fetch_add(1, std::memory_order_relaxed);
+            }
+        } else {
+            Vram::recovered_allocs.fetch_add(1, std::memory_order_relaxed);
+        }
+        std::printf("Presenter: frame #%u (%ux%u, %llu MiB) found no video memory within the "
+                    "budget: %s\n",
+                    frame->id, width, height, static_cast<unsigned long long>(bytes >> 20),
+                    result == VK_SUCCESS ? outcome : "no memory for it anywhere");
+        if (result != VK_SUCCESS) {
+            // A clean stop that says what ran out, not an assertion (as image.cpp).
+            std::printf("STOP: out of video and system memory for a frame image (%s); lower the "
+                        "render size or texture settings\n",
+                        vk::to_string(vk::Result{result}).c_str());
+            std::fflush(stdout);
+            std::_Exit(23);
+        }
+        std::fflush(stdout);
+    }
     if (result != VK_SUCCESS) [[unlikely]] {
         LOG_CRITICAL(Render_Vulkan, "Failed allocating texture with error {}",
                      vk::to_string(vk::Result{result}));
         UNREACHABLE();
     }
     frame->image = vk::Image{unsafe_image};
+    frame->allocation = allocation;
     SetObjectName(device, frame->image, "Frame image #{}", frame->id);
 
     const vk::ImageViewCreateInfo view_info = {
@@ -490,12 +589,92 @@ void Presenter::RecreateFrame(Frame* frame, u32 width, u32 height) {
             .layerCount = 1,
         },
     };
-    auto view = Check<"create frame image view">(device.createImageView(view_info));
-    frame->image_view = view;
+    frame->image_view = Check<"create frame image view">(device.createImageView(view_info));
     frame->width = width;
     frame->height = height;
-
     frame->is_hdr = swapchain.GetHDR();
+    // Rare (the first frames, a window or HDR change, a size made ahead): a gameplay/menu switch
+    // with both sizes kept prints none of these.
+    std::printf("Presenter: frame #%u image made at %ux%u%s\n", frame->id, width, height,
+                ahead ? " (the other size, made ahead and kept)" : "");
+    return true;
+}
+
+void Presenter::RecreateFrame(Frame* frame, u32 width, u32 height) {
+    const vk::Device device = instance.GetDevice();
+    DestroyGenerated(frame); // made again at the new size when needed
+    // bbport: the presenter switches between two frame sizes (16:9 menus and scenes, gameplay
+    // filling an ultrawide window). Making the frames (and the FSR pass images) again at each
+    // switch put ~316 MiB of new video memory in one frame at U3's gameplay start, and the
+    // kernel then blocked a queue submission for 18-24 ms ~0.5 s later (the horse ride's worst
+    // hitch, 25-32 ms, in 10 of 11 runs before; none in 6 runs with this). The
+    // other size's image is kept and swapped in; it is made ahead (PrewarmFrame).
+    const bool hdr = swapchain.GetHDR();
+    if (KeepFrameSizes() && frame->image && frame != &hudless_frame) {
+        if (frame->other.image && frame->other.width == width && frame->other.height == height &&
+            frame->other.is_hdr == hdr) {
+            std::swap(frame->image, frame->other.image);
+            std::swap(frame->image_view, frame->other.image_view);
+            std::swap(frame->allocation, frame->other.allocation);
+            std::swap(frame->width, frame->other.width);
+            std::swap(frame->height, frame->other.height);
+            std::swap(frame->is_hdr, frame->other.is_hdr);
+            if (frame->id == 0) {
+                std::printf("Presenter: frames switched to %ux%u (the kept images, nothing made)\n",
+                            width, height);
+            }
+            return;
+        }
+        DestroyOther(frame);
+        frame->other = {frame->width, frame->height, frame->is_hdr, frame->allocation, frame->image,
+                        frame->image_view};
+        frame->image = vk::Image{};
+        frame->image_view = vk::ImageView{};
+        frame->allocation = nullptr;
+    } else {
+        DestroyOther(frame); // sizes no longer kept (or never were): nothing stays aside
+    }
+    if (frame->image_view) {
+        device.destroyImageView(frame->image_view);
+    }
+    if (frame->image) {
+        vmaDestroyImage(instance.GetAllocator(), frame->image, frame->allocation);
+    }
+    frame->image = vk::Image{};
+    frame->image_view = vk::ImageView{};
+    frame->allocation = nullptr;
+    MakeFrameImage(frame, width, height, false);
+}
+
+void Presenter::PrewarmFrame(Frame* frame, u32 width, u32 height) {
+    // The other size's image, made now (before it is needed) and put aside, only when it fits the
+    // live budget; otherwise sizes are no longer kept and a switch makes the frame as before.
+    if (!KeepFrameSizes() || frame->width == 0 || width == 0 || height == 0 ||
+        (frame->width == width && frame->height == height) ||
+        (frame->other.image && frame->other.width == width && frame->other.height == height &&
+         frame->other.is_hdr == swapchain.GetHDR())) {
+        return;
+    }
+    DestroyOther(frame); // another size or HDR mode
+    const Frame::Other current{frame->width,      frame->height, frame->is_hdr,
+                               frame->allocation, frame->image,  frame->image_view};
+    frame->image = vk::Image{};
+    frame->image_view = vk::ImageView{};
+    frame->allocation = nullptr;
+    const bool made = MakeFrameImage(frame, width, height, true);
+    if (made) {
+        frame->other = {frame->width, frame->height, frame->is_hdr, frame->allocation, frame->image,
+                        frame->image_view};
+    }
+    frame->width = current.width;
+    frame->height = current.height;
+    frame->is_hdr = current.is_hdr;
+    frame->allocation = current.allocation;
+    frame->image = current.image;
+    frame->image_view = current.image_view;
+    if (!made) {
+        DropFrameSizes("the other size did not fit the live video memory budget");
+    }
 }
 
 Frame* Presenter::PrepareLastFrame() {
@@ -881,6 +1060,18 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
         }
     }
     Frame* frame = GetRenderFrame(runtime_ultrawide_fill && scene);
+    // bbport: the FSR pass's images at the gameplay size (filling the window) made ahead, as the
+    // frames' other size (GetRenderFrame). Here, not in GetRenderFrame: only this thread runs the
+    // pass (a blank frame may be prepared on the present thread).
+    if (KeepFrameSizes() && fsr_settings.enable &&
+        (window_frame_width != expected_frame_width || window_frame_height != expected_frame_height)) {
+        fsr_pass.SetKeepSizes(true);
+        if (!fsr_pass.Prewarm({window_frame_width, window_frame_height},
+                              [this](u64 bytes) { return FitsBudget(bytes) && Vram::Allows(bytes); })) {
+            DropFrameSizes("the FSR pass's images at the window size did not fit the live budget");
+            fsr_pass.SetKeepSizes(false);
+        }
+    }
 
     const auto frame_subresources = vk::ImageSubresourceRange{
         .aspectMask = vk::ImageAspectFlagBits::eColor,
@@ -2035,6 +2226,13 @@ Frame* Presenter::GetRenderFrame(bool fill) {
     if (frame->width != want_width || frame->height != want_height ||
         frame->is_hdr != swapchain.GetHDR()) {
         RecreateFrame(frame, want_width, want_height);
+    }
+    // bbport: the other frame size made ahead (at the title, not when gameplay starts).
+    if (window_frame_width != expected_frame_width || window_frame_height != expected_frame_height) {
+        const bool other_fill = !fill;
+        const u32 other_width = other_fill ? window_frame_width : expected_frame_width;
+        const u32 other_height = other_fill ? window_frame_height : expected_frame_height;
+        PrewarmFrame(frame, other_width, other_height);
     }
     frame->fill = fill;
 
