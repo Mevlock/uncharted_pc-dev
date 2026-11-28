@@ -16,6 +16,8 @@ typedef struct { int type; } GuestAttr;
 #define GUEST_MUTEX_BYTES 0x100
 /* owner/depth: which thread holds the mutex and how often, for the cond-wait check only
  * (the host mutex enforces the type's rules). They sit below +0x20, the word libc writes. */
+#ifdef _WIN32
+/* winpthreads' pthread_mutex_t is one pointer: the host fields fit below +0x20. */
 typedef struct {
     pthread_mutex_t native;
     uintptr_t owner;
@@ -23,8 +25,20 @@ typedef struct {
     int32_t type;
     unsigned char ps4_fields[GUEST_MUTEX_BYTES - sizeof(pthread_mutex_t) - sizeof(uintptr_t) - 2 * sizeof(uint32_t)];
 } GuestMutex;
+#else
+/* glibc's pthread_mutex_t is 40 bytes: it would cover +0x20, so it goes at the block's end (review 2026-11-27 M9:
+ * the assert below failed on a non-Windows build). */
+typedef struct {
+    uintptr_t owner;
+    uint32_t depth;
+    int32_t type;
+    unsigned char ps4_fields[GUEST_MUTEX_BYTES - sizeof(pthread_mutex_t) - sizeof(uintptr_t) - 2 * sizeof(uint32_t)];
+    pthread_mutex_t native;
+} GuestMutex;
+#endif
 _Static_assert(sizeof(GuestMutex) == GUEST_MUTEX_BYTES, "GuestMutex must cover the PS4 mutex object");
-_Static_assert(offsetof(GuestMutex, ps4_fields) <= 0x20, "libc's word at +0x20 must lie in ps4_fields");
+_Static_assert(offsetof(GuestMutex, ps4_fields) <= 0x20 && offsetof(GuestMutex, ps4_fields) + sizeof(((GuestMutex *)0)->ps4_fields) >= 0x28,
+               "libc's word at +0x20 must lie in ps4_fields");
 static size_t created, locks, unlocks;
 /* A per-thread address identifies the calling thread. */
 static _Thread_local char thread_tag;
