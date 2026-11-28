@@ -20,6 +20,7 @@
 #include <unordered_set>
 #include <boost/container/small_vector.hpp>
 #include <queue>
+#include <source_location>
 #include <span>
 #include <tsl/robin_map.h>
 
@@ -562,7 +563,9 @@ private:
     /// Touch the image in the LRU cache.
     void TouchImage(const Image& image);
 
-    void FreeImage(ImageId image_id) {
+    void FreeImage(ImageId image_id,
+                   std::source_location where = std::source_location::current()) {
+        NoteBigFree(image_id, where); // fix/upload-wait diagnosis (BB_HITCH_MS)
         UntrackImage(image_id);
         UnregisterImage(image_id);
         DeleteImage(image_id);
@@ -570,6 +573,9 @@ private:
 
     void GarbageCollectImages();
     void GarbageCollectSamplers();
+
+    /// fix/upload-wait diagnosis (BB_HITCH_MS): images of 16 MiB or more freed, with the caller's line.
+    void NoteBigFree(ImageId image_id, const std::source_location& where);
 
 private:
     const Vulkan::Instance& instance;

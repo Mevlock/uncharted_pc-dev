@@ -212,6 +212,7 @@ public:
     };
     std::deque<BackingImage> backing_images;
     boost::container::static_vector<u64, 16> mip_hashes{};
+    u32 guest_uploads = 0; ///< fix/upload-wait diagnosis: RefreshImage uploads from guest memory
     u64 lru_id{};
     u64 hash{};
     /// bbport: pages of a GPU-written image the CPU faulted on since its last refresh, with

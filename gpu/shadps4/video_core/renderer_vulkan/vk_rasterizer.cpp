@@ -9548,6 +9548,28 @@ RenderState Rasterizer::BeginRenderingFull(const GraphicsPipeline* pipeline) {
              regs.depth_control.depth_write_enable) ||
             texture_cache.IsMetaCleared(htile_address, slice);
         const bool is_stencil_clear = regs.depth_render_control.stencil_clear_enable;
+        // fix/upload-wait diagnosis (BB_HITCH_MS): binds of depth targets of 16 MiB or more, when
+        // the image, slice or clear changes (at most 400 lines).
+        static const bool big_depth_log = std::getenv("BB_HITCH_MS") != nullptr;
+        if (big_depth_log && image.info.guest_size >= (16ull << 20)) {
+            static std::atomic<u32> lines{0};
+            static std::tuple<VAddr, u32, u32, u32, bool, u32> last{};
+            const std::tuple<VAddr, u32, u32, u32, bool, u32> now{
+                image.info.guest_address, image.info.size.width, image.info.resources.layers,
+                slice, is_depth_clear, image_view.info.range.extent.layers};
+            if (now != last && lines.fetch_add(1, std::memory_order_relaxed) < 400) {
+                last = now;
+                std::printf("Big depth bind: %#llx %ux%u layers %u, view slice %u x%u: %s%s, "
+                            "uploads %u, write %d\n",
+                            static_cast<unsigned long long>(image.info.guest_address),
+                            image.info.size.width, image.info.size.height,
+                            image.info.resources.layers, slice,
+                            image_view.info.range.extent.layers,
+                            is_depth_clear ? "cleared" : "kept",
+                            regs.depth_render_control.depth_clear_enable ? " (register)" : "",
+                            image.guest_uploads, int(regs.depth_control.depth_write_enable));
+            }
+        }
         if (image.info.resources.layers > 1 && VideoCore::TextureCache::HtileLogOn()) {
             // Each (surface, slice, clear) combination once.
             static std::set<std::tuple<VAddr, u32, bool, u32>> seen;

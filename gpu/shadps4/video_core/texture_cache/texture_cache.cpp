@@ -1954,6 +1954,24 @@ namespace {
 u64 EvictionKey(const ImageInfo& info); // fix/vram-hitches: below (the big-upload line)
 } // namespace
 
+void TextureCache::NoteBigFree(ImageId image_id, const std::source_location& where) {
+    static const bool on = std::getenv("BB_HITCH_MS") != nullptr;
+    const Image& image = slot_images[image_id];
+    if (!on || image.info.guest_size < (16ull << 20)) {
+        return;
+    }
+    static std::atomic<u32> lines{0};
+    if (lines.fetch_add(1, std::memory_order_relaxed) < 300) {
+        std::printf("Big free: %#llx %.1f MiB %ux%u, %u layers, %s%s%s, uploaded %u times, at line %u\n",
+                    static_cast<unsigned long long>(image.info.guest_address),
+                    image.info.guest_size / 1048576.0, image.info.size.width, image.info.size.height,
+                    image.info.resources.layers, vk::to_string(image.info.pixel_format).c_str(),
+                    True(image.flags & ImageFlagBits::GpuModified) ? ", GPU-written" : "",
+                    True(image.flags & ImageFlagBits::Dirty) ? ", dirty" : "", image.guest_uploads,
+                    static_cast<unsigned>(where.line()));
+    }
+}
+
 void TextureCache::RefreshImage(Image& image) {
     if (False(image.flags & ImageFlagBits::Dirty) || image.info.num_samples > 1) {
         return;
@@ -1984,6 +2002,10 @@ void TextureCache::RefreshImage(Image& image) {
     }
 
     NoteAsyncAccess("texture upload", image.info.guest_address, image.info.guest_size, false, true);
+    // fix/upload-wait diagnosis: why this refresh came (the Big upload line).
+    const ImageFlagBits entry_flags = image.flags;
+    const size_t entry_write_pages = image.cpu_write_pages.size();
+    const bool entry_whole_check = image.whole_check_needed;
     const u32 num_layers = image.info.resources.layers;
     const u32 num_mips = image.info.resources.levels;
     const bool is_gpu_modified = True(image.flags & ImageFlagBits::GpuModified);
@@ -2020,6 +2042,7 @@ void TextureCache::RefreshImage(Image& image) {
     BbStats::image_upload_bytes.fetch_add(image.info.guest_size, std::memory_order_relaxed);
     boost::container::small_vector<vk::BufferImageCopy, 14> image_copies;
     u64 hashed_bytes = 0;
+    const auto hash_start = std::chrono::steady_clock::now(); // fix/upload-wait diagnosis
     SCOPE_EXIT {
         if (refresh_log && hashed_bytes) {
             std::scoped_lock stats_lock{refresh_mutex};
@@ -2065,6 +2088,7 @@ void TextureCache::RefreshImage(Image& image) {
         });
     }
 
+    const double hash_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - hash_start).count();
     if (image_copies.empty()) {
         image.flags &= ~ImageFlagBits::Dirty;
         return;
@@ -2086,6 +2110,7 @@ void TextureCache::RefreshImage(Image& image) {
     Vulkan::Vram::upload_bytes.fetch_add(image.info.guest_size, std::memory_order_relaxed);
     scheduler.EndRendering();
 
+    const auto obtain_start = std::chrono::steady_clock::now(); // fix/upload-wait diagnosis
     const auto [in_buffer, in_offset] =
         buffer_cache.ObtainBufferForImage(image.info.guest_address, image.info.guest_size);
     const auto [buffer, offset] = tile_manager.DetileImage(in_buffer, in_offset, image.info);
@@ -2106,16 +2131,29 @@ void TextureCache::RefreshImage(Image& image) {
                 std::scoped_lock lk{evicted_keys_mutex};
                 was_evicted = evicted_keys.contains(key) || evicted_keys_old.contains(key);
             }
-            std::printf("Big upload: %#llx %.1f MiB %ux%u, %u levels, %u layers, %s, %s%s; %s\n",
+            std::printf("Big upload: %#llx %.1f MiB %ux%u, %u levels, %u layers, %s, %s%s; %s; "
+                        "upload %u of this image, dirty%s%s%s, %zu written pages%s, %zu of %u levels, "
+                        "age %llu ticks%s, hashed %.1f MiB in %.1f ms, obtain+upload %.1f ms\n",
                         static_cast<unsigned long long>(image.info.guest_address),
                         image.info.guest_size / 1048576.0, image.info.size.width,
                         image.info.size.height, image.info.resources.levels,
                         image.info.resources.layers, vk::to_string(image.info.pixel_format).c_str(),
                         image.info.IsTiled() ? "tiled" : "linear",
                         is_gpu_modified ? ", GPU-written" : "",
-                        was_evicted ? "evicted before (key kept)" : "not among the evicted");
+                        was_evicted ? "evicted before (key kept)" : "not among the evicted",
+                        image.guest_uploads + 1,
+                        True(entry_flags & ImageFlagBits::CpuDirty) ? " cpu" : "",
+                        True(entry_flags & ImageFlagBits::MaybeCpuDirty) ? " maybe-cpu" : "",
+                        True(entry_flags & ImageFlagBits::GpuDirty) ? " gpu" : "",
+                        entry_write_pages, entry_whole_check ? ", whole check" : "",
+                        image_copies.size(), num_mips,
+                        static_cast<unsigned long long>(scheduler.CurrentTick() -
+                                                        image.tick_accessed_last),
+                        image.info.props.is_depth ? ", depth" : "", hashed_bytes / 1048576.0, hash_ms,
+                        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - obtain_start).count());
         }
     }
+    ++image.guest_uploads;
     // antikmewzik's key and Xbox pictures where he has them; ours (button_prompts.cpp) for the Nintendo buttons and the
     // pictures his tables don't know.
     image.bb_key = 0;
