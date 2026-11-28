@@ -284,7 +284,8 @@ static void BackgroundPause(bool away) {
     }
     frozen = pause;
     runtime_freeze_reason(2, pause ? 1 : 0, "the game's window is in the background");
-    if (!pause && was_gameplay) {
+    // (not with the port's menu open: the player comes back to that menu, and closing it goes on from the same moment)
+    if (!pause && was_gameplay && !BbOverlay::MenuOpen()) {
         back_request.store(1, std::memory_order_release);
     }
 }
@@ -297,14 +298,21 @@ static void BackgroundPause(bool away) {
 // opened (that is the background pause's return). Checked at the end of every event poll of this thread (the menu
 // key's own poll, a few ms apart), so the option changed in the open menu applies at once, and an opening or closing
 // from another thread (the menu's own rows, a checkpoint jump, the games' Keyboard / Mouse row) is seen at the next.
+// A save the game is writing (mounted, runtime_savedata.c) finishes first: frozen, it stayed half-written for as long
+// as the menu was open (the Saves and Checkpoints pages answered "The game is saving" all that time, and the menu's
+// Quit cut it short); the freeze follows once it is unmounted (a game frozen a moment after mounting one runs again
+// until it is done).
+extern "C" int runtime_savedata_mounted(void); // runtime_savedata.c
 static void MenuPause() {
-    const bool pause = BbOverlay::MenuOpen() && BbLive::Window().pause_in_menu;
+    const bool open = BbOverlay::MenuOpen() && BbLive::Window().pause_in_menu;
+    const bool saving = open && runtime_savedata_mounted() != 0;
+    const bool pause = open && !saving;
     static bool frozen = false;
     if (pause == frozen) {
         return;
     }
     frozen = pause;
-    runtime_freeze_reason(8, pause ? 1 : 0, "the port's menu is open");
+    runtime_freeze_reason(8, pause ? 1 : 0, saving ? "the port's menu is open, a save is being written" : "the port's menu is open");
 }
 
 namespace Frontend {

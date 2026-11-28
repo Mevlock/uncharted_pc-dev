@@ -117,6 +117,7 @@ void runtime_trophy_configure(const char *dir);
 uintptr_t runtime_trophy_resolve(const char *name);
 void runtime_savedata_report(void);
 int runtime_savedata_mounted(void);
+void runtime_savedata_finish_for_exit(void);
 /* "Quit" in the games' main menus (runtime_exit_menu.c). */
 void __attribute__((ms_abi)) runtime_exit_menu_u1_eu_add(uint64_t rdi, uint64_t rsi, uint64_t image, uint64_t r14,
                                                          const uint64_t *regs);
@@ -237,6 +238,10 @@ static inline void runtime_freeze_point(void) {
     if (__builtin_expect(runtime_freeze_flag, 0)) runtime_freeze_wait();
 }
 void runtime_freeze_guest(int on);
+/* runtime_thread.c: the freeze's reasons (bits, runtime_freeze_reason) and how often the game ran again after one. */
+void runtime_freeze_reason(unsigned reason,int on,const char *why);
+unsigned runtime_freeze_reasons(void);
+unsigned runtime_freeze_resume_count(void);
 void runtime_wait_print(double now);
 void runtime_wait_caller(uint64_t caller, uint64_t arg);
 #endif
