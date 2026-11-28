@@ -8,6 +8,9 @@ using Uncharted.Logic;
 
 static partial class T
 {
+    /// <summary>A release file's address as the GitHub API gives it (DownloadRelease takes no other).</summary>
+    static string ReleaseUrl => Versions.ReleaseDownloads + "v0.3.6.64/uncharted-windows-v0.3.6.64.zip";
+
     // ---------------- the user name and home folder (Privacy, scripts/privacy.py) ----------------
     static readonly Privacy Bob = new(new[] { @"C:\Users\Bob Smith", @"C:\Users\BOBSMI~1" }, "bob", "BOBS-PC", "%USERPROFILE%");
 
@@ -309,5 +312,17 @@ static partial class T
         True(File.ReadAllBytes(vdf + ".bak").SequenceEqual(other), "the backup: the file before");
         Steam.AddShortcut(vdf, "Uncharted", @"C:\uc\Uncharted.exe", @"C:\uc", "x", "--play");
         True(File.ReadAllBytes(vdf + ".bak").SequenceEqual(other), "a second add keeps the first backup");
+    }
+
+    // ---------------- downloads (DownloadRelease) ----------------
+    static void TestOnlyTheReleasesFilesAreDownloaded()
+    {
+        foreach (var url in new[] { "https://example/release.zip", "http://github.com/Mevlock/uncharted_pc-dev/releases/download/v1/a.zip",
+                                    "https://github.com/someone/else/releases/download/v1/a.zip", "file:///C:/x.zip" })
+        {
+            var e = Throws<IOException>(() => Versions.DownloadRelease(url, P("uncharted-update"), _ => { }, () => new MemoryStream(new byte[] { 1 }), 1).GetAwaiter().GetResult(), url);
+            True(e.Message.Contains("not a file of the port's releases"), url + ": " + e.Message);
+        }
+        Eq(Versions.ReleaseDownloads, "https://github.com/Mevlock/uncharted_pc-dev/releases/download/", "the prefix");
     }
 }

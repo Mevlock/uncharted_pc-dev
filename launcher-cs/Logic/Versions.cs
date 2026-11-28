@@ -99,10 +99,22 @@ public static class Versions
         { throw new IOException("the answer from GitHub stopped partway or failed (" + e.Message + ")", e); }
     }
 
+    /// <summary>Where the port's release files are (the GitHub API's browser_download_url of each): no other address is
+    /// downloaded (uncharted_launcher.py RELEASE_DOWNLOADS).</summary>
+    public static string ReleaseDownloads
+    {
+        get { var page = (string)Tables.Launcher["releases_page"]!; return page[..page.LastIndexOf("/releases/", StringComparison.Ordinal)] + "/releases/download/"; }
+    }
+    public const long MaxDownload = 2L << 30;   // (a release's zip is about 190 MB)
+    public const long MaxUnpacked = 4L << 30;
+
     /// <summary>Downloads a release's zip into updateDir and unpacks it; returns the folder holding its Uncharted.exe.
-    /// Every failure is an IOException and leaves nothing in updateDir.</summary>
+    /// Every failure is an IOException and leaves nothing in updateDir. Only a file of the port's releases
+    /// (ReleaseDownloads) is fetched, at most MaxDownload bytes, and unpacked only when its files come to at most
+    /// MaxUnpacked.</summary>
     public static async Task<string> DownloadRelease(string url, string updateDir, Action<int> progress, Func<Stream>? source = null, long? length = null)
     {
+        if (!url.StartsWith(ReleaseDownloads, StringComparison.Ordinal)) throw new IOException($"{url} is not a file of the port's releases");
         RemoveTree(updateDir, true);
         try
         {
@@ -133,6 +145,7 @@ public static class Versions
                     catch (OperationCanceledException) { throw new IOException($"the download stalled (nothing for {DownloadIdle.TotalSeconds:0} s)"); }
                     if (n <= 0) break;
                     output.Write(buf, 0, n); done += n;
+                    if (done > MaxDownload) throw new IOException($"the download is larger than {MaxDownload >> 30} GB: no release is");
                     var percent = total > 0 ? (int)(done * 100 / total) : 0;
                     if (percent != shown) { shown = percent; progress(percent); }
                 }
@@ -156,6 +169,8 @@ public static class Versions
     {
         var root = Path.GetFullPath(to) + Path.DirectorySeparatorChar;
         using var zip = ZipFile.OpenRead(archive);
+        if (zip.Entries.Sum(e => e.Length) > MaxUnpacked) throw new InvalidDataException($"its files come to more than {MaxUnpacked >> 30} GB");
+        long written = 0;
         foreach (var e in zip.Entries)
         {
             var dst = Path.GetFullPath(Path.Combine(to, e.FullName));
@@ -169,6 +184,8 @@ public static class Versions
                 var buf = new byte[1 << 16]; int n;
                 while ((n = input.Read(buf, 0, buf.Length)) > 0)
                 {
+                    // (a member that unpacks to more than it says)
+                    if ((written += n) > MaxUnpacked) throw new InvalidDataException($"its files come to more than {MaxUnpacked >> 30} GB");
                     output.Write(buf, 0, n);
                     for (int i = 0; i < n; i++) crc = CrcTable[(crc ^ buf[i]) & 0xFF] ^ (crc >> 8);
                 }

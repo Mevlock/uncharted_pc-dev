@@ -431,7 +431,7 @@ static partial class T
         Versions.DownloadIdle = TimeSpan.FromMilliseconds(300);
         try
         {
-            var e = Throws<IOException>(() => Versions.DownloadRelease("https://example/release.zip", P("uncharted-update"), _ => { }, () => new Stall(), 1000).GetAwaiter().GetResult(), "stalled");
+            var e = Throws<IOException>(() => Versions.DownloadRelease(ReleaseUrl, P("uncharted-update"), _ => { }, () => new Stall(), 1000).GetAwaiter().GetResult(), "stalled");
             True(e.Message.Contains("stalled") && !Directory.Exists(P("uncharted-update")), "says so, leaves nothing");
         }
         finally { Versions.DownloadIdle = idle; }
@@ -546,7 +546,7 @@ static partial class T
         return ms.ToArray();
     }
     static string Download(byte[] body, long? length = null) =>
-        Versions.DownloadRelease("https://example/release.zip", P("uncharted-update"), _ => { }, () => new MemoryStream(body), length ?? body.Length).GetAwaiter().GetResult();
+        Versions.DownloadRelease(ReleaseUrl, P("uncharted-update"), _ => { }, () => new MemoryStream(body), length ?? body.Length).GetAwaiter().GetResult();
 
     static void TestAWholeDownload()
     {

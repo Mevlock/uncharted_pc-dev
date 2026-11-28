@@ -2834,7 +2834,7 @@ class Launcher:
         if self.updating:
             return
         if not FROZEN:  # a source tree changes versions with git
-            webbrowser.open(page or RELEASES_PAGE)
+            open_page(page or RELEASES_PAGE)
             return
         if self.refuse_player_folders([PORT_DIR / name for name in PROGRAM_FILES] + [PORT_DIR / 'versions']):
             return
@@ -3667,7 +3667,7 @@ class Launcher:
         if self.updating:
             self.update_button.configure(state='disabled')
         self.pill(buttons, _("What's new"),
-                  lambda: self.show_notes([(version, body)]) if body else webbrowser.open(page),
+                  lambda: self.show_notes([(version, body)]) if body else open_page(page),
                   padding=(12, 6)).pack(
             side='left', padx=(6, 0))
         box.pack(fill='x', padx=18, pady=(0, 14), before=self.side_note)
@@ -3682,7 +3682,7 @@ class Launcher:
             self.messagebox.showinfo(NAME, _('Close the game before updating.'))
             return
         if not FROZEN or not url:  # a source tree updates with git
-            webbrowser.open(page)
+            open_page(page)
             return
         if not self.messagebox.askyesno(NAME, _(
                 'Install version {} now? The launcher closes, installs it and opens again. Saves and settings '
@@ -3924,11 +3924,26 @@ def release_choices(releases, test_builds=False, oldest=OLDEST_SWITCH_VERSION):
     return sorted(found, key=lambda r: (version_tuple(r[0]), not r[3]), reverse=True)
 
 
+# Where the port's release files are (the GitHub API's browser_download_url of each): no other address is downloaded.
+RELEASE_DOWNLOADS = RELEASES_PAGE[:RELEASES_PAGE.rindex('/releases/')] + '/releases/download/'
+MAX_DOWNLOAD = 2 << 30   # a release's zip is about 190 MB
+MAX_UNPACKED = 4 << 30
+
+
+def open_page(url):
+    """A web page in the player's browser: https only (the GitHub API's html_url, the releases page)."""
+    if str(url or '').lower().startswith('https://'):
+        webbrowser.open(url)
+
+
 def download_release(url, progress):
     """Downloads a release's zip into UPDATE_DIR and unpacks it there; returns the folder that holds its
     Uncharted.exe. progress(percent) is called on this thread as the download goes on. Every failure is an OSError
     (a cut connection, a damaged zip: zlib.error, EOFError and http.client errors are not) and leaves nothing in
-    UPDATE_DIR."""
+    UPDATE_DIR. Only a file of the port's releases (RELEASE_DOWNLOADS) is fetched, at most MAX_DOWNLOAD bytes, and
+    unpacked only when its files come to at most MAX_UNPACKED."""
+    if not str(url).startswith(RELEASE_DOWNLOADS):
+        raise OSError(f'{url} is not a file of the port\'s releases')
     shutil.rmtree(UPDATE_DIR, ignore_errors=True)
     try:
         UPDATE_DIR.mkdir(parents=True, exist_ok=True)
@@ -3940,6 +3955,8 @@ def download_release(url, progress):
             while chunk := response.read(1 << 20):
                 out.write(chunk)
                 done += len(chunk)
+                if done > MAX_DOWNLOAD:
+                    raise OSError(f'the download is larger than {MAX_DOWNLOAD >> 30} GB: no release is')
                 percent = done * 100 // total if total else 0
                 if percent != shown:
                     shown = percent
@@ -3948,6 +3965,8 @@ def download_release(url, progress):
             raise OSError(f'the download stopped after {done >> 20} of {total >> 20} MB')
         try:
             with zipfile.ZipFile(archive) as package:
+                if sum(member.file_size for member in package.infolist()) > MAX_UNPACKED:
+                    raise ValueError(f'its files come to more than {MAX_UNPACKED >> 30} GB')
                 package.extractall(UPDATE_DIR / 'new')
         except (zipfile.BadZipFile, zlib.error, EOFError, ValueError, NotImplementedError, RuntimeError) as error:
             # NotImplementedError: a compression method zipfile has not; RuntimeError: an encrypted member

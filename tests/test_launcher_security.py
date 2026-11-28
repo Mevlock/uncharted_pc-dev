@@ -154,5 +154,50 @@ class SteamShortcutsTests(unittest.TestCase):
             self.assertEqual(backup.read_bytes(), other)
 
 
+class DownloadTests(unittest.TestCase):
+    def test_only_the_releases_files_are_downloaded(self):
+        self.assertEqual(LAUNCHER.RELEASE_DOWNLOADS, 'https://github.com/Mevlock/uncharted_pc-dev/releases/download/')
+        for url in ('https://example/release.zip', 'http://github.com/Mevlock/uncharted_pc-dev/releases/download/v1/a.zip',
+                    'https://github.com/someone/else/releases/download/v1/a.zip', 'file:///C:/x.zip'):
+            with self.assertRaisesRegex(OSError, "not a file of the port's releases"):
+                LAUNCHER.download_release(url, lambda _percent: None)
+
+    def test_pages_open_only_over_https(self):
+        from unittest.mock import patch
+        opened = []
+        with patch.object(LAUNCHER.webbrowser, 'open', opened.append):
+            for url in ('https://github.com/x', 'file:///C:/Windows/notepad.exe', 'C:\\x.exe', 'javascript:alert(1)', None):
+                LAUNCHER.open_page(url)
+        self.assertEqual(opened, ['https://github.com/x'])
+
+    def test_fsr4_files_must_be_the_published_ones(self):
+        from unittest.mock import patch
+        import fsr4_opt
+
+        class Response:
+            def __init__(self, data):
+                self.data = data
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_a):
+                return False
+
+            def read(self, size=-1):
+                return self.data if size < 0 else self.data[:size]
+
+        name = 'LICENSE-FSR4-v07.txt'
+        with tempfile.TemporaryDirectory() as temp, \
+                patch.object(fsr4_opt, 'files', lambda: [name]), \
+                patch.object(fsr4_opt.urllib.request, 'urlopen', lambda *_a, **_k: Response(b'not the licence')):
+            with self.assertRaisesRegex(ValueError, 'not the published file'):
+                fsr4_opt.download(temp)
+            self.assertFalse((Path(temp) / name).exists())
+            with patch.object(fsr4_opt, 'MAX_FILE', 4):
+                with self.assertRaisesRegex(ValueError, 'larger'):
+                    fsr4_opt.download(temp)
+
+
 if __name__ == '__main__':
     unittest.main()
