@@ -110,5 +110,23 @@ class TitleIdTests(unittest.TestCase):
             self.assertEqual(LAUNCHER.game_info(self.game(temp, 'no sfo here', None))['id'], 'no_sfo_here')
 
 
+class TrophyPackTests(unittest.TestCase):
+    def test_a_broken_header_is_an_error_not_an_endless_loop(self):
+        import struct
+        import trophies
+        with tempfile.TemporaryDirectory() as temp:
+            for count, size in ((0xFFFFFFFF, 0), (0xFFFFFFFF, 64), (2, 51), (3, 64)):
+                pack = Path(temp) / 'trophy01.trp'
+                pack.write_bytes(struct.pack('>I', trophies.TRP_MAGIC).ljust(16, b'\0') + struct.pack('>II', count, size)
+                                 + b'\0' * (0x60 - 24 + 2 * 64))
+                with self.assertRaises(trophies.TrophyError, msg=f'{count} x {size}'):
+                    trophies.read_trp(pack)
+            # an entry past the file's end is left out, the pack still read
+            entry = b'TROPCONF.ESFM'.ljust(32, b'\0') + struct.pack('>QQI', 0x1000, 16, 0) + b'\0' * 12
+            pack.write_bytes(struct.pack('>I', trophies.TRP_MAGIC).ljust(16, b'\0') + struct.pack('>II', 1, 64)
+                             + b'\0' * (0x60 - 24) + entry)
+            self.assertEqual(trophies.read_trp(pack), {})
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -154,4 +154,32 @@ static partial class T
         Directory.CreateDirectory(P("port", "user", "cache", "CUSA02343-0102"));
         Eq(Shaders.CacheDirs(new Paths(P("port"), new Dictionary<string, string>()), new JsonObject { ["game_dir"] = GameFolderWith("wild", "CUSA*") }, "u1").Count, 0, "no cache");
     }
+
+    // ---------------- trophy packs (Trophies.ReadTrp, trophies.py read_trp) ----------------
+    static byte[] TrpHeader(uint count, uint size, int extra)
+    {
+        var d = new byte[0x60 + extra];
+        void BE(int at, uint v) { d[at] = (byte)(v >> 24); d[at + 1] = (byte)(v >> 16); d[at + 2] = (byte)(v >> 8); d[at + 3] = (byte)v; }
+        BE(0, 0xDCA24D00); BE(16, count); BE(20, size);
+        return d;
+    }
+
+    static void TestABrokenTrophyPackIsAnErrorNotAnEndlessLoop()
+    {
+        foreach (var (count, size) in new (uint, uint)[] { (0xFFFFFFFF, 0), (0xFFFFFFFF, 64), (2, 51), (3, 64) })
+        {
+            var data = TrpHeader(count, size, 2 * 64);
+            var t = Task.Run(() => Throws<InvalidDataException>(() => Trophies.ReadTrp(data, "trophy01.trp"), $"{count} x {size}"));
+            True(t.Wait(5000), $"{count} x {size}: ends");
+            t.GetAwaiter().GetResult();
+        }
+        // an entry past the file's end (an offset that would wrap round included) is left out, the pack still read
+        foreach (var offset in new ulong[] { 0x1000, ulong.MaxValue - 4 })
+        {
+            var d = TrpHeader(1, 64, 64);
+            System.Text.Encoding.ASCII.GetBytes("TROPCONF.ESFM").CopyTo(d, 0x60);
+            for (int b = 0; b < 8; b++) { d[0x60 + 32 + b] = (byte)(offset >> (56 - 8 * b)); d[0x60 + 40 + b] = (byte)(16UL >> (56 - 8 * b)); }
+            Eq(Trophies.ReadTrp(d, "trophy01.trp").Count, 0, $"offset {offset:x}: left out");
+        }
+    }
 }

@@ -166,11 +166,14 @@ def title_key(npcommid):
 
 
 def read_trp(path):
-    """{entry name: (flag, bytes)} of a .trp file."""
+    """{entry name: (flag, bytes)} of a .trp file. A corrupt or edited header (an entry size below the 52 bytes an entry
+    has, more entries than the file holds) is a TrophyError, never an endless loop."""
     data = Path(path).read_bytes()
     if len(data) < 0x60 or struct.unpack('>I', data[:4])[0] != TRP_MAGIC:
         raise TrophyError(f'{path}: not a trophy pack')
     count, entry_size = struct.unpack('>II', data[16:24])
+    if entry_size < 52 or count > (len(data) - 0x60) // entry_size:
+        raise TrophyError(f'{path}: a broken trophy pack ({count} entries of {entry_size} bytes)')
     entries = {}
     for i in range(count):
         at = 0x60 + i * entry_size
