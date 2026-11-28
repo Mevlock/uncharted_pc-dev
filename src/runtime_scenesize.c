@@ -39,9 +39,15 @@
 
 void *runtime_near_image_alloc(size_t size); /* runtime_memory.c */
 
-/* Read by the GPU side: the size of the game's full-size scene targets when it is not the game's display size. */
+/* runtime_scene_own_size: the pieces were found (runtime_scenesize_prepare), so runtime_patch_resolution patches the
+ * game also at its own 1920x1080 output (pair 2 and the readers have to take the scene size there too). Read by the GPU
+ * side: the size of the game's full-size scene targets when it is not the game's display size, set only once the code
+ * patch is in (runtime_scenesize_patch): the hooks change nothing before that, so the game and the renderer always
+ * agree (review 2026-11-27b window_scaling W1: at a 1920x1080 output the patch never ran, the hooks shrank the scene
+ * targets anyway and the renderer, seeing no own scene size, shrank them a second time through its stand-ins). */
 int runtime_scene_own_size;
 unsigned runtime_scene_own_width, runtime_scene_own_height;
+static int patched; /* runtime_scenesize_patch ran */
 
 static unsigned char *image;
 static uint8_t *config, *scene_config;
@@ -157,6 +163,7 @@ static void refresh(void) {
 static void __attribute__((ms_abi)) setup_entry(uint64_t rdi, uint64_t rsi, uint64_t base, uint64_t r14,
                                                const uint64_t *regs) {
     (void)rdi; (void)rsi; (void)base; (void)r14; (void)regs;
+    if (!patched) return;
     refresh();
     created_count = 0;
     entries_logged = 0;
@@ -165,6 +172,7 @@ static void __attribute__((ms_abi)) setup_entry(uint64_t rdi, uint64_t rsi, uint
 
 /* A creator's start: rdi = the target table, ecx = id, r8w = width, r9w = height; regs[9 + 16] = the caller. */
 static void create(int depth, uint64_t rdi, const uint64_t *regs) {
+    if (!patched) return; /* (the game left at its own sizes: runtime_patch_resolution did not run) */
     const uint64_t caller = regs[9 + 16] - (uint64_t)(uintptr_t)image;
     const unsigned id = (unsigned)(regs[6] & 0xffffffffu), w = (unsigned)(regs[4] & 0xffff), h = (unsigned)(regs[3] & 0xffff);
     if (caller < setup_start || caller >= setup_end) {
@@ -378,13 +386,14 @@ void runtime_scenesize_patch(uint8_t *code, uint64_t size) {
         }
     }
     refresh();
+    patched = 1;
     printf("Scene size: target setup reads the scene copy %s, %d of %d scene readers redirected, pair 2 %s\n",
            setup ? "yes" : "no", done, wanted, part('2') ? "at the scene size" : "left");
 }
 
 /* Once a frame (the game's frame start): the scene copy follows the game's config. */
 void runtime_scenesize_frame(void) {
-    if (!runtime_scene_own_size) return;
+    if (!patched) return;
     refresh();
     /* BB_SCENE_OWN_LOG=1 (diagnosis): the target table's entries once after the setup (which field holds what). */
     if (!entries_logged && created_count) {

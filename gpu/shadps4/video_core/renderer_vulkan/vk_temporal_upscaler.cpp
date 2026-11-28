@@ -400,7 +400,18 @@ TemporalUpscaler::TemporalUpscaler(const Instance& instance_, Scheduler& schedul
     if (scaled_session) {
         const char* env = std::getenv("BB_NATIVE_BEFORE_POST");
         const bool wanted = !(env && env[0] == '0');
-        early_native = wanted && render_width == target_width && render_height == target_height;
+        // Render = output as the game is patched: both sizes rounded (bb_render_scaled, the rule bb-probe's split and
+        // the scene size use; review 2026-11-27b window_scaling W1). At 1366x768 the game is 1360x768 for a render
+        // size of 1366x768 as well: compared with the raw output that was 'scaled' here while bb-probe had made the
+        // game output-size with a smaller scene, so nothing upscaled that scene. The game's size is then the
+        // upscaler's output too (the presenter scales its frames to the window, as for every native size).
+        early_native = wanted && bb_render_scaled(render_width, render_height, target_width, target_height) == 0;
+        if (early_native && (target_width != render_width || target_height != render_height)) {
+            std::printf("Upscaler: output %ux%u is the game's %ux%u\n", target_width, target_height, render_width,
+                        render_height);
+            target_width = render_width;
+            target_height = render_height;
+        }
         std::printf("Upscaler: native before post-processing %s (BB_NATIVE_BEFORE_POST; render "
                     "%ux%u, output %ux%u)\n",
                     early_native ? "on" : wanted ? "not used (scaled)" : "off", render_width,

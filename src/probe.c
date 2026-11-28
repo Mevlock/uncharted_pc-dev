@@ -13,6 +13,7 @@
 #include "gpu/bbgpu.h"
 #include "runtime_cheats.h"
 #include "gpu/shim/bbport_upscaler_order.h"
+#include "gpu/shim/bbport_sizes.h"
 /* BB_TIME_SCALE: rdtsc instructions of the game patched to ud2 (patch_rdtsc). */
 static int is_patched_rdtsc(uintptr_t rip);
 uint64_t runtime_guest_tsc(void);
@@ -3357,8 +3358,9 @@ int main(int argc, char **argv) {
         const char *render = getenv("BB_RENDER_RES"), *output = getenv("BB_OUTPUT_RES"), *upscaler = getenv("BB_UPSCALER");
         const char *on = getenv("BB_SCALED_BEFORE_POST");
         unsigned rw = 0, rh = 0, ow = 0, oh = 0;
-        const int scaled = render && output && sscanf(render, "%ux%u", &rw, &rh) == 2 &&
-                           sscanf(output, "%ux%u", &ow, &oh) == 2 && rw && rh && (rw < ow || rh < oh) && rw <= ow && rh <= oh;
+        /* (the patched sizes compared, as the scene size and the upscaler do: bb_render_scaled, bbport_sizes.h) */
+        const int scaled = bb_size_parse(render, &rw, &rh) && bb_size_parse(output, &ow, &oh) &&
+                           bb_render_scaled(rw, rh, ow, oh) == 1;
         if (scaled && bb_scaled_before_post(upscaler ? upscaler : "")) {
             char scene[32], out[32];
             snprintf(scene, sizeof(scene), "%ux%u", rw, rh);
