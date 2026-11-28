@@ -468,12 +468,24 @@ def set_ini(key, value):
     port_options.write_ini(ini_path(), {key: value})
 
 
+def is_title_id(text):
+    """A title id as the PS4 has them (CUSA02343: four capital letters, five digits). Only that from param.sfo names
+    folders (the shader cache's <id>-<build>, the saves): an edited file cannot name one elsewhere (the game and the
+    C# launcher take the same rule)."""
+    return isinstance(text, str) and re.fullmatch(r'[A-Z]{4}[0-9]{5}', text) is not None
+
+
+def folder_id(name):
+    """The id of a folder without a usable param.sfo: its name with letters, digits, "_" and "-" only."""
+    return re.sub(r'[^A-Za-z0-9_-]', '_', name) or 'UNKNOWN'
+
+
 def game_info(folder):
     """{'title', 'id', 'version', 'games': [keys present]} of a game folder, or None."""
     folder = Path(folder or '.')
     if not any((folder / exe).is_file() for _k, _t, _s, exe in GAMES):
         return None
-    info = {'title': 'Uncharted', 'id': folder.name, 'version': '?',
+    info = {'title': 'Uncharted', 'id': folder_id(Path(os.path.abspath(folder)).name), 'version': '?',
             'games': [key for key, _n, _s, exe in GAMES if (folder / exe).is_file()]}
     try:
         from prepare import sfo
@@ -482,7 +494,7 @@ def game_info(folder):
         # A0100-V0102, EU/Russian CUSA02344 1.02 dumps) keeps APP_VER 01.00 and says 01.02 in VERSION.
         versions = [v for v in (values.get('APP_VER'), values.get('VERSION')) if v]
         info.update(title=values.get('TITLE', info['title']).replace('™', '').strip(),
-                    id=values.get('TITLE_ID', info['id']),
+                    id=values['TITLE_ID'] if is_title_id(values.get('TITLE_ID')) else info['id'],
                     version=max(versions, key=lambda v: tuple(int(p) for p in v.split('.') if p.isdigit()))
                     if versions else '?')
     except (OSError, ValueError, ImportError):

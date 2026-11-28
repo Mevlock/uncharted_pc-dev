@@ -89,5 +89,26 @@ class ShortcutTests(unittest.TestCase):
             self.assertFalse(marker.exists())
 
 
+class TitleIdTests(unittest.TestCase):
+    def game(self, temp, name, title_id):
+        from test_launcher_cs_env import sfo
+        folder = Path(temp) / name
+        (folder / 'sce_sys').mkdir(parents=True)
+        (folder / 'eboot.bin').write_bytes(b'')
+        if title_id is not None:
+            (folder / 'sce_sys' / 'param.sfo').write_bytes(sfo({'TITLE': 'Uncharted', 'TITLE_ID': title_id,
+                                                                'APP_VER': '01.02'}))
+        return folder
+
+    def test_only_a_real_title_id_names_folders(self):
+        with tempfile.TemporaryDirectory() as temp:
+            self.assertEqual(LAUNCHER.game_info(self.game(temp, 'real', 'CUSA02343'))['id'], 'CUSA02343')
+            for n, bad in enumerate(['..\\..\\..\\Somewhere', 'C:\\Users\\X\\Documents', 'CUSA0234*', '../x',
+                                     'cusa02343', 'CUSA023431']):
+                self.assertEqual(LAUNCHER.game_info(self.game(temp, f'game {n}', bad))['id'], f'game_{n}', bad)
+            self.assertEqual(LAUNCHER.folder_id('Game [EU] *?'), 'Game__EU____')
+            self.assertEqual(LAUNCHER.game_info(self.game(temp, 'no sfo here', None))['id'], 'no_sfo_here')
+
+
 if __name__ == '__main__':
     unittest.main()

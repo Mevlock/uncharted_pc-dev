@@ -21,13 +21,17 @@ public static class Saves
 
     public static int GameNumber(string key) => key switch { "u1" => 1, "u2" => 2, "u3" => 3, _ => 0 };
 
-    /// <summary>&lt;saves&gt;/savedata/1/&lt;title id&gt; of a game, or null without a game folder.</summary>
+    /// <summary>&lt;saves&gt;/savedata/1/&lt;title id&gt; of a game, or null without a game folder. Always a folder of
+    /// its own right inside savedata/1 (the id is one folder name, GameFiles.Info): Load, Delete and Keep never write
+    /// anywhere else.</summary>
     public static string? SavedataDir(Paths p, JsonObject s, string game)
     {
         var info = GameFiles.Info(GameFiles.GameFolder(s, game));
         if (info == null) return null;
         var user = GameFiles.Str(s, "user_dir").Trim();
-        return Path.Combine(user.Length > 0 ? user : p.UserDir, "savedata", "1", info.Id);
+        var root = Path.GetFullPath(Path.Combine(user.Length > 0 ? user : p.UserDir, "savedata", "1"));
+        var dir = Path.GetFullPath(Path.Combine(root, info.Id));
+        return string.Equals(Path.GetDirectoryName(dir), root.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase) ? dir : null;
     }
 
     static string Backups(string savedata, int g) => Path.Combine(savedata + ".backups", "u" + g);

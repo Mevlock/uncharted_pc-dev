@@ -98,4 +98,60 @@ static partial class T
         Eq(t, target, "target"); Eq(a, "", "arguments"); Eq(w, odd, "working folder"); Eq(i, target, "icon");
         True(!File.Exists(marker), "nothing ran");
     }
+
+    // ---------------- folder names from game files (param.sfo TITLE_ID) ----------------
+    /// <summary>A param.sfo with these string values (tests/test_launcher_cs_env.py sfo).</summary>
+    static byte[] SfoBytes(Dictionary<string, string> values)
+    {
+        var keys = new List<byte>(); var data = new List<byte>(); var entries = new List<(int k, int len, int cap, int off)>();
+        foreach (var (name, value) in values)
+        {
+            var raw = System.Text.Encoding.UTF8.GetBytes(value).Append((byte)0).ToArray();
+            var size = (raw.Length + 3) / 4 * 4;
+            entries.Add((keys.Count, raw.Length, size, data.Count));
+            keys.AddRange(System.Text.Encoding.ASCII.GetBytes(name)); keys.Add(0);
+            data.AddRange(raw); data.AddRange(new byte[size - raw.Length]);
+        }
+        while (keys.Count % 4 != 0) keys.Add(0);
+        int keyOff = 20 + 16 * entries.Count;
+        var o = new List<byte>(new byte[] { 0, (byte)'P', (byte)'S', (byte)'F' });
+        foreach (var v in new[] { 0x101, keyOff, keyOff + keys.Count, entries.Count }) o.AddRange(BitConverter.GetBytes(v));
+        foreach (var (k, len, cap, off) in entries)
+        {
+            o.AddRange(BitConverter.GetBytes((ushort)k)); o.AddRange(BitConverter.GetBytes((ushort)0x0204));
+            o.AddRange(BitConverter.GetBytes(len)); o.AddRange(BitConverter.GetBytes(cap)); o.AddRange(BitConverter.GetBytes(off));
+        }
+        return o.Concat(keys).Concat(data).ToArray();
+    }
+
+    static string GameFolderWith(string name, string? titleId)
+    {
+        var folder = Directory.CreateDirectory(P(name)).FullName;
+        File.WriteAllText(Path.Combine(folder, "eboot.bin"), "");
+        if (titleId != null)
+        {
+            Directory.CreateDirectory(Path.Combine(folder, "sce_sys"));
+            File.WriteAllBytes(Path.Combine(folder, "sce_sys", "param.sfo"), SfoBytes(new() { ["TITLE"] = "Uncharted", ["TITLE_ID"] = titleId, ["APP_VER"] = "01.02" }));
+        }
+        return folder;
+    }
+
+    static void TestOnlyARealTitleIdNamesTheSavesFolder()
+    {
+        Eq(GameFiles.Info(GameFolderWith("real", "CUSA02343"))!.Id, "CUSA02343", "a real title id");
+        foreach (var bad in new[] { @"..\..\..\Somewhere", @"C:\Users\X\Documents", "CUSA0234*", "../x", "cusa02343", "CUSA023431" })
+        {
+            var folder = GameFolderWith("game " + bad.Length + bad.GetHashCode().ToString("x"), bad);
+            var info = GameFiles.Info(folder)!;
+            Eq(info.Id, GameFiles.FolderId(Path.GetFileName(folder)), $"{bad}: the folder's name instead");
+            var user = P("saves");
+            var dir = Saves.SavedataDir(new Paths(P("port"), new Dictionary<string, string>()), new JsonObject { ["game_dir"] = folder, ["user_dir"] = user }, "u1")!;
+            Eq(Path.GetDirectoryName(dir), Path.Combine(user, "savedata", "1"), $"{bad}: right inside savedata/1");
+        }
+        Eq(GameFiles.FolderId("Game [EU] *?"), "Game__EU____", "a folder name as an id");
+        Eq(GameFiles.Info(GameFolderWith("no sfo here", null))!.Id, "no_sfo_here", "no param.sfo");
+        // (the shader cache's folders are looked up by the id: no wildcard reaches the search)
+        Directory.CreateDirectory(P("port", "user", "cache", "CUSA02343-0102"));
+        Eq(Shaders.CacheDirs(new Paths(P("port"), new Dictionary<string, string>()), new JsonObject { ["game_dir"] = GameFolderWith("wild", "CUSA*") }, "u1").Count, 0, "no cache");
+    }
 }

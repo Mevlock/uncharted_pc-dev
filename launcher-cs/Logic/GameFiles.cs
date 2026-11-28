@@ -4,6 +4,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 
 namespace Uncharted.Logic;
 
@@ -56,18 +57,30 @@ public static class GameFiles
         var present = Tables.Games.Where(g => File.Exists(Path.Combine(folder, g.Exe))).Select(g => g.Key).ToList();
         if (present.Count == 0) return null;
         var name = Path.GetFileName(Path.GetFullPath(folder).TrimEnd('\\', '/'));
-        string title = "Uncharted", id = name, version = "?";
+        string title = "Uncharted", id = FolderId(name), version = "?";
         try
         {
             var v = Sfo(File.ReadAllBytes(Path.Combine(folder, "sce_sys", "param.sfo")));
             var versions = new[] { SfoString(v, "APP_VER"), SfoString(v, "VERSION") }.Where(x => !string.IsNullOrEmpty(x)).Cast<string>().ToList();
             title = (SfoString(v, "TITLE") ?? title).Replace("™", "").Trim();
-            id = SfoString(v, "TITLE_ID") ?? id;
+            if (SfoString(v, "TITLE_ID") is { } sfoId && IsTitleId(sfoId)) id = sfoId;
             if (versions.Count > 0)
                 version = versions.Aggregate((a, b) => Py.CompareTuples(DigitParts(b), DigitParts(a)) > 0 ? b : a);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException) { }
         return new GameInfo(title, id, version, present);
+    }
+
+    /// <summary>A title id as the PS4 has them (CUSA02343: four capital letters, five digits). Only that from param.sfo
+    /// names folders (savedata/1/&lt;id&gt;, the shader cache's &lt;id&gt;-&lt;build&gt;): an edited file cannot name one
+    /// elsewhere (the game takes the same rule, runtime_title_id_shape).</summary>
+    public static bool IsTitleId(string? id) => id != null && Regex.IsMatch(id, "^[A-Z]{4}[0-9]{5}$");
+
+    /// <summary>The id of a folder without a usable param.sfo: its name with letters, digits, "_" and "-" only.</summary>
+    public static string FolderId(string name)
+    {
+        var id = Regex.Replace(name, "[^A-Za-z0-9_-]", "_");
+        return id.Length > 0 ? id : "UNKNOWN";
     }
 
     static List<long> DigitParts(string v) => v.Split('.').Where(p => p.Length > 0 && p.All(char.IsAsciiDigit)).Select(long.Parse).ToList();

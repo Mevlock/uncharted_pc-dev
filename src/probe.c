@@ -724,11 +724,15 @@ static int sfo_value(const char *path, const char *key, char *text, size_t text_
     if (n<20 || memcmp(data,"\0PSF",4)) return 0;
     uint32_t keys, values, count;
     memcpy(&keys,data+8,4); memcpy(&values,data+12,4); memcpy(&count,data+16,4);
-    for (uint32_t i=0;i<count && 20+i*16+16<=n;++i) {
+    size_t key_size=strlen(key)+1;
+    for (uint32_t i=0;i<count && 20+(uint64_t)i*16+16<=n;++i) {
         const unsigned char *e=data+20+i*16;
         uint16_t key_offset, format; uint32_t length, offset;
         memcpy(&key_offset,e,2); memcpy(&format,e+2,2); memcpy(&length,e+4,4); memcpy(&offset,e+12,4);
-        if (keys+key_offset>=n || values+offset+length>n || strcmp((const char *)data+keys+key_offset,key)) continue;
+        /* (64-bit sums: an edited file's offsets must not wrap round into a read outside the data; the key compared
+         * only within it, with its end) */
+        uint64_t at=(uint64_t)keys+key_offset;
+        if (at+key_size>n || (uint64_t)values+offset+length>n || memcmp(data+at,key,key_size)) continue;
         if (format==0x0404 && number && length>=4) { memcpy(number,data+values+offset,4); return 1; }
         if (text && text_size) {
             size_t copy=length<text_size-1 ? length : text_size-1;
@@ -3439,6 +3443,7 @@ int main(int argc, char **argv) {
             runtime_savedata_configure(id);
         char serial[16]="", title[128]="", version[16]="";
         sfo_value(sfo,"TITLE_ID",serial,sizeof(serial),NULL);
+        if (!runtime_title_id_shape(serial)) serial[0]=0;
         sfo_value(sfo,"TITLE",title,sizeof(title),NULL);
         sfo_value(sfo,"APP_VER",version,sizeof(version),NULL);
         bbnet_configure(app0,serial,title,version);
@@ -3627,6 +3632,8 @@ int main(int argc, char **argv) {
         snprintf(sfo,sizeof(sfo),"%s/sce_sys/param.sfo",app0 ? app0 : ".");
         sfo_value(sfo,"TITLE",title,sizeof(title),NULL);
         sfo_value(sfo,"TITLE_ID",serial,sizeof(serial),NULL);
+        /* (the shader cache's folder is <title id>-<build>: only a real title id, runtime_savedata.c) */
+        if (!runtime_title_id_shape(serial)) snprintf(serial,sizeof(serial),"UNKNOWN");
         sfo_value(sfo,"ATTRIBUTE",NULL,0,&attributes);
         uint64_t sdk=0;
         if (procparam) memcpy(&sdk,image+procparam+16,8); /* procparam: size, magic, count, sdk_version */
