@@ -81,6 +81,10 @@ public sealed partial class Backend
         });
 
         // ---- the covers: the player's own picture for a game (art_u1..3), or back to ours ----
+        // (the page's checks, page_checks.ps1: the picture "chosen" without a dialog; only in a test run, never through
+        // the page's "set", which takes no picture path)
+        static string? TestPick() =>
+            Environment.GetEnvironmentVariable("UNCHARTED_TEST_ROOT") is { Length: > 0 } && Environment.GetEnvironmentVariable("UNCHARTED_TEST_PICK") is { Length: > 0 } p ? p : null;
         On("art", m =>
         {
             var key = (string?)m["key"] ?? "";
@@ -88,7 +92,7 @@ public sealed partial class Backend
             if ((bool?)m["reset"] == true) { lock (gate) { ls.S["art_" + key] = ""; ls.SaveQuiet(); } SendState(); return; }
             host.Invoke(() =>
             {
-                var path = host.PickFile("A picture for " + Tables.GameTitle(key), "Pictures (*.png, *.jpg, *.webp)", "*.png;*.jpg;*.jpeg;*.webp");
+                var path = TestPick() ?? host.PickFile("A picture for " + Tables.GameTitle(key), "Pictures (*.png, *.jpg, *.webp)", "*.png;*.jpg;*.jpeg;*.webp");
                 if (path == null) return;
                 Task.Run(() => { lock (gate) { ls.S["art_" + key] = path; ls.SaveQuiet(); } SendState(); });
             });
@@ -102,7 +106,7 @@ public sealed partial class Backend
             if (!Tables.GameKeys.Contains(key)) return;
             host.Invoke(() =>
             {
-                var path = host.PickFile("A picture for " + Tables.GameTitle(key), "Pictures (*.png, *.jpg, *.webp)", "*.png;*.jpg;*.jpeg;*.webp");
+                var path = TestPick() ?? host.PickFile("A picture for " + Tables.GameTitle(key), "Pictures (*.png, *.jpg, *.webp)", "*.png;*.jpg;*.jpeg;*.webp");
                 if (path == null) return;
                 if (ArtCrop.ImageKind(path) == null) { Toast("This image could not be opened: not a PNG, JPEG or WebP picture.", "error"); return; }
                 lock (gate) artPicked[key] = path;

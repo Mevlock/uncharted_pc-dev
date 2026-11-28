@@ -220,4 +220,35 @@ static partial class T
             Versions.RemoveTree(install, true);
         }
     }
+
+    // ---------------- the page's "set" (PageSettings) ----------------
+    static void TestThePageSetsOnlyItsOwnSettings()
+    {
+        // every key the page's rows set (app.js, music.js) is taken, with a value as the row sends it
+        var ui = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "ui"));
+        var js = string.Concat(new[] { "app.js", "music.js", "pages.js", "help.js" }.Select(f => File.ReadAllText(Path.Combine(ui, f))));
+        var keys = System.Text.RegularExpressions.Regex.Matches(js, @"(?:lsToggle|lsSlider|lsText|lsFolder)\(\w+, '(\w+)'|setLs\('(\w+)'|cmd\('set', \{ key: '(\w+)'")
+            .Select(m => m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Success ? m.Groups[2].Value : m.Groups[3].Value)
+            .Where(k => k != "portable" && !Store.ByLauncher.ContainsKey(k)).ToHashSet();
+        True(keys.Count > 15, $"the page's keys found: {keys.Count} in {ui}");
+        var known = PageSettings.Keys.ToHashSet();
+        foreach (var k in keys) True(known.Contains(k) || k == "game_dir_", $"{k}: a page row's key is taken");
+        True(PageSettings.Accept("mouse_sensitivity", JsonValue.Create("2.80"), out _), "a slider's text");
+        True(PageSettings.Accept("walk_speed", JsonValue.Create("65"), out _), "a percent");
+        True(PageSettings.Accept("rail_wide", JsonValue.Create(true), out _), "a toggle");
+        True(PageSettings.Accept("start", JsonValue.Create("u2"), out _), "a game");
+        True(PageSettings.Accept("game_dir_u3", JsonValue.Create(@"D:\Games\CUSA02343"), out _), "a typed folder");
+        True(PageSettings.Accept("user_dir", JsonValue.Create(""), out _), "an emptied folder");
+        True(PageSettings.Accept("key_bindings", new JsonObject { ["jump"] = "Space|J" }, out _), "bindings");
+        True(PageSettings.Accept("extra_env", JsonValue.Create("BB_FPS_LOG=1 BB_X=2"), out _), "variables");
+        // and nothing else
+        foreach (var (k, v) in new (string, JsonNode?)[]
+        {
+            ("art_u1", JsonValue.Create(@"C:\Windows\win.ini")), ("window_place", new JsonObject()), ("whatever", JsonValue.Create(1)),
+            ("game_dir", JsonValue.Create(@"..\x")), ("game_dir", JsonValue.Create(1)), ("start", JsonValue.Create("calc")),
+            ("mouse_sensitivity", JsonValue.Create("1e9")), ("rail_wide", JsonValue.Create("yes")), ("extra_env", JsonValue.Create("A=1\nB=2")),
+            ("key_bindings", new JsonObject { ["jump"] = new JsonObject() }), ("launcher_text_size", JsonValue.Create("huge")),
+        })
+            True(!PageSettings.Accept(k, v, out var why) && why != null, $"{k} = {v?.ToJsonString()}: refused");
+    }
 }

@@ -185,6 +185,8 @@ public sealed class WinHost : IHost
                 // Only our own page lives in this window; a link elsewhere opens in the player's browser.
                 if (!e.Uri.StartsWith(Origin, StringComparison.OrdinalIgnoreCase)) { e.Cancel = true; OpenUrl(e.Uri); }
             };
+            // (Uncharted) no frame of another site either (the page has none)
+            web.FrameNavigationStarting += (_, e) => { if (!e.Uri.StartsWith(Origin, StringComparison.OrdinalIgnoreCase)) e.Cancel = true; };
             web.ProcessFailed += (_, e) => Log.Write("webview process failed: " + e.ProcessFailedKind);
             web.NavigationCompleted += (_, e) => Log.Write($"webview: page loaded (ok {e.IsSuccess}, {e.WebErrorStatus})");
             Log.Write("webview: navigating");
@@ -207,13 +209,18 @@ public sealed class WinHost : IHost
         var got = content.Get(path);
         if (!servedAny || got == null) Log.Write($"webview: served {path} ({(got == null ? "404" : got.Value.data.Length + " bytes")})");
         servedAny = true;
+        // (Uncharted) the page's scripts and styles only from here (no script of anyone else, no inline script), and no
+        // other site may read what is served (no Access-Control-Allow-Origin)
         e.Response = got is { } g
-            ? env!.CreateWebResourceResponse(new MemoryStream(g.data), 200, "OK", "Content-Type: " + g.mime + "\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *")
+            ? env!.CreateWebResourceResponse(new MemoryStream(g.data), 200, "OK", "Content-Type: " + g.mime + "\r\nCache-Control: no-store\r\n" +
+                  "Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-src 'none'; base-uri 'none'")
             : env!.CreateWebResourceResponse(null, 404, "Not Found", "Cache-Control: no-store");
     }
 
     void OnMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
+        // (Uncharted) only our own page speaks to the launcher
+        if (!e.Source.StartsWith(Origin, StringComparison.OrdinalIgnoreCase)) { Log.Write("webview: a message from " + e.Source + " ignored"); return; }
         string json;
         try { json = e.TryGetWebMessageAsString(); } catch { json = e.WebMessageAsJson; }
         var files = new List<string>();
@@ -436,8 +443,9 @@ public sealed class WinHost : IHost
 
     static void OpenUrl(string url)
     {
-        if (!url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) && !url.StartsWith("http://", StringComparison.OrdinalIgnoreCase)) return;
-        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
+        // (Uncharted) https only: every link the launcher has is one
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || u.Scheme != Uri.UriSchemeHttps) return;
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(u.AbsoluteUri) { UseShellExecute = true }); } catch { }
     }
 
     // ---------------- file pickers (the system's own: IFileOpenDialog) ----------------

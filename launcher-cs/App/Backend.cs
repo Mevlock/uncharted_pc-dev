@@ -167,11 +167,13 @@ public sealed partial class Backend
             return picked != null && ArtCrop.ImageKind(picked) is { } kind ? (File.ReadAllBytes(picked), ArtCrop.Mime(kind)) : null;
         }
         if (name == "music/menu") return musicWav != null && File.Exists(musicWav) ? (File.ReadAllBytes(musicWav), "audio/wav") : null;
+        // (only the four cover pictures, and only when the file is a picture: never any other file a setting names)
+        var key = Path.GetFileNameWithoutExtension(name);
+        if (key is not ("art_u1" or "art_u2" or "art_u3" or "art_banner")) return null;
         string path;
-        lock (gate) path = GameFiles.Str(ls.S, Path.GetFileNameWithoutExtension(name));
-        if (!name.StartsWith("art_") || path.Length == 0 || !File.Exists(path)) return null;
-        var ext = Path.GetExtension(path).ToLowerInvariant();
-        return (File.ReadAllBytes(path), ext switch { ".png" => "image/png", ".webp" => "image/webp", _ => "image/jpeg" });
+        lock (gate) path = GameFiles.Str(ls.S, key);
+        if (path.Length == 0 || !File.Exists(path) || ArtCrop.ImageKind(path) is not { } art) return null;
+        return (File.ReadAllBytes(path), ArtCrop.Mime(art));
     }
 
     void RequestClose()
@@ -198,8 +200,9 @@ public sealed partial class Backend
 
     static void OpenUrl(string url)
     {
-        if (!url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) && !url.StartsWith("http://", StringComparison.OrdinalIgnoreCase)) return;
-        try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
+        // (https only: every link the launcher has is one; nothing else reaches the shell)
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || u.Scheme != Uri.UriSchemeHttps) return;
+        try { Process.Start(new ProcessStartInfo(u.AbsoluteUri) { UseShellExecute = true }); } catch { }
     }
 
     static void OpenFolder(string path, string? select = null)

@@ -3514,12 +3514,19 @@ class Launcher:
         self.root.clipboard_append(self.log.get('1.0', 'end'))
 
     def open_path(self, path, key=None):
+        """A folder row's Open: the folder in Explorer. A setting that names a file (a hand-edited settings file) shows
+        it selected in its folder: Open never starts a program."""
         if key == 'user_dir' and not path:
             path = DATA_DIR / 'user'
-        path = Path(path or DATA_DIR)
-        if not path.exists():
+        path = Path(str(path or '').strip() or DATA_DIR)
+        try:
+            if path.is_file():
+                subprocess.Popen(f'explorer /select,"{path.resolve()}"')   # (no file name holds a quote)
+                return
             path.mkdir(parents=True, exist_ok=True)
-        os.startfile(str(path))
+            os.startfile(str(path))
+        except OSError as error:
+            self.messagebox.showerror(NAME, str(error))
 
     # ---- release notes -------------------------------------------------------------------------
     def show_notes(self, notes=None, title=None):

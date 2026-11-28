@@ -18,8 +18,13 @@ public sealed partial class Backend
             {
                 if (key == "portable") { SetPortable((bool?)m["value"] ?? false); return; }   // (sends the state itself)
                 if (Store.ByLauncher.TryGetValue(key, out var opt)) SetOption(opt, Store.Plain(m["value"]));
+                // (only the settings the page's rows edit, with their values: PageSettings)
+                // (refused: the page gets the state back as it is)
+                else if (!PageSettings.Accept(key, m["value"], out var why)) Log.Write($"page: set {key} refused ({why})");
                 else
                 {
+                    if (key == "extra_env" && GameFiles.Str(ls.S, key) != ((string?)m["value"] ?? ""))
+                        Log.Write("Environment (extra variables for the game) set to: " + Privacy.Clean((string?)m["value"] ?? ""));
                     ls.S[key] = m["value"]?.DeepClone();
                     ls.SaveQuiet();
                 }
@@ -64,11 +69,15 @@ public sealed partial class Backend
                     try { OpenFolder(folder, file); } catch (Exception e) { Toast(e.Message, "error"); }
                     return;
                 }
-                path = GameFiles.Str(ls.S, what);
+                // (the folders of the folder rows only; never a file: Open must not start a program)
+                if (what is not ("user_dir" or "game_dir" or "game_dir_u1" or "game_dir_u2" or "game_dir_u3")) return;
+                path = GameFiles.Str(ls.S, what).Trim();
                 if (what == "user_dir" && path.Length == 0) path = paths.UserDir;
                 if (path.Length == 0) path = paths.DataDir;
             }
-            try { OpenFolder(path); } catch (Exception e) { Toast(e.Message, "error"); }
+            // (a setting that names a file, from a hand-edited settings file: shown selected in its folder, never started)
+            try { if (File.Exists(path)) OpenFolder(Path.GetDirectoryName(Path.GetFullPath(path))!, path); else OpenFolder(path); }
+            catch (Exception e) { Toast(e.Message, "error"); }
         });
         On("url", m => OpenUrl((string?)m["url"] ?? ""));
         On("music", _ => RequestMusic());
