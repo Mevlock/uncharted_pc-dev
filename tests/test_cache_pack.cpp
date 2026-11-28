@@ -288,27 +288,47 @@ static void TestNewerFormatIsSetAside() {
 
 static void TestAppendsRacingClear() {
     // An append (write lock, then the index lock) and a clear at the same time: the two locks are always taken in
-    // the same order (before: the clear took them the other way round, a deadlock).
+    // the same order (before: the clear took them the other way round, a deadlock). Each clear waits until the
+    // writer got through 20 more appends since the last one, so the two keep overlapping while neither
+    // can shut the other out (back-to-back clears could take the locks again and again before the writer, as the
+    // lock is not fair; the game clears once per session). No progress for 10 s on either side is a deadlock.
     const auto dir = Fresh("race");
     const auto path = dir / "shaders.pack";
     PackFile pack;
     CHECK(pack.Open(path, true).ok);
-    std::atomic<bool> done{false};
+    std::atomic<int> progress{0};
     std::thread writer{[&] {
         for (int i = 0; i < 4000; ++i) {
             std::vector<uint8_t> data(64, uint8_t(i));
             pack.Put(1, "w" + std::to_string(i), data.data(), data.size());
             pack.Erase(1, "w" + std::to_string(i - 1));
+            progress.store(i + 1);
         }
-        done = true;
     }};
-    const auto start = std::chrono::steady_clock::now();
     int clears = 0;
-    while (!done && std::chrono::steady_clock::now() - start < std::chrono::seconds(30)) {
-        CHECK(pack.Clear());
-        ++clears;
+    bool stuck = false;
+    for (int seen = 0; seen < 4000 && !stuck;) {
+        const auto wait_from = std::chrono::steady_clock::now();
+        const int want = seen + 20 < 4000 ? seen + 20 : 4000; // about 200 clears (each renames a file: ms)
+        while (progress.load() < want) {
+            if (std::chrono::steady_clock::now() - wait_from > std::chrono::seconds(10)) {
+                stuck = true; // the writer made no progress: deadlocked (or the clear before left it stuck)
+                break;
+            }
+            std::this_thread::yield();
+        }
+        seen = progress.load();
+        if (!stuck && seen < 4000) {
+            CHECK(pack.Clear()); // returns: the clear itself got both locks while the writer was appending
+            ++clears;
+        }
     }
-    CHECK(done.load()); // no deadlock
+    CHECK(!stuck); // no deadlock
+    if (stuck) {
+        std::printf("  writer stuck at %d of 4000 after %d clears\n", progress.load(), clears);
+        std::fflush(stdout);
+        std::_Exit(1); // joining a deadlocked thread would hang the test
+    }
     writer.join();
     CHECK(clears > 0);
     CHECK(pack.Sync());
