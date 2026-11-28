@@ -2797,8 +2797,8 @@ static bool GcSmartOn() {
 
 namespace {
 /// fix/mip-evict (BB_MIP_EVICT=0: off, whole images are evicted as before): the collector drops
-/// the top BB_MIP_EVICT_LEVELS (1, at most 3) mip levels of sampled textures instead of evicting
-/// them.
+/// the top mip level of sampled textures instead of evicting them, one level a step, down to
+/// BB_MIP_EVICT_LEVELS (3, at most 4) levels dropped.
 bool MipEvictOn() {
     static const bool on = [] {
         const bool value = !Vulkan::Vram::Legacy() && Vulkan::Vram::OnUnlessZero("BB_MIP_EVICT");
@@ -2812,7 +2812,7 @@ bool MipEvictOn() {
 u32 MipEvictLevels() {
     static const u32 levels = [] {
         const char* env = std::getenv("BB_MIP_EVICT_LEVELS");
-        return std::clamp<u32>(env && env[0] ? u32(std::strtoul(env, nullptr, 10)) : 1u, 1u, 3u);
+        return std::clamp<u32>(env && env[0] ? u32(std::strtoul(env, nullptr, 10)) : 3u, 1u, 4u);
     }();
     return levels;
 }
@@ -3534,6 +3534,7 @@ bool TextureCache::GarbageCollectSmart(bool urgent_pass) {
         ImageId id;
         double score;
         bool download;
+        u8 tier; ///< fix/mip-evict: 0 a level can go, 1 evict (all levels), 2 evict a low image
     };
     static thread_local std::vector<Candidate> candidates;
     candidates.clear();
@@ -3567,12 +3568,19 @@ bool TextureCache::GarbageCollectSmart(bool urgent_pass) {
             if (download) {
                 score /= 4; // a write-back waits for the GPU
             }
-            candidates.push_back({image_id, score, download});
+            // fix/mip-evict: first a level of every texture that can lose one (also one already
+            // low, down to BB_MIP_EVICT_LEVELS), then whole images that cannot, and images already
+            // down to their last allowed level only when nothing else is left: a shrunk texture
+            // stays (the first version evicted 3158 of 3293 shrunk images soon after, as they were
+            // still the oldest, and made again more than without it).
+            const u8 tier = !download && !urgent_pass && CanShrink(image) ? 0 : image.IsLow() ? 2 : 1;
+            candidates.push_back({image_id, score, download, tier});
             return false;
         });
     }
-    std::sort(candidates.begin(), candidates.end(),
-              [](const Candidate& a, const Candidate& b) { return a.score > b.score; });
+    std::sort(candidates.begin(), candidates.end(), [](const Candidate& a, const Candidate& b) {
+        return a.tier != b.tier ? a.tier < b.tier : a.score > b.score;
+    });
     const size_t max_evictions = critical ? 96 : 48;
     // fix/review-vram (review M2): the images to evict are chosen first, then the GPU-written ones
     // among them are written back with one wait for the GPU (each was a scheduler.Finish() of its
@@ -3596,9 +3604,9 @@ bool TextureCache::GarbageCollectSmart(bool urgent_pass) {
         // still drawn, a level blurrier, until it is used again and there is room: RestoreWantedMips).
         // One already low goes on the next pass that picks it. Not after an allocation over the
         // budget (the smaller image needs memory first).
-        if (!candidate.download && !urgent_pass && CanShrink(image)) {
+        if (candidate.tier == 0) {
             const u64 usage = UsageBytes(image);
-            const u64 kept = usage >> (2 * std::min<u32>(MipEvictLevels(), image.info.resources.levels - 1));
+            const u64 kept = usage / 4;
             estimate = estimate > usage - kept ? estimate - (usage - kept) : 0;
             shrinks.push_back(candidate.id);
             continue;
@@ -3848,7 +3856,7 @@ void TextureCache::ReportVram() {
 thread_local u32 TextureCache::lock_depth = 0;
 
 bool TextureCache::CanShrink(const Image& image) const {
-    if (!MipEvictOn() || !image.backing || image.IsLow() || image.retired_backings >= 30 ||
+    if (!MipEvictOn() || !image.backing || image.retired_backings >= 60 ||
         image.backing_images.size() != size_t(image.retired_backings) + 1 ||
         image.backing->num_samples != 1) {
         return false;
@@ -3867,11 +3875,12 @@ bool TextureCache::CanShrink(const Image& image) const {
         image.recycle_on_delete || image.bb_key != 0 || image.bb_prompt != 0) {
         return false;
     }
-    const u32 drop = MipEvictLevels();
-    // Enough levels, a kept top level of 16 texels or more, 256 KiB or more of memory.
-    return info.resources.levels > drop &&
-           (std::min(info.size.width, info.size.height) >> drop) >= 16 &&
-           image.backing->image.size_bytes >= (256u << 10);
+    // One more level (BB_MIP_EVICT_LEVELS in all, 3), with a level left, a kept top level of 16
+    // texels or more, and 64 KiB or more of memory with all levels.
+    const u32 drop = image.backing->base_level + 1;
+    const u64 full_bytes = image.IsLow() ? image.full_bytes : image.backing->image.size_bytes;
+    return drop <= MipEvictLevels() && info.resources.levels > drop &&
+           (std::min(info.size.width, info.size.height) >> drop) >= 16 && full_bytes >= (64u << 10);
 }
 
 bool TextureCache::ShrinkImage(ImageId image_id) {
@@ -3879,12 +3888,14 @@ bool TextureCache::ShrinkImage(ImageId image_id) {
     if (!CanShrink(image)) {
         return false;
     }
-    const u32 drop = MipEvictLevels();
+    // One level a step (an image already low loses its top kept level).
+    const bool was_low = image.IsLow();
     Image::BackingImage& full = *image.backing;
+    const u32 drop = full.base_level + 1;
     vk::ImageCreateInfo image_ci = full.image.image_ci;
-    image_ci.extent.width = std::max(image_ci.extent.width >> drop, 1u);
-    image_ci.extent.height = std::max(image_ci.extent.height >> drop, 1u);
-    image_ci.mipLevels -= drop;
+    image_ci.extent.width = std::max(image_ci.extent.width >> 1, 1u);
+    image_ci.extent.height = std::max(image_ci.extent.height >> 1, 1u);
+    image_ci.mipLevels -= 1;
     // The memory goes back at the driver's default priority (as DeleteImage leaves freed memory).
     if (image.vram_priority != 0.5f) {
         SetImagePriority(image, 0.5f, false);
@@ -3901,16 +3912,18 @@ bool TextureCache::ShrinkImage(ImageId image_id) {
                           image.info.guest_size, image.info.resources.layers, image_ci.mipLevels,
                           drop);
     const u64 full_bytes = full.image.size_bytes;
-    runtime.CopyToLowBacking(&image, low, drop); // the image is on `low` from here
+    runtime.CopyToLowBacking(&image, low, 1); // the image is on `low` from here
     RetireBacking(image, full);
     const u64 low_bytes = low.image.size_bytes;
     const u64 freed = full_bytes > low_bytes ? full_bytes - low_bytes : 0;
     if (instance.CanReportMemoryUsage()) {
         total_used_memory = total_used_memory > freed ? total_used_memory - freed : 0;
     }
-    image.full_bytes = full_bytes;
+    if (!was_low) {
+        image.full_bytes = full_bytes;
+        low_images.emplace_back(image_id, image.image_uid);
+    }
     image.shrunk_us = gc_clock_us;
-    low_images.emplace_back(image_id, image.image_uid);
     ++mip_shrinks;
     mip_shrink_freed += freed;
     return true;
