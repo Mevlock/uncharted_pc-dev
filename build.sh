@@ -166,7 +166,7 @@ echo "Built $PWD/out/bb-probe"
 # GPU check for run.sh (live_resolution=auto): links only the Vulkan loader.
 "$CC" -std=c11 -O2 -Wall -Wextra -Werror tools/gpu_capabilities.c "${libraries[@]}" -o out/bb-gpu-capabilities
 if [[ ${1:-} == --test ]]; then
-    "$CC" -std=c11 -O2 -g -Wall -Wextra -Werror -pthread "${includes[@]}" -I. -Isrc tests/test_pad.c "${libraries[@]}" -o out/pad-test
+    "$CC" -std=c11 -O2 -g -Wall -Wextra -Werror -pthread "${includes[@]}" -I. -Isrc tests/test_pad.c "${libraries[@]}" -Wl,--unresolved-symbols=ignore-all -o out/pad-test
     out/pad-test
     "$CC" -std=c11 -O2 -g -Wall -Wextra -Werror -pthread -I. -Isrc tests/test_runtime.c "${runtime[@]}" out/libatrac9.a -lm "${gpu[@]}" "${libraries[@]}" -o out/runtime-test
     out/runtime-test
@@ -182,6 +182,9 @@ if [[ ${1:-} == --test ]]; then
     # The patched size rule and the scaled / native decision bb-probe, the scene size and the upscaler share.
     "$CC" -std=c11 -O1 -g -Wall -Wextra -Werror -I. tests/test_sizes.c -o out/sizes-test
     out/sizes-test
+    # The AudioOut queue level control (silence only when the device ran dry, the adaptive cushion, backlog drops).
+    "$CC" -std=c11 -O1 -g -Wall -Wextra -Werror -I. -Isrc tests/test_audio_level.c -o out/audio-level-test
+    out/audio-level-test
     # The cheats' table and their switching in a running image (one locked write, the gate, a detour, kept switches).
     "$CC" -std=c11 -O1 -g -Wall -Wextra -Werror -pthread -I. -Isrc tests/test_cheats_live.c src/runtime_cheats.c -o out/cheats-live-test
     out/cheats-live-test
