@@ -944,10 +944,24 @@ static void install_guest_hooks(Segment *segments, uint64_t ns) {
  * x64 convention on every host). The thunk keeps the guest's registers and flags, so it also
  * works inside a function. */
 static unsigned char *near_image_memory(size_t size) { return runtime_near_image_alloc(size); }
+/* A thunk inside a guest function that calls host code keeps all of ymm0-15 whole: under the Microsoft x64
+ * convention xmm6-15 keep only their low halves across a call and every upper half is free to change (a vzeroupper
+ * in host code clears them all), while the guest may hold 256-bit values in any of them there (review 2026-11-27
+ * guest_patches A2; the game's job worker loop moves ymm data). vmovdqu [rsp+base+32x], ymmx (store) or back
+ * (load); 16 x 9 bytes. AVX is required at start (cpu_check.c). */
+static size_t emit_ymm_spill(unsigned char *t, uint32_t base, int store) {
+    size_t k=0;
+    for (int x=0;x<16;++x) {
+        const uint32_t disp=base+32u*(uint32_t)x;
+        t[k++]=0xc5; t[k++]=x<8 ? 0xfe : 0x7e; t[k++]=store ? 0x7f : 0x6f; t[k++]=(unsigned char)(0x84|(x&7)<<3); t[k++]=0x24;
+        memcpy(t+k,&disp,4); k+=4;
+    }
+    return k;
+}
 /* A thunk that calls `callback` (Microsoft x64: rdi, rsi, the image base, r14) with the guest's
  * registers and flags kept, runs the `moved` bytes of position-independent instructions from `f`
  * and jumps back; `f` jumps to it. 0 without thunk memory. */
-#define CALLBACK_THUNK_BYTES 16384 /* ~170 bytes per thunk (saves, red-zone step, xmm spills): about 90 hooks */
+#define CALLBACK_THUNK_BYTES 32768 /* ~310 bytes per thunk (saves, red-zone step, ymm spills): about 100 hooks */
 static unsigned char *callback_thunks;
 static size_t callback_thunks_used;
 /* `resume` (or NULL: f + moved): where the thunk jumps back to. */
@@ -956,7 +970,7 @@ static int callback_thunk_to(unsigned char *f, size_t moved, const void *callbac
         printf("Callbacks: no thunk memory\n");
         return 0;
     }
-    if (callback_thunks_used+256>CALLBACK_THUNK_BYTES) {
+    if (callback_thunks_used+512>CALLBACK_THUNK_BYTES) {
         printf("Callbacks: thunk memory full\n");
         return 0;
     }
@@ -964,19 +978,15 @@ static int callback_thunk_to(unsigned char *f, size_t moved, const void *callbac
     size_t k=0;
     /* lea rsp, [rsp-0x80] (a hook inside a leaf function must not touch the 128 bytes below rsp
      * it keeps locals in; after drakolordx7, upstream PR #396); pushfq; push rax rcx rdx r8-r11 rbx;
-     * mov rbx, rsp; and rsp, -16; sub rsp, 0xb0; mov [rsp+0x20], rbx (works at a function's start
+     * mov rbx, rsp; and rsp, -16; sub rsp, 0x230; mov [rsp+0x20], rbx (works at a function's start
      * and inside it). The callback's 5th argument is rbx: the saved registers rbx r11 r10 r9 r8
      * rdx rcx rax rflags (Umar-Qayyum-dev's raw mouse), then the 128-byte red-zone step, then (at
-     * a function's start) the return address: regs[9 + 16]. */
+     * a function's start) the return address: regs[9 + 16]. ymm0-15 whole at +0x30 (emit_ymm_spill). */
     static const unsigned char save[]={0x48,0x8d,0x64,0x24,0x80,0x9c,0x50,0x51,0x52,0x41,0x50,0x41,0x51,0x41,0x52,0x41,0x53,0x53,
-                                       0x48,0x89,0xe3,0x48,0x83,0xe4,0xf0,0x48,0x81,0xec,0xb0,0x00,0x00,0x00,
+                                       0x48,0x89,0xe3,0x48,0x83,0xe4,0xf0,0x48,0x81,0xec,0x30,0x02,0x00,0x00,
                                        0x48,0x89,0x5c,0x24,0x20};
     memcpy(t+k,save,sizeof(save)); k+=sizeof(save);
-    for (int x=0;x<8;++x) {                                     /* movdqu [rsp+0x30+16x], xmmx */
-        const uint32_t disp=0x30u+16u*(uint32_t)x;
-        t[k++]=0xf3; t[k++]=0x0f; t[k++]=0x7f; t[k++]=(unsigned char)(0x84|x<<3); t[k++]=0x24;
-        memcpy(t+k,&disp,4); k+=4;
-    }
+    k+=emit_ymm_spill(t+k,0x30,1);
     t[k++]=0x48; t[k++]=0x89; t[k++]=0xf9;                      /* mov rcx, rdi */
     t[k++]=0x48; t[k++]=0x89; t[k++]=0xf2;                      /* mov rdx, rsi */
     const uintptr_t base=(uintptr_t)image, host=(uintptr_t)callback;
@@ -984,11 +994,7 @@ static int callback_thunk_to(unsigned char *f, size_t moved, const void *callbac
     t[k++]=0x4d; t[k++]=0x89; t[k++]=0xf1;                      /* mov r9, r14 */
     t[k++]=0x48; t[k++]=0xb8; memcpy(t+k,&host,8); k+=8;        /* movabs rax, callback */
     t[k++]=0xff; t[k++]=0xd0;                                   /* call rax */
-    for (int x=0;x<8;++x) {                                     /* movdqu xmmx, [rsp+0x30+16x] */
-        const uint32_t disp=0x30u+16u*(uint32_t)x;
-        t[k++]=0xf3; t[k++]=0x0f; t[k++]=0x6f; t[k++]=(unsigned char)(0x84|x<<3); t[k++]=0x24;
-        memcpy(t+k,&disp,4); k+=4;
-    }
+    k+=emit_ymm_spill(t+k,0x30,0);
     /* mov rsp, rbx; pop rbx r11-r8 rdx rcx rax; popfq; lea rsp, [rsp+0x80] */
     static const unsigned char restore[]={0x48,0x89,0xdc,0x5b,0x41,0x5b,0x41,0x5a,0x41,0x59,0x41,0x58,
                                           0x5a,0x59,0x58,0x9d,0x48,0x8d,0xa4,0x24,0x80,0x00,0x00,0x00};
@@ -1002,11 +1008,11 @@ static int callback_thunk_to(unsigned char *f, size_t moved, const void *callbac
     callback_thunks_used+=(k+15)&~(size_t)15;
     return 1;
 }
-/* The guest's xmm0-7 as the thunk saved them (and restores them after the callback): a callback may change them.
- * `regs` is the callback's 5th argument (the thunk's rsp after its pushes); the thunk aligned it down to 16, took
- * 0xb0 off and stored xmm x at +0x30 + 16 x. */
+/* The guest's xmm0-15 (the low halves of its ymm registers) as the thunk saved them (and restores them after the
+ * callback): a callback may change them. `regs` is the callback's 5th argument (the thunk's rsp after its pushes);
+ * the thunk aligned it down to 16, took 0x230 off and stored ymm x at +0x30 + 32 x. */
 float *runtime_callback_xmm(const uint64_t *regs, int x) {
-    return (float *)(((uintptr_t)regs & ~(uintptr_t)15) - 0xb0 + 0x30 + 16u * (unsigned)x);
+    return (float *)(((uintptr_t)regs & ~(uintptr_t)15) - 0x230 + 0x30 + 32u * (unsigned)x);
 }
 static int callback_thunk(unsigned char *f, size_t moved, const void *callback) {
     return callback_thunk_to(f,moved,callback,NULL);
@@ -2099,26 +2105,19 @@ static void patch_u1_frame_time(uint64_t image_size) {
     if (!t) { printf("U1 frame time: no thunk memory, not changed\n"); return; }
     unsigned char *p=image+at;
     size_t k=0;
-    /* push rdi rsi rax rcx rdx r8-r11 (9: rsp was 16-aligned here, now 8 off); sub rsp,0x108; movdqu [rsp+16n],xmmN */
+    /* push rdi rsi rax rcx rdx r8-r11 (9: rsp was 16-aligned here, now 8 off); sub rsp,0x208; ymm0-15 at [rsp+32n]
+     * (inside the function: emit_ymm_spill) */
     static const unsigned char save[]={0x57,0x56,0x50,0x51,0x52,0x41,0x50,0x41,0x51,0x41,0x52,0x41,0x53};
     memcpy(t+k,save,sizeof(save)); k+=sizeof(save);
-    static const unsigned char sub_rsp[]={0x48,0x81,0xec,0x08,0x01,0x00,0x00}, add_rsp[]={0x48,0x81,0xc4,0x08,0x01,0x00,0x00};
+    static const unsigned char sub_rsp[]={0x48,0x81,0xec,0x08,0x02,0x00,0x00}, add_rsp[]={0x48,0x81,0xc4,0x08,0x02,0x00,0x00};
     memcpy(t+k,sub_rsp,sizeof(sub_rsp)); k+=sizeof(sub_rsp);
-    for (int n=0;n<16;++n) {
-        const int32_t disp=n*16;
-        t[k++]=0xf3; if (n>=8) t[k++]=0x44; t[k++]=0x0f; t[k++]=0x7f;  /* movdqu [rsp+disp32], xmmN */
-        t[k++]=(unsigned char)(0x84|((n&7)<<3)); t[k++]=0x24; memcpy(t+k,&disp,4); k+=4;
-    }
+    k+=emit_ymm_spill(t+k,0,1);
     t[k++]=0xc5; t[k++]=0xf8; t[k++]=0x28; t[k++]=0xca;   /* vmovaps xmm1, xmm2: u1_frame_time(want xmm0, cap xmm1) */
     const uintptr_t host=(uintptr_t)u1_frame_time;
     t[k++]=0x48; t[k++]=0xb8; memcpy(t+k,&host,8); k+=8; /* movabs rax, u1_frame_time */
     t[k++]=0xff; t[k++]=0xd0;                            /* call rax */
     t[k++]=0xf3; t[k++]=0x0f; t[k++]=0x11; t[k++]=0x04; t[k++]=0x24; /* movss [rsp], xmm0: the result into xmm0's slot */
-    for (int n=0;n<16;++n) {
-        const int32_t disp=n*16;
-        t[k++]=0xf3; if (n>=8) t[k++]=0x44; t[k++]=0x0f; t[k++]=0x6f;  /* movdqu xmmN, [rsp+disp32] */
-        t[k++]=(unsigned char)(0x84|((n&7)<<3)); t[k++]=0x24; memcpy(t+k,&disp,4); k+=4;
-    }
+    k+=emit_ymm_spill(t+k,0,0);
     memcpy(t+k,add_rsp,sizeof(add_rsp)); k+=sizeof(add_rsp);
     static const unsigned char restore[]={0x41,0x5b,0x41,0x5a,0x41,0x59,0x41,0x58,0x5a,0x59,0x58,0x5e,0x5f};
     memcpy(t+k,restore,sizeof(restore)); k+=sizeof(restore);
