@@ -146,6 +146,7 @@ typedef struct {
     uint64_t water_mgr, set_water;           /* the water manager, SetWaterState (0: none) */
     int reset_active;                        /* ResetTasks argument in the "already active" branch */
     Check checks[8];
+    Check water_checks[2];                   /* SetWaterState and the manager's place: only the water step needs them */
 } OldBuild;
 
 #define FIND_BY_HASH "55 48 89 e5 53 48 83 ec 18 48 8b 1d ?? ?? ?? ?? 48 8b 03 48 89 45 f0 89 7d ec 48 8d 7d ec be 04 00 00 00 ba c5 9d 1c 81 e8 ?? ?? ?? ?? 48 63 0d ?? ?? ?? ?? 31 d2 f7 f1"
@@ -163,11 +164,11 @@ typedef struct {
 #define U2_REDIRECT "55 48 89 e5 41 57 41 56 41 55 41 54 53 48 83 ec 28 48 8b 0d ?? ?? ?? ?? 48 8b 01 48 89 45 d0 31"
 static const OldBuild old_builds[]={
     {"Uncharted 1 EU",0x322300,0,0,0,0,0x31df00,0x14abf0,0xabb148,0x3203e0,0x320f80,0xbe5bb0,0x3385b0,0,
-     {{0x322300,FIND_BY_HASH},{0x31df00,U1_TASK_INDEX},{0x14abf0,START_AT},{0x3203e0,U1_RESET},{0x320f80,U1_WRAP},{0x3385b0,SET_WATER},
-      {0x2f5020,SET_WATER_SCRIPT " 72 0b 8f 00"}}},
+     {{0x322300,FIND_BY_HASH},{0x31df00,U1_TASK_INDEX},{0x14abf0,START_AT},{0x3203e0,U1_RESET},{0x320f80,U1_WRAP}},
+     {{0x3385b0,SET_WATER},{0x2f5020,SET_WATER_SCRIPT " 72 0b 8f 00"}}},
     {"Uncharted 1 1.02",0x3229c0,0,0,0,0,0x31e5c0,0x14b0b0,0xa7f048,0x320aa0,0x321640,0xba9b00,0x338d30,0,
-     {{0x3229c0,FIND_BY_HASH},{0x31e5c0,U1_TASK_INDEX},{0x14b0b0,START_AT},{0x320aa0,U1_RESET},{0x321640,U1_WRAP},{0x338d30,SET_WATER},
-      {0x2f56b0,SET_WATER_SCRIPT " 32 44 8b 00"}}},
+     {{0x3229c0,FIND_BY_HASH},{0x31e5c0,U1_TASK_INDEX},{0x14b0b0,START_AT},{0x320aa0,U1_RESET},{0x321640,U1_WRAP}},
+     {{0x338d30,SET_WATER},{0x2f56b0,SET_WATER_SCRIPT " 32 44 8b 00"}}},
     {"Uncharted 2 EU",0x4362b0,0,0,0x435830,0x43a060,0x435980,0x2a1f90,0xf2e350,0x437830,0x438fb0,0,0,1,
      {{0x4362b0,FIND_BY_HASH},{0x435830,U2_REDIRECT},
       {0x43a060,"55 48 89 e5 41 57 41 56 41 55 41 54 53 48 83 ec 28 4c 8b 3d ?? ?? ?? ?? 49 8b 07 48 89 45 d0 48"},
@@ -204,8 +205,20 @@ static int matches(const unsigned char *code, const char *pattern) {
  * units are on until the new task's scripts say otherwise; this puts the kept levels in that same state. A script
  * switches the first unit with an id only (the script function's lookup), so the same call puts each back. */
 typedef void (__attribute__((sysv_abi)) *SetWaterState)(void *mgr, int id, int on);
+/* The water step's own functions where the table says (else the jump goes on without it; review 2026-11-27 B1). */
+static int water_matches(const OldBuild *b, uint64_t image) {
+    if (!b->water_mgr) return 0;
+    for (size_t i=0;i<sizeof(b->water_checks)/sizeof(b->water_checks[0]) && b->water_checks[i].pattern;++i)
+        if (!matches((const unsigned char *)(uintptr_t)image+b->water_checks[i].at,b->water_checks[i].pattern)) {
+            static int told;
+            if (!told) { told=1; printf("Checkpoints: %s: the water functions are not where expected (%#" PRIx64 "); jumps leave the water "
+                                        "units as they are\n",b->name,b->water_checks[i].at); }
+            return 0;
+        }
+    return 1;
+}
 static void water_units_on(const OldBuild *b, uint64_t image) {
-    if (!b->water_mgr) return;
+    if (!water_matches(b,image)) return;
     unsigned char *mgr=(unsigned char *)(uintptr_t)(image+b->water_mgr);
     unsigned char *head=mgr+0x18;
     int units=0, switched=0;
@@ -243,7 +256,7 @@ static void water_trace(const OldBuild *b, uint64_t image) {
     static int on=-1, frames;
     static char last[4096];
     if (on<0) { const char *e=getenv("BB_WATER_TRACE"); on=e && e[0]=='1'; }
-    if (!on || !b->water_mgr || ++frames%30) return;
+    if (!on || !b->water_mgr || ++frames%30 || !water_matches(b,image)) return;
     char text[4096]; size_t n=0; int units=0;
     unsigned char *head=(unsigned char *)(uintptr_t)(image+b->water_mgr)+0x18;
     for (unsigned char *u=*(unsigned char **)head; u && u!=head && units<1000 && n<sizeof(text)-40; u=*(unsigned char **)u, ++units)
