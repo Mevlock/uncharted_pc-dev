@@ -423,8 +423,12 @@ TemporalUpscaler::TemporalUpscaler(const Instance& instance_, Scheduler& schedul
             u32 w = 0, h = 0;
             if (std::sscanf(scene, "%ux%u", &w, &h) == 2 && w >= 64 && h >= 64 && w <= render_width &&
                 h <= render_height && (w < render_width || h < render_height)) {
-                early_scene_width = w & ~1u; // half-size passes halve it exactly
-                early_scene_height = h & ~1u;
+                // as the game's own scene targets are made (runtime_scenesize.c), one rounding (review 2026-11-27b
+                // window_scaling M4: the DLSS feature made ahead had the other size); even, so half-size passes
+                // halve it exactly
+                bb_game_size(&w, &h);
+                early_scene_width = w;
+                early_scene_height = h;
                 std::printf("Upscaler: scaled before post-processing: scene %ux%u in a %ux%u game "
                             "(BB_SCALED_BEFORE_POST)\n", early_scene_width, early_scene_height,
                             render_width, render_height);

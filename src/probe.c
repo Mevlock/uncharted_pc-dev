@@ -3361,7 +3361,10 @@ int main(int argc, char **argv) {
         /* (the patched sizes compared, as the scene size and the upscaler do: bb_render_scaled, bbport_sizes.h) */
         const int scaled = bb_size_parse(render, &rw, &rh) && bb_size_parse(output, &ow, &oh) &&
                            bb_render_scaled(rw, rh, ow, oh) == 1;
-        if (scaled && bb_scaled_before_post(upscaler ? upscaler : "")) {
+        /* (the upscale before the post needs the renderer's native-before-post path, which BB_NATIVE_BEFORE_POST=0 turns
+         * off: the scaled mode then goes after the post, the game patched to the render size) */
+        const char *native_before = getenv("BB_NATIVE_BEFORE_POST");
+        if (scaled && bb_scaled_before_post(upscaler ? upscaler : "") && !(native_before && native_before[0] == '0')) {
             char scene[32], out[32];
             snprintf(scene, sizeof(scene), "%ux%u", rw, rh);
             snprintf(out, sizeof(out), "%s", output);
