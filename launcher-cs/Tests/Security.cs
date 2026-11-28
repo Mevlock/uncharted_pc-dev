@@ -182,4 +182,42 @@ static partial class T
             Eq(Trophies.ReadTrp(d, "trophy01.trp").Count, 0, $"offset {offset:x}: left out");
         }
     }
+
+    // ---------------- the switch journal (RepairInterrupted) ----------------
+    static void WriteJournal(string target, JsonObject j)
+    {
+        Directory.CreateDirectory(Path.Combine(target, "versions"));
+        File.WriteAllText(Path.Combine(target, "versions", Versions.JournalName), j.ToJsonString());
+    }
+
+    static void TestACraftedSwitchJournalMovesNothing()
+    {
+        var documents = Directory.CreateDirectory(P("Documents")).FullName;
+        File.WriteAllText(Path.Combine(documents, "letter.txt"), "mine");
+        var elsewhere = P("elsewhere");
+        var cases = new (string what, Func<string, JsonObject> journal)[]
+        {
+            ("a name outside", t => new() { ["source"] = elsewhere, ["backup"] = Path.Combine(t, "versions", "0.3.6.65"), ["incoming"] = new JsonArray(@"..\Documents"), ["leaving"] = new JsonArray() }),
+            ("a full path as a name", t => new() { ["source"] = elsewhere, ["backup"] = Path.Combine(t, "versions", "0.3.6.65"), ["incoming"] = new JsonArray(), ["leaving"] = new JsonArray(documents) }),
+            ("the saves folder", t => new() { ["source"] = elsewhere, ["backup"] = Path.Combine(t, "versions", "0.3.6.65"), ["incoming"] = new JsonArray("user"), ["leaving"] = new JsonArray() }),
+            ("a backup outside versions", t => new() { ["source"] = elsewhere, ["backup"] = documents, ["incoming"] = new JsonArray(), ["leaving"] = new JsonArray("letter.txt") }),
+            ("the installation as the source", t => new() { ["source"] = t, ["backup"] = Path.Combine(t, "versions", "0.3.6.65"), ["incoming"] = new JsonArray("bin"), ["leaving"] = new JsonArray() }),
+            ("no lists", t => new() { ["source"] = elsewhere, ["backup"] = Path.Combine(t, "versions", "0.3.6.65") }),
+        };
+        foreach (var (what, journal) in cases)
+        {
+            SetUpInstall();
+            var before = Tree(install); var docs = Tree(documents);
+            WriteJournal(install, journal(install));
+            var msg = Versions.RepairInterrupted(install);
+            True(msg != null && msg.Contains("was not used"), $"{what}: said: {msg}");
+            TreeEq(Tree(documents), docs, $"{what}: the documents untouched");
+            True(!Directory.Exists(elsewhere), $"{what}: nothing moved out");
+            var now = Tree(install).Where(kv => !kv.Key.StartsWith("versions/")).ToDictionary(kv => kv.Key, kv => kv.Value);
+            TreeEq(now, before, $"{what}: the installation untouched");
+            True(!Versions.SwitchStuck(install), $"{what}: no longer blocks switches");
+            True(Directory.EnumerateFiles(Path.Combine(install, "versions"), Versions.JournalName + ".refused-*").Any(), $"{what}: kept aside");
+            Versions.RemoveTree(install, true);
+        }
+    }
 }

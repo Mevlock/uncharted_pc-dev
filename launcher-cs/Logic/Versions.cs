@@ -502,6 +502,14 @@ public static class Versions
             SwitchLog($"unreadable switch journal {path}: {e.Message}");
             return $"A version change that stopped halfway could not be undone: its record ({path}) could not be read ({e.Message}). If the port does not start, download it again; your saves and settings are not in its program files.";
         }
+        if (JournalProblem(target, j) is { } problem)
+        {
+            // (not one this launcher wrote: nothing is moved; it is kept aside for a look and no longer blocks switches)
+            var aside = path + $".refused-{DateTime.Now:yyyyMMdd-HHmmss}";
+            try { File.Move(path, aside, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { aside = path; }
+            SwitchLog($"switch journal {path} refused ({problem}): nothing moved; kept as {aside}");
+            return $"A record of a version change ({path}) was not used: {problem}. Nothing was moved.";
+        }
         string src = (string)j["source"]!, bak = (string)j["backup"]!;
         var stuck = new List<string>();
         bool Exists(string p) => File.Exists(p) || Directory.Exists(p);
@@ -528,6 +536,36 @@ public static class Versions
         SwitchLog($"a version change that stopped halfway was undone in {target}");
         return "A version change that stopped halfway was undone: the version you had is back.";
     }
+
+    /// <summary>Why a switch journal is not one SwitchFiles wrote for this installation (null: it is): the backup must be a
+    /// folder right inside target\versions, the source a folder outside the installation or inside versions\, and every
+    /// name one entry of the installation's own (one folder name, never a player's folder such as user\ or versions\).
+    /// A journal from a package or a hand edit can then never move anything but the release's own files.</summary>
+    static string? JournalProblem(string target, JsonObject j)
+    {
+        if (j["source"] is not JsonValue sv || !sv.TryGetValue<string>(out var src) || j["backup"] is not JsonValue bv || !bv.TryGetValue<string>(out var bak))
+            return "no source or backup folder";
+        if (j["incoming"] is not JsonArray incoming || j["leaving"] is not JsonArray leaving) return "no lists of names";
+        if (!Path.IsPathFullyQualified(src) || !Path.IsPathFullyQualified(bak)) return "a folder that is no full path";
+        var versions = Norm(Path.Combine(target, "versions"));
+        if (!string.Equals(Path.GetDirectoryName(Norm(bak)), versions, StringComparison.OrdinalIgnoreCase))
+            return $"the backup {bak} is not in {versions}";
+        var source = Norm(src);
+        if (source == Norm(target) || (Inside(source, Norm(target)) && !Inside(source, versions)) || source == versions)
+            return $"the source {src} is the installation itself";
+        var keep = SwitchKeep;
+        foreach (var n in incoming.Concat(leaving))
+        {
+            if (n is not JsonValue nv || !nv.TryGetValue<string>(out var name)) return "a name that is no text";
+            if (name.Length == 0 || name is "." or ".." || Path.GetFileName(name) != name || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+                return $"\"{name}\" is not one file name";
+            if (keep.Contains(name)) return $"\"{name}\" is a folder of yours, never part of a release";
+        }
+        return null;
+    }
+
+    static bool Inside(string path, string folder) =>
+        path.StartsWith(folder.TrimEnd('\\', '/') + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>change_version's last step: a copy of this launcher in &lt;update dir&gt;/switcher (outside the
     /// installation, whose files it moves) started with --switch-version PORT SOURCE VERSION PID. The caller closes.</summary>
