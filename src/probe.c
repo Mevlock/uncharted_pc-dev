@@ -2926,6 +2926,7 @@ static int install_counter_free_checked(uint64_t image_size, const Segment *segm
      * lock) whose callers enter it with lea rdi,[table]: all of them the same table, or none is used */
     {
         uint64_t table=0; int bad=0, proc=0;
+        int64_t lockfns[64]; int nlockfns=0;   /* the functions naming +0x2e0 near a slot processing site */
         for (uint64_t i=0;i+0x140<=image_size && !bad;++i) {
             const unsigned char *x=image+i;
             if (!((x[0]&0xf0)==0x40 && x[1]==0x8b && (x[2]&0xc0)==0x80 && x[3]==0x08 && x[4]==0x02 && !x[5] && !x[6])) continue;
@@ -2943,19 +2944,26 @@ static int install_counter_free_checked(uint64_t image_size, const Segment *segm
                 int64_t f=-1;
                 for (int64_t k=(int64_t)a-1;k>(int64_t)a-0x200 && k>=0;--k) if (!memcmp(image+k,"\x55\x48\x89\xe5",4)) { f=k; break; }
                 if (f<0) continue;
-                for (uint64_t s=5;s+5<=image_size;++s) {
-                    if (image[s]!=0xe8) continue;
-                    int32_t d; memcpy(&d,image+s+1,4);
-                    if ((int64_t)s+5+d!=f) continue;
-                    for (int64_t k=(int64_t)s-1;k>(int64_t)s-0x40 && k>=0;--k)
-                        if (image[k]==0x48 && image[k+1]==0x8d && image[k+2]==0x3d) {
-                            int32_t e; memcpy(&e,image+k+3,4);
-                            const uint64_t t=(uint64_t)(uintptr_t)(image+k+7+e);
-                            if (table && t!=table) bad=1;
-                            table=t; break;
-                        }
-                }
+                int dup=0; for (int n=0;n<nlockfns;++n) dup|=lockfns[n]==f;
+                if (dup) continue;
+                if (nlockfns==(int)(sizeof(lockfns)/sizeof(*lockfns))) { bad=1; break; }
+                lockfns[nlockfns++]=f;
             }
+        }
+        /* their callers in one pass over the image (one pass per candidate before: review 2026-11-27 M3) */
+        for (uint64_t s=5;s+5<=image_size && nlockfns && !bad;++s) {
+            if (image[s]!=0xe8) continue;
+            int32_t d; memcpy(&d,image+s+1,4);
+            const int64_t to=(int64_t)s+5+d;
+            int known=0; for (int n=0;n<nlockfns;++n) known|=lockfns[n]==to;
+            if (!known) continue;
+            for (int64_t k=(int64_t)s-1;k>(int64_t)s-0x40 && k>=0;--k)
+                if (image[k]==0x48 && image[k+1]==0x8d && image[k+2]==0x3d) {
+                    int32_t e; memcpy(&e,image+k+3,4);
+                    const uint64_t t=(uint64_t)(uintptr_t)(image+k+7+e);
+                    if (table && t!=table) bad=1;
+                    table=t; break;
+                }
         }
         if (proc==1 && !bad && table) cf_gpu_table=table;
         printf("Job counters: GPU counter signals %s (table %#llx, %d slot processing sites)\n",cf_gpu_table ? "checked" : "NOT checked",
