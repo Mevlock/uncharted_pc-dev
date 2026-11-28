@@ -9,6 +9,7 @@ extern "C" {
 thread_local sigjmp_buf* runtime_fault_recover = nullptr;
 uint32_t runtime_disabled_optimizations = 0;
 int runtime_ultrawide_fill = 0;
+const volatile uint64_t* runtime_game_frame_count = nullptr;
 volatile int runtime_movie_opens = 0;
 volatile int runtime_movie_starts = 0;
 float runtime_ultrawide_scale = 1.0f;

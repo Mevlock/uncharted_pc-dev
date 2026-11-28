@@ -35,6 +35,7 @@
 #include "common/logging/log.h"
 #include "common/rdtsc.h"
 #include "core/libraries/kernel/orbis_error.h"
+#include "core/libraries/videoout/game_frame.h"
 #include "core/libraries/libs.h"
 #include "core/memory.h"
 #include "core/signals.h"
@@ -609,6 +610,10 @@ extern "C" int64_t bbgpu_present_lead_ns(void) {
 
 extern "C" void bbgpu_release_presents(void) {
     Vulkan::PresentRelease::ReleaseAllForExit();
+}
+
+extern "C" const char* bbgpu_game_frame_text(char* out, size_t size, int full) {
+    return Libraries::VideoOut::GameFrameText(out, size, full != 0);
 }
 
 extern "C" void bbgpu_prepare_exit(void) {

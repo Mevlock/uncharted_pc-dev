@@ -2,6 +2,7 @@
  * GnmDriver, VideoOut and kernel event queues, adapted to the native loader. */
 #ifndef BBGPU_H
 #define BBGPU_H
+#include <stddef.h>
 #include <stdint.h>
 #ifdef __cplusplus
 extern "C" {
@@ -70,6 +71,10 @@ void bbgpu_game_frame_start(uint64_t frame, uint64_t kicked);
 /* Right after bbgpu_game_frame_start: ns from now to that frame's present target (0: none; even presents), for the
  * paced frame clock. */
 int64_t bbgpu_present_lead_ns(void);
+/* The game frame for a report line (core/libraries/videoout/game_frame.h): "game frame N" or, full, "game frame N
+ * started, S submitted, P presented" ("game frame unknown" without the number). Writes into out, returns it. Only
+ * loads; safe in the fault handler. */
+const char *bbgpu_game_frame_text(char *out, size_t size, int full);
 /* The shader cache's last writes, before the process ends without destructors (runtime_quit). */
 void bbgpu_prepare_exit(void);
 /* Right before the process ends itself (TerminateProcess: runtime_quit, a fault, a restart, the window's close):
