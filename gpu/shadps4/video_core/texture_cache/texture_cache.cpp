@@ -1544,14 +1544,15 @@ ImageView& TextureCache::FindRenderTarget(ImageId image_id, const ImageDesc& des
     return image.FindView(desc.view_info, false);
 }
 
-ImageView& TextureCache::FindDepthTarget(ImageId image_id, const ImageDesc& desc) {
+ImageView& TextureCache::FindDepthTarget(ImageId image_id, const ImageDesc& desc,
+                                         const DepthBindClear* bind_clear) {
     Image& image = slot_images[image_id];
     image.flags |= ImageFlagBits::GpuModified;
     image.usage.depth_target = 1u;
     LogHugeBind("depth target", image, desc);
-    UpdateImage(image_id);
 
-    // Register meta data for this depth buffer
+    // Register meta data for this depth buffer (before the update below: its clear state decides
+    // whether the contents need loading; registering touches no image data)
     if (desc.info.meta_info.htile_addr) {
         std::scoped_lock meta_lock{meta_mutex};
         const auto [meta, added] = surface_metas.emplace(
@@ -1568,6 +1569,44 @@ ImageView& TextureCache::FindDepthTarget(ImageId image_id, const ImageDesc& desc
         }
         image.info.meta_info.htile_addr = desc.info.meta_info.htile_addr;
     }
+
+    // fix/upload-wait: a depth image still to be loaded whose HTILE marks every slice cleared
+    // (the clear test each slice's bind will make, Rasterizer: IsMetaCleared) reads as the clear
+    // value everywhere: cleared on the GPU instead of loaded. Depth-only formats (the HTILE
+    // stencil state is not tracked) and up to 32 slices (the clear mask's bits).
+    // BB_CLEARED_DEPTH_LOAD=1: loaded from guest memory as before.
+    static const bool load_cleared = [] {
+        const char* env = std::getenv("BB_CLEARED_DEPTH_LOAD");
+        return env && env[0] == '1';
+    }();
+    bool all_cleared = false;
+    if (bind_clear && !load_cleared && True(image.flags & ImageFlagBits::Dirty) &&
+        image.info.props.is_depth && !image.info.props.has_stencil &&
+        image.info.num_samples == 1 && image.info.resources.layers <= 32) {
+        u32 cleared_mask = 0;
+        for (u32 slice = 0; slice < image.info.resources.layers; ++slice) {
+            cleared_mask |= u32(IsMetaCleared(bind_clear->htile_address, slice)) << slice;
+        }
+        const u32 all_mask = image.info.resources.layers == 32
+                                 ? ~0u
+                                 : (1u << image.info.resources.layers) - 1;
+        all_cleared = cleared_mask == all_mask;
+        // BB_HITCH_MS: the decision for depth images of 1 MiB or more (at most 300 lines).
+        static const bool decision_log = std::getenv("BB_HITCH_MS") != nullptr;
+        if (decision_log && image.info.guest_size >= (1u << 20)) {
+            static std::atomic<u32> lines{0};
+            if (lines.fetch_add(1, std::memory_order_relaxed) < 300) {
+                std::printf("Depth load: %#llx %.1f MiB %ux%u, %u layers, htile %#llx cleared "
+                            "slices %#x of %#x: %s\n",
+                            static_cast<unsigned long long>(image.info.guest_address),
+                            image.info.guest_size / 1048576.0, image.info.size.width,
+                            image.info.size.height, image.info.resources.layers,
+                            static_cast<unsigned long long>(bind_clear->htile_address),
+                            cleared_mask, all_mask, all_cleared ? "cleared, not loaded" : "loaded");
+            }
+        }
+    }
+    UpdateImage(image_id, all_cleared ? &bind_clear->clear_depth : nullptr);
 
     // If there is a stencil attachment, link depth and stencil.
     if (desc.info.stencil_addr != 0) {
@@ -1972,7 +2011,7 @@ void TextureCache::NoteBigFree(ImageId image_id, const std::source_location& whe
     }
 }
 
-void TextureCache::RefreshImage(Image& image) {
+void TextureCache::RefreshImage(Image& image, const float* cleared_depth) {
     if (False(image.flags & ImageFlagBits::Dirty) || image.info.num_samples > 1) {
         return;
     }
@@ -1980,6 +2019,25 @@ void TextureCache::RefreshImage(Image& image) {
 
     RENDERER_TRACE;
     TRACE_HINT(fmt::format("{:x}:{:x}", image.info.guest_address, image.info.guest_size));
+
+    if (cleared_depth) {
+        // fix/upload-wait: the HTILE marks every slice cleared, so every texel reads as the clear
+        // value, whatever guest memory holds (a depth buffer the GPU drew has nothing there; a
+        // reused shadow map address held another size's depth). Loading it cost a 50-128 MiB
+        // copy through host staging that the frame waited for (U2 museum at 4 GB: 100-280 ms
+        // each time the game changed its shadow map size); the clear is a GPU fill.
+        image.cpu_write_pages.clear();
+        image.whole_check_needed = false;
+        RestoreWatchHoles(image);
+        vk::ClearValue clear{};
+        clear.depthStencil = vk::ClearDepthStencilValue{*cleared_depth, 0};
+        runtime.ClearImage(&image,
+                           SubresourceRange{.base = {0, 0},
+                                            .extent = {image.info.resources.levels,
+                                                       image.info.resources.layers}},
+                           clear);
+        return;
+    }
 
     if (True(image.flags & ImageFlagBits::MaybeCpuDirty) &&
         False(image.flags & ImageFlagBits::CpuDirty)) {

@@ -3223,6 +3223,69 @@ std::pair<const Buffer*, u64> BufferCache::ObtainBuffer(VAddr device_addr, u32 s
     return {arena, arena->Offset(device_addr)};
 }
 
+namespace {
+/// fix/upload-wait diagnosis (BB_HITCH_MS): a guest memory copy of 16 MiB or more on the copy
+/// threads reports when its last piece is done: time from the request, until the first piece
+/// began, and the copying summed over the threads.
+struct BigCopyTimer {
+    using Clock = std::chrono::steady_clock;
+    const char* what = "";
+    Clock::time_point queued = Clock::now();
+    std::atomic<s64> first_start{0};
+    std::atomic<u64> busy_ns{0};
+    std::atomic<u64> left{0};
+    u64 size = 0;
+
+    /// pieces: how many End calls report the copy done; Add raises it while pieces are queued.
+    static std::shared_ptr<BigCopyTimer> Make(const char* what, u64 size, u64 pieces) {
+        static const bool on = std::getenv("BB_HITCH_MS") != nullptr;
+        if (!on || size < (16ull << 20) || pieces == 0) {
+            return {};
+        }
+        auto timer = std::make_shared<BigCopyTimer>();
+        timer->what = what;
+        timer->size = size;
+        timer->left = pieces;
+        return timer;
+    }
+    void Add() {
+        left.fetch_add(1, std::memory_order_relaxed);
+    }
+    Clock::time_point Begin() {
+        const auto start = Clock::now();
+        s64 expected = 0;
+        first_start.compare_exchange_strong(expected, (start - queued).count() + 1,
+                                            std::memory_order_relaxed);
+        return start;
+    }
+    void End(Clock::time_point start) {
+        busy_ns.fetch_add(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count(),
+            std::memory_order_relaxed);
+        Release();
+    }
+    /// One piece done (End), or the queuing thread's own count given back (Make(..., 1) + Add).
+    void Release() {
+        if (left.fetch_sub(1, std::memory_order_acq_rel) != 1) {
+            return;
+        }
+        static std::atomic<u32> lines{0};
+        if (lines.fetch_add(1, std::memory_order_relaxed) >= 300) {
+            return;
+        }
+        const double total = std::chrono::duration<double, std::milli>(Clock::now() - queued).count();
+        const s64 first = first_start.load();
+        const double to_first =
+            first ? std::chrono::duration<double, std::milli>(Clock::duration(first - 1)).count()
+                  : 0.0;
+        std::printf("Big copy (%s): %.1f MiB done %.1f ms after the request (first piece began "
+                    "after %.1f ms), %.1f ms of copying summed (%.2f GB/s per thread)\n",
+                    what, size / 1048576.0, total, to_first, busy_ns.load() / 1e6,
+                    size / std::max<double>(static_cast<double>(busy_ns.load()), 1.0));
+    }
+};
+} // namespace
+
 std::pair<const Buffer*, u64> BufferCache::ObtainBufferForImage(VAddr device_addr, u32 size) {
     if (IsRegionGpuModified(device_addr, size)) {
         return ObtainBuffer(device_addr, size, false);
@@ -3233,22 +3296,8 @@ std::pair<const Buffer*, u64> BufferCache::ObtainBufferForImage(VAddr device_add
         // bbport: texture data is copied on the copy threads (streaming: 100+ MB per frame);
         // the upload reads the staging only after submission, which waits for the copies.
         constexpr u64 Chunk = 1_MB;
-        // fix/upload-wait diagnosis (BB_HITCH_MS): a copy of 16 MiB or more reports when its last
-        // chunk is done: from the request, the first chunk's start, and the copy time summed.
-        static const bool big_log = std::getenv("BB_HITCH_MS") != nullptr;
-        struct BigCopy {
-            std::chrono::steady_clock::time_point queued = std::chrono::steady_clock::now();
-            std::atomic<s64> first_start{0};
-            std::atomic<u64> busy_ns{0};
-            std::atomic<u32> left{0};
-            u64 size = 0;
-        };
-        std::shared_ptr<BigCopy> big;
-        if (big_log && staging.size >= (16ull << 20)) {
-            big = std::make_shared<BigCopy>();
-            big->size = staging.size;
-            big->left = static_cast<u32>((staging.size + Chunk - 1) / Chunk);
-        }
+        std::shared_ptr<BigCopyTimer> big =
+            BigCopyTimer::Make("image", staging.size, (staging.size + Chunk - 1) / Chunk);
         for (u64 offset = 0; offset < staging.size; offset += Chunk) {
             const BbCopy::Item item{
                 .run = &RunGuestCopy,
@@ -3262,33 +3311,9 @@ std::pair<const Buffer*, u64> BufferCache::ObtainBufferForImage(VAddr device_add
                 SmallGuestCopy(item);
             } else if (big) {
                 BbCopy::Async([item, big] {
-                    using Clock = std::chrono::steady_clock;
-                    const auto start = Clock::now();
-                    s64 expected = 0;
-                    big->first_start.compare_exchange_strong(
-                        expected, (start - big->queued).count() + 1, std::memory_order_relaxed);
+                    const auto start = big->Begin();
                     item.run(item);
-                    const auto end = Clock::now();
-                    big->busy_ns.fetch_add(
-                        std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count(),
-                        std::memory_order_relaxed);
-                    if (big->left.fetch_sub(1, std::memory_order_acq_rel) == 1) {
-                        static std::atomic<u32> lines{0};
-                        if (lines.fetch_add(1, std::memory_order_relaxed) < 300) {
-                            const double total =
-                                std::chrono::duration<double, std::milli>(end - big->queued).count();
-                            const double to_first =
-                                std::chrono::duration<double, std::milli>(
-                                    Clock::duration(big->first_start.load() - 1))
-                                    .count();
-                            std::printf("Big copy: %.1f MiB done %.1f ms after the request (first "
-                                        "chunk began after %.1f ms), %.1f ms of copying summed "
-                                        "(%.2f GB/s per thread)\n",
-                                        big->size / 1048576.0, total, to_first,
-                                        big->busy_ns.load() / 1e6,
-                                        big->size / std::max<double>(big->busy_ns.load(), 1.0));
-                        }
-                    }
+                    big->End(start);
                 });
             } else {
                 BbCopy::Async([item] { item.run(item); });
@@ -3728,12 +3753,22 @@ const Buffer* BufferCache::UploadCopies(const Buffer* arena, std::span<vk::Buffe
         using Group = boost::container::small_vector<HostCopy, 8>;
         auto group = std::make_shared<Group>();
         u64 group_bytes = 0;
+        // fix/upload-wait diagnosis (BB_HITCH_MS): its own count until every group is queued.
+        std::shared_ptr<BigCopyTimer> big =
+            BigCopyTimer::Make("buffer sync", total_size_bytes, 1);
         const auto launch = [&] {
-            BbCopy::Async([group, memory = memory, staging] {
+            if (big) {
+                big->Add();
+            }
+            BbCopy::Async([group, memory = memory, staging, big] {
+                const auto start = big ? big->Begin() : BigCopyTimer::Clock::time_point{};
                 for (const auto& copy : *group) {
                     memory->CopySparseMemory(copy.source, copy.destination, copy.size);
                 }
                 staging.Flush();
+                if (big) {
+                    big->End(start);
+                }
             });
         };
         for (auto& copy : copies) {
@@ -3749,6 +3784,9 @@ const Buffer* BufferCache::UploadCopies(const Buffer* arena, std::span<vk::Buffe
         }
         if (!group->empty()) {
             launch();
+        }
+        if (big) {
+            big->Release();
         }
         return staging.buffer;
     }
