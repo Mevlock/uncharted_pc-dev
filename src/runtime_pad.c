@@ -170,6 +170,8 @@ static unsigned pad_axes_pushed(SDL_Gamepad *g) {
     }
     return mask;
 }
+/* A listed pad that did not open (a Bluetooth pad still coming up): looked for again each second (m4). */
+static int pad_unopened;
 /* Closes pads that went away and (open_new) opens new ones. */
 static void list_gamepads(int open_new) {
     for (int i=0;i<gamepad_count;) {
@@ -187,12 +189,13 @@ static void list_gamepads(int open_new) {
     if (!open_new) return;
     int count=0;
     SDL_JoystickID *ids=SDL_GetGamepads(&count);
+    pad_unopened=0;
     for (int k=0;ids && k<count && gamepad_count<MAX_GAMEPADS;++k) {
         int known=0;
         for (int i=0;i<gamepad_count && !known;++i) known=SDL_GetGamepadID(gamepads[i])==ids[k];
         if (known) continue;
         SDL_Gamepad *g=SDL_OpenGamepad(ids[k]);
-        if (!g) continue;
+        if (!g) { pad_unopened=1; continue; }
         gamepad_pushed[gamepad_count]=pad_axes_pushed(g);
         gamepad_held[gamepad_count]=pad_buttons_held(g);
         gamepad_edge_us[gamepad_count]=0;
@@ -237,7 +240,8 @@ static SDL_Gamepad *current_gamepad(void) {
         list_gamepads(0);
         next_pad_scan_us=now+1000000;
     }
-    if (added || (!gamepad_count && now>=next_pad_scan_us)) {
+    /* (review 2026-11-27b input m4: also while a listed pad failed to open, not only with none open) */
+    if (added || ((!gamepad_count || pad_unopened) && now>=next_pad_scan_us)) {
         next_pad_scan_us=now+1000000;
         list_gamepads(1);
         pad_slow("open",now);
@@ -489,8 +493,13 @@ static Bind parse_bind(const char *name, const char *defaults) {
     for (size_t i=0;i<sizeof(mouse)/sizeof(*mouse);++i)
         if (!SDL_strcasecmp(name,mouse[i].name)) return (Bind){mouse[i].kind,mouse[i].code};
     if (name[0]>' ' && name[0]<127 && !name[1] && !default_key(name,defaults)) {
+        /* A layout character only when a key of this layout gives it without a modifier: else it is the name of a
+         * key position (the menu writes a key whose character is not ASCII, the German Ö, by its US position name ";",
+         * which on that layout is Shift+, and bound the comma key: review 2026-11-27b input M1). */
         const SDL_Keycode key=SDL_GetKeyFromName(name);
-        if (key!=SDLK_UNKNOWN) return (Bind){BIND_LAYOUT,(int32_t)key};
+        SDL_Keymod mod=SDL_KMOD_NONE;
+        if (key!=SDLK_UNKNOWN && SDL_GetScancodeFromKey(key,&mod)!=SDL_SCANCODE_UNKNOWN && mod==SDL_KMOD_NONE)
+            return (Bind){BIND_LAYOUT,(int32_t)key};
     }
     const SDL_Scancode code=SDL_GetScancodeFromName(name);
     return code==SDL_SCANCODE_UNKNOWN ? (Bind){0,0} : (Bind){BIND_KEY,(int32_t)code};
@@ -1674,24 +1683,23 @@ static void injected_menu(PadData *d) {
     }
 }
 static void read_inject(void) {
-    static const char *path; static int checked; static uint64_t last_check; static struct timespec mtime;
+    static const char *path; static int checked; static uint64_t last_check;
+    static char last[4096]; static long last_size=-1;
     if (!checked) { path=getenv("BB_PAD_FILE"); checked=1; }
     if (!path || !*path) return;
     uint64_t now=now_us();
     if (now-last_check<20000) return;
     last_check=now;
-    struct stat st;
-    if (stat(path,&st)!=0) return;
-#ifdef _WIN32
-    /* Whole-second mtimes: the size tells two edits within a second apart. */
-    if (st.st_mtime==mtime.tv_sec && st.st_size==mtime.tv_nsec) return;
-    mtime=(struct timespec){st.st_mtime,(long)st.st_size};
-#else
-    if (st.st_mtim.tv_sec==mtime.tv_sec && st.st_mtim.tv_nsec==mtime.tv_nsec) return;
-    mtime=st.st_mtim;
-#endif
+    /* The content tells an edit (whole-second mtimes on Windows, and edits of the same size within a second: "l1" then
+     * "r1" left L1 held, review 2026-11-27b input M4). */
     FILE *f=fopen(path,"r");
     if (!f) return;
+    char now_text[sizeof(last)];
+    const long size=(long)fread(now_text,1,sizeof(now_text),f);
+    if (size==last_size && !memcmp(now_text,last,(size_t)size)) { fclose(f); return; }
+    memcpy(last,now_text,(size_t)size);
+    last_size=size;
+    rewind(f);
     static const struct { const char *name; uint32_t ps; } names[]={
         {"cross",BTN_CROSS}, {"circle",BTN_CIRCLE}, {"square",BTN_SQUARE}, {"triangle",BTN_TRIANGLE},
         {"l1",BTN_L1}, {"r1",BTN_R1}, {"l2",BTN_L2}, {"r2",BTN_R2}, {"l3",BTN_L3}, {"r3",BTN_R3},
@@ -1918,11 +1926,6 @@ static void sample(PadData *d) {
     read_inject();
     replay_sample(d);
     d->buttons|=injected.buttons;
-    {
-        const int held=(d->buttons & BTN_L2)!=0;
-        if (mouse_debug() && held!=aim_held) printf("Mouse: L2 %s (t=%.4f)\n",held ? "held" : "released",now_us()*1e-6);
-        __atomic_store_n(&aim_held,held,__ATOMIC_RELAXED);
-    }
     if (injected.touch_side>=0) touch_click(d,injected.touch_side);
     else if ((d->buttons & BTN_TOUCHPAD) && !d->touch_count) touch_click(d,0);
     if (injected.buttons & BTN_L2) d->l2=255;
@@ -1935,6 +1938,7 @@ static void sample(PadData *d) {
          * benchmark (BB_BENCHMARK) holds them for its run and turns the camera with the right stick
          * (gpu/shim/bbport_start.cpp, bbport_benchmark.cpp). Nothing pressed, the sticks centred, no motion. */
         uint8_t rx=128, ry=128;
+        static int holding;
         const int bench=bbport_bench_pad(&rx,&ry);
         if (bench || bbport_start_holds_input()) {
             d->buttons=0; d->l2=d->r2=0;
@@ -1942,11 +1946,24 @@ static void sample(PadData *d) {
             d->touch_count=0;
             memset(d->angular_velocity,0,sizeof(d->angular_velocity));
             hold_after_capture=0;
+            holding=1;
+        } else if (holding) {
+            /* the hold's end: what is held then (the title's Cross) stays hidden until released, not a new press
+               (review 2026-11-27b input m2) */
+            holding=0;
+            hold_after_capture=1;
         }
     }
     if (hold_after_capture) {
         if (d->buttons) d->buttons=0;
         else hold_after_capture=0;
+    }
+    {
+        /* L2 as the game gets it, after the holds (mouse look's aim sensitivity, the follow camera kept still while
+           aiming: a held right button hidden by a hold no longer counts as aiming, review 2026-11-27b input m3) */
+        const int held=(d->buttons & BTN_L2)!=0;
+        if (mouse_debug() && held!=aim_held) printf("Mouse: L2 %s (t=%.4f)\n",held ? "held" : "released",now_us()*1e-6);
+        __atomic_store_n(&aim_held,held,__ATOMIC_RELAXED);
     }
     {
         /* BB_PAUSE_ON_FOCUS_LOST=1 (from El Dorado 2bc14455): back from the background while it was in gameplay

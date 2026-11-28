@@ -1,6 +1,8 @@
 #define _GNU_SOURCE
 #include <assert.h>
 #include <unistd.h>
+/* The pad code alone: the guest callbacks it lists (the rest of the runtime) are left unresolved at the link
+ * (Linux: -Wl,--unresolved-symbols=ignore-all, build.sh; MinGW clang: -Wl,--Xlink=-force:unresolved). */
 #include "../src/runtime_pad.c"
 
 static int capture;
@@ -24,6 +26,37 @@ uint32_t runtime_menumouse_buttons(const bool *keys, uint32_t mouse, int wheel, 
     (void)keys; (void)mouse; (void)wheel; (void)scripted; (void)sx; (void)sy;
     return 0;
 }
+/* The rest of the runtime and the renderer, as the pad code calls them (not part of this test). */
+void bbgpu_input_sample(void) {}
+void bbgpu_note_guest_free(uintptr_t address, uint64_t size) { (void)address; (void)size; }
+int bbgpu_pad_background(void) { return 1; }
+int bbgpu_take_back_request(void) { return 0; }
+void bbgpu_thumbnail_pause(void) {}
+int bbgpu_window_enter_swallowed(void) { return 0; }
+int bbgpu_window_foreground(void) { return 1; }
+static int bench_hold, start_hold;
+int bbport_bench_pad(uint8_t *right_x, uint8_t *right_y) { (void)right_x; (void)right_y; return bench_hold; }
+int bbport_start_holds_input(void) { return start_hold; }
+int runtime_code_swap16(void *at, uint16_t expect, uint16_t value) { (void)at; (void)expect; (void)value; return 0; }
+static unsigned resumes;
+unsigned runtime_freeze_resume_count(void) { return resumes; }
+uint64_t runtime_guest_monotonic_us(void) { return 0; }
+uintptr_t runtime_image_base(void) { return 0; }
+int runtime_image_ready(void) { return 0; }
+size_t runtime_image_size(void) { return 0; }
+void runtime_wait_print(double now) { (void)now; }
+#define STUB_CB(n) void __attribute__((ms_abi)) n(uint64_t rdi, uint64_t rsi, uint64_t image, uint64_t r14, const uint64_t *regs)     { (void)rdi; (void)rsi; (void)image; (void)r14; (void)regs; }
+STUB_CB(runtime_u2_sniper_animate_100)
+STUB_CB(runtime_u2_sniper_animate_102)
+STUB_CB(runtime_u2_sniper_gate_off_100)
+STUB_CB(runtime_u2_sniper_gate_off_102)
+STUB_CB(runtime_u2_sniper_gate_on_100)
+STUB_CB(runtime_u2_sniper_gate_on_102)
+STUB_CB(runtime_u2_sniper_kill_player)
+STUB_CB(runtime_u2_sniper_spawn_100)
+STUB_CB(runtime_u2_sniper_spawn_102)
+STUB_CB(runtime_u3_camera_additive_100)
+STUB_CB(runtime_u3_camera_additive_102)
 uintptr_t runtime_lookup(const RuntimeExport *table, size_t count, const char *name) {
     (void)table; (void)count; (void)name;
     return 0;
@@ -66,6 +99,7 @@ int main(void) {
     set_env("BB_PAD_FILE",path);
     set_env("BB_PAD_HOST","1");
     set_env("BB_INPUT_CONFIG",config);
+    set_env("BB_PAD_THREAD","0"); /* (each read updates the controller itself: the test's virtual pad is seen at once) */
     set_env("SDL_VIDEODRIVER","dummy");
     /* Only the virtual test controller is a gamepad, whatever is plugged in. */
     SDL_SetHint(SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT,"0x1d50/0x6189");
@@ -82,6 +116,33 @@ int main(void) {
     assert(pad_read_state(1,&data)==0 && data.touch_count==1 && data.touches[0].x==1440);
     inject(path,"");
     assert(pad_read_state(1,&data)==0 && data.buttons==0 && data.touch_count==0);
+    /* Two edits of the same size within a second (whole-second mtimes on Windows): the second is read too (M4). */
+    inject(path,"l1");
+    assert(pad_read_state(1,&data)==0 && (data.buttons & (BTN_L1|BTN_R1))==BTN_L1);
+    inject(path,"r1");
+    assert(pad_read_state(1,&data)==0 && (data.buttons & (BTN_L1|BTN_R1))==BTN_R1);
+    inject(path,"");
+    assert(pad_read_state(1,&data)==0 && data.buttons==0);
+    /* A start hold (straight into play): nothing reaches the game, L2 does not count as aiming (m3), and a button
+       still held when it ends stays hidden until released (m2). */
+    start_hold=1;
+    inject(path,"cross l2");
+    assert(pad_read_state(1,&data)==0 && data.buttons==0 && !runtime_pad_aim_held());
+    start_hold=0;
+    assert(pad_read_state(1,&data)==0 && data.buttons==0 && !runtime_pad_aim_held());
+    inject(path,"");
+    assert(pad_read_state(1,&data)==0 && data.buttons==0);
+    inject(path,"cross l2");
+    assert(pad_read_state(1,&data)==0 && (data.buttons & (BTN_CROSS|BTN_L2))==(BTN_CROSS|BTN_L2) && runtime_pad_aim_held());
+    inject(path,"");
+    assert(pad_read_state(1,&data)==0 && data.buttons==0);
+    /* After a freeze (the menu's pause): what is held stays hidden until released (fix/review-menupause, H1). */
+    inject(path,"circle");
+    ++resumes;
+    assert(pad_read_state(1,&data)==0 && data.buttons==0);
+    inject(path,"");
+    assert(pad_read_state(1,&data)==0 && data.buttons==0);
+    (void)bench_hold;
 
     SDL_VirtualJoystickTouchpadDesc touch={.nfingers=2};
     SDL_VirtualJoystickDesc desc;
