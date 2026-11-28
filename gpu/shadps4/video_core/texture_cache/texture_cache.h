@@ -640,7 +640,22 @@ private:
     /// fix/review-vram: each key maps to a hash of the image's first guest page at its eviction, so
     /// a streaming pool slot loaded with another texture (same key) is not counted as made again.
     std::mutex evicted_keys_mutex;
-    std::unordered_map<u64, u64> evicted_keys, evicted_keys_old;
+    /// fix/upload-wait: what an eviction left: the first page's hash, and (the made-again report)
+    /// the collector's clock then, how long the image had not been used, its bytes.
+    struct EvictedImage {
+        u64 page = 0;
+        u64 evicted_us = 0;
+        u64 idle_us = 0;
+        u64 bytes = 0;
+    };
+    std::unordered_map<u64, EvictedImage> evicted_keys, evicted_keys_old;
+    /// fix/upload-wait diagnosis (BB_HITCH_MS): images made again, by how long after their
+    /// eviction (back) and how long they had been unused when evicted (idle); count and bytes
+    /// per bucket (< 1 s, 1-3 s, 3-10 s, 10-30 s, 30 s or more), reported every 5 s.
+    std::array<u64, 5> made_again_back{}, made_again_back_bytes{}, made_again_idle{},
+        made_again_idle_bytes{};
+    std::chrono::steady_clock::time_point made_again_report{};
+    void ReportMadeAgain();
     u64 gc_budget_now = 0; ///< the driver's budget at the last collection (0: not known)
     /// BB_GC_LOAD_CLEAN: guest memory moved (mapped + unmapped) at the last sample, the next
     /// sample, and until when a level or area load counts as going on.

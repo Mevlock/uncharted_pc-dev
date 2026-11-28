@@ -2583,6 +2583,7 @@ void TextureCache::RegisterImage(ImageId image_id) {
     registered_image_bytes += Common::AlignUp(image.info.guest_size, 1024);
     image.lru_id = lru_cache.Insert(image_id, gc_tick);
     image.lru_touched_tick = gc_tick;
+    image.touched_clock_us = gc_clock_us;
     ForEachPage(image.info.guest_address, image.info.guest_size,
                 [this, image_id](u64 page) { page_table[page].push_back(image_id); });
 }
@@ -2780,6 +2781,7 @@ void TextureCache::GarbageCollectImages() {
     // every card. The flag was cleared only for discrete cards, so on integrated GPUs (or with
     // BB_GC_BUDGET_MB) it stayed set for the session and UniqueImage::Recycle never kept an image.
     bool urgent_pass = Vulkan::Vram::urgent.exchange(false, std::memory_order_relaxed);
+    ReportMadeAgain(); // fix/upload-wait diagnosis (BB_HITCH_MS)
     vmaSetCurrentFrameIndex(instance.GetAllocator(), static_cast<u32>(gc_tick));
     if (Vulkan::Vram::Log()) {
         static auto last = std::chrono::steady_clock::now();
@@ -3110,6 +3112,7 @@ void TextureCache::TouchImage(const Image& image) {
         return;
     }
     image.lru_touched_tick = gc_tick;
+    image.touched_clock_us = gc_clock_us;
     lru_cache.Touch(image.lru_id, gc_tick);
 }
 
@@ -3221,9 +3224,50 @@ void TextureCache::EvictImage(ImageId image_id, bool download) {
             evicted_keys_old = std::move(evicted_keys);
             evicted_keys.clear();
         }
-        evicted_keys[EvictionKey(image.info)] = page;
+        evicted_keys[EvictionKey(image.info)] = {
+            .page = page,
+            .evicted_us = gc_clock_us,
+            .idle_us = gc_clock_us - std::min(image.touched_clock_us, gc_clock_us),
+            .bytes = BackingBytes(image),
+        };
     }
     FreeImage(image_id);
+}
+
+void TextureCache::ReportMadeAgain() {
+    static const bool on = std::getenv("BB_HITCH_MS") != nullptr;
+    const auto now = std::chrono::steady_clock::now();
+    if (!on || now - made_again_report < std::chrono::seconds(5)) {
+        return;
+    }
+    made_again_report = now;
+    std::scoped_lock lk{evicted_keys_mutex};
+    u64 total = 0;
+    for (const u64 n : made_again_back) {
+        total += n;
+    }
+    if (total == 0) {
+        return;
+    }
+    const auto mib = [](u64 bytes) { return bytes / 1048576.0; };
+    std::printf("Made again, 5 s: back after <1 s %llu (%.0f MiB), 1-3 s %llu (%.0f), 3-10 s %llu "
+                "(%.0f), 10-30 s %llu (%.0f), 30 s+ %llu (%.0f); unused when evicted <1 s %llu "
+                "(%.0f MiB), 1-3 s %llu (%.0f), 3-10 s %llu (%.0f), 10-30 s %llu (%.0f), 30 s+ %llu "
+                "(%.0f)\n",
+                (unsigned long long)made_again_back[0], mib(made_again_back_bytes[0]),
+                (unsigned long long)made_again_back[1], mib(made_again_back_bytes[1]),
+                (unsigned long long)made_again_back[2], mib(made_again_back_bytes[2]),
+                (unsigned long long)made_again_back[3], mib(made_again_back_bytes[3]),
+                (unsigned long long)made_again_back[4], mib(made_again_back_bytes[4]),
+                (unsigned long long)made_again_idle[0], mib(made_again_idle_bytes[0]),
+                (unsigned long long)made_again_idle[1], mib(made_again_idle_bytes[1]),
+                (unsigned long long)made_again_idle[2], mib(made_again_idle_bytes[2]),
+                (unsigned long long)made_again_idle[3], mib(made_again_idle_bytes[3]),
+                (unsigned long long)made_again_idle[4], mib(made_again_idle_bytes[4]));
+    made_again_back = {};
+    made_again_back_bytes = {};
+    made_again_idle = {};
+    made_again_idle_bytes = {};
 }
 
 bool TextureCache::NoteRecreated(const ImageInfo& info) {
@@ -3237,11 +3281,21 @@ bool TextureCache::NoteRecreated(const ImageInfo& info) {
         // fix/review-vram (review m2): the same contents only. ND's texture streaming loads other
         // textures into the same pool slots (same address, size and format): an eviction whose
         // slot took another texture was right, not undone.
-        const bool same = it->second == FirstPageHash(info);
+        const EvictedImage evicted = it->second;
+        const bool same = evicted.page == FirstPageHash(info);
         keys->erase(it);
         if (same) {
             Vulkan::Vram::recreated.fetch_add(1, std::memory_order_relaxed);
             Vulkan::Vram::recreated_bytes.fetch_add(info.guest_size, std::memory_order_relaxed);
+            const auto bucket = [](u64 us) -> size_t {
+                return us < 1000000 ? 0 : us < 3000000 ? 1 : us < 10000000 ? 2 : us < 30000000 ? 3 : 4;
+            };
+            const size_t back = bucket(gc_clock_us - std::min(evicted.evicted_us, gc_clock_us));
+            const size_t idle = bucket(evicted.idle_us);
+            ++made_again_back[back];
+            made_again_back_bytes[back] += evicted.bytes;
+            ++made_again_idle[idle];
+            made_again_idle_bytes[idle] += evicted.bytes;
         }
         return true;
     }

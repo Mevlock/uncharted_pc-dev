@@ -221,6 +221,7 @@ public:
     BackingImage* backing{};
     /// bbport: gc tick of the last LRU touch; skips the LRU list (a cache miss) when current.
     mutable u64 lru_touched_tick = ~0ULL;
+    mutable u64 touched_clock_us = 0; ///< fix/upload-wait: the collector's clock at the last touch
     u64 tick_accessed_last{};
     ImageId depth_id{};
     u64 depth_uid{};
