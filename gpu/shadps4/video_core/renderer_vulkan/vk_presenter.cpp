@@ -2108,9 +2108,11 @@ Frame* Presenter::GetRenderFrame(bool fill) {
 }
 
 vk::Extent2D Presenter::OutputSize(vk::Extent2D extent) const {
-    const s32 w = window.GetOutputWidth(), h = window.GetOutputHeight();
+    // (one snapshot of the window's and the output's sizes: GetSizes)
+    const Frontend::WindowSDL::Sizes sizes = window.GetSizes();
+    const s32 w = sizes.output_width, h = sizes.output_height;
     // The picture is the window's size (every case but a lower Fullscreen resolution): the swapchain's, as before.
-    if (w <= 0 || h <= 0 || (w == window.GetWidth() && h == window.GetHeight())) {
+    if (w <= 0 || h <= 0 || (w == sizes.width && h == sizes.height)) {
         return extent;
     }
     return {u32(w), u32(h)};

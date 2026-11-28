@@ -421,6 +421,15 @@ WindowSDL::WindowSDL(s32 width_, s32 height_, const char* title) : width{width_}
                     bounds.h, bounds.x, bounds.y, shown ? "" : ", shown at the first picture");
     }
     UpdateOutputSize();
+    PublishSizes();
+}
+
+void WindowSDL::PublishSizes() {
+    const auto field = [](s32 v) { return u64(std::clamp<s32>(v, 0, 0xffff)); };
+    sizes.store(field(width.load(std::memory_order_relaxed)) | field(height.load(std::memory_order_relaxed)) << 16 |
+                    field(output_width.load(std::memory_order_relaxed)) << 32 |
+                    field(output_height.load(std::memory_order_relaxed)) << 48,
+                std::memory_order_release);
 }
 
 void WindowSDL::UpdateOutputSize() {
@@ -722,6 +731,16 @@ bool WindowSDL::PollEvents() {
         case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
         case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
             UpdateOutputSize();
+            PublishSizes();
+            break;
+        // The desktop's shape for the in-game menu's Fullscreen row and Alt+Enter (review 2026-11-27b window M2: it
+        // was seen only at start and at a switch): again when the desktop's mode changes or the window moves to
+        // another display.
+        case SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED:
+        case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
+            DesktopAspect(window);
+            UpdateOutputSize();
+            PublishSizes();
             break;
         case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
         case SDL_EVENT_WINDOW_RESIZED: {
@@ -730,6 +749,7 @@ bool WindowSDL::PollEvents() {
             UpdateOutputSize(); // before the size: the presenter reads both (the output first fits any swapchain)
             width = w;
             height = h;
+            PublishSizes();
             if (event.type == SDL_EVENT_WINDOW_RESIZED && event.window.data1 > 0 && event.window.data2 > 0 &&
                 !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN)) {
                 windowed_w = event.window.data1;
