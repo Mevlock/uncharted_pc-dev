@@ -1285,27 +1285,14 @@ u64 Instance::GetDeviceMemoryBudgetNow() const {
 }
 
 void Instance::QueryMemory(u64& usage, u64& budget) const {
+    vk::PhysicalDeviceMemoryBudgetPropertiesEXT memory_budget_props{};
+    vk::PhysicalDeviceMemoryProperties2 props = {.pNext = &memory_budget_props};
+    physical_device.getMemoryProperties2(&props);
     usage = 0;
     budget = 0;
-    if (allocator && supports_memory_budget) {
-        // (Review 2026-11-27b hotpath D1.) VMA's copy of the driver's numbers: the texture cache's collector asks
-        // VMA to fetch them at every guest submission (vmaSetCurrentFrameIndex), just before it calls this, and VMA
-        // adds its own allocations and frees since then (and fetches again after 30). The driver query here was a
-        // second kernel call per submission for the same numbers.
-        VmaBudget vma[VK_MAX_MEMORY_HEAPS]{};
-        vmaGetHeapBudgets(allocator, vma);
-        for (const size_t heap : valid_heaps) {
-            usage += vma[heap].usage;
-            budget += vma[heap].budget;
-        }
-    } else {
-        vk::PhysicalDeviceMemoryBudgetPropertiesEXT memory_budget_props{};
-        vk::PhysicalDeviceMemoryProperties2 props = {.pNext = &memory_budget_props};
-        physical_device.getMemoryProperties2(&props);
-        for (const size_t heap : valid_heaps) {
-            usage += memory_budget_props.heapUsage[heap];
-            budget += memory_budget_props.heapBudget[heap];
-        }
+    for (const size_t heap : valid_heaps) {
+        usage += memory_budget_props.heapUsage[heap];
+        budget += memory_budget_props.heapBudget[heap];
     }
     // BB_VRAM_SIMULATE_MIB: the ballast is not the game's (as GetDeviceMemoryUsage/Budget).
     usage = usage > vram_ballast_bytes ? usage - vram_ballast_bytes : 0;

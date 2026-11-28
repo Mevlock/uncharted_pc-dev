@@ -3125,24 +3125,13 @@ void TextureCache::SetImagePriority(Image& image, float priority, bool count) {
 // memory moves cold textures to system memory before the targets every frame draws into. Only images
 // in memory of their own (dedicated allocations: large ones, render targets) can have one; the rest
 // share VMA's blocks at the default.
-//
-// (Review 2026-11-27b hotpath B1.) The priorities only matter to a driver short of video memory: the sweep runs
-// while the game's use is at 80% of the budget or more (a 16 GB card never pays for it), and changes at most
-// MaxPriorityChanges images per pass (each a driver call under the texture cache's lock: the first sweep and an area
-// change made hundreds at once, milliseconds on the GPU thread); the rest at the next submissions. Returns true while
-// changes are left.
-bool TextureCache::UpdateMemoryPriorities() {
+void TextureCache::UpdateMemoryPriorities() {
     if (!instance.HasPageableMemory()) {
-        return false;
+        return;
     }
-    if (gc_budget_now == 0 || total_used_memory < gc_budget_now / 5 * 4) {
-        return false;
-    }
-    constexpr u32 MaxPriorityChanges = 32;
     const u64 second = gc_second; // the collector's clock (GarbageCollectImages)
     const u64 idle_tick = gc_tick_at_second[(second - 30) % gc_tick_at_second.size()];
     std::scoped_lock lock{mutex};
-    u32 changes = 0;
     for (Image& image : slot_images) {
         if (image.backing_images.empty() || False(image.flags & ImageFlagBits::Registered)) {
             continue;
@@ -3152,14 +3141,9 @@ bool TextureCache::UpdateMemoryPriorities() {
         const bool idle = idle_tick != 0 && image.lru_touched_tick < idle_tick;
         const float want = target ? 1.0f : idle ? 0.25f : 0.5f;
         if (want != image.vram_priority) {
-            if (changes == MaxPriorityChanges) {
-                return true;
-            }
             SetImagePriority(image, want);
-            ++changes;
         }
     }
-    return false;
 }
 
 void TextureCache::ReportPressure(bool pressured) {
@@ -3189,16 +3173,13 @@ void TextureCache::ReportVram() {
     using Clock = std::chrono::steady_clock;
     const auto now = Clock::now();
     static Clock::time_point next{}, last_line{};
-    if (priorities_left && !Vulkan::Vram::Legacy()) {
-        priorities_left = UpdateMemoryPriorities(); // the rest of the last sweep's changes (B1)
-    }
     if (now < next) {
         return;
     }
     const bool first = next == Clock::time_point{};
     next = now + std::chrono::seconds(5);
-    if (!Vulkan::Vram::Legacy() && !priorities_left) {
-        priorities_left = UpdateMemoryPriorities();
+    if (!Vulkan::Vram::Legacy()) {
+        UpdateMemoryPriorities();
     }
     namespace V = Vulkan::Vram;
     struct Seen {
