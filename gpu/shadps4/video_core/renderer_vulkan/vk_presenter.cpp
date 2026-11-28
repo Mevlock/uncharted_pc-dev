@@ -969,6 +969,11 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
                          ? 16.0f / 9.0f
                          : static_cast<float>(image_size.width) / static_cast<float>(image_size.height);
 
+    // bbport (review 2026-11-27b window C2): the HDR10 encode follows the swapchain, which is SDR while the
+    // display offers no HDR10 (Swapchain::FollowHdrFormat): the frames then hold the SDR picture.
+    if (own_hdr) {
+        pp_settings.hdr = swapchain.GetHDR() ? HostPasses::PostProcessingPass::HdrEncode : 0;
+    }
     // FSR's HDR sampling is for a guest PQ picture; the HDR10 encode reads the game's own one.
     const bool encode_hdr = pp_settings.hdr == HostPasses::PostProcessingPass::HdrEncode;
     // HDR10 output: the menu's HDR settings, live. The scene HDR composite keeps gamma 2.2 and its
@@ -1830,7 +1835,9 @@ bool Presenter::PresentImage(Frame* frame, vk::Image image, bool last, u64 laten
         // bbport: the settings menu / FPS counter over the frame, at display resolution.
         BbOverlay::NotePresent();
         BbPerfMon::Present(); // the performance display: follows its setting, counts the pictures
-        if (own_hdr) {
+        // (HDR10 output and HDR overlay only while the swapchain is HDR10: Swapchain::FollowHdrFormat)
+        const bool hdr_out = own_hdr && swapchain.GetHDR();
+        if (hdr_out) {
             BbHdr::PollTuneFile(); // the HDR tune file, at most a stat every 250 ms
         }
         const bool overlay = BbOverlay::Visible();
@@ -1863,7 +1870,7 @@ bool Presenter::PresentImage(Frame* frame, vk::Image image, bool last, u64 laten
                                vk::PipelineStageFlagBits::eAllCommands,
                                vk::DependencyFlagBits::eByRegion, {}, {}, post_barriers);
         if (overlay) {
-            if (own_hdr) {
+            if (hdr_out) {
                 RenderOverlayHdr(cmdbuf, extent);
             } else {
                 BbOverlay::Render(cmdbuf, swapchain.ImageView(), extent);
