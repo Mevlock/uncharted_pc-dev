@@ -656,6 +656,12 @@ private:
         made_again_idle_bytes{};
     std::chrono::steady_clock::time_point made_again_report{};
     void ReportMadeAgain();
+    /// fix/cut-thrash: the smart collector's protect window (microseconds of the collector's
+    /// clock), corrected every 5 s from the images made again soon after their eviction.
+    u64 gc_protect_us = 0, gc_protect_updated_us = 0;
+    u64 comeback_soon_bytes = 0; ///< guarded by evicted_keys_mutex
+    static u64 ProtectBaseUs();
+    void UpdateProtectWindow();
     u64 gc_budget_now = 0; ///< the driver's budget at the last collection (0: not known)
     /// BB_GC_LOAD_CLEAN: guest memory moved (mapped + unmapped) at the last sample, the next
     /// sample, and until when a level or area load counts as going on.

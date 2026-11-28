@@ -2814,20 +2814,17 @@ void TextureCache::GarbageCollectImages() {
         trigger_gc_memory = static_trigger_gc_memory;
         pressure_gc_memory = static_pressure_gc_memory;
         critical_gc_memory = static_critical_gc_memory;
-        if (tight_budget) {
-            // Small cards: marks relative to what everything else (buffer arenas, upscaler,
-            // swapchain) leaves for images, under the driver's current budget.
-            const u64 budget = budget_now;
-            const u64 live_images = Vulkan::Vram::image_bytes.load(std::memory_order_relaxed);
-            const u64 images = std::min(live_images > pending ? live_images - pending : 0,
-                                        total_used_memory);
-            const u64 others = total_used_memory - images;
-            const u64 limit = budget / 100 * 90;
-            u64 room = limit > others ? limit - others : 0;
-            room = std::max<u64>(room, std::max<u64>(512_MB, budget / 5));
-            trigger_gc_memory = others + room / 100 * 70;
-            pressure_gc_memory = others + room / 100 * 85;
-            critical_gc_memory = others + room;
+        // fix/cut-thrash: one rule for every discrete card, from the driver's live budget: the
+        // critical mark two headrooms under it, the pressure mark one under that, the collect mark
+        // one more (headroom = budget/32, at least 128 MiB: 3.1 GB -> 2.85/2.72/2.59 GB,
+        // 15.2 GB -> 14.3/13.8/13.3 GB). The marks were 90% of the budget at most on small cards
+        // (fractions of the room the rest of the process leaves) and fixed from the card's size on
+        // big ones (collect 3 GB on a 16 GB card): images went with room to spare.
+        if (budget_now != 0 && !Vulkan::Vram::Legacy() && !instance.IsIntegrated()) {
+            const u64 h = std::max<u64>(budget_now / 32, 128_MB);
+            critical_gc_memory = budget_now > 2 * h ? budget_now - 2 * h : budget_now / 2;
+            pressure_gc_memory = critical_gc_memory > h ? critical_gc_memory - h : critical_gc_memory / 2;
+            trigger_gc_memory = pressure_gc_memory > h ? pressure_gc_memory - h : pressure_gc_memory / 2;
         }
         // bbport: on integrated GPUs (Steam Deck) the usage covers system-memory heaps holding
         // much more than images (buffers backing guest memory), and the startup budget left
@@ -2908,6 +2905,16 @@ void TextureCache::GarbageCollectImages() {
     ReportVram();
     GarbageCollectAtLoad();
     if (total_used_memory < trigger_gc_memory && !urgent_pass) {
+        return;
+    }
+    // fix/cut-thrash: under the pressure mark there is room, so with the smart collector nothing
+    // is evicted there (the level-load clean-up above still makes room for a new area). The rules
+    // below evicted every image unused for 20 s above the collect mark: about 3 GB on a 16 GB card
+    // (1430 evictions, 891 made again in a 5 min U2 museum play with 11 GB free) and 200 MiB under
+    // the pressure mark at 4 GB, where the cutscenes' shots, which come back after more than 20 s,
+    // were evicted and made again all the time. BB_GC_SMART=0: the rules below as before.
+    UpdateProtectWindow();
+    if (GcSmartOn() && !urgent_pass && total_used_memory < pressure_gc_memory) {
         return;
     }
     static const u64 idle_seconds = [] {
@@ -3234,6 +3241,48 @@ void TextureCache::EvictImage(ImageId image_id, bool download) {
     FreeImage(image_id);
 }
 
+u64 TextureCache::ProtectBaseUs() {
+    static const u64 base = [] {
+        const char* env = std::getenv("BB_GC_PROTECT_MS");
+        return std::clamp<u64>(env && env[0] ? std::strtoull(env, nullptr, 10) : 2000, 100, 12000) *
+               1000;
+    }();
+    return base;
+}
+
+void TextureCache::UpdateProtectWindow() {
+    // fix/cut-thrash: every 5 s of the collector's clock. Images made again within 10 s of their
+    // eviction, 1/128 of the budget or more (24 MiB at 3.1 GB), double the window (up to 60 s);
+    // under a quarter of that it goes back a quarter of the way to the base. BB_GC_ADAPT=0: fixed.
+    static const bool adapt = Vulkan::Vram::OnUnlessZero("BB_GC_ADAPT");
+    if (gc_protect_us == 0) {
+        gc_protect_us = ProtectBaseUs();
+    }
+    if (!adapt || gc_clock_us - gc_protect_updated_us < 5000000) {
+        return;
+    }
+    gc_protect_updated_us = gc_clock_us;
+    u64 soon = 0;
+    {
+        std::scoped_lock lk{evicted_keys_mutex};
+        soon = std::exchange(comeback_soon_bytes, 0);
+    }
+    const u64 budget = gc_budget_now ? gc_budget_now : critical_gc_memory;
+    const u64 threshold = std::max<u64>(budget / 128, 16_MB);
+    const u64 before = gc_protect_us;
+    if (soon >= threshold) {
+        gc_protect_us = std::min<u64>(gc_protect_us * 2, 60000000);
+    } else if (soon < threshold / 4 && gc_protect_us > ProtectBaseUs()) {
+        gc_protect_us = std::max(ProtectBaseUs(), gc_protect_us - (gc_protect_us - ProtectBaseUs()) / 4 - 1);
+    }
+    static const bool log = std::getenv("BB_HITCH_MS") != nullptr;
+    if (log && gc_protect_us != before) {
+        std::printf("Texture cache: protect window %.1f s -> %.1f s (%.0f MiB made again within 10 s "
+                    "of their eviction in 5 s)\n",
+                    before / 1e6, gc_protect_us / 1e6, soon / 1048576.0);
+    }
+}
+
 void TextureCache::ReportMadeAgain() {
     static const bool on = std::getenv("BB_HITCH_MS") != nullptr;
     const auto now = std::chrono::steady_clock::now();
@@ -3292,6 +3341,9 @@ bool TextureCache::NoteRecreated(const ImageInfo& info) {
             };
             const size_t back = bucket(gc_clock_us - std::min(evicted.evicted_us, gc_clock_us));
             const size_t idle = bucket(evicted.idle_us);
+            if (back <= 2) { // within 10 s of the eviction
+                comeback_soon_bytes += evicted.bytes;
+            }
             ++made_again_back[back];
             made_again_back_bytes[back] += evicted.bytes;
             ++made_again_idle[idle];
@@ -3391,21 +3443,20 @@ bool TextureCache::GarbageCollectSmart(bool urgent_pass) {
     if (!urgent_pass && now < gc_smart_quiet_until) {
         return true;
     }
-    static const u64 protect_ms = [] {
-        const char* env = std::getenv("BB_GC_PROTECT_MS");
-        return std::clamp<u64>(env && env[0] ? std::strtoull(env, nullptr, 10) : 2000, 100, 12000);
-    }();
+    // fix/cut-thrash: images unused for less than the protect window stay. The window starts at
+    // BB_GC_PROTECT_MS (2 s) and corrects itself (UpdateProtectWindow): it grows while images come
+    // back soon after their eviction and shrinks back when they do not. Over the critical mark it
+    // is a quarter (real pressure: memory must go), after an allocation over the budget 250 ms.
     const bool critical = urgent_pass || total_used_memory >= critical_gc_memory;
-    const u64 ms = urgent_pass ? std::min<u64>(protect_ms, 250) : critical ? protect_ms / 2 : protect_ms;
-    const u64 slots = std::min<u64>(ms / 50, gc_tick_at_slot.size() - 1);
-    // Images last touched before the start of the slot `slots` back (0: none old enough yet).
-    u64 below_tick = 0;
-    if (gc_slot >= slots) {
-        const u64 at = gc_tick_at_slot[(gc_slot - slots) % gc_tick_at_slot.size()];
-        below_tick = at ? at - 1 : 0;
-    }
+    const u64 protect_us = urgent_pass ? std::min<u64>(gc_protect_us, 250000)
+                           : critical  ? std::max<u64>(gc_protect_us / 4, ProtectBaseUs() / 2)
+                                       : gc_protect_us;
+    const u64 below_tick = gc_tick;
     const u64 budget = gc_budget_now ? gc_budget_now : critical_gc_memory;
-    const u64 margin = std::max<u64>(budget / 20, 256_MB);
+    // fix/cut-thrash: a pass stops 64 MiB (budget/64 on bigger cards) under the pressure mark, not
+    // 256 MiB or more: the deeper passes left the images 100-250 MiB under what the marks allow,
+    // and that much of a cutscene's textures was made again moments later.
+    const u64 margin = std::max<u64>(budget / 64, 64_MB);
     const u64 stop = std::max(pressure_gc_memory > margin ? pressure_gc_memory - margin : 0,
                               trigger_gc_memory);
 
@@ -3424,6 +3475,10 @@ bool TextureCache::GarbageCollectSmart(bool urgent_pass) {
                 return true;
             }
             Image& image = slot_images[image_id];
+            // Least recently used first: the rest were used within the window too.
+            if (gc_clock_us - std::min(image.touched_clock_us, gc_clock_us) < protect_us) {
+                return true;
+            }
             const bool download = image.SafeToDownload();
             if (download && image.info.IsTiled()) {
                 // Cannot be written back: kept, and out of the way of the next walks (as before).
@@ -3435,9 +3490,10 @@ bool TextureCache::GarbageCollectSmart(bool urgent_pass) {
             if (download && !critical) {
                 return false;
             }
-            const u64 age = gc_tick - std::min(image.lru_touched_tick, gc_tick);
-            double score =
-                double(std::max<u64>(BackingBytes(image), image.info.guest_size)) * double(age + 1);
+            // fix/cut-thrash: least recently used first (time unused on the collector's clock,
+            // the same at 60 and 240 fps). Bytes times submissions unused put a big texture used
+            // 2 s ago ahead of small ones unused for a minute: the next shot's textures went first.
+            double score = double(gc_clock_us - std::min(image.touched_clock_us, gc_clock_us)) + 1.0;
             if (download) {
                 score /= 4; // a write-back waits for the GPU
             }
