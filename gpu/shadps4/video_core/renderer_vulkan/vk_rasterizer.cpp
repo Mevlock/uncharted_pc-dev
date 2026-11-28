@@ -9542,7 +9542,11 @@ RenderState Rasterizer::BeginRenderingFull(const GraphicsPipeline* pipeline) {
     if (auto image_id = db_desc.first; image_id) {
         auto& desc = db_desc.second;
         const auto htile_address = regs.depth_htile_data_base.GetAddress();
-        const auto& image_view = texture_cache.FindDepthTarget(image_id, desc);
+        // fix/upload-wait: the clear test below decides for each slice; a depth image still to be
+        // loaded with every slice cleared is cleared instead of loaded (TextureCache).
+        const VideoCore::TextureCache::DepthBindClear bind_clear{
+            .htile_address = htile_address, .clear_depth = regs.depth_clear};
+        const auto& image_view = texture_cache.FindDepthTarget(image_id, desc, &bind_clear);
         auto& image = texture_cache.GetImage(image_id);
 
         const auto slice = image_view.info.range.base.layer;

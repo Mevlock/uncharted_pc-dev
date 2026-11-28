@@ -748,7 +748,7 @@ std::tuple<ImageId, int, int> TextureCache::ResolveOverlap(const ImageInfo& imag
             lhs_block_size != rhs_block_size) {
             // Very likely this kind of overlap is caused by allocation from a pool.
             if (safe_to_delete) {
-                FreeImage(cache_image_id);
+                FreeImageForReplacement(cache_image_id);
             }
             return {merged_image_id, -1, -1};
         }
@@ -796,7 +796,7 @@ std::tuple<ImageId, int, int> TextureCache::ResolveOverlap(const ImageInfo& imag
         // Likely the address is reused for a image with a different tiling mode.
         if (image_info.tile_mode != cache_image.info.tile_mode) {
             if (safe_to_delete) {
-                FreeImage(cache_image_id);
+                FreeImageForReplacement(cache_image_id);
             }
             return {merged_image_id, -1, -1};
         }
@@ -1064,6 +1064,8 @@ ImageId TextureCache::FindImage(ImageDesc& desc, bool exact_fmt) {
     Vulkan::Vram::reclaimer = &reclaim;
     SCOPE_EXIT {
         Vulkan::Vram::reclaimer = outer_reclaimer;
+        // fix/upload-wait: memory of a replaced image that no new image took (FreeImageForReplacement)
+        ReleaseMemoryHandoff();
     };
 
     u64 key_hash = info.guest_address ^ info.guest_size << 17 ^ u64(info.pixel_format) << 40 ^
@@ -1312,7 +1314,29 @@ ImageId TextureCache::FindImage(ImageDesc& desc, bool exact_fmt) {
         if (desc.type == BindingType::DepthTarget) {
             PadDepthLayers(new_info, info);
         }
-        image_id = slot_images.insert(instance, runtime, slot_image_views, new_info);
+        {
+            // fix/upload-wait: the image may take the memory of the one it replaces here.
+            const UniqueImage::AdoptScope adopt{
+                memory_handoff && memory_handoff_address == new_info.guest_address ? &memory_handoff
+                                                                                   : nullptr};
+            image_id = slot_images.insert(instance, runtime, slot_image_views, new_info);
+        }
+        if (auto& backing = *slot_images[image_id].backing; backing.image.adopted) {
+            // The memory may still be in use through the replaced image: the first barrier waits
+            // for all earlier work and its writes (layout undefined: the contents are not kept).
+            backing.state.pl_stage = vk::PipelineStageFlagBits2::eAllCommands;
+            backing.state.access_mask =
+                vk::AccessFlagBits2::eMemoryWrite | vk::AccessFlagBits2::eMemoryRead;
+            static const bool big_log = std::getenv("BB_HITCH_MS") != nullptr;
+            static std::atomic<u32> lines{0};
+            if (big_log && lines.fetch_add(1, std::memory_order_relaxed) < 300) {
+                std::printf("Depth memory reused: %#llx %ux%u, %u layers, %.1f MiB of a replaced "
+                            "image\n",
+                            static_cast<unsigned long long>(new_info.guest_address),
+                            new_info.size.width, new_info.size.height, new_info.resources.layers,
+                            backing.image.size_bytes / 1048576.0);
+            }
+        }
         RegisterImage(image_id);
         NoteImageCreate(new_info, desc.type);
         if (std::getenv("BB_MIP_LOG") && new_info.resources.levels == 1 && new_info.size.width >= 200) {
@@ -1550,14 +1574,15 @@ ImageView& TextureCache::FindRenderTarget(ImageId image_id, const ImageDesc& des
     return image.FindView(desc.view_info, false);
 }
 
-ImageView& TextureCache::FindDepthTarget(ImageId image_id, const ImageDesc& desc) {
+ImageView& TextureCache::FindDepthTarget(ImageId image_id, const ImageDesc& desc,
+                                         const DepthBindClear* bind_clear) {
     Image& image = slot_images[image_id];
     image.flags |= ImageFlagBits::GpuModified;
     image.usage.depth_target = 1u;
     LogHugeBind("depth target", image, desc);
-    UpdateImage(image_id);
 
-    // Register meta data for this depth buffer
+    // Register meta data for this depth buffer (before the update below: its clear state decides
+    // whether the contents need loading; registering touches no image data)
     if (desc.info.meta_info.htile_addr) {
         std::scoped_lock meta_lock{meta_mutex};
         const auto [meta, added] = surface_metas.emplace(
@@ -1574,6 +1599,44 @@ ImageView& TextureCache::FindDepthTarget(ImageId image_id, const ImageDesc& desc
         }
         image.info.meta_info.htile_addr = desc.info.meta_info.htile_addr;
     }
+
+    // fix/upload-wait: a depth image still to be loaded whose HTILE marks every slice cleared
+    // (the clear test each slice's bind will make, Rasterizer: IsMetaCleared) reads as the clear
+    // value everywhere: cleared on the GPU instead of loaded. Depth-only formats (the HTILE
+    // stencil state is not tracked) and up to 32 slices (the clear mask's bits).
+    // BB_CLEARED_DEPTH_LOAD=1: loaded from guest memory as before.
+    static const bool load_cleared = [] {
+        const char* env = std::getenv("BB_CLEARED_DEPTH_LOAD");
+        return env && env[0] == '1';
+    }();
+    bool all_cleared = false;
+    if (bind_clear && !load_cleared && True(image.flags & ImageFlagBits::Dirty) &&
+        image.info.props.is_depth && !image.info.props.has_stencil &&
+        image.info.num_samples == 1 && image.info.resources.layers <= 32) {
+        u32 cleared_mask = 0;
+        for (u32 slice = 0; slice < image.info.resources.layers; ++slice) {
+            cleared_mask |= u32(IsMetaCleared(bind_clear->htile_address, slice)) << slice;
+        }
+        const u32 all_mask = image.info.resources.layers == 32
+                                 ? ~0u
+                                 : (1u << image.info.resources.layers) - 1;
+        all_cleared = cleared_mask == all_mask;
+        // BB_HITCH_MS: the decision for depth images of 1 MiB or more (at most 300 lines).
+        static const bool decision_log = std::getenv("BB_HITCH_MS") != nullptr;
+        if (decision_log && image.info.guest_size >= (1u << 20)) {
+            static std::atomic<u32> lines{0};
+            if (lines.fetch_add(1, std::memory_order_relaxed) < 300) {
+                std::printf("Depth load: %#llx %.1f MiB %ux%u, %u layers, htile %#llx cleared "
+                            "slices %#x of %#x: %s\n",
+                            static_cast<unsigned long long>(image.info.guest_address),
+                            image.info.guest_size / 1048576.0, image.info.size.width,
+                            image.info.size.height, image.info.resources.layers,
+                            static_cast<unsigned long long>(bind_clear->htile_address),
+                            cleared_mask, all_mask, all_cleared ? "cleared, not loaded" : "loaded");
+            }
+        }
+    }
+    UpdateImage(image_id, all_cleared ? &bind_clear->clear_depth : nullptr);
 
     // If there is a stencil attachment, link depth and stencil.
     if (desc.info.stencil_addr != 0) {
@@ -1960,7 +2023,63 @@ namespace {
 u64 EvictionKey(const ImageInfo& info); // fix/vram-hitches: below (the big-upload line)
 } // namespace
 
-void TextureCache::RefreshImage(Image& image) {
+void TextureCache::NoteBigFree(ImageId image_id, const std::source_location& where) {
+    static const bool on = std::getenv("BB_HITCH_MS") != nullptr;
+    const Image& image = slot_images[image_id];
+    if (!on || image.info.guest_size < (16ull << 20)) {
+        return;
+    }
+    static std::atomic<u32> lines{0};
+    if (lines.fetch_add(1, std::memory_order_relaxed) < 300) {
+        std::printf("Big free: %#llx %.1f MiB %ux%u, %u layers, %s%s%s, uploaded %u times, at line %u\n",
+                    static_cast<unsigned long long>(image.info.guest_address),
+                    image.info.guest_size / 1048576.0, image.info.size.width, image.info.size.height,
+                    image.info.resources.layers, vk::to_string(image.info.pixel_format).c_str(),
+                    True(image.flags & ImageFlagBits::GpuModified) ? ", GPU-written" : "",
+                    True(image.flags & ImageFlagBits::Dirty) ? ", dirty" : "", image.guest_uploads,
+                    static_cast<unsigned>(where.line()));
+    }
+}
+
+void TextureCache::FreeImageForReplacement(ImageId image_id) {
+    Image& image = slot_images[image_id];
+    if (image.backing_images.size() == 1 && !image.recycle_on_delete) {
+        // The memory goes on at the default priority (as DeleteImage leaves freed memory).
+        if (image.vram_priority != 0.5f) {
+            SetImagePriority(image, 0.5f, false);
+        }
+        if (auto handoff = image.backing->image.DetachMemory()) {
+            // One kept per FindImage (one image is made there): the larger one, which fits more.
+            if (memory_handoff && memory_handoff->size >= handoff->size) {
+                std::swap(memory_handoff, handoff);
+                ReleaseMemoryHandoff(); // this image's
+                memory_handoff = handoff;
+            } else {
+                ReleaseMemoryHandoff();
+                memory_handoff = handoff;
+                memory_handoff_address = image.info.guest_address;
+            }
+        }
+    }
+    FreeImage(image_id);
+}
+
+void TextureCache::ReleaseMemoryHandoff() {
+    if (!memory_handoff) {
+        return;
+    }
+    const UniqueImage::MemoryHandoff handoff = *memory_handoff;
+    memory_handoff.reset();
+    // Once the GPU is past the work recorded so far (the replaced image's last use): a spare for
+    // the next big depth image while there is room (UniqueImage::ParkSpare frees it otherwise).
+    pending_free_bytes.fetch_add(handoff.size, std::memory_order_relaxed);
+    scheduler.DeferOperation([this, handoff] {
+        pending_free_bytes.fetch_sub(handoff.size, std::memory_order_relaxed);
+        UniqueImage::ParkSpare(handoff, false);
+    });
+}
+
+void TextureCache::RefreshImage(Image& image, const float* cleared_depth) {
     if (False(image.flags & ImageFlagBits::Dirty) || image.info.num_samples > 1) {
         return;
     }
@@ -1968,6 +2087,25 @@ void TextureCache::RefreshImage(Image& image) {
 
     RENDERER_TRACE;
     TRACE_HINT(fmt::format("{:x}:{:x}", image.info.guest_address, image.info.guest_size));
+
+    if (cleared_depth) {
+        // fix/upload-wait: the HTILE marks every slice cleared, so every texel reads as the clear
+        // value, whatever guest memory holds (a depth buffer the GPU drew has nothing there; a
+        // reused shadow map address held another size's depth). Loading it cost a 50-128 MiB
+        // copy through host staging that the frame waited for (U2 museum at 4 GB: 100-280 ms
+        // each time the game changed its shadow map size); the clear is a GPU fill.
+        image.cpu_write_pages.clear();
+        image.whole_check_needed = false;
+        RestoreWatchHoles(image);
+        vk::ClearValue clear{};
+        clear.depthStencil = vk::ClearDepthStencilValue{*cleared_depth, 0};
+        runtime.ClearImage(&image,
+                           SubresourceRange{.base = {0, 0},
+                                            .extent = {image.info.resources.levels,
+                                                       image.info.resources.layers}},
+                           clear);
+        return;
+    }
 
     if (True(image.flags & ImageFlagBits::MaybeCpuDirty) &&
         False(image.flags & ImageFlagBits::CpuDirty)) {
@@ -1990,6 +2128,10 @@ void TextureCache::RefreshImage(Image& image) {
     }
 
     NoteAsyncAccess("texture upload", image.info.guest_address, image.info.guest_size, false, true);
+    // fix/upload-wait diagnosis: why this refresh came (the Big upload line).
+    const ImageFlagBits entry_flags = image.flags;
+    const size_t entry_write_pages = image.cpu_write_pages.size();
+    const bool entry_whole_check = image.whole_check_needed;
     const u32 num_layers = image.info.resources.layers;
     const u32 num_mips = image.info.resources.levels;
     const bool is_gpu_modified = True(image.flags & ImageFlagBits::GpuModified);
@@ -2026,6 +2168,7 @@ void TextureCache::RefreshImage(Image& image) {
     BbStats::image_upload_bytes.fetch_add(image.info.guest_size, std::memory_order_relaxed);
     boost::container::small_vector<vk::BufferImageCopy, 14> image_copies;
     u64 hashed_bytes = 0;
+    const auto hash_start = std::chrono::steady_clock::now(); // fix/upload-wait diagnosis
     SCOPE_EXIT {
         if (refresh_log && hashed_bytes) {
             std::scoped_lock stats_lock{refresh_mutex};
@@ -2071,6 +2214,7 @@ void TextureCache::RefreshImage(Image& image) {
         });
     }
 
+    const double hash_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - hash_start).count();
     if (image_copies.empty()) {
         image.flags &= ~ImageFlagBits::Dirty;
         return;
@@ -2098,6 +2242,7 @@ void TextureCache::RefreshImage(Image& image) {
         scheduler.MarkSegment(14);
     }
 
+    const auto obtain_start = std::chrono::steady_clock::now(); // fix/upload-wait diagnosis
     const auto [in_buffer, in_offset] =
         buffer_cache.ObtainBufferForImage(image.info.guest_address, image.info.guest_size);
     const auto [buffer, offset] = tile_manager.DetileImage(in_buffer, in_offset, image.info);
@@ -2121,16 +2266,29 @@ void TextureCache::RefreshImage(Image& image) {
                 std::scoped_lock lk{evicted_keys_mutex};
                 was_evicted = evicted_keys.contains(key) || evicted_keys_old.contains(key);
             }
-            std::printf("Big upload: %#llx %.1f MiB %ux%u, %u levels, %u layers, %s, %s%s; %s\n",
+            std::printf("Big upload: %#llx %.1f MiB %ux%u, %u levels, %u layers, %s, %s%s; %s; "
+                        "upload %u of this image, dirty%s%s%s, %zu written pages%s, %zu of %u levels, "
+                        "age %llu ticks%s, hashed %.1f MiB in %.1f ms, obtain+upload %.1f ms\n",
                         static_cast<unsigned long long>(image.info.guest_address),
                         image.info.guest_size / 1048576.0, image.info.size.width,
                         image.info.size.height, image.info.resources.levels,
                         image.info.resources.layers, vk::to_string(image.info.pixel_format).c_str(),
                         image.info.IsTiled() ? "tiled" : "linear",
                         is_gpu_modified ? ", GPU-written" : "",
-                        was_evicted ? "evicted before (key kept)" : "not among the evicted");
+                        was_evicted ? "evicted before (key kept)" : "not among the evicted",
+                        image.guest_uploads + 1,
+                        True(entry_flags & ImageFlagBits::CpuDirty) ? " cpu" : "",
+                        True(entry_flags & ImageFlagBits::MaybeCpuDirty) ? " maybe-cpu" : "",
+                        True(entry_flags & ImageFlagBits::GpuDirty) ? " gpu" : "",
+                        entry_write_pages, entry_whole_check ? ", whole check" : "",
+                        image_copies.size(), num_mips,
+                        static_cast<unsigned long long>(scheduler.CurrentTick() -
+                                                        image.tick_accessed_last),
+                        image.info.props.is_depth ? ", depth" : "", hashed_bytes / 1048576.0, hash_ms,
+                        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - obtain_start).count());
         }
     }
+    ++image.guest_uploads;
     // antikmewzik's key and Xbox pictures where he has them; ours (button_prompts.cpp) for the Nintendo buttons and the
     // pictures his tables don't know.
     image.bb_key = 0;
@@ -2503,6 +2661,14 @@ void TextureCache::GarbageCollectImages() {
             pressure_gc_memory = std::min(pressure_gc_memory, pressure_cap);
             trigger_gc_memory = std::min(trigger_gc_memory, trigger_cap);
         }
+    }
+    // fix/upload-wait: spare depth memory (UniqueImage::ParkSpare) lives only in headroom: at the
+    // pressure mark (or after an allocation over the budget) it goes before any image is evicted.
+    if (const u64 spare = UniqueImage::SpareBytes(); spare != 0) {
+        const bool drop_all = urgent_pass || total_used_memory >= pressure_gc_memory;
+        UniqueImage::DropSpares(drop_all);
+        const u64 dropped = spare - std::min(spare, UniqueImage::SpareBytes());
+        total_used_memory -= std::min(total_used_memory, dropped);
     }
     // fix/review-vram (review M1): ages come from the collector's clock, which advances by at most
     // 100 ms between two collections. On the wall clock a stall of 2 s or more (a shader build, a

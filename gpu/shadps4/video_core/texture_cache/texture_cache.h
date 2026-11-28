@@ -20,6 +20,7 @@
 #include <unordered_set>
 #include <boost/container/small_vector.hpp>
 #include <queue>
+#include <source_location>
 #include <span>
 #include <tsl/robin_map.h>
 
@@ -191,8 +192,18 @@ public:
     /// Retrieves the render target with specified properties
     [[nodiscard]] ImageView& FindRenderTarget(ImageId image_id, const ImageDesc& desc);
 
-    /// Retrieves the depth target with specified properties
-    [[nodiscard]] ImageView& FindDepthTarget(ImageId image_id, const ImageDesc& desc);
+    /// fix/upload-wait: what the bind about to use a depth target knows about its HTILE: the
+    /// address the draw's clear test reads (Rasterizer: IsMetaCleared) and the clear value.
+    struct DepthBindClear {
+        VAddr htile_address;
+        float clear_depth;
+    };
+
+    /// Retrieves the depth target with specified properties. With bind_clear, a depth image
+    /// whose contents are still to be loaded and whose every slice the HTILE marks as cleared
+    /// is cleared to that value on the GPU instead of loaded from guest memory.
+    [[nodiscard]] ImageView& FindDepthTarget(ImageId image_id, const ImageDesc& desc,
+                                             const DepthBindClear* bind_clear = nullptr);
 
     /// bbport: whether UpdateImage has nothing to do for this image (its fast path).
     [[nodiscard]] bool IsUpToDate(ImageId image_id) const {
@@ -207,7 +218,7 @@ public:
     }
 
     /// Updates image contents if it was modified by CPU.
-    void UpdateImage(ImageId image_id) {
+    void UpdateImage(ImageId image_id, const float* cleared_depth = nullptr) {
         // bbport: a clean image already tracked and touched in this GC period needs nothing.
         // Every texture binding comes here; the mutex (shared with the fault handlers of the
         // guest threads) was ~3% of the GPU thread. Flags are read atomically: an invalidation
@@ -228,7 +239,7 @@ public:
         Image& image = slot_images[image_id];
         TrackImage(image_id);
         TouchImage(image);
-        RefreshImage(image);
+        RefreshImage(image, cleared_depth);
     }
 
     /// Resolves overlap between existing cache image and pending merged image
@@ -245,7 +256,9 @@ public:
     [[nodiscard]] ImageId ExpandImage(const ImageInfo& info, ImageId image_id);
 
     /// Reuploads image contents.
-    void RefreshImage(Image& image);
+    /// cleared_depth (fix/upload-wait, FindDepthTarget): the image's contents are that depth
+    /// value everywhere (its HTILE marks every slice cleared): cleared on the GPU, not loaded.
+    void RefreshImage(Image& image, const float* cleared_depth = nullptr);
 
     /// Retrieves the sampler that matches the provided S# descriptor.
     /// extra_lod_bias: bbport, added to the S#'s bias (reduced scene rendering).
@@ -562,7 +575,9 @@ private:
     /// Touch the image in the LRU cache.
     void TouchImage(const Image& image);
 
-    void FreeImage(ImageId image_id) {
+    void FreeImage(ImageId image_id,
+                   std::source_location where = std::source_location::current()) {
+        NoteBigFree(image_id, where); // fix/upload-wait diagnosis (BB_HITCH_MS)
         UntrackImage(image_id);
         UnregisterImage(image_id);
         DeleteImage(image_id);
@@ -570,6 +585,15 @@ private:
 
     void GarbageCollectImages();
     void GarbageCollectSamplers();
+
+    /// fix/upload-wait diagnosis (BB_HITCH_MS): images of 16 MiB or more freed, with the caller's line.
+    void NoteBigFree(ImageId image_id, const std::source_location& where);
+
+    /// fix/upload-wait: FreeImage for an image that a new image at the same guest memory replaces
+    /// (ResolveOverlap): its memory is kept for that image (memory_handoff) where it can be.
+    void FreeImageForReplacement(ImageId image_id);
+    /// fix/upload-wait: frees memory_handoff once the GPU is done with it (no image took it).
+    void ReleaseMemoryHandoff();
 
 private:
     const Vulkan::Instance& instance;
@@ -589,6 +613,10 @@ private:
     u64 registered_image_bytes = 0; ///< bbport: guest bytes of registered images (diagnostics)
     bool tight_budget = false;                  ///< bbport: card under ~5 GB
     std::atomic<u64> pending_free_bytes{0};     ///< bbport: deleted, not yet destroyed
+    /// fix/upload-wait: memory of a replaced image for the image FindImage makes next at
+    /// memory_handoff_address (released at the end of FindImage when none took it).
+    std::optional<UniqueImage::MemoryHandoff> memory_handoff;
+    VAddr memory_handoff_address = 0;
     u64 gc_evictions = 0, gc_downloads = 0; ///< bbport: pressure report
     std::chrono::steady_clock::time_point gc_report_time{};
     u64 gc_kept = 0, gc_kept_bytes = 0; ///< bbport: old GPU-written tiled images kept by one walk
