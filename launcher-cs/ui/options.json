@@ -506,7 +506,7 @@
    "live": false,
    "page": "display",
    "section": "Frames",
-   "label": "Low latency",
+   "label": "Low latency (NVIDIA Reflex / AMD Anti-Lag 2)",
    "desc": "NVIDIA Reflex on GeForce cards, AMD Anti-Lag 2 on Radeon cards (with a recent driver). The game waits to read the controller until the GPU is ready for the next frame, so what you press shows sooner. It helps most when the GPU is the limit; the FPS counter shows it when it is on.",
    "values": [
     [
@@ -519,7 +519,7 @@
     ],
     [
      "2",
-     "On + boost (NVIDIA: GPU clocks stay up)"
+     "On + boost (NVIDIA Reflex Boost: GPU clocks stay up)"
     ]
    ],
    "row": "choice",

@@ -190,7 +190,7 @@ FRAME_GENERATION = [('off', 'Off'), ('fsr3', 'AMD FSR 3 Frame Generation (any GP
                     ('dlss', 'NVIDIA DLSS Frame Generation (GeForce RTX 40/50)')]
 FRAME_GEN_MULTIPLIERS = [('2', '2× (one generated frame)'), ('3', '3× (DLSS on GeForce RTX 50)'),
                          ('4', '4× (DLSS on GeForce RTX 50)')]
-LOW_LATENCY = [('0', 'Off'), ('1', 'On'), ('2', 'On + boost (NVIDIA: GPU clocks stay up)')]
+LOW_LATENCY = [('0', 'Off'), ('1', 'On'), ('2', 'On + boost (NVIDIA Reflex Boost: GPU clocks stay up)')]
 SPEAKERS = [('auto', 'Automatic (the Windows speaker setup)'), ('2', 'Stereo'), ('6', '5.1 surround'),
             ('8', '7.1 surround')]
 XBOX_STYLES = [('antik', 'Hand-drawn (coloured halos)'),
@@ -282,7 +282,7 @@ def _options():
           'Shows frames at even intervals for smoother motion. Off: as before. Balanced: a small extra '
           'GPU load. Smoothest: the smoothest, but keeps the GPU busy and uses more power; best on '
           'desktop PCs.', values=FRAME_PACING, env=('BB_EVEN_PRESENT', 'BB_EVEN_RELEASE')),
-        o('low_latency', CHOICE, '0', RESTART, 'display', 'Frames', 'Low latency',
+        o('low_latency', CHOICE, '0', RESTART, 'display', 'Frames', 'Low latency (NVIDIA Reflex / AMD Anti-Lag 2)',
           'NVIDIA Reflex on GeForce cards, AMD Anti-Lag 2 on Radeon cards (with a recent driver). '
           'The game waits to read the controller until the GPU is ready for the next frame, so '
           'what you press shows sooner. It helps most when the GPU is the limit; the FPS '
