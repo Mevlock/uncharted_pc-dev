@@ -687,9 +687,9 @@ static ABI int32_t direct_allocate(int64_t low, int64_t high, uint64_t size,
     /* Claimed before the commit: host_commit may drop the lock while the page file grows. */
     blocks[slot] = (Block){start, size, type, 1};
     if (host_commit(start, size)) { blocks[slot].used = 0; write_unlock(); return NO_MEMORY; }
-    *out = (int64_t)start;
     ++allocations; live_bytes += size;
     write_unlock();
+    *out = (int64_t)start; /* guest memory: after unlocking (a GPU-tracked page faults; see the lock above) */
     printf("Runtime: direct allocation offset=0x%" PRIx64 ", size=%" PRIu64 " bytes, type=%d\n", start, size, type);
     return 0;
 }
@@ -869,14 +869,16 @@ static ABI int32_t release_flexible(void *address, uint64_t size) { return direc
 static ABI int32_t reserve_range(void **inout, uint64_t size, int flags, uint64_t alignment) {
     if (!alignment) alignment=PAGE;
     if (!inout || !size || size%PAGE || !valid_alignment(alignment)) return INVALID;
+    /* The guest's address in and out around the lock (as direct_map). */
+    void *where=*inout;
+    if (memory_log()) printf("Memory: reserve want=%p size=0x%" PRIx64 " flags=0x%x align=0x%" PRIx64 "\n",where,size,flags,alignment);
     write_lock();
-    if ((flags & MAP_FIXED_FLAG) && overlaps((uintptr_t)*inout,(uintptr_t)*inout+size,0)) {
+    if ((flags & MAP_FIXED_FLAG) && overlaps((uintptr_t)where,(uintptr_t)where+size,0)) {
         write_unlock(); return NO_MEMORY;
     }
-    if (memory_log()) printf("Memory: reserve want=%p size=0x%" PRIx64 " flags=0x%x align=0x%" PRIx64 "\n",*inout,size,flags,alignment);
-    int32_t result=place(inout,size,0,flags,alignment,KIND_RESERVED,0,0);
+    int32_t result=place(&where,size,0,flags,alignment,KIND_RESERVED,0,0);
     write_unlock();
-    if (!result) printf("Runtime: reserved virtual range %p, size=%" PRIu64 "\n", *inout, size);
+    if (!result) { *inout=where; printf("Runtime: reserved virtual range %p, size=%" PRIu64 "\n", where, size); }
     return result;
 }
 static int32_t protect_locked(uintptr_t start, uint64_t size, int prot, int type) {
@@ -951,11 +953,15 @@ static ABI int32_t direct_memory_type(uint64_t phys, int *type, void **start, vo
 }
 static ABI int32_t batch_map2(BatchEntry *entries, int count, int *processed, int flags) {
     if (!entries || count<0) return INVALID;
+    /* The entries are guest memory: read before the lock, their results written after it (as direct_map). */
+    BatchEntry *copy=count ? malloc((size_t)count*sizeof(*copy)) : NULL;
+    if (count && !copy) return NO_MEMORY;
+    if (count) memcpy(copy,entries,(size_t)count*sizeof(*copy));
     int32_t result=0; int done=0;
     const int per_entry=unmap_v2();
     if (!per_entry) write_lock();
     for (; done<count; ++done) {
-        BatchEntry *e=&entries[done];
+        BatchEntry *e=&copy[done];
         const uintptr_t first=(uintptr_t)e->start, last=first+align_up(e->length,PAGE);
         int announced=0;
         if (per_entry) {
@@ -981,10 +987,12 @@ static ABI int32_t batch_map2(BatchEntry *entries, int count, int *processed, in
         }
         if (result && announced) reannounce_locked(first,last);
         if (per_entry) write_unlock();
-        if (!result) e->start=where; /* after unlocking in the default mode */
+        if (!result) e->start=where;
         if (result) break;
     }
     if (!per_entry) write_unlock();
+    for (int i=0;i<done;++i) entries[i].start=copy[i].start;
+    free(copy);
     flush_hooks();
     if (processed) *processed=done;
     return result;
