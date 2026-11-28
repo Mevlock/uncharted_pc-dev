@@ -643,6 +643,15 @@ private:
         bool host;
     };
     std::vector<ArenaChunk> arena_chunks;
+    /// fix/arena-limit: chunks given back to the driver, freed once the sparse queue has done the
+    /// unbinds of their memory (memory semaphore tick).
+    struct ReleasedChunk {
+        vk::DeviceMemory memory;
+        u64 size;
+        u64 unbind_tick;
+    };
+    std::vector<ReleasedChunk> released_chunks;
+    void ReleaseFreeArenaChunks();
     bool host_arena_active{};
     u64 AllocateArenaMemory(u64 size, vk::DeviceMemory& memory);
 

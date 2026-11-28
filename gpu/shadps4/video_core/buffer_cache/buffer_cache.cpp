@@ -4331,6 +4331,72 @@ u64 BufferCache::ReleaseArenaBlocks(u64 first_block, u64 end_block) {
     return blocks;
 }
 
+void BufferCache::ReleaseFreeArenaChunks() {
+    // fix/arena-limit: arena memory given back only went to the arenas' free runs; the chunks it
+    // was carved from were never freed, so near the driver's budget the textures got none of it
+    // (4 GB horse: 100 MiB in free runs of 506 MiB of chunks). Near the budget (usage_pressure),
+    // a chunk whose carved memory is all in free runs goes back to the driver once the sparse queue
+    // has done the unbinds submitted so far. Free runs are kept ordered so ranges bound again take
+    // memory from the fullest chunks first and the emptiest drain. BB_ARENA_CHUNK_RELEASE=0: off.
+    static const bool on = [] {
+        const char* env = std::getenv("BB_ARENA_CHUNK_RELEASE");
+        return !(env && env[0] == '0');
+    }();
+    if (!on || Vulkan::Vram::Legacy()) {
+        return;
+    }
+    memory_semaphore.Refresh();
+    // Chunks released earlier: freed once the unbinds of their memory are done.
+    std::erase_if(released_chunks, [&](const ReleasedChunk& chunk) {
+        if (!memory_semaphore.IsFree(chunk.unbind_tick)) {
+            return false;
+        }
+        instance.GetDevice().freeMemory(chunk.memory);
+        Vulkan::Vram::arena_bytes.fetch_sub(chunk.size, std::memory_order_relaxed);
+        Vulkan::Vram::arena_count.fetch_sub(1, std::memory_order_relaxed);
+        return true;
+    });
+    if (free_runs.empty()) {
+        return;
+    }
+    // Free blocks per chunk.
+    std::unordered_map<VkDeviceMemory, u64> free_blocks;
+    for (const FreeRun& run : free_runs) {
+        free_blocks[static_cast<VkDeviceMemory>(run.memory)] += run.blocks;
+    }
+    if (usage_pressure) {
+        u64 released = 0;
+        std::erase_if(arena_chunks, [&](const ArenaChunk& chunk) {
+            const auto it = free_blocks.find(static_cast<VkDeviceMemory>(chunk.memory));
+            if (chunk.host || it == free_blocks.end() || chunk.used == 0 ||
+                (it->second << block_shift) < chunk.used) {
+                return false;
+            }
+            std::erase_if(free_runs, [&](const FreeRun& run) { return run.memory == chunk.memory; });
+            free_blocks.erase(it);
+            // The unbinds that freed it were submitted with a memory semaphore tick up to the last
+            // one issued.
+            const u64 issued = memory_semaphore.CurrentTick();
+            released_chunks.push_back({chunk.memory, chunk.size, issued > 1 ? issued - 1 : 0});
+            released += chunk.size;
+            return true;
+        });
+        if (released) {
+            static std::atomic<u32> lines{0};
+            if (lines.fetch_add(1, std::memory_order_relaxed) < 200) {
+                std::printf("GPU: buffer arenas returned %llu MiB of chunks to the driver (all their "
+                            "memory given back; near the budget)\n",
+                            static_cast<unsigned long long>(released >> 20));
+            }
+        }
+    }
+    // The fullest chunks' runs last (EnsureResident takes runs from the back).
+    std::ranges::stable_sort(free_runs, std::greater{}, [&](const FreeRun& run) {
+        const auto it = free_blocks.find(static_cast<VkDeviceMemory>(run.memory));
+        return it == free_blocks.end() ? u64(0) : it->second;
+    });
+}
+
 void BufferCache::ReclaimArenaMemory() {
     // bbport (after BilalReloaded's port, GPL; his GitHub #95): the arenas only grew. Every range
     // the GPU ever used stayed bound to video memory (U3 moving through areas: 283 -> 818 MiB in
@@ -4573,6 +4639,7 @@ void BufferCache::ReclaimArenaMemory() {
     });
     probation_rescued += rescued;
 
+    ReleaseFreeArenaChunks();
     if ((resident_in_use_blocks << block_shift) <= limit_now) {
         return;
     }
@@ -4590,7 +4657,15 @@ void BufferCache::ReclaimArenaMemory() {
             previous = w;
             const u16 epoch = window_epoch[w].load(std::memory_order_relaxed);
             const u16 age = static_cast<u16>(reclaim_epoch - epoch);
-            if (epoch && age < age_epochs) {
+            // fix/arena-limit: near the driver's budget (usage_pressure) windows unused for 20 s
+            // go too (BB_ARENA_PRESSURE_AGE_S; the probation and GPU-data checks are the same).
+            // At 4 GB a horse ride held 86-222 MiB of arena memory last used 10-60 s before.
+            static const u16 pressure_age_epochs = [] {
+                const char* env = std::getenv("BB_ARENA_PRESSURE_AGE_S");
+                const int seconds = env && env[0] ? std::atoi(env) : 20;
+                return static_cast<u16>(std::clamp(seconds, 2, 2 * (int(ReclaimEpochRing) - 4)) / 2);
+            }();
+            if (epoch && age < (usage_pressure ? std::min(age_epochs, pressure_age_epochs) : age_epochs)) {
                 continue;
             }
             candidates.emplace_back(epoch ? age : u16(0xFFFF), w);
