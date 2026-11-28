@@ -109,6 +109,7 @@ static void fatal(const char *what,const GuestFiber *fiber) {
     fprintf(stderr,"STOP: fiber '%s': %s\n",fiber ? fiber->name : "?",what);
     runtime_report();
     fflush(NULL);
+    runtime_output_flush();
     _exit(24);
 }
 

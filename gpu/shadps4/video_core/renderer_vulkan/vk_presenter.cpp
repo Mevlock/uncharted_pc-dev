@@ -114,6 +114,7 @@ bool CanBlitToSwapchain(const vk::PhysicalDevice physical_device, vk::Format for
 // bbport: set by the loader when the game's view was widened to the window (runtime_ultrawide.c):
 // gameplay frames then fill the window; menus, loading screens and movies stay 16:9.
 extern "C" int runtime_ultrawide_fill;
+extern "C" void runtime_output_flush(void); // probe.c: console output written before the process ends
 // bbport: the game renders at BB_RENDER_RES (runtime_ultrawide.c) with its 16:9 layout stretched over
 // it: frames that do not fill the window are shown at 16:9, not at the buffer's shape.
 extern "C" int runtime_render_resolution;
@@ -564,6 +565,7 @@ bool Presenter::MakeFrameImage(Frame* frame, u32 width, u32 height, bool ahead) 
                         "render size or texture settings\n",
                         vk::to_string(vk::Result{result}).c_str());
             std::fflush(stdout);
+            runtime_output_flush();
             std::_Exit(23);
         }
         std::fflush(stdout);

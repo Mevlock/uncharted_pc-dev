@@ -38,6 +38,7 @@ int runtime_savedata_mounted(void);         // runtime_savedata.c
 void runtime_mouselook_pause(int paused);   // runtime_mouselook.c: the mouse turns no camera
 unsigned runtime_mouselook_heading(float* degrees); // runtime_mouselook.c: the follow camera's heading, its count
 void bbgpu_release_presents(void);          // bbgpu.cpp
+void runtime_output_flush(void);            // probe.c: console output written before the end
 [[noreturn]] void runtime_quit(int code);   // probe.c: the game ends (the main menu's Quit)
 }
 namespace Vulkan {
@@ -557,6 +558,7 @@ void LogResult() {
     std::fflush(nullptr);
     bbgpu_release_presents();
     std::fflush(nullptr);
+    runtime_output_flush();
 #ifdef _WIN32
     TerminateProcess(GetCurrentProcess(), UINT(code));
 #endif

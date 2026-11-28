@@ -35,6 +35,7 @@
 #include <cstring>
 // src/runtime_memory.c: guest memory through the backing mapping (no protection faults).
 extern "C" int runtime_memory_read_backing(uintptr_t address, void* out, uint64_t size);
+extern "C" void runtime_output_flush(void); // probe.c: console output written before the process ends
 #ifdef _WIN32
 #include <windows.h>
 #endif
@@ -2031,6 +2032,7 @@ void BufferCache::StopLanding() {
         } else {
             std::printf("Landing thread did not stop within 3 s: ending the process\n");
             std::fflush(nullptr);
+            runtime_output_flush();
             std::_Exit(0);
         }
     }

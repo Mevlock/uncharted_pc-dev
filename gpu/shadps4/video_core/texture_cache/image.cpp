@@ -22,6 +22,8 @@
 
 #include <vk_mem_alloc.h>
 
+extern "C" void runtime_output_flush(void); // probe.c: console output written before the process ends
+
 namespace VideoCore {
 
 using namespace Vulkan;
@@ -408,6 +410,7 @@ void UniqueImage::Create(const vk::ImageCreateInfo& image_ci) {
                         "could go; lower the render size or texture settings\n",
                         vk::to_string(vk::Result{result}).c_str());
             std::fflush(stdout);
+            runtime_output_flush();
             std::_Exit(23);
         }
     }
@@ -501,6 +504,7 @@ Image::Image(const Vulkan::Instance& instance, Vulkan::Runtime& runtime_,
                         static_cast<unsigned long long>(info.guest_address), limits.maxExtent.width,
                         limits.maxExtent.height, limits.maxExtent.depth, limits.maxArrayLayers);
             std::fflush(stdout);
+            runtime_output_flush();
             std::_Exit(23);
         }
     }
