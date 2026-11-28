@@ -357,6 +357,33 @@ static void rw_timeouts(void) {
     assert(rw_unlock(&f.lock)==0);
     fixture_destroy(&f);
 }
+/* A thread holding a read lock reads again while a writer waits (libthr grants it; winpthreads alone would queue it
+ * behind the writer, which waits for this thread's first read: a deadlock). */
+static void *waiting_writer(void *context) {
+    RwFixture *f=context;
+    barrier(&f->writer_ready);
+    assert(rw_write(&f->lock)==0);   /* waits for the main thread's reads */
+    atomic_store(&f->value,1);
+    assert(rw_unlock(&f->lock)==0); return NULL;
+}
+static void rw_nested_read(void) {
+    rw_setup();
+    RwFixture f={0}; fixture_init(&f);
+    assert(rw_read(&f.lock)==0);
+    pthread_t writer; assert(pthread_create(&writer,NULL,waiting_writer,&f)==0);
+    barrier(&f.writer_ready);
+    struct timespec pause={0,200000000}; nanosleep(&pause,NULL);   /* the writer is waiting now */
+    assert(rw_read(&f.lock)==0 && rw_tryread(&f.lock)==0);
+    assert(atomic_load(&f.value)==0);
+    assert(rw_unlock(&f.lock)==0 && rw_unlock(&f.lock)==0);
+    nanosleep(&pause,NULL);
+    assert(atomic_load(&f.value)==0);   /* one read still held */
+    assert(rw_unlock(&f.lock)==0);
+    assert(pthread_join(writer,NULL)==0);
+    assert(atomic_load(&f.value)==1);
+    assert((uint32_t)rw_unlock(&f.lock)==0x80020001);
+    fixture_destroy(&f);
+}
 int main(int argc,char **argv) {
     runtime_start(0); assert(runtime_resolve("bzQExy189ZI#q#q",0)==0);
     runtime_start(1);
@@ -382,6 +409,7 @@ int main(int argc,char **argv) {
     if (argc>1 && !strcmp(argv[1],"--rwlock-lifecycle")) { rw_lifecycle(); return 0; }
     if (argc>1 && !strcmp(argv[1],"--rwlock-concurrency")) { rw_concurrency(); return 0; }
     if (argc>1 && !strcmp(argv[1],"--rwlock-timeouts")) { rw_timeouts(); return 0; }
+    if (argc>1 && !strcmp(argv[1],"--rwlock-nested-read")) { rw_nested_read(); return 0; }
     libc_support(); posix_mutexes(); wall_time(); exit_handlers(); guards(); mutexes(); direct_memory(); gpu_hooks_after_failed_maps(); memory_primitives();
     rw_lifecycle(); rw_concurrency(); rw_timeouts();
     puts("PASS: callback lifecycle, guard ABI, mutex errors, shared direct memory, memory primitives, resolver scope");
