@@ -1732,8 +1732,11 @@ bool Presenter::PresentImage(Frame* frame, vk::Image image, bool last, u64 laten
     if (!swapchain.AcquireNextImage()) {
         swapchain.Recreate(window.GetWidth(), window.GetHeight());
         if (!swapchain.AcquireNextImage()) {
-            // User resizes the window too fast and GPU can't keep up. Skip this frame.
-            LOG_WARNING(Render_Vulkan, "Skipping frame!");
+            // User resizes the window too fast and GPU can't keep up. Skip this frame. (bbport: a minimised window
+            // the window thread has not reported yet skips its frames quietly: Swapchain::NoPixels.)
+            if (!swapchain.NoPixels()) {
+                LOG_WARNING(Render_Vulkan, "Skipping frame!");
+            }
             return false;
         }
     }

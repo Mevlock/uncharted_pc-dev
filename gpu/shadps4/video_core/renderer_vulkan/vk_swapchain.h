@@ -118,6 +118,11 @@ public:
 
     void SetHDR(bool hdr);
 
+    /// bbport: the last Create found the surface without pixels (minimised) and kept the old swapchain.
+    bool NoPixels() const {
+        return no_pixels;
+    }
+
     /// bbport: the swapchain's format is HDR10 now (the port's HDR output: the display can stop offering it while the
     /// game runs, Recreate follows; read by the GPU thread too).
     bool GetHDR() const {
@@ -181,6 +186,7 @@ private:
     /// bbport: the port's HDR10 session (hdr_session): the surface's formats asked again at each Recreate; the
     /// swapchain is HDR10 while the display offers it, SDR (surface_format) while it does not.
     void FollowHdrFormat();
+    bool no_pixels = false;   ///< bbport: the last Create kept the old swapchain (a surface without pixels)
     bool hdr_session = false; ///< bbport: an HDR10 format was chosen at start (BbHdr::Output)
     bool surface_lost = false; ///< bbport: acquire or present answered SURFACE_LOST: Create makes the surface again
     float metadata_peak = 0.0f;

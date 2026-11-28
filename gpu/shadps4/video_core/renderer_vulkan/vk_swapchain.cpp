@@ -68,8 +68,10 @@ bool Swapchain::Create(u32 width_, u32 height_) {
     // answer out of date, so nothing is shown; the size stays the old one, so a restore to another size recreates).
     if (swapchain && SurfaceHasNoPixels()) {
         needs_recreation = true;
+        no_pixels = true;
         return false;
     }
+    no_pixels = false;
     width = width_;
     height = height_;
     needs_recreation = false;
