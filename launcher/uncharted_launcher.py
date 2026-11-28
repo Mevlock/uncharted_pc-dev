@@ -536,16 +536,71 @@ SHADER_CACHE_VERSIONS = '27.17.8'
 SHADER_PACK_PORT = b'Uncharted PC'.ljust(16, b'\0')
 
 
+def open_shared(path):
+    """A file the game may be writing, opened for reading ('rb'). On Windows with every share mode (read, write,
+    delete): Python's open() shares no delete, and while the launcher read the pack's header the game's own open of it
+    for writing (at the start, and again after it is made new or compacted) failed with a sharing violation."""
+    if os.name != 'nt':
+        return open(path, 'rb')
+    import msvcrt
+    from ctypes import wintypes
+    kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel32.CreateFileW.restype = wintypes.HANDLE
+    kernel32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+                                     wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    # GENERIC_READ; FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE; OPEN_EXISTING; FILE_ATTRIBUTE_NORMAL
+    handle = kernel32.CreateFileW(str(path), 0x80000000, 7, None, 3, 0x80, None)
+    if not handle or handle == ctypes.c_void_p(-1).value:
+        raise OSError(ctypes.get_last_error(), 'the file could not be opened', str(path))
+    try:
+        fd = msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
+    except OSError:
+        kernel32.CloseHandle(wintypes.HANDLE(handle))
+        raise
+    return open(fd, 'rb')
+
+
+# XXH3-64 of 17 to 64 bytes (xxHash's XXH3_len_17to128_64b, default secret, seed 0): the pack header's checksum.
+_XXH3_SECRET = bytes.fromhex('b8fe6c3923a44bbe7c01812cf721ad1cded46de9839097db7240a4a4b7b3671f'
+                             'cb79e64eccc0e578825ad07dccff7221b8084674f743248ee03590e6813a264c')
+
+
+def xxh3_64_short(data):
+    """XXH3-64 (seed 0) of 17 to 64 bytes."""
+    n = len(data)
+    if not 16 < n <= 64:
+        raise ValueError('17 to 64 bytes')
+    mask = (1 << 64) - 1
+
+    def word(b, i):
+        return int.from_bytes(b[i:i + 8], 'little')
+
+    def mix16(at, secret_at):
+        product = (word(data, at) ^ word(_XXH3_SECRET, secret_at)) * \
+            (word(data, at + 8) ^ word(_XXH3_SECRET, secret_at + 8))
+        return (product & mask) ^ (product >> 64)
+    acc = (n * 0x9E3779B185EBCA87) & mask
+    if n > 32:
+        acc = (acc + mix16(16, 32) + mix16(n - 32, 48)) & mask
+    acc = (acc + mix16(0, 0) + mix16(n - 16, 16)) & mask
+    acc ^= acc >> 37
+    acc = (acc * 0x165667919E3779F9) & mask
+    return acc ^ (acc >> 32)
+
+
 def shader_pack_id(folder):
     """The id of a cache folder's shaders.pack (16 hex digits, as the game's prepared marker names it), or None.
-    The header: 8-byte magic BBSHPACK, format version (u32), header size (u32), id (u64), little-endian."""
+    The header: 8-byte magic BBSHPACK, format version (u32), header size (u32), id (u64), creation time (u64), the
+    port's name (16 bytes), 8 reserved, then the XXH3-64 of the 56 bytes before it, little-endian. A header whose
+    checksum fails has no id: the game gives that pack a new one (its markers no longer count)."""
     try:
-        with open(folder / SHADER_PACK, 'rb') as pack:
+        with open_shared(folder / SHADER_PACK) as pack:
             head = pack.read(64)
     except OSError:
         return None
     if len(head) < 64 or head[:8] != b'BBSHPACK' or int.from_bytes(head[8:12], 'little') != 1 or \
-            head[32:48] not in (SHADER_PACK_PORT, bytes(16)):
+            head[32:48] not in (SHADER_PACK_PORT, bytes(16)) or \
+            int.from_bytes(head[56:64], 'little') != xxh3_64_short(head[:56]):
         return None
     return f"{int.from_bytes(head[16:24], 'little'):016x}"
 

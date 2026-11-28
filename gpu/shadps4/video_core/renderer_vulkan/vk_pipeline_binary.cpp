@@ -37,8 +37,10 @@ constexpr char TagMagic[8] = {'B', 'B', 'P', 'B', 'T', 'A', 'G', '1'};
 constexpr const char* TagName = "tag";
 
 bool active = false;      ///< Setup found the extension on and the cache open
-bool load_stored = false; ///< the stored binaries are of this driver (the tag matched)
-bool can_save = false;    ///< this game writes the pack (else: the plain path for anything not stored)
+// Read by every thread that creates a pipeline; changed by Setup and by CacheCleared (the warm-up thread).
+std::atomic<bool> load_stored{false}; ///< the stored binaries are of this driver (the tag matched)
+std::atomic<bool> can_save{false};    ///< this game writes the pack (else: the plain path for anything not stored)
+std::vector<u8> current_tag;          ///< this driver's tag (Setup), saved again after a clear of the cache
 u64 stored_at_start = 0;
 
 // Size guard, driver-neutral: AMD's binaries are ~4.5 KB a pipeline stored (RX 7800 XT); NVIDIA's, forced on, were
@@ -90,6 +92,9 @@ struct PathCounts {
 };
 PathCounts counts[2];
 std::atomic<u64> captured_bytes{0}, captured_raw_bytes{0}, cache_misses{0};
+// Every pipeline the driver compiled (Compiles): the misses in the VkPipelineCache and the compiles with the capture
+// flag (a pipeline whose binaries were not stored, or were refused).
+std::atomic<u64> compiles{0};
 // Shared counts for the first-few log lines.
 std::atomic<u32> refusals_logged{0}, capture_failures_logged{0};
 
@@ -216,6 +221,7 @@ Created CreatePlain(vk::Device device, vk::PipelineCache cache, const Info& info
         (!(feedback.flags & VK_PIPELINE_CREATION_FEEDBACK_VALID_BIT) ||
          !(feedback.flags & VK_PIPELINE_CREATION_FEEDBACK_APPLICATION_PIPELINE_CACHE_HIT_BIT))) {
         cache_misses.fetch_add(1, std::memory_order_relaxed);
+        compiles.fetch_add(1, std::memory_order_relaxed);
     }
     return created;
 }
@@ -390,6 +396,9 @@ Created Create(const Instance& instance, vk::PipelineCache cache, const Info& in
         }
         return CreatePlain(device, cache, info);
     }
+    // Compiled (the capture flag goes with no pipeline cache): counted as the driver's misses are, so a start whose
+    // stored binaries were all dropped (another driver) is seen as the cold start it is (Compiles).
+    compiles.fetch_add(1, std::memory_order_relaxed);
     Capture(device, VkPipeline(*created.value), name, count);
     return created;
 }
@@ -433,6 +442,7 @@ void Setup(const Instance& instance) {
         tag.insert(tag.end(), salt, salt + std::strlen(salt));
         std::printf("Test: BB_PIPELINE_BINARY_TAG_SALT=%s\n", salt);
     }
+    current_tag = tag;
     can_save = db.CanSave();
     std::vector<u8> stored_tag;
     db.Load(BlobType::PipelineBinary, TagName, stored_tag);
@@ -492,7 +502,27 @@ void Setup(const Instance& instance) {
         }
     }
     active = true;
-    capture_on = can_save;
+    capture_on = can_save.load();
+}
+
+void CacheCleared() {
+    if (!active) {
+        return;
+    }
+    // Every record went with the clear, the tag too (or the tag Setup queued lands after it, or not: either way).
+    // Without it the next start would take every binary saved from now on for another driver's and drop them all.
+    auto& db = Storage::DataBase::Instance();
+    can_save = db.CanSave();
+    load_stored = false;
+    stored_at_start = 0;
+    stored_bytes_at_start = 0;
+    if (can_save) {
+        db.Save(BlobType::PipelineBinary, TagName, std::vector<u8>{current_tag});
+    }
+    capture_on = can_save.load();
+    std::printf("Pipeline binaries: the shader cache was made new: %s\n",
+                can_save ? "this driver's tag saved again, the pipelines built from now on are kept"
+                         : "nothing is kept (this game cannot write the cache)");
 }
 
 bool Active() {
@@ -511,6 +541,10 @@ Created CreateCompute(const Instance& instance, vk::PipelineCache cache, const v
 
 u64 DriverCacheMisses() {
     return cache_misses.load(std::memory_order_relaxed);
+}
+
+u64 Compiles() {
+    return compiles.load(std::memory_order_relaxed);
 }
 
 void PrintStats(const char* when) {

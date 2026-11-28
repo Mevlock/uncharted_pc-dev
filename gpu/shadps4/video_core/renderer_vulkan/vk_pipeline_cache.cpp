@@ -1078,7 +1078,7 @@ void PipelineCache::BuildMotionTwin(PipelineSelection& worker_sel) {
             there = graphics_pipelines.contains(worker_sel.graphics_key);
         }
         if (!there) {
-            const u64 misses = PipelineBinaries::DriverCacheMisses();
+            const u64 misses = PipelineBinaries::Compiles();
             const auto start = std::chrono::steady_clock::now();
             EnsureWorkerPipeline(worker_sel);
             const u64 ns = u64(std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -1090,7 +1090,7 @@ void PipelineCache::BuildMotionTwin(PipelineSelection& worker_sel) {
                  ns > max && !g_twin_load_max_ns.compare_exchange_weak(max, ns, std::memory_order_relaxed);) {
             }
             // (Another thread's compile in the same span counts too: an upper bound.)
-            const bool compiled = PipelineBinaries::DriverCacheMisses() != misses;
+            const bool compiled = PipelineBinaries::Compiles() != misses;
             if (compiled) {
                 g_twins_compiled_in_play.fetch_add(1, std::memory_order_relaxed);
             }

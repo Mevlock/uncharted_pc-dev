@@ -19,10 +19,11 @@ SPEC.loader.exec_module(LAUNCHER)
 PACK_LINE = 'pack 0000000000000abc'
 
 
-def write_pack(folder, pack_id, version=1, port=b'Uncharted PC', magic=b'BBSHPACK'):
-    """A pack header as gpu/shadps4/video_core/cache_pack.cpp writes it (the launcher does not check its checksum):
-    magic, version, header size, id, time, the port's name (16 bytes, zero-padded), 8 reserved, checksum."""
-    head = magic + struct.pack('<IIQQ', version, 64, pack_id, 0) + port.ljust(16, b'\0') + bytes(8) + bytes(8)
+def write_pack(folder, pack_id, version=1, port=b'Uncharted PC', magic=b'BBSHPACK', checksum=None):
+    """A pack header as gpu/shadps4/video_core/cache_pack.cpp writes it: magic, version, header size, id, time, the
+    port's name (16 bytes, zero-padded), 8 reserved, the XXH3-64 of the 56 bytes before it (`checksum`: another)."""
+    head = magic + struct.pack('<IIQQ', version, 64, pack_id, 0) + port.ljust(16, b'\0') + bytes(8)
+    head += struct.pack('<Q', LAUNCHER.xxh3_64_short(head) if checksum is None else checksum)
     assert len(head) == 64
     (folder / 'shaders.pack').write_bytes(head)
 
@@ -62,6 +63,47 @@ class ShaderPackTests(unittest.TestCase):
         self.assertIsNone(LAUNCHER.shader_pack_id(self.folder))
         (self.folder / 'shaders.pack').write_bytes(b'BBSH')
         self.assertIsNone(LAUNCHER.shader_pack_id(self.folder))
+
+    def test_pack_with_a_damaged_header_has_no_id(self):
+        # The game gives such a pack a new id (cache_pack.cpp, Open): its markers no longer count.
+        write_pack(self.folder, 0xABC, checksum=12345)
+        self.assertIsNone(LAUNCHER.shader_pack_id(self.folder))
+
+    def test_checksum_of_a_header_the_game_wrote(self):
+        # The header of a test build's shaders.pack (2026-11-27): XXH3-64 of its first 56 bytes, the last 8.
+        head = bytes.fromhex('424253485041434b01000000400000007bc70eecdcc28865fa4b076b00000000'
+                             '556e63686172746564205043000000000000000000000000e52d9cf22c7a3b9a')
+        self.assertEqual(LAUNCHER.xxh3_64_short(head[:56]), int.from_bytes(head[56:], 'little'))
+        (self.folder / 'shaders.pack').write_bytes(head)
+        self.assertEqual(LAUNCHER.shader_pack_id(self.folder), '6588c2dcec0ec77b')
+
+    @unittest.skipUnless(LAUNCHER.os.name == 'nt', 'Windows share modes')
+    def test_game_opens_the_pack_while_the_launcher_reads_it(self):
+        # The game's open of the pack (cache_pack.cpp OpenNative: read, write and delete access, every share mode)
+        # while the launcher's read handle is open: it must succeed (with Python's open() it failed: no delete
+        # sharing).
+        import ctypes
+        from ctypes import wintypes
+        kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
+        kernel32.CreateFileW.restype = wintypes.HANDLE
+        kernel32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+                                         wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        pack = self.folder / 'shaders.pack'
+
+        def game_open():
+            handle = kernel32.CreateFileW(str(pack), 0x80000000 | 0x40000000 | 0x10000, 7, None, 3, 0x80, None)
+            if handle in (None, ctypes.c_void_p(-1).value):
+                return False
+            kernel32.CloseHandle(handle)
+            return True
+        write_pack(self.folder, 0xABC)
+        with open(pack, 'rb'):
+            self.assertFalse(game_open())  # the old read: the game's open failed
+        with LAUNCHER.open_shared(pack) as f:
+            self.assertEqual(len(f.read(64)), 64)
+            self.assertTrue(game_open())
+        self.assertEqual(LAUNCHER.shader_pack_id(self.folder), '0000000000000abc')
 
     def test_pack_of_another_port_has_no_id(self):
         write_pack(self.folder, 0xABC, port=b'Some Other Port')

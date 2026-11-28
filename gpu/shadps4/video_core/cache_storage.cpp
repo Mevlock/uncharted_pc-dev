@@ -172,8 +172,20 @@ constexpr const char* MarkerPrefix = "shaders.pack.prepared_";
 // that are leftovers of the move, removed without reading them again.
 constexpr u16 InternalType = 0x100;
 constexpr const char* FoldedName = "folded";
+// The blob files the move found (sorted 64-bit hashes of type and name): a file among them that the pack no longer
+// holds (the preload removed it since: a stale key or meta) is a leftover too, when the removal behind the game did
+// not get to it before the game ended.
+constexpr const char* FoldedNamesName = "folded_names";
+u64 FoldedNameHash(int type, const std::string& stem) {
+    const u8 t = u8(type);
+    return Storage::Pack::PackFile::BodyHash(stem, &t, 1);
+}
 // Removes the old cache files (after the move) behind the game, at low priority.
 std::jthread cleanup_thread;
+// The move (MoveFolderCache) appends from its own reading threads, not the writer thread: Close stops it and waits
+// for it (move_mutex is held while it runs) before the pack is closed.
+std::mutex move_mutex;
+std::atomic<bool> move_stop{false};
 
 u16 PackType(Storage::BlobType type) {
     return u16(type);
@@ -470,6 +482,21 @@ static void ListFolderCache(const std::filesystem::path& folder) {
     if (std::vector<u8> data; pack.Get(InternalType, FoldedName, data) && data.size() == sizeof(folded_at)) {
         std::memcpy(&folded_at, data.data(), sizeof(folded_at));
     }
+    // The names of every blob file the move found (FoldedNamesName): a file the pack no longer holds (the preload
+    // pruned it since) is a leftover of the move too. Read only when there are old files.
+    std::vector<u64> folded_names;
+    bool folded_names_read = false;
+    const auto moved_by_this_build = [&](int type, const std::string& stem) {
+        if (!folded_names_read) {
+            folded_names_read = true;
+            if (std::vector<u8> data; pack.Get(InternalType, FoldedNamesName, data) && data.size() % sizeof(u64) == 0) {
+                folded_names.resize(data.size() / sizeof(u64));
+                std::memcpy(folded_names.data(), data.data(), data.size());
+            }
+        }
+        return std::binary_search(folded_names.begin(), folded_names.end(), FoldedNameHash(type, stem));
+    };
+    u32 unfinished = 0;
     std::error_code ec;
     for (const auto& entry : fs::directory_iterator(folder, ec)) {
         if (!entry.is_regular_file(ec)) {
@@ -478,21 +505,27 @@ static void ListFolderCache(const std::filesystem::path& folder) {
         const auto& path = entry.path();
         const auto name = path.filename().string();
         if (name.starts_with(PackName)) {
-            continue; // the pack and its lock
+            continue; // the pack, its lock, its markers
         }
         if (const int type = LooseBlobType(path); type >= 0) {
             const auto written = entry.last_write_time(ec).time_since_epoch().count();
+            const auto stem = path.stem().string();
             const bool leftover = folded_at != 0 && written <= folded_at &&
-                                  pack.Find(PackType(BlobType(type)), path.stem().string(), nullptr, nullptr);
+                                  (pack.Find(PackType(BlobType(type)), stem, nullptr, nullptr) ||
+                                   moved_by_this_build(type, stem));
             loose_files.push_back({path, type, !leftover});
             loose_to_fold += leftover ? 0 : 1;
-        } else if (path.extension() == ".tmp" && !name.starts_with("prepared_")) {
+        } else if (path.extension() == ".tmp" && LooseBlobType(path.stem()) >= 0) {
+            // An earlier build's unfinished blob write (<blob>.<meta|spv|key|bin>.tmp, the name it wrote beside the
+            // blob): removed only with a folder cache that is obviously this port's (below). Any other .tmp file is
+            // not this port's and is never touched.
             loose_files.push_back({path, -1, false});
+            ++unfinished;
         }
     }
-    // Leftovers of this build's own move (no newer than its recorded time, held by the pack) are ours whatever else is
-    // in the folder; every other file only when the folder cache is obviously this port's.
-    if (std::string why; loose_to_fold > 0 && !FolderCacheIsOurs(folder, &why)) {
+    // Leftovers of this build's own move (no newer than its recorded time, in the pack or among the moved names) are
+    // ours whatever else is in the folder; every other file only when the folder cache is obviously this port's.
+    if (std::string why; (loose_to_fold > 0 || unfinished > 0) && !FolderCacheIsOurs(folder, &why)) {
         const size_t before = loose_files.size();
         std::erase_if(loose_files, [](const LooseFile& f) { return f.fold || f.type < 0; });
         std::printf("Shader cache: %zu cache files of another build in this folder (%s): left in place, not read, "
@@ -560,12 +593,31 @@ bool DataBase::MoveFolderCache(const CacheVersions& versions,
     if (!opened || !pack.IsWriter() || loose_files.empty()) {
         return true;
     }
+    std::scoped_lock move_lock{move_mutex};
+    if (move_stop.load()) {
+        return false; // the game is closing
+    }
     if (loose_to_fold == 0) {
         std::printf("Shader cache: %zu old cache files left from the move into %s: removed behind the game\n",
                     loose_files.size(), PackName);
         RemoveLooseFilesBehindTheGame();
         return true;
     }
+    // The move's time and the names it found, in the pack: what a later start finds of them is a leftover (removed
+    // without reading it again), also once the preload has removed its blob from the pack.
+    const auto start_time = fs::file_time_type::clock::now().time_since_epoch().count();
+    const auto record_move = [&] {
+        std::vector<u64> names;
+        names.reserve(loose_files.size());
+        for (const auto& f : loose_files) {
+            if (f.type >= 0) {
+                names.push_back(FoldedNameHash(f.type, f.path.stem().string()));
+            }
+        }
+        std::ranges::sort(names);
+        return pack.Put(InternalType, FoldedName, &start_time, sizeof(start_time)) &&
+               pack.Put(InternalType, FoldedNamesName, names.data(), names.size() * sizeof(u64)) && pack.Sync();
+    };
     // Of this build's versions? The markers' version words where they have them; the stored profile; and a sample
     // of the metas and keys spread over the folder (a cache of other versions has none of the current ones; a usable
     // one has a few stale entries at most, which the preload prunes as always).
@@ -639,6 +691,7 @@ bool DataBase::MoveFolderCache(const CacheVersions& versions,
             for (const auto& m : markers) {
                 fs::remove(m, ec);
             }
+            record_move(); // what the removal behind the game does not get to is removed at the next start
             RemoveLooseFilesBehindTheGame();
             return true;
         }
@@ -647,7 +700,6 @@ bool DataBase::MoveFolderCache(const CacheVersions& versions,
                     metas_current, metas, keys_current, keys, profile_seen ? ", the profile" : "", PackName);
     }
     const auto t0 = std::chrono::steady_clock::now();
-    const auto start_time = fs::file_time_type::clock::now().time_since_epoch().count();
     std::vector<size_t> to_fold;
     for (size_t i = 0; i < loose_files.size(); ++i) {
         if (loose_files[i].fold) {
@@ -658,7 +710,7 @@ bool DataBase::MoveFolderCache(const CacheVersions& versions,
     std::printf("Shader cache: moving %u cache files of an earlier build into %s (only this once)\n", total,
                 PackName);
     std::fflush(stdout);
-    std::atomic<u64> moved{0}, same{0}, unreadable{0}, failed{0}, bytes{0};
+    std::atomic<u64> moved{0}, same{0}, unreadable{0}, failed{0}, bytes{0}, stopped{0};
     std::atomic<u32> done{0};
     std::vector<u64> hashes(loose_files.size(), 0);
     if (progress) {
@@ -672,6 +724,10 @@ bool DataBase::MoveFolderCache(const CacheVersions& versions,
         for (u32 t = 0; t < threads; ++t) {
             pool.emplace_back([&] {
                 for (size_t k; (k = next.fetch_add(1)) < to_fold.size();) {
+                    if (move_stop.load(std::memory_order_relaxed)) {
+                        ++stopped; // the game is closing: the old files are kept, the next start moves them
+                        break;
+                    }
                     struct Count {
                         std::atomic<u32>& n;
                         const std::function<void(u32, u32)>& progress;
@@ -719,6 +775,12 @@ bool DataBase::MoveFolderCache(const CacheVersions& versions,
     if (progress) {
         progress(0, 0); // the move is over
     }
+    if (stopped) {
+        std::printf("Shader cache: the move into %s was stopped (the game is closing): the old cache files are kept, "
+                    "the next start moves them\n",
+                    PackName);
+        return false;
+    }
     if (failed || unreadable) {
         std::printf("Shader cache: moving the old cache files into %s: %llu could not be saved, %llu not read: the "
                     "old files are kept\n",
@@ -734,7 +796,10 @@ bool DataBase::MoveFolderCache(const CacheVersions& versions,
         // A second, read-only open of the pack from the disk (this game keeps its own open, for the queued writes).
         Pack::PackFile check;
         const auto st = check.Open(pack.Path(), false);
-        bool verified = st.ok && st.bad_records == 0 && st.torn_bytes == 0;
+        // A torn end is not a failure here: the writer thread may be appending at this moment (the pipeline binaries'
+        // tag and removals, a title screen's saves), and a reader sees that record half written. Every moved record
+        // was flushed before this open and is looked up below with its checksum.
+        bool verified = st.ok && st.bad_records == 0;
         for (const size_t i : to_fold) {
             if (!verified) {
                 break;
@@ -750,7 +815,7 @@ bool DataBase::MoveFolderCache(const CacheVersions& versions,
             return false;
         }
     }
-    if (!pack.Put(InternalType, FoldedName, &start_time, sizeof(start_time)) || !pack.Sync()) {
+    if (!record_move()) {
         std::printf("Shader cache: %s could not be written after the move: the old cache files are kept\n", PackName);
         return false;
     }
@@ -791,6 +856,15 @@ void DataBase::Open() {
                     "nothing is saved\n",
                     PackName, stats.error.c_str());
     } else {
+        if (stats.set_aside_version) {
+            std::printf("Shader cache: %s was a newer build's (format version %u, this build's is %u): kept as %s for "
+                        "that build; this build starts a cache of its own\n",
+                        PackName, stats.set_aside_version, Pack::FormatVersion,
+                        Pack::PackFile::SetAsidePath(PackName, stats.set_aside_version).string().c_str());
+        }
+        if (stats.restored) {
+            std::printf("Shader cache: this build's %s, kept aside by an older build, is used again\n", PackName);
+        }
         if (stats.replaced) {
             if (stats.old_version) {
                 std::printf("Shader cache: %s was of another format (version %u): it is made new\n", PackName,
@@ -848,6 +922,11 @@ void DataBase::Close() {
         return;
     }
 
+    {
+        // A move still running appends from its own threads: stopped, and waited for, before the pack closes.
+        move_stop = true;
+        std::scoped_lock move_lock{move_mutex};
+    }
     if (io_worker.joinable()) {
         io_worker.request_stop();
         io_worker.join();
@@ -1105,7 +1184,13 @@ void DataBase::Clear() {
     }
     const size_t blobs = pack.Count();
     if (!pack.Clear()) {
-        std::printf("Shader cache: %s could not be made new: shaders are compiled again\n", PackName);
+        if (pack.LostHandles()) {
+            std::printf("Shader cache: %s could not be opened again after it was made new (another program holds "
+                        "it?): no shader cache for the rest of this session, shaders are compiled and not saved\n",
+                        PackName);
+        } else {
+            std::printf("Shader cache: %s could not be made new: shaders are compiled again\n", PackName);
+        }
     }
     // This build's prepared markers go with it (the new pack id makes them count for nothing anyway). Nothing else in
     // the folder is touched: an earlier build's folder cache is handled by the move (FolderCacheIsOurs), other
