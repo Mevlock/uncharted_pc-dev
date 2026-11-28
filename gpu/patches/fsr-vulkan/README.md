@@ -10,8 +10,15 @@ patches here to its working tree when they are not applied yet:
 - `0003-...`: FSR 3.1 frame generation tells the bridge its frame and retires it, so the
   constant buffers and descriptor sets allocated per dispatch are freed (they leaked ~2-3 MB of
   video memory a frame until the GPU ran out, in all three games).
+- `0004-...`: the FFX Vulkan backend never picks a protected memory type unless asked for one
+  (from Uncharted-Universal, iannitram). RADV lists device-local protected types after the plain
+  ones on some GPUs (Ryzen Z1 Extreme / Phoenix) and the type search kept the last match: FSR 3.1's
+  resources landed in protected memory, full-screen colour noise.
 - `0005-...`: FSR 4 v07: the backend context destroy waits for no device (`vkDeviceWaitIdle`
   needs every queue of the device externally synchronized, and the port's other threads submit
   and present meanwhile: the Alt+Enter device-lost class). The port destroys a context only once
-  the GPU has run its frames (`vk_fsr4.cpp`). (No 0004: that number was the protected-memory
-  patch, taken out with 0.3.6.62.)
+  the GPU has run its frames (`vk_fsr4.cpp`).
+
+The patches have the checkout's line endings, like the submodule's files (LF on Linux, CRLF with
+Windows' core.autocrlf): no `.gitattributes` rule makes them LF, since an LF patch does not apply
+to a CRLF submodule checkout (the 0.3.6.59 CI build failed that way).
