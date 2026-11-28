@@ -660,6 +660,7 @@ private:
     /// clock), corrected every 5 s from the images made again soon after their eviction.
     u64 gc_protect_us = 0, gc_protect_updated_us = 0;
     u64 comeback_soon_bytes = 0; ///< guarded by evicted_keys_mutex
+    u64 gc_holes = 0; ///< fix/cut-thrash: free space inside VMA's blocks at the last collection
     static u64 ProtectBaseUs();
     void UpdateProtectWindow();
     u64 gc_budget_now = 0; ///< the driver's budget at the last collection (0: not known)

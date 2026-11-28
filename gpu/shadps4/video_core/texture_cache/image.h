@@ -260,6 +260,7 @@ public:
     /// fix/similar-uploads: made again after the collector evicted it (TextureCache::NoteRecreated
     /// found its key; the Big upload line).
     bool came_back = false;
+    bool evicted = false; ///< fix/cut-thrash: freed by EvictImage (TextureCache::DeleteImage)
     u64 lru_id{};
     u64 hash{};
     /// bbport: pages of a GPU-written image the CPU faulted on since its last refresh, with
