@@ -171,7 +171,8 @@ public:
     /// Retrieves the image handle of the image with the provided attributes.
     [[nodiscard]] ImageId FindImage(ImageDesc& desc, bool exact_fmt = false);
     /// BB_PERF_DIAG: counts the images FindImage creates (texture_cache.cpp).
-    void NoteImageCreate(const ImageInfo& info, BindingType binding);
+    /// fix/similar-uploads: true when the image comes back after an eviction (NoteRecreated).
+    bool NoteImageCreate(const ImageInfo& info, BindingType binding);
 
     /// Retrieves image whose address matches provided
     [[nodiscard]] ImageId FindImageFromRange(VAddr address, size_t size, bool ensure_valid = true);
@@ -637,7 +638,7 @@ private:
     void GarbageCollectAtLoad();
     /// The evictions' bookkeeping (counters, keys) and the eviction itself (with a write-back).
     void EvictImage(ImageId image_id, bool download);
-    void NoteRecreated(const ImageInfo& info);
+    bool NoteRecreated(const ImageInfo& info);
     /// The "VRAM:" line (every 5 s while textures move, else every 30 s) and the priorities.
     void ReportVram();
     /// BB_VRAM_PRIORITY: render targets high, textures unused for a while low (dedicated memory).
