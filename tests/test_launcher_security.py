@@ -73,6 +73,20 @@ class RunOutputTests(unittest.TestCase):
 
 
 @unittest.skipUnless(sys.platform == 'win32', 'shortcuts are made on Windows')
+class ShortcutTests(unittest.TestCase):
+    def test_a_folder_name_that_would_be_code_in_a_script_is_only_a_name(self):
+        with tempfile.TemporaryDirectory() as temp:
+            name = f'uc_shortcut_ran_{os.getpid()}.txt'
+            marker = Path.cwd() / name   # (where PowerShell would make it: a folder name holds no path)
+            # PowerShell would run "$(...)" in a double-quoted string and end a single-quoted one at ’ (U+2019)
+            odd = Path(temp) / f"Drake’s $(ni {name}) x';y `z"
+            odd.mkdir()
+            target = odd / 'Uncharted.exe'
+            target.write_bytes(b'')
+            link = Path(temp) / 'Uncharted.lnk'
+            LAUNCHER.create_shortcut(link, target, '', odd, target)
+            self.assertEqual(LAUNCHER.read_shortcut(link), (str(target), '', str(odd), str(target)))
+            self.assertFalse(marker.exists())
 
 
 if __name__ == '__main__':

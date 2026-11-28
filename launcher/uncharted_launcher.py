@@ -261,6 +261,88 @@ def _(text):
 
 
 # ---------------------------------------------------------------------------------------------
+# Windows shortcuts (.lnk) through the shell's own IShellLinkW and IPersistFile (ctypes), as the C# launcher's
+# ShellLink: the paths are handed over as values, never put into a script or a command line, so no folder name
+# ("$(...)", "Drake’s") can run as code or break the shortcut.
+
+def _com_method(obj, index, *argtypes, restype=None):
+    """Method `index` of a COM object's table (an HRESULT that is a failure raises OSError)."""
+    table = ctypes.cast(obj, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
+    return lambda *args: ctypes.WINFUNCTYPE(restype or ctypes.HRESULT, ctypes.c_void_p, *argtypes)(table[index])(obj, *args)
+
+
+class _GUID(ctypes.Structure):
+    _fields_ = [('d1', ctypes.c_ulong), ('d2', ctypes.c_ushort), ('d3', ctypes.c_ushort), ('d4', ctypes.c_ubyte * 8)]
+
+
+def _guid(text):
+    g = _GUID()
+    ctypes.oledll.ole32.CLSIDFromString(ctypes.c_wchar_p(text), ctypes.byref(g))
+    return g
+
+
+class _ShellLink:
+    """with _ShellLink() as (link, persist): IShellLinkW and its IPersistFile, released (and COM uninitialised) after."""
+
+    def __enter__(self):
+        ole32 = ctypes.oledll.ole32
+        try:
+            ole32.CoInitializeEx(None, 0x2)   # (S_FALSE, already initialised on this thread, also needs the uninitialise)
+            self.initialised = True
+        except OSError:                       # RPC_E_CHANGED_MODE: initialised otherwise here, which works as well
+            self.initialised = False
+        self.link, self.persist = ctypes.c_void_p(), ctypes.c_void_p()
+        try:
+            ole32.CoCreateInstance(ctypes.byref(_guid('{00021401-0000-0000-C000-000000000046}')), None, 1,
+                                   ctypes.byref(_guid('{000214F9-0000-0000-C000-000000000046}')), ctypes.byref(self.link))
+            _com_method(self.link, 0, ctypes.POINTER(_GUID), ctypes.POINTER(ctypes.c_void_p))(
+                ctypes.byref(_guid('{0000010b-0000-0000-C000-000000000046}')), ctypes.byref(self.persist))
+        except OSError:
+            self.__exit__(None, None, None)
+            raise
+        return self.link, self.persist
+
+    def __exit__(self, *_exc):
+        for obj in (getattr(self, 'persist', None), getattr(self, 'link', None)):
+            if obj:
+                _com_method(obj, 2, restype=ctypes.c_ulong)()
+        if self.initialised:
+            ctypes.windll.ole32.CoUninitialize()
+
+
+def create_shortcut(link, target, arguments, working_dir, icon, icon_index=0):
+    """A .lnk at `link` that starts `target` with `arguments` (a command line) in `working_dir`, with that icon."""
+    w = ctypes.c_wchar_p
+    with _ShellLink() as (sl, persist):
+        _com_method(sl, 20, w)(str(target))                     # SetPath
+        _com_method(sl, 11, w)(str(arguments))                  # SetArguments
+        _com_method(sl, 9, w)(str(working_dir))                 # SetWorkingDirectory
+        _com_method(sl, 17, w, ctypes.c_int)(str(icon), icon_index)  # SetIconLocation
+        _com_method(persist, 6, w, ctypes.c_int)(str(link), 1)  # IPersistFile::Save
+
+
+def read_shortcut(link):
+    """(target, arguments, working folder, icon) of a .lnk (tests)."""
+    w, size = ctypes.c_wchar_p, 32768
+    bufs = [ctypes.create_unicode_buffer(size) for _i in range(4)]
+    index = ctypes.c_int()
+    with _ShellLink() as (sl, persist):
+        _com_method(persist, 5, w, ctypes.c_uint)(str(link), 0)                         # IPersistFile::Load
+        _com_method(sl, 3, w, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint)(bufs[0], size, None, 0x4)  # GetPath, raw
+        _com_method(sl, 10, w, ctypes.c_int)(bufs[1], size)                              # GetArguments
+        _com_method(sl, 8, w, ctypes.c_int)(bufs[2], size)                               # GetWorkingDirectory
+        _com_method(sl, 16, w, ctypes.c_int, ctypes.POINTER(ctypes.c_int))(bufs[3], size, ctypes.byref(index))
+    return tuple(b.value for b in bufs)
+
+
+def desktop_folder():
+    """The player's Desktop folder (CSIDL_DESKTOPDIRECTORY)."""
+    buf = ctypes.create_unicode_buffer(32768)
+    ctypes.oledll.shell32.SHGetFolderPathW(None, 0x10, None, 0, buf)
+    return Path(buf.value)
+
+
+# ---------------------------------------------------------------------------------------------
 # Command line roles of the frozen executable.
 
 def attach_stdio():
@@ -3646,23 +3728,19 @@ class Launcher:
         self.messagebox.showinfo(NAME, _('Shader cache cleared. The next start stutters for a while as it is rebuilt.'))
 
     def shortcut(self):
-        """Uncharted.lnk on the desktop."""
+        """Uncharted.lnk on the desktop (create_shortcut: the paths are values, never script text)."""
         if FROZEN:
-            target, arguments, icon = sys.executable, '', f'{sys.executable},0'
+            target, arguments, icon = sys.executable, '', sys.executable
         else:
             pythonw = Path(sys.executable).with_name('pythonw.exe')
             target = str(pythonw if pythonw.exists() else sys.executable)
-            arguments, icon = Path(__file__).resolve(), PORT_DIR / 'launcher' / 'uncharted.ico'
-        script = ('$s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath("Desktop")'
-                  '+"\\Uncharted.lnk");'
-                  f'$s.TargetPath="{target}";$s.WorkingDirectory="{PORT_DIR}";$s.IconLocation="{icon}";'
-                  + (f"$s.Arguments='\"{arguments}\"';" if arguments else '') + '$s.Save()')
-        result = subprocess.run(['powershell', '-NoProfile', '-Command', script], capture_output=True,
-                                creationflags=NO_WINDOW)
-        if result.returncode == 0:
-            self.messagebox.showinfo(NAME, _('Shortcut created on the desktop.'))
-        else:
-            self.messagebox.showerror(NAME, result.stderr.decode(errors='replace')[:400])
+            arguments, icon = f'"{Path(__file__).resolve()}"', PORT_DIR / 'launcher' / 'uncharted.ico'
+        try:
+            create_shortcut(desktop_folder() / 'Uncharted.lnk', target, arguments, PORT_DIR, icon)
+        except OSError as error:
+            self.messagebox.showerror(NAME, str(error)[:400])
+            return
+        self.messagebox.showinfo(NAME, _('Shortcut created on the desktop.'))
 
     def add_to_steam(self):
         """The collection in the Steam library (a non-Steam game that starts Uncharted.exe --play)."""

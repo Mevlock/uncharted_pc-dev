@@ -81,4 +81,21 @@ static partial class T
         True(((string?)json["game_dir"])!.StartsWith(@"%USERPROFILE%\Games"), "the game folder with the placeholder");
         True(new StreamReader(zip.GetEntry("system.txt")!.Open()).ReadToEnd().StartsWith("Port: 0.3.6.68 in "), "system.txt");
     }
+
+    // ---------------- the Desktop shortcut (ShellLink, create_shortcut) ----------------
+    static void TestAFolderNameThatWouldBeCodeInAScriptIsOnlyAName()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var name = $"uc_shortcut_ran_{Environment.ProcessId}.txt";
+        var marker = Path.Combine(Environment.CurrentDirectory, name);   // (where PowerShell would make it: a folder name holds no path)
+        // PowerShell would run "$(...)" in a double-quoted string and end a single-quoted one at ’ (U+2019)
+        var odd = Directory.CreateDirectory(P($"Drake’s $(ni {name}) x';y `z")).FullName;
+        var target = Path.Combine(odd, "Uncharted.exe");
+        File.WriteAllText(target, "");
+        var link = P("Uncharted.lnk");
+        ShellLink.Create(link, target, "", odd, target, 0);
+        var (t, a, w, i) = ShellLink.Read(link);
+        Eq(t, target, "target"); Eq(a, "", "arguments"); Eq(w, odd, "working folder"); Eq(i, target, "icon");
+        True(!File.Exists(marker), "nothing ran");
+    }
 }

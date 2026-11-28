@@ -283,19 +283,14 @@ public sealed partial class Backend
 
     void MakeShortcut()
     {
-        // Uncharted.lnk to the installation's Uncharted.exe (as the Python launcher's: ShortcutTarget)
+        // Uncharted.lnk to the installation's Uncharted.exe (as the Python launcher's: ShortcutTarget), made through the
+        // shell's IShellLinkW: the paths are values, never script text (a folder named "$(...)" or "Drake’s" is safe)
         var exe = ShortcutTarget();
-        string Q(string x) => x.Replace("'", "''");
-        var script = "$s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Desktop')+'\\Uncharted.lnk');" +
-                     $"$s.TargetPath='{Q(exe)}';$s.WorkingDirectory='{Q(installation)}';$s.IconLocation='{Q(exe)},0';$s.Save()";
         try
         {
-            using var p = Process.Start(new ProcessStartInfo("powershell", new[] { "-NoProfile", "-Command", script })
-            { CreateNoWindow = true, UseShellExecute = false, RedirectStandardError = true })!;
-            var err = p.StandardError.ReadToEnd();
-            p.WaitForExit();
-            if (p.ExitCode == 0) Toast("Shortcut created on the desktop.", "gold");
-            else Toast(err.Length > 400 ? err[..400] : err, "error");
+            ShellLink.Create(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Uncharted.lnk"),
+                             exe, "", installation, exe, 0);
+            Toast("Shortcut created on the desktop.", "gold");
         }
         catch (Exception e) { Toast(e.Message, "error"); }
     }
