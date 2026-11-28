@@ -2811,10 +2811,39 @@ static int cf_has(const unsigned char *p, size_t n) {
     for (size_t i=0;i+5<=n;++i) if (p[i]==0xbf && p[i+1]==0x50 && p[i+2]==0x0d && !p[i+3] && !p[i+4]) return 1;
     return 0;
 }
-static void install_counter_free(uint64_t image_size) {
-    if (!cf_want) { printf("Job counters: freed at once (BB_COUNTER_FREE=0)\n"); return; }
-    if (!job_layout_ok || job_release_sites[0]<0) { printf("Job counters: freed at once (job manager layout not confirmed)\n"); return; }
-    if (!job_idle_hooked) { printf("Job counters: freed at once (the workers' idle check is not hooked)\n"); return; }
+static int install_counter_free_checked(uint64_t image_size, const Segment *segments, uint64_t ns);
+static void install_counter_free(uint64_t image_size, const Segment *segments, uint64_t ns) {
+#ifdef _WIN32
+    /* The call sites below are found by their bytes: each must be an instruction of the game's code. */
+    RedZoneSegment *loaded=calloc(ns ? ns : 1,sizeof(*loaded));
+    if (!loaded) { printf("Job counters: freed at once (out of memory)\n"); return; }
+    for (uint64_t s=0;s<ns;++s) loaded[s]=(RedZoneSegment){segments[s].address,segments[s].size,segments[s].flags};
+    const int table=red_zone_code_open(image,image_size,loaded,ns);
+    free(loaded);
+    if (!table) { red_zone_code_close(); printf("Job counters: freed at once (no function table to check the call sites)\n"); return; }
+#endif
+    install_counter_free_checked(image_size,segments,ns);
+#ifdef _WIN32
+    red_zone_code_close();
+#endif
+}
+/* A call site found by its bytes: in an executable segment, and (Windows) an instruction start of a listed function.
+ * -1: not code at all (skipped), 0: in code but not an instruction start (the deferral is refused), 1: a call. */
+static int cf_site_kind(uint64_t at, const Segment *segments, uint64_t ns) {
+    int code=0;
+    for (uint64_t s=0;s<ns;++s)
+        if ((segments[s].flags&1) && at-segments[s].address<segments[s].size && segments[s].size-(at-segments[s].address)>=5) code=1;
+    if (!code) return -1;
+#ifdef _WIN32
+    return red_zone_code_start(at);
+#else
+    return 1;
+#endif
+}
+static int install_counter_free_checked(uint64_t image_size, const Segment *segments, uint64_t ns) {
+    if (!cf_want) { printf("Job counters: freed at once (BB_COUNTER_FREE=0)\n"); return 0; }
+    if (!job_layout_ok || job_release_sites[0]<0) { printf("Job counters: freed at once (job manager layout not confirmed)\n"); return 0; }
+    if (!job_idle_hooked) { printf("Job counters: freed at once (the workers' idle check is not hooked)\n"); return 0; }
     int64_t fns[4]; int nf=0;
     for (uint64_t i=0x200;i+8<=image_size;++i) {
         const unsigned char *c=image+i;
@@ -2825,7 +2854,7 @@ static void install_counter_free(uint64_t image_size) {
         int dup=0; for (int n=0;n<nf;++n) dup|=fns[n]==p;
         if (!dup && nf<4) fns[nf++]=p;
     }
-    if (nf!=2) { printf("Job counters: freed at once (%d pool free functions, 2 expected)\n",nf); return; }
+    if (nf!=2) { printf("Job counters: freed at once (%d pool free functions, 2 expected)\n",nf); return 0; }
     /* the first two rel32 calls of each (within 0x40 bytes of the start) */
     int64_t first[2][2]={{-1,-1},{-1,-1}};
     for (int f=0;f<2;++f) {
@@ -2841,7 +2870,7 @@ static void install_counter_free(uint64_t image_size) {
     int wf=-1;
     if (first[0][1]>=0 && first[0][1]==first[1][0]) wf=0;
     else if (first[1][1]>=0 && first[1][1]==first[0][0]) wf=1;
-    if (wf<0) { printf("Job counters: freed at once (FreeCounter / WaitForCounterAndFree not told apart)\n"); return; }
+    if (wf<0) { printf("Job counters: freed at once (FreeCounter / WaitForCounterAndFree not told apart)\n"); return 0; }
     const int64_t fr=fns[1-wf], wfr=fns[wf], wait=first[wf][0];
     /* The worker index's TLS offset global: before the completion, 1.02 has it inline (fs:[0] + [rip+X]), 1.00 calls
      * GetCurrentWorkerThreadIndex (push rbp; mov rbp,rsp; the same) after the job; fs:[0] is gs:[slot] once
@@ -2874,7 +2903,7 @@ static void install_counter_free(uint64_t image_size) {
             if (x!=tls) { tls=x; ++tls_n; }
         }
     }
-    if (tls_n!=1) { printf("Job counters: freed at once (%d worker index globals found, 1 expected)\n",tls_n); return; }
+    if (tls_n!=1) { printf("Job counters: freed at once (%d worker index globals found, 1 expected)\n",tls_n); return 0; }
     cf_tls_var=tls;
     /* the GPU signal table: the slot processing (mov reg,[base+0x208] ... mov reg,[base+0x200] ... two lock xadd and an
      * xchg within 0x140 bytes), and next to it (within 0x2000 bytes) the one function naming +0x2e0 (the table's spin
@@ -2925,7 +2954,7 @@ static void install_counter_free(uint64_t image_size) {
             if (x[0]==0xf0 && x[1]==0x48 && x[2]==0x0f && x[3]==0xc1 && x[5]==0x20) { comp=s; break; }
         }
     }
-    if (comp<0) { printf("Job counters: freed at once (the completion's release site not found)\n"); return; }
+    if (comp<0) { printf("Job counters: freed at once (the completion's release site not found)\n"); return 0; }
     /* The manager lock +0xd50 the completion takes for its lock xadd and the release, and drops after it: 1.02 calls
      * scePthreadMutexLock / Unlock on manager+0xd50 (add rdi,0xd50; call), 1.00 calls ND's own helpers that name
      * +0xd50 themselves (mov edi,0xd50; add rdi,[manager]). The free calls the same two functions with manager+0xd50
@@ -2950,15 +2979,23 @@ static void install_counter_free(uint64_t image_size) {
         if (t<0 || (uint64_t)t+0x20>image_size) continue;
         if (!memcmp(image+k-7,"\x48\x81\xc7\x50\x0d\x00\x00",7) || cf_has(image+t,0x20)) unlock_t=t;
     }
-    if (lock_t<0 || unlock_t<0) { printf("Job counters: freed at once (the manager lock +0xd50 not found at the completion)\n"); return; }
+    if (lock_t<0 || unlock_t<0) { printf("Job counters: freed at once (the manager lock +0xd50 not found at the completion)\n"); return 0; }
     /* The taken job's completion in the worker loop's frame, as the completion reads it right before its lock xadd:
      * 1.02 mov rdi,[rbp+d8] (rbp frame), 1.00 mov rbx,[rsp+d32] (rsp frame). The take: the one call of that same unlock
      * in the worker loop that is followed (within 0x70 bytes) by the test of the taken job's entry (test r15,r15 or
      * test r14,r14; je): the unlock right after the take. */
-    int frame_rbp=-1;
-    if (xa>=4 && image[xa-4]==0x48 && image[xa-3]==0x8b && image[xa-2]==0x7d) { frame_rbp=1; cf_done_off=(int8_t)image[xa-1]; }
-    else for (int64_t k=xa-0x40;k<xa;++k)
-        if (k>=0 && !memcmp(image+k,"\x48\x8b\x9c\x24",4)) { int32_t d; memcpy(&d,image+k+4,4); frame_rbp=0; cf_done_off=d; }
+    /* The load's destination must be the xadd's base register (modrm reg against rm; the xadd is [base+0x20], disp8).
+     * In all six releases every path from a store of that frame slot to the completion passes the take, so the value
+     * the take publishes is the one the completion lowers (review 2026-11-27 B4, checked on the game code). */
+    int frame_rbp=-1, load_reg=-1;
+    if (xa>=4 && image[xa-4]==0x48 && image[xa-3]==0x8b && image[xa-2]==0x7d) {
+        frame_rbp=1; cf_done_off=(int8_t)image[xa-1]; load_reg=(image[xa-2]>>3)&7;
+    } else for (int64_t k=xa-0x40;k<xa;++k)
+        if (k>=0 && !memcmp(image+k,"\x48\x8b\x9c\x24",4)) { int32_t d; memcpy(&d,image+k+4,4); frame_rbp=0; cf_done_off=d; load_reg=(image[k+2]>>3)&7; }
+    if (frame_rbp>=0 && ((image[xa+4]>>6)!=1 || (image[xa+4]&7)!=load_reg || (image[xa+1]&1))) {
+        printf("Job counters: freed at once (the completion's xadd does not lower the counter loaded from the frame)\n");
+        return 0;
+    }
     int64_t take=-1; int ntake=0;
     for (int64_t k=comp-0x2000;k<comp;++k) {
         if (k<0 || image[k]!=0xe8) continue;
@@ -2969,9 +3006,9 @@ static void install_counter_free(uint64_t image_size) {
             if (x[0]==0x4d && x[1]==0x85 && (x[2]==0xff || x[2]==0xf6) && x[3]==0x0f && x[4]==0x84) { take=k; ++ntake; break; }
         }
     }
-    if (frame_rbp<0 || ntake!=1) { printf("Job counters: freed at once (the take: %d sites, frame %s)\n",ntake,frame_rbp<0 ? "not found" : "found"); return; }
+    if (frame_rbp<0 || ntake!=1) { printf("Job counters: freed at once (the take: %d sites, frame %s)\n",ntake,frame_rbp<0 ? "not found" : "found"); return 0; }
     unsigned char *t=near_image_memory(96);
-    if (!t) { printf("Job counters: freed at once (no thunk memory)\n"); return; }
+    if (!t) { printf("Job counters: freed at once (no thunk memory)\n"); return 0; }
     {   /* the take: pass the frame (1.02 rbp, 1.00 the caller's rsp) and go to cf_take_hook */
         unsigned char *k=t+64; int n=0;
         if (frame_rbp) { k[n++]=0x48; k[n++]=0x89; k[n++]=0xee; }                       /* mov rsi, rbp */
@@ -2989,7 +3026,7 @@ static void install_counter_free(uint64_t image_size) {
         for (int64_t k=(int64_t)i-4;k>(int64_t)i-0x180;--k) if (!memcmp(image+k,"\x55\x48\x89\xe5",4)) { p=k; break; }
         if (p>=0 && p!=al) { al=p; ++nal; }
     }
-    if (nal!=1) { printf("Job counters: freed at once (%d counter allocators found, 1 expected)\n",nal); return; }
+    if (nal!=1) { printf("Job counters: freed at once (%d counter allocators found, 1 expected)\n",nal); return 0; }
     cf_alloc_fn=(uint64_t)(uintptr_t)(image+al);
     /* the pool's slot allocator: the calls right after add rdi,0xae0 (manager+0xae0 = the pool), all to one function:
      * one inside AllocateCounter, the others RunJobs' inlined allocation (re-pointed) */
@@ -3006,7 +3043,76 @@ static void install_counter_free(uint64_t image_size) {
     }
     if (pool_bad || pool_fn<0 || npool!=nrj+1 || nrj<1 || nrj>4) {
         printf("Job counters: freed at once (pool allocator calls: %d, RunJobs sites %d%s)\n",npool,nrj,pool_bad ? ", several targets" : "");
-        return;
+        return 0;
+    }
+    /* The pool layout cf_flush's own steps use (review 2026-11-27 A3), as FreeCounter's own code has it within 0x200
+     * bytes: the pool at manager+0xae0 (lea), the slots' base at +0xc00 (= pool+0x120; mov), the slot index by sar 7
+     * (0x80-byte slots), the pool's spin lock taken with lock cmpxchg. */
+    {
+        const unsigned char *f=image+fr;
+        int lea=0, base=0, sar=0, spin=0;
+        for (int i=0;i+8<=0x200 && (uint64_t)fr+0x200<=image_size;++i) {
+            for (int k=2;k<=3;++k) {
+                if (f[i]==0x8d && !memcmp(f+i+k,"\xe0\x0a\x00\x00",4)) lea=1;
+                if (f[i]==0x8b && !memcmp(f+i+k,"\x00\x0c\x00\x00",4)) base=1;
+            }
+            if ((f[i]==0x48 || f[i]==0x49) && f[i+1]==0xc1 && (f[i+2]&0xf8)==0xf8 && f[i+3]==7) sar=1;
+            if (f[i]==0xf0 && (f[i+1]&0xf0)==0x40 && f[i+2]==0x0f && f[i+3]==0xb1) spin=1;
+        }
+        if (!lea || !base || !sar || !spin) {
+            printf("Job counters: freed at once (FreeCounter's pool layout not confirmed: pool %d, slots %d, stride %d, spin lock %d)\n",
+                   lea,base,sar,spin);
+            return 0;
+        }
+    }
+    /* Each RunJobs site holds the pool lock +0xc10 (cf_flush frees by the pool's own steps there): the nearest call
+     * before it of AllocateCounter's own pool lock or unlock (the calls around its pool allocation) is the lock, and
+     * the nearest after it the unlock. */
+    {
+        int64_t ap=-1, plock=-1, punlock=-1;
+        for (int64_t i=al;i<al+0x180 && ap<0;++i)
+            if (image[i]==0xe8 && i>=7 && !memcmp(image+i-7,"\x48\x81\xc7\xe0\x0a\x00\x00",7)) ap=i;
+        for (int64_t k=ap-1;ap>0 && k>ap-0x100 && plock<0;--k)
+            if (image[k]==0xe8) { int32_t d; memcpy(&d,image+k+1,4); plock=k+5+d; }
+        for (int64_t k=ap+5;ap>0 && k<ap+0x100 && punlock<0;++k)
+            if (image[k]==0xe8) { int32_t d; memcpy(&d,image+k+1,4); punlock=k+5+d; }
+        for (int r=0;r<nrj;++r) {
+            int64_t before=-1, after=-1;
+            for (int64_t k=rj_site[r]-1;k>rj_site[r]-0x200 && k>=0 && before<0;--k)
+                if (image[k]==0xe8) { int32_t d; memcpy(&d,image+k+1,4); if (k+5+d==plock || k+5+d==punlock) before=k+5+d; }
+            for (int64_t k=rj_site[r]+5;k<rj_site[r]+0x200 && (uint64_t)k+5<=image_size && after<0;++k)
+                if (image[k]==0xe8) { int32_t d; memcpy(&d,image+k+1,4); if (k+5+d==plock || k+5+d==punlock) after=k+5+d; }
+            if (plock<0 || punlock<0 || plock==punlock || before!=plock || after!=punlock) {
+                printf("Job counters: freed at once (RunJobs' pool allocation at %#" PRIx64 " not inside the pool lock)\n",(uint64_t)rj_site[r]);
+                return 0;
+            }
+        }
+    }
+    /* The call sites of FreeCounter, WaitForCounterAndFree and AllocateCounter (call or jmp rel32): only in executable
+     * segments, and each must be an instruction start (review 2026-11-27 A4: a chance e8/e9 + rel32 in data or
+     * inside another instruction would be rewritten). Collected first: one that is not refuses the whole deferral. */
+    uint64_t *site_at=NULL; unsigned char *site_which=NULL; size_t nsites=0, site_cap=0; int skipped=0;
+    for (uint64_t i=0;i+5<=image_size;++i) {
+        if (image[i]!=0xe8 && image[i]!=0xe9) continue;
+        int32_t d; memcpy(&d,image+i+1,4);
+        const int64_t to=(int64_t)i+5+d;
+        const int which=to==fr ? 0 : to==wfr ? 1 : to==al ? 2 : -1;
+        if (which<0) continue;
+        const int kind=cf_site_kind(i,segments,ns);
+        if (kind<0) { ++skipped; continue; }
+        if (!kind) {
+            printf("Job counters: freed at once (a call of a counter function at %#" PRIx64 " is not an instruction start)\n",i);
+            free(site_at); free(site_which); return 0;
+        }
+        if (nsites==site_cap) {
+            site_cap=site_cap ? site_cap*2 : 256;
+            uint64_t *a=realloc(site_at,site_cap*sizeof(*a));
+            if (a) site_at=a;
+            unsigned char *w=a ? realloc(site_which,site_cap) : NULL;
+            if (!a || !w) { printf("Job counters: freed at once (out of memory)\n"); free(site_at); free(site_which); return 0; }
+            site_which=w;
+        }
+        site_at[nsites]=i; site_which[nsites++]=(unsigned char)which;
     }
     cf_pool_alloc_fn=(uint64_t)(uintptr_t)(image+pool_fn);
     t[0]=0x48; t[1]=0xb8; memcpy(t+2,&h1,8); t[10]=0xff; t[11]=0xe0;          /* movabs rax, cf_free_hook; jmp rax */
@@ -3022,16 +3128,14 @@ static void install_counter_free(uint64_t image_size) {
     cf_completion_ret=(uint64_t)(uintptr_t)(image+comp+5);
     cf_lock_fn=(uintptr_t)(image+lock_t); cf_unlock_fn=(uintptr_t)(image+unlock_t);
     int sites[3]={0,0,0};
-    for (uint64_t i=0;i+5<=image_size;++i) {
-        if (image[i]!=0xe8 && image[i]!=0xe9) continue;
-        int32_t d; memcpy(&d,image+i+1,4);
-        const int64_t to=(int64_t)i+5+d;
-        int which=to==fr ? 0 : to==wfr ? 1 : to==al ? 2 : -1;
-        if (which<0) continue;
+    for (size_t n=0;n<nsites;++n) {
+        const uint64_t i=site_at[n]; const int which=site_which[n];
         const int32_t nd=(int32_t)((int64_t)(uintptr_t)(t+16*which)-(int64_t)(uintptr_t)(image+i+5));
         memcpy(image+i+1,&nd,4);
         ++sites[which];
     }
+    free(site_at); free(site_which);
+    if (skipped) printf("Job counters: %d byte matches of a counter call outside the code left as they are\n",skipped);
     {
         const int32_t nd=(int32_t)((int64_t)(uintptr_t)(t+64)-(int64_t)(uintptr_t)(image+take+5));
         memcpy(image+take+1,&nd,4);
@@ -3042,6 +3146,7 @@ static void install_counter_free(uint64_t image_size) {
     printf("Job counters: freed once no job can still lower them (FreeCounter %#" PRIx64 " %d sites, WaitForCounterAndFree %#"
            PRIx64 " %d sites, AllocateCounter %#" PRIx64 " %d sites, RunJobs' pool allocation %d sites, completion release %#" PRIx64
            "; BB_COUNTER_FREE=0: off)\n",(uint64_t)fr,sites[0],(uint64_t)wfr,sites[1],(uint64_t)al,sites[2],nrj,(uint64_t)comp);
+    return 1;
 }
 /* The job system's counter wait (corelib job scheduling: until [counter+0x20] == or <= a target):
  * a job worker that finds the counter not there yet suspends its job (SuspendJob) and retries when
@@ -3753,7 +3858,7 @@ int main(int argc, char **argv) {
         patch_u1_frame_time(image_end);
         patch_job_sleep(image_end);
         install_job_resume_wake(image_end);
-        install_counter_free(image_end);
+        install_counter_free(image_end,segments,ns);
         patch_job_lock_wait(image_end);
         patch_null_binding_handler(image_end);
         patch_dev_menu_camera(image_end);
