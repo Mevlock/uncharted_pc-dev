@@ -16,6 +16,7 @@ are turned into the BB_* variables the game reads. A variable that is already se
 RESTART_EXIT: the game is started again here, with the options as bbport.ini has them now.
 """
 import ctypes
+import hashlib
 import os
 from pathlib import Path
 import subprocess
@@ -120,23 +121,41 @@ def game_cheats(enabled, exe):
     return ','.join(c.split(':', 1)[1] for c in enabled.split(',') if key and c.startswith(f'{key}:'))
 
 
+def prepare_stamp(game, exe):
+    """What the files in out/ are made from, as source.txt holds it: the executable's path and the hash of the scripts
+    that make them. A path alone matched files a newer release made (out/ stays through a version switch, and a switch
+    back brings scripts older than them), and an interrupted run left the earlier run's source.txt in place."""
+    scripts = hashlib.sha256()
+    for script in sorted((PORT / 'scripts').glob('*.py')):
+        scripts.update(script.name.encode('utf-8') + b'\0' + script.read_bytes() + b'\0')
+    return f'{game / exe}\nscripts {scripts.hexdigest()}\n'
+
+
 def prepare(game, exe, out):
-    """boot-linked.bin for one executable, kept until the executable or the scripts change."""
+    """boot-linked.bin for one executable, kept until the executable or the scripts change. source.txt is written
+    last and removed before a new run: files from a run that was stopped (Stop, a crash, a power cut) are never used.
+    (link_modules.py also writes boot-linked.bin under a temporary name and renames it once it is on disk.)"""
     out.mkdir(parents=True, exist_ok=True)
     linked = out / 'boot-linked.bin'
-    # Which executable the files in out/ were made from: another folder (a per-game one) needs a new run.
-    stamp, source = out / 'source.txt', str(game / exe)
+    stamp, source = out / 'source.txt', prepare_stamp(game, exe)
     sources = [game / exe, *(PORT / 'scripts').glob('*.py'),
                *(game / 'sce_module').glob('*.prx')]
-    if linked.is_file() and all(linked.stat().st_mtime >= s.stat().st_mtime for s in sources):
-        if not stamp.is_file():
-            stamp.write_text(source, encoding='utf-8')
-        if stamp.read_text(encoding='utf-8', errors='replace') == source:
-            return
+    try:
+        current = stamp.read_text(encoding='utf-8', errors='replace') == source
+    except OSError:
+        current = False
+    if current and linked.is_file() and all(linked.stat().st_mtime >= s.stat().st_mtime for s in sources):
+        return
     print(f'Preparing {exe} ...')
+    stamp.unlink(missing_ok=True)
     run_script('prepare.py', game, '--out', out, '--exe', exe)
     run_script('link_modules.py', game, '--out', out, '--exe', exe)
-    stamp.write_text(source, encoding='utf-8')
+    temp = out / 'source.txt.tmp'
+    with open(temp, 'w', encoding='utf-8') as f:
+        f.write(source)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(temp, stamp)
 
 
 def isa_rewrite_args(probe, out):

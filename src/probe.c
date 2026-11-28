@@ -59,7 +59,15 @@ static IsaTable *isa_table;
 static unsigned isa_sets;
 int vulkan_smoke(void);
 
-static void fail(const char *message) { fprintf(stderr, "ERROR: %s\n", message); exit(1); }
+/* The boot file (run.py's out/<game>/boot-linked.bin) while it is read: a fault in it says how to get a new one. */
+static const char *boot_file_reading;
+static void fail(const char *message) {
+    fprintf(stderr, "ERROR: %s\n", message);
+    if (boot_file_reading)
+        fprintf(stderr, "The prepared boot file %s is damaged or was made by another version of the port: delete "
+                "the folder it is in (the next start prepares it again).\n", boot_file_reading);
+    exit(1);
+}
 static uint64_t read64(FILE *f) {
     unsigned char b[8];
     if (fread(b, 1, 8, f) != 8) fail("truncated boot file");
@@ -3472,6 +3480,7 @@ int main(int argc, char **argv) {
 #endif
     FILE *f = fopen(argv[1], "rb");
     if (!f) fail("cannot open boot file; run prepare.py first");
+    boot_file_reading = argv[1];
     char magic[8];
     if (fread(magic, 1, 8, f) != 8 || (memcmp(magic, "BBPROBE1", 8) && memcmp(magic, "BBPROBE2", 8) && memcmp(magic,"BBPROBE3",8) && memcmp(magic,"BBPROBE4",8) && memcmp(magic,"BBPROBE5",8))) fail("bad boot file signature");
     uint64_t size = read64(f), entry = read64(f), ns = read64(f), nr = read64(f);
@@ -3617,6 +3626,7 @@ int main(int argc, char **argv) {
 #endif
     if (fread(image, 1, size, f) != size || fgetc(f) != EOF) fail("incorrect memory image size");
     fclose(f);
+    boot_file_reading = NULL;
     if (isa_table && isa_table_matches(isa_table, image, size)) {
         fprintf(stderr, "STOP: the rewrite table %s was made for another image (delete it; run.py makes it again)\n", isa_file);
         exit(24);
