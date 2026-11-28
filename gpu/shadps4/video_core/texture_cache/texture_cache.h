@@ -623,7 +623,8 @@ private:
     /// The "VRAM:" line (every 5 s while textures move, else every 30 s) and the priorities.
     void ReportVram();
     /// BB_VRAM_PRIORITY: render targets high, textures unused for a while low (dedicated memory).
-    void UpdateMemoryPriorities();
+    bool UpdateMemoryPriorities();
+    bool priorities_left = false; ///< UpdateMemoryPriorities left changes for the next submission
     void SetImagePriority(Image& image, float priority, bool count = true);
     /// The "memory pressure" line (at most every 5 s), for both rule sets.
     void ReportPressure(bool pressured);
