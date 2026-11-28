@@ -214,6 +214,10 @@ std::string Number(double value) {
     return out.empty() || out == "-0" ? "0" : out;
 }
 
+namespace {
+std::vector<std::pair<std::string, std::string>> StorePairs();
+} // namespace
+
 void Load() {
     for (int i = 0; i < kCount; ++i) {
         states[i].value = kOptions[i].def;
@@ -275,6 +279,8 @@ void Load() {
         state.applied = state.value;
     }
     loaded = true;
+    // The values the game starts with: what it writes unchanged later is not put over the launcher's changes meanwhile.
+    BbSettings::Remember(StorePairs());
     std::printf("Options: %d in the table, %s\n", kCount, fixed && fixed[0] ? fixed : "none fixed by the environment");
 }
 
@@ -445,14 +451,11 @@ bool Shown(const Option& option) {
     });
 }
 
-bool SaveTick(bool force) {
-    static bool ok = true;
-    if (!loaded || !save_pending || (!force && std::chrono::steady_clock::now() < save_at)) {
-        return ok;
-    }
-    save_pending = false;
-    // The renderer's own keys (the HDR section, the developer options), then the table's: its values are the
-    // store's, also where the renderer runs with another (an upscaler the graphics card cannot run falls back).
+namespace {
+// What the game writes to the store: the renderer's own keys (the HDR section, the developer options), then the
+// table's: its values are the store's, also where the renderer runs with another (an upscaler the graphics card
+// cannot run falls back).
+std::vector<std::pair<std::string, std::string>> StorePairs() {
     std::vector<std::pair<std::string, std::string>> pairs = BbSettings::Snapshot();
     for (int i = 0; i < kCount; ++i) {
         // (a fixed option's line stays as the file has it)
@@ -471,7 +474,25 @@ bool SaveTick(bool force) {
             pairs.emplace_back(kOptions[i].key, states[i].value);
         }
     }
-    ok = BbSettings::WriteFile(pairs);
+    return pairs;
+}
+} // namespace
+
+bool SaveTick(bool force) {
+    static bool ok = true;
+    static int failed = 0;
+    if (!loaded || !save_pending || (!force && std::chrono::steady_clock::now() < save_at)) {
+        return ok;
+    }
+    save_pending = false;
+    ok = BbSettings::WriteFile(StorePairs());
+    // Not written (the file held or unreadable for longer than WriteFile waits): tried again in two seconds, for a
+    // minute, so the change is not kept only for this session.
+    failed = ok ? 0 : failed + 1;
+    if (!ok && failed < 30) {
+        save_pending = true;
+        save_at = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    }
     return ok;
 }
 
