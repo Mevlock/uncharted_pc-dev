@@ -226,6 +226,8 @@ float *runtime_callback_xmm(const uint64_t *regs, int x);
 /* BB_PAD_TIMING=1 (diagnosis): blocking waits noted per thread (name, start, duration); the pad
  * read prints the ones since the last read. runtime_wait_begin returns 0 when off. */
 double runtime_wait_begin(void);
+/* runtime_wait_begin without its freeze point (a wait that holds a guest lock at its start: the cond waits). */
+double runtime_wait_timer(void);
 /* BB_LATENCY_TRACE=1: this thread's waits by kind since the last call (seconds), taken and reset; returns the count. */
 int runtime_frame_waits_take(const char **what, double *seconds, int max);
 void runtime_wait_end(const char *what, double start);

@@ -228,16 +228,26 @@ static ABI int32_t cond_destroy(GuestCond **cond) {
     if (!e) { free(*cond); *cond = NULL; }
     return orbis_error(e);
 }
-static ABI int32_t cond_wait(GuestCond **cond, GuestMutex **mutex) {
+/* The freeze point of a cond wait: after the wait, with the guest mutex let go for it (the caller holds the mutex
+ * when it calls, so a freeze at the start held it for the whole pause, and the host threads that never freeze, the
+ * callback and sound output threads, blocked on it; review 2026-11-27 hle_core B2). To the caller it is part of the
+ * wait. */
+static void cond_freeze_point(GuestMutex *m) {
+    if (__builtin_expect(!runtime_freeze_flag, 1)) return;
+    pthread_mutex_unlock(&m->native);
     runtime_freeze_point();
+    pthread_mutex_lock(&m->native);
+}
+static ABI int32_t cond_wait(GuestCond **cond, GuestMutex **mutex) {
     runtime_wait_caller((uint64_t)(uintptr_t)__builtin_return_address(0), 0);
     int32_t e = ensure_cond(cond);
     if (e) return e;
     if (!mutex || (uintptr_t)*mutex < 3) return orbis_error(EINVAL);
     ++waits;
     const uint32_t depth = wait_release(*mutex, (uint64_t)(uintptr_t)__builtin_return_address(0));
-    const double t0 = runtime_wait_begin();
+    const double t0 = runtime_wait_timer();
     const int32_t r = orbis_error(pthread_cond_wait(&(*cond)->native, &(*mutex)->native));
+    cond_freeze_point(*mutex);
     runtime_wait_end("cond", t0);
     wait_reacquired(*mutex, depth);
     return r;
@@ -249,8 +259,9 @@ static int32_t cond_wait_until(GuestCond **cond, GuestMutex **mutex, const struc
     if (!mutex || (uintptr_t)*mutex < 3 || !end) return orbis_error(EINVAL);
     ++waits;
     const uint32_t depth = wait_release(*mutex, caller);
-    const double t0 = runtime_wait_begin();
+    const double t0 = runtime_wait_timer();
     const int32_t r = timed_error(pthread_cond_timedwait(&(*cond)->native, &(*mutex)->native, end));
+    cond_freeze_point(*mutex);
     runtime_wait_end("cond timed", t0);
     wait_reacquired(*mutex, depth);
     return r;

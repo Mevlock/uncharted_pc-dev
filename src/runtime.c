@@ -288,6 +288,9 @@ int runtime_frame_waits_take(const char **what, double *seconds, int max) {
 }
 double runtime_wait_begin(void) {
     runtime_freeze_point();
+    return runtime_wait_timer();
+}
+double runtime_wait_timer(void) {
     if (frame_trace<0) frame_trace=getenv("BB_LATENCY_TRACE")!=NULL && getenv("BB_LATENCY_TRACE")[0]=='1';
     if (wait_timing<0) wait_timing=getenv("BB_PAD_TIMING")!=NULL || frame_trace;
     if (!wait_timing) return 0.0;

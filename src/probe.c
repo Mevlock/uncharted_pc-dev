@@ -1169,6 +1169,10 @@ static void cf_idle_flush(void);
 static void __attribute__((ms_abi)) job_idle_yield(uint64_t rdi, uint64_t rsi, uint64_t base,
                                                    uint64_t r14) {
     (void)rdi; (void)rsi; (void)base; (void)r14;
+    /* A freeze (the preparation page, the background and menu pauses) stops idle workers here too: they spin with
+     * 12+ hardware threads and otherwise kept running queued jobs while the game was to stand still (review
+     * 2026-11-27 hle_core B3). The worker holds no job or lock here. */
+    runtime_freeze_point();
     if (cf_on) { cf_pass(); cf_idle_flush(); }   /* the worker holds no job (or lock) here (the deferred counter free) */
     if (!job_yield_on) return;
     if (__atomic_load_n(&runtime_disabled_optimizations,__ATOMIC_RELAXED) & (UINT64_C(1)<<61)) return;
