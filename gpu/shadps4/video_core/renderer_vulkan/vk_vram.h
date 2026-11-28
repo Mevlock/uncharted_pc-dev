@@ -96,6 +96,15 @@ inline bool Allows(u64 bytes) {
 }
 
 inline std::atomic<bool> urgent{false}; ///< an allocation went over the budget: collect hard
+/// fix/review-vram: an image allocation that failed even over the budget frees memory at once. The
+/// texture cache sets this on the thread inside FindImage (its lock held, the draw's recording owned
+/// by this thread): it evicts images the request does not use, waits for the GPU so their memory is
+/// destroyed, and returns the bytes freed (0: nothing could go). Null elsewhere.
+struct Reclaimer {
+    virtual u64 Reclaim(u64 bytes) = 0;
+};
+inline thread_local Reclaimer* reclaimer = nullptr;
+inline std::atomic<u64> reclaims{0}, reclaimed_bytes{0}; ///< those emergency evictions
 inline std::atomic<u64> failed_allocs{0}, recovered_allocs{0}, host_fallbacks{0};
 
 /// The game's share of a discrete card's video memory at start (the driver's budget less the

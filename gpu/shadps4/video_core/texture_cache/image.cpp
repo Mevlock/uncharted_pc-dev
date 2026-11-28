@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "bbport_toggles.h"
+#include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <mutex>
@@ -332,9 +334,9 @@ void UniqueImage::Create(const vk::ImageCreateInfo& image_ci) {
         }
     }
     if (result != VK_SUCCESS && !Vulkan::Vram::Legacy()) {
-        // bbport: over the driver's budget. Evicting from here is not safe (the caller holds the
-        // texture cache and may be walking it): ask the collector to be aggressive at the next
-        // submission and let the driver place the image outside the budget (it pages other
+        // bbport: over the driver's budget. Evicting from here is not safe in general (the caller
+        // may hold the texture cache and be walking it): ask the collector to be aggressive at the
+        // next submission and let the driver place the image outside the budget (it pages other
         // memory out; on a card that really has no room this still fails).
         Vulkan::Vram::failed_allocs.fetch_add(1, std::memory_order_relaxed);
         Vulkan::Vram::urgent.store(true, std::memory_order_relaxed);
@@ -346,6 +348,67 @@ void UniqueImage::Create(const vk::ImageCreateInfo& image_ci) {
             if (result == VK_SUCCESS) {
                 Vulkan::Vram::recovered_allocs.fetch_add(1, std::memory_order_relaxed);
             }
+        }
+    }
+    if (result != VK_SUCCESS && !Vulkan::Vram::Legacy()) {
+        // fix/review-vram: the card has no room even over the budget (issue #42: an assertion and
+        // the game stopped). Where the texture cache can (Vram::reclaimer: inside FindImage) it
+        // evicts images this request does not use and waits for the GPU, so their memory is gone,
+        // and the allocation is tried again, asking for more each round. Then system memory (slow,
+        // but the image works until the collector makes room). Only then the port gives up.
+        u64 need = estimate;
+        if (!need && device) {
+            const vk::DeviceImageMemoryRequirements req{.pCreateInfo = &image_ci};
+            need = device.getImageMemoryRequirements(req).memoryRequirements.size;
+        }
+        u64 freed_total = 0;
+        for (u32 round = 0; result != VK_SUCCESS && round < 3 && Vulkan::Vram::reclaimer; ++round) {
+            const u64 freed = Vulkan::Vram::reclaimer->Reclaim(std::max<u64>(need, 64ull << 20) << round);
+            if (freed == 0) {
+                break;
+            }
+            freed_total += freed;
+            result = vmaCreateImage(allocator, &image_ci_unsafe, &alloc_ci, &unsafe_image, &allocation,
+                                    &alloc_info);
+            if (result != VK_SUCCESS && (!Vulkan::Vram::Strict() || Vulkan::Vram::Allows(estimate))) {
+                VmaAllocationCreateInfo relaxed = alloc_ci;
+                relaxed.flags &= ~VMA_ALLOCATION_CREATE_WITHIN_BUDGET_BIT;
+                result = vmaCreateImage(allocator, &image_ci_unsafe, &relaxed, &unsafe_image,
+                                        &allocation, &alloc_info);
+            }
+            if (result == VK_SUCCESS) {
+                Vulkan::Vram::recovered_allocs.fetch_add(1, std::memory_order_relaxed);
+            }
+        }
+        const char* outcome = "made in video memory after that";
+        if (result != VK_SUCCESS) {
+            outcome = "made in system memory (slow until evicted)";
+            VmaAllocationCreateInfo host = alloc_ci;
+            host.flags &= ~VMA_ALLOCATION_CREATE_WITHIN_BUDGET_BIT;
+            host.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
+            result = vmaCreateImage(allocator, &image_ci_unsafe, &host, &unsafe_image, &allocation,
+                                    &alloc_info);
+            if (result == VK_SUCCESS) {
+                Vulkan::Vram::host_fallbacks.fetch_add(1, std::memory_order_relaxed);
+            }
+        }
+        static std::atomic<u32> reported{0};
+        if (reported.fetch_add(1, std::memory_order_relaxed) < 8 || result != VK_SUCCESS) {
+            std::printf("Textures: an image of %llu MiB (%ux%ux%u, %u layers, %u levels, %s) found no "
+                        "video memory even over the budget; %llu MiB evicted at once for it; %s\n",
+                        static_cast<unsigned long long>(need >> 20), image_ci.extent.width,
+                        image_ci.extent.height, image_ci.extent.depth, image_ci.arrayLayers,
+                        image_ci.mipLevels, vk::to_string(image_ci.format).c_str(),
+                        static_cast<unsigned long long>(freed_total >> 20),
+                        result == VK_SUCCESS ? outcome : "no memory for it anywhere");
+        }
+        if (result != VK_SUCCESS) {
+            // A clean stop that says what ran out, not an assertion.
+            std::printf("STOP: out of video and system memory for an image (%s) after evicting what "
+                        "could go; lower the render size or texture settings\n",
+                        vk::to_string(vk::Result{result}).c_str());
+            std::fflush(stdout);
+            std::_Exit(23);
         }
     }
     ASSERT_MSG(result == VK_SUCCESS, "Failed allocating image with error {}",
@@ -421,6 +484,25 @@ Image::Image(const Vulkan::Instance& instance, Vulkan::Runtime& runtime_,
         LOG_ERROR(Render_Vulkan, "image format {} type {} is not supported (flags {}, usage {})",
                   vk::to_string(supported_format), vk::to_string(format_info.type),
                   vk::to_string(format_info.flags), vk::to_string(format_info.usage));
+    }
+    // fix/review-vram (issue #42): an image past what the GPU can make for this format (a garbage
+    // descriptor or register: thousands of layers) is invalid to create; drivers answer with
+    // VK_ERROR_OUT_OF_DEVICE_MEMORY or worse. Texture descriptors are checked before they get here
+    // (Rasterizer::ImageInPlausibleMemory); this is the last line for the other paths.
+    if (image_format_properties.result == vk::Result::eSuccess) {
+        const auto& limits = image_format_properties.value.imageFormatProperties;
+        if (info.size.width > limits.maxExtent.width || info.size.height > limits.maxExtent.height ||
+            info.size.depth > limits.maxExtent.depth ||
+            u32(info.resources.layers) > limits.maxArrayLayers) {
+            std::printf("STOP: the game asked for an image the GPU cannot make: %ux%ux%u, %u layers, "
+                        "%s at %#llx (the GPU's limit for it: %ux%ux%u, %u layers)\n",
+                        info.size.width, info.size.height, info.size.depth, u32(info.resources.layers),
+                        vk::to_string(supported_format).c_str(),
+                        static_cast<unsigned long long>(info.guest_address), limits.maxExtent.width,
+                        limits.maxExtent.height, limits.maxExtent.depth, limits.maxArrayLayers);
+            std::fflush(stdout);
+            std::_Exit(23);
+        }
     }
     supported_samples = image_format_properties.result == vk::Result::eSuccess
                             ? image_format_properties.value.imageFormatProperties.sampleCounts

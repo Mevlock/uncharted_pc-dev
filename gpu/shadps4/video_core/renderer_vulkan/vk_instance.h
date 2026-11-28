@@ -543,6 +543,17 @@ public:
     }
 
     /// Returns the maximim viewport width.
+    /// fix/review-vram: the largest images the device can make (any format).
+    u32 GetMaxImageArrayLayers() const {
+        return properties.limits.maxImageArrayLayers;
+    }
+    u32 GetMaxImageDimension2D() const {
+        return properties.limits.maxImageDimension2D;
+    }
+    u32 GetMaxImageDimension3D() const {
+        return properties.limits.maxImageDimension3D;
+    }
+
     u32 GetMaxViewportWidth() const {
         return properties.limits.maxViewportDimensions[0];
     }
@@ -625,6 +636,12 @@ public:
 
     /// bbport: the driver's usage and current budget of the counted heaps in one query.
     void QueryMemory(u64& usage, u64& budget) const;
+
+    /// bbport: free space inside VMA's memory blocks on the counted heaps (block bytes less
+    /// allocation bytes, vmaGetHeapBudgets). The driver counts it as used, but no allocation holds
+    /// it: an image sub-allocated in a block gives its memory back to the driver only once the
+    /// whole block is empty, and new allocations fill these holes first.
+    [[nodiscard]] u64 VmaFreeBlockBytes() const;
 
     /// bbport: false when an allocation of `bytes` of device-local memory would go over the
     /// simulated card (BB_TEST_VRAM_MB, hard limit); always true otherwise.

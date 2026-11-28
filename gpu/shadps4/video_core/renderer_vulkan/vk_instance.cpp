@@ -1299,6 +1299,20 @@ void Instance::QueryMemory(u64& usage, u64& budget) const {
     budget = GameBudget(budget, IsIntegrated());
 }
 
+u64 Instance::VmaFreeBlockBytes() const {
+    if (!allocator) {
+        return 0;
+    }
+    VmaBudget vma[VK_MAX_MEMORY_HEAPS]{};
+    vmaGetHeapBudgets(allocator, vma);
+    u64 free = 0;
+    for (const size_t heap : valid_heaps) {
+        const auto& stats = vma[heap].statistics;
+        free += stats.blockBytes > stats.allocationBytes ? stats.blockBytes - stats.allocationBytes : 0;
+    }
+    return free;
+}
+
 void Instance::TouchBallast(vk::CommandBuffer cmdbuf) const {
     if (ballast_memory.empty()) {
         return;
