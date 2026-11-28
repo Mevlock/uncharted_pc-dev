@@ -60,6 +60,11 @@ Sound sounds[KindCount];
 constexpr int Voices = 4;
 SDL_AudioStream* voices[Voices]{};
 int voices_restarts = -1; // runtime_audio_side_begin's count when the voices were opened
+// The sound bank was read but no device could be opened (none at the time: Bluetooth headphones still connecting):
+// Play tries the voices again, at most every 2 s (review 2026-11-27b audio M4). Written before `state` turns
+// Unavailable.
+bool bank_read = false;
+std::atomic<uint64_t> voices_failed_ms{0};
 
 // ---- the bank ------------------------------------------------------------------------------------------------------
 uint32_t U32(const std::vector<uint8_t>& d, size_t at) {
@@ -222,6 +227,17 @@ bool OpenVoices() {
     }
     if (!ok) {
         std::printf("Overlay: no menu sounds (audio: %s)\n", restarts >= 0 ? SDL_GetError() : "off");
+        // (what was made goes again: the next try opens its own)
+        for (auto& voice : voices) {
+            if (voice) {
+                SDL_DestroyAudioStream(voice);
+                voice = nullptr;
+            }
+        }
+        if (device) {
+            SDL_CloseAudioDevice(device);
+        }
+        voices_failed_ms.store(restarts >= 0 ? SDL_GetTicks() : 0, std::memory_order_relaxed);
     }
     voices_restarts = restarts;
     runtime_audio_side_end();
@@ -267,6 +283,7 @@ void Read() {
         }
     }
     if (ok) {
+        bank_read = true;
         ok = OpenVoices();
     }
     std::fflush(stdout);
@@ -323,6 +340,11 @@ void Play(Kind kind) {
     int expected = Unread;
     if (state.compare_exchange_strong(expected, Reading)) {
         std::thread(Read).detach(); // (the first sounds are missed while it reads: a few tens of milliseconds)
+    } else if (expected == Unavailable && bank_read) {
+        const uint64_t failed = voices_failed_ms.load(std::memory_order_relaxed);
+        if (failed && SDL_GetTicks() - failed >= 2000 && state.compare_exchange_strong(expected, Reading)) {
+            std::thread(Reopen).detach(); // a device may be there now
+        }
     }
     asked |= 1u << kind;
 }
