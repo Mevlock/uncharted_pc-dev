@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <boost/container/static_vector.hpp>
 #include <fmt/format.h>
 #include <fmt/ranges.h>
@@ -1161,7 +1162,30 @@ void Instance::CollectPhysicalMemoryInfo() {
                 }
                 auto& ballast = ballast_memory;
                 u64 held = 0;
-                const u64 want = local_memory - target;
+                u64 want = local_memory - target;
+                // fix/memfoot: BB_VRAM_SIMULATE_RESERVE: the ballast leaves the simulated card the
+                // driver budget a real card of that size would give. Without it the ballast is
+                // heap - target, so the whole reserve the driver keeps on THIS card (5080: 1057 MiB
+                // incl. this PC's other apps) is charged to the small card: a 4 GB card got a
+                // live budget of ~3039 MiB. Player logs show the driver keeping 542-555 MiB on
+                // 8 GB cards and 703-768 MiB on 16 GB ones (about 375 MiB + 2.25%): "fit" uses
+                // that (4096 -> 467 MiB reserve, budget ~3629); a number is the reserve in MiB.
+                if (const char* rs = std::getenv("BB_VRAM_SIMULATE_RESERVE"); rs && *rs) {
+                    const u64 reserve = std::strcmp(rs, "fit") == 0
+                                            ? (375_MB + target / 10000 * 225)
+                                            : (std::strtoull(rs, nullptr, 10) << 20);
+                    const u64 driver_budget = total_memory_budget; // this card's, before the ballast
+                    const u64 sim_budget = target > reserve ? target - reserve : target / 2;
+                    if (driver_budget > sim_budget) {
+                        want = std::min<u64>(driver_budget - sim_budget, local_memory - target);
+                    }
+                    std::printf("GPU: simulated card's driver reserve %llu MiB (BB_VRAM_SIMULATE_RESERVE=%s): "
+                                "ballast %llu MiB instead of %llu
+",
+                                static_cast<unsigned long long>(reserve >> 20), rs,
+                                static_cast<unsigned long long>(want >> 20),
+                                static_cast<unsigned long long>((local_memory - target) >> 20));
+                }
                 while (type != ~0u && held < want) {
                     const u64 chunk = std::min<u64>(want - held, 512_MB);
                     auto [result, memory] = device->allocateMemory(

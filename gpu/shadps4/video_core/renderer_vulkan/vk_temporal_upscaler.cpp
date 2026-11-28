@@ -494,7 +494,13 @@ void TemporalUpscaler::StartDlssPrecreate(u32 w, u32 h, u32 ow, u32 oh) {
         }
         const vk::CommandBuffer cmd = buffers.value[0];
         (void)cmd.begin({.flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit});
+        const u64 usage_before = instance.GetDeviceMemoryUsage(); // fix/memfoot
         const bool ok = Dlss::Get()->CreateFeature(cmd, desc);
+        std::printf("DLSS: feature made ahead (%ux%u -> %ux%u): driver usage %+lld MiB
+",
+                    desc.input_width, desc.input_height, desc.output_width, desc.output_height,
+                    (static_cast<long long>(instance.GetDeviceMemoryUsage()) -
+                     static_cast<long long>(usage_before)) / (1 << 20));
         (void)cmd.end();
         if (ok) {
             const auto fence = device.createFenceUnique({});
@@ -4576,8 +4582,14 @@ bool TemporalUpscaler::RecordDlss(vk::CommandBuffer cmdbuf, const Dlss::Resource
     if (!dlss->HasFeature(desc)) {
         // The previous feature may still be in use by submitted work; `cmdbuf` stays open.
         scheduler.WaitSubmitted();
+        const u64 usage_before = instance.GetDeviceMemoryUsage(); // fix/memfoot
         dlss->ReleaseFeature();
         ok = dlss->CreateFeature(cmdbuf, desc);
+        std::printf("DLSS: feature made (%ux%u -> %ux%u): driver usage %+lld MiB (the old one released)
+",
+                    w, h, ow, oh,
+                    (static_cast<long long>(instance.GetDeviceMemoryUsage()) -
+                     static_cast<long long>(usage_before)) / (1 << 20));
         reset = true;
     }
     if (ok) {

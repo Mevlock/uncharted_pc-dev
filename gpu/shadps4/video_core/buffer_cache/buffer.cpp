@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -371,6 +372,28 @@ bool StreamBuffer::PrepareMap(u64 size, u64 alignment, bool allow_wait) {
     if (offset + size > this->size_bytes) {
         // The buffer would overflow, save the amount of used watches and reset the state.
         ++laps;
+        // fix/memfoot (BB_VRAM_LOG): how long a lap of the big rings lasts, to size them on small
+        // cards (a lap far longer than the frames in flight means the ring could be smaller).
+        if (Vulkan::Vram::Log() && size_bytes >= 32_MB) {
+            const auto now = std::chrono::steady_clock::now();
+            if (lap_log_laps == 0) {
+                lap_log_start = now;
+            }
+            ++lap_log_laps;
+            const double secs = std::chrono::duration<double>(now - lap_log_start).count();
+            if (secs >= 30.0) {
+                std::printf("Stream buffer: %s %llu MiB: %llu laps in %.0f s (%.2f s per lap); waits for "
+                            "the GPU %llu (%.1f ms)
+",
+                            std::string(BufferTypeName(mem_type)).c_str(),
+                            static_cast<unsigned long long>(size_bytes >> 20),
+                            static_cast<unsigned long long>(lap_log_laps), secs, secs / lap_log_laps,
+                            static_cast<unsigned long long>(lap_waits), lap_wait_ms);
+                lap_log_laps = 0;
+                lap_waits = 0;
+                lap_wait_ms = 0.0;
+            }
+        }
         invalidation_mark = current_watch_cursor;
         current_watch_cursor = 0;
         offset = 0;
@@ -448,6 +471,13 @@ bool StreamBuffer::WaitPendingOperations(u64 requested_upper_bound, bool allow_w
         auto& watch = previous_watches[wait_cursor];
         if (!scheduler.IsFree(watch.tick) && !allow_wait) {
             return false;
+        }
+        if (!scheduler.IsFree(watch.tick)) { // fix/memfoot: a wrap that caught up with the GPU
+            const auto wait_start = std::chrono::steady_clock::now();
+            scheduler.Wait(watch.tick);
+            ++lap_waits;
+            lap_wait_ms += std::chrono::duration<double, std::milli>(
+                               std::chrono::steady_clock::now() - wait_start).count();
         }
         scheduler.Wait(watch.tick);
         wait_bound = watch.upper_bound;
