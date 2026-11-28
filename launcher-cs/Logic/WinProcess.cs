@@ -29,7 +29,7 @@ public sealed class WinProcess : IDisposable
         }
         else
         {
-            writeEnd = CreateFileW(outputFile, 0x40000000 /*GENERIC_WRITE*/ | 0x4 /*FILE_APPEND_DATA*/, 3 /*read|write*/, ref sa, 4 /*OPEN_ALWAYS*/, 0x80, IntPtr.Zero);
+            writeEnd = CreateFileW(outputFile, 0x40000000 /*GENERIC_WRITE*/ | 0x4 /*FILE_APPEND_DATA*/, 7 /*read|write|delete: the next run's log rotation can move it*/, ref sa, 4 /*OPEN_ALWAYS*/, 0x80, IntPtr.Zero);
             if (writeEnd == new IntPtr(-1)) throw new Win32Exception();
             SetFilePointerEx(writeEnd, 0, IntPtr.Zero, 2 /*FILE_END*/);
         }

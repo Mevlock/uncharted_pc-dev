@@ -4401,7 +4401,14 @@ def open_run_log(log_dir, keep=5):
                 older.replace(log_dir / f'last_run.{n}.log')
         except OSError:
             pass
-    return open(log_dir / 'last_run.log', 'w', encoding='utf-8', buffering=1)
+    # A last_run.log that could not move (held without delete sharing: a game still shutting down, an antivirus) is
+    # kept: the new run goes on after it instead of truncating the log it was meant to keep.
+    log = log_dir / 'last_run.log'
+    if log.exists():
+        f = open(log, 'a', encoding='utf-8', buffering=1)
+        f.write('\n---- the previous log could not be moved to last_run.1.log: a new run starts here ----\n')
+        return f
+    return open(log, 'w', encoding='utf-8', buffering=1)
 
 
 def play_without_window(settings):

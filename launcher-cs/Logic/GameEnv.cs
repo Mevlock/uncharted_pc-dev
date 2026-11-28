@@ -122,9 +122,15 @@ public static class GameEnv
             var older = Path.Combine(dir, n > 1 ? $"last_run.{n - 1}.log" : "last_run.log");
             try { if (File.Exists(older)) File.Move(older, Path.Combine(dir, $"last_run.{n}.log"), true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
+        // A last_run.log that could not move (held without delete sharing: a game still shutting down, an antivirus) is
+        // kept: the new run goes on after it instead of truncating the log it was meant to keep.
+        var log = Path.Combine(dir, "last_run.log");
+        var kept = File.Exists(log);
         // (text mode in Python: "\n" written as CRLF on Windows)
-        return new StreamWriter(new FileStream(Path.Combine(dir, "last_run.log"), FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete),
-                                new UTF8Encoding(false)) { AutoFlush = true, NewLine = Environment.NewLine };
+        var w = new StreamWriter(new FileStream(log, kept ? FileMode.Append : FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete),
+                                 new UTF8Encoding(false)) { AutoFlush = true, NewLine = Environment.NewLine };
+        if (kept) WriteLogText(w, "\n---- the previous log could not be moved to last_run.1.log: a new run starts here ----\n");
+        return w;
     }
 
     public static void WriteLogText(TextWriter w, string text) => w.Write(text.Replace("\r\n", "\n").Replace("\n", Environment.NewLine));
