@@ -266,4 +266,16 @@ static partial class T
         Eq(LauncherData.PeekUserDir(p.ConfigFile), @"D:\saves", "peeked");
         Eq(GameFiles.Str(LauncherSettings.Load(p).S, "start"), "u3", "the launcher starts with it");
     }
+
+    // ---------------- launcher.log (LogFile) ----------------
+    static void TestTheLauncherLogIsKeptSmall()
+    {
+        var log = P("launcher.log");
+        File.WriteAllText(log, "small");
+        LogFile.Rotate(log, 100);
+        Eq(File.ReadAllText(log), "small", "small: kept");
+        File.WriteAllText(log, new string('x', 200));
+        LogFile.Rotate(log, 100);
+        True(!File.Exists(log) && File.ReadAllText(P("launcher.1.log")).Length == 200, "over the size: launcher.1.log");
+    }
 }
