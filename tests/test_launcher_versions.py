@@ -225,6 +225,71 @@ class SwitchFileTests(unittest.TestCase):
             result = LAUNCHER.switch_version(self.install, source, '0.3.6.65', 0)
         return result, started, shown, log.read_text() if log.exists() else ''
 
+    def update(self, package, **patches):
+        """install_update from the downloaded release in package (the installer's PORT_DIR), no wait or window."""
+        started, shown = [], []
+        windll = type('Windll', (), {'user32': type('User32', (), {
+            'MessageBoxW': staticmethod(lambda _w, text, _t, _f: shown.append(text))})})
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(patch.object(LAUNCHER, 'wait_for_process', lambda _pid: None))
+            stack.enter_context(patch.object(LAUNCHER.ctypes, 'windll', windll, create=True))
+            stack.enter_context(patch.object(LAUNCHER, 'SWITCH_LOG', self.temp / 'switch.log'))
+            stack.enter_context(patch.object(LAUNCHER.subprocess, 'Popen', lambda args, **_k: started.append(args)))
+            stack.enter_context(patch.object(LAUNCHER.webbrowser, 'open', lambda _url: None))
+            stack.enter_context(patch.object(LAUNCHER, 'PORT_DIR', package))
+            for name, value in patches.items():
+                stack.enter_context(patch.object(LAUNCHER, name, value))
+            result = LAUNCHER.install_update(self.install, 0)
+        return result, started, shown
+
+    def test_an_update_installs_by_renames_and_keeps_the_old_release(self):
+        (self.install / 'release.txt').write_text('v0.3.6.65')
+        (self.install / 'bin' / 'only_in_065.dll').write_text('old')
+        package = make_release(self.temp / 'update' / 'new', '0.3.6.66')
+        (package / 'release.txt').write_text('v0.3.6.66')
+        downloaded = tree(package)
+        result, started, shown = self.update(package)
+        self.assertEqual((result, shown), (0, []))
+        self.assertEqual(started, [[str(self.install / 'Uncharted.exe')]])
+        now = tree(self.install)
+        self.assertEqual({k: v for k, v in now.items() if k.split('/')[0] in LAUNCHER.PROGRAM_FILES}, downloaded)
+        self.assertNotIn('bin/only_in_065.dll', now)  # no file of the old release left among the new one
+        self.assertEqual({k: v for k, v in now.items() if k.split('/')[0] in LAUNCHER.SWITCH_KEEP
+                          and not k.startswith('versions/')}, self.player_files)
+        kept = self.install / 'versions' / '0.3.6.65'
+        self.assertTrue(LAUNCHER.whole_release(kept))
+        self.assertEqual((kept / 'bin' / 'only_in_065.dll').read_text(), 'old')
+        self.assertEqual(tree(package), downloaded)  # the installer's own folder: copied, never moved
+
+    def test_an_update_over_a_file_in_use_leaves_the_old_release_whole(self):
+        original = tree(self.install)
+        package = make_release(self.temp / 'update' / 'new', '0.3.6.66')
+        real_rename = os.rename
+
+        def held_dll(src, dst):
+            if Path(src).name == 'bin' and Path(src).parent == self.install:
+                raise PermissionError('bb-probe.exe is running')
+            return real_rename(src, dst)
+        with patch.object(LAUNCHER.os, 'rename', held_dll), patch.object(LAUNCHER.time, 'sleep', lambda _s: None):
+            result, started, shown = self.update(package)
+        self.assertEqual(result, 1)
+        self.assertEqual({k: v for k, v in tree(self.install).items() if not k.startswith('versions/')}, original)
+        self.assertEqual(len(shown), 1)
+        self.assertIn('bb-probe.exe is running', shown[0])
+        self.assertEqual(started, [[str(self.install / 'Uncharted.exe')]])   # the old launcher opens again
+        self.assertFalse((self.install / 'versions' / LAUNCHER.INCOMING_DIR).exists())
+
+    def test_no_update_or_switch_while_a_game_of_the_installation_runs(self):
+        original = tree(self.install)
+        package = make_release(self.temp / 'update' / 'new', '0.3.6.66')
+        held = lambda role, _folder=None: role == 'game'  # noqa: E731
+        result, started, shown = self.update(package, held=held)
+        self.assertEqual((result, len(shown), len(started)), (1, 1, 1))
+        self.assertEqual(tree(self.install), original)
+        result, started, shown, _log = self.switch(make_release(self.temp / 'download', '0.3.6.64'), held=held)
+        self.assertEqual((result, len(shown), len(started)), (1, 1, 1))
+        self.assertEqual(tree(self.install), original)
+
     def test_a_failed_prune_after_the_switch_still_restarts_and_succeeds(self):
         old = make_release(self.temp / 'download', '0.3.6.64')
 

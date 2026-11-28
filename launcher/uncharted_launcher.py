@@ -2733,7 +2733,7 @@ class Launcher:
         """Changes the installed release to version: downloaded from url (as an update is), or moved back from
         backup (a release kept in versions/). A copy of this launcher in UPDATE_DIR does the switch once this window
         has closed (switch_version): this release goes into versions/<VERSION>, the other one in, and it starts."""
-        if self.process:
+        if self.process or held('game'):   # (also a game this window did not start: a shortcut's, another launcher's)
             self.messagebox.showinfo(NAME, _('Close the game before changing the version.'))
             return
         if self.updating:
@@ -2782,7 +2782,7 @@ class Launcher:
         def start(helper, source):
             """On the window's thread: the game started during the download (Play stays usable) would hold the
             installation's files, and this launcher would stay open for it, so the switcher would wait in vain."""
-            if self.process:
+            if self.process or held('game'):
                 failed(_('Close the game before changing the version.'))
                 return
             ready = ReadySignal('switch')
@@ -3576,7 +3576,7 @@ class Launcher:
     def install_update(self, version, url, page):
         if self.updating:  # a version change (or this update) is downloading into UPDATE_DIR
             return
-        if self.process:
+        if self.process or held('game'):   # (also a game this window did not start: a shortcut's, another launcher's)
             self.messagebox.showinfo(NAME, _('Close the game before updating.'))
             return
         if not FROZEN or not url:  # a source tree updates with git
@@ -3603,7 +3603,7 @@ class Launcher:
 
         def start(new):
             """On the window's thread: not over a game started during the download (as in change_version)."""
-            if self.process:
+            if self.process or held('game'):
                 failed(_('Close the game before updating.'))
                 return
             # The new launcher copies itself over this installation once this one has closed.
@@ -4128,14 +4128,14 @@ def same_drive(a, b):
         return False
 
 
-def stage_release(source, versions):
+def stage_release(source, versions, copy=False):
     """The release in source on the installation's drive, for switch_files (which only renames): source itself when
     it is there already (a kept backup, a download with %TEMP% on the same drive), else a copy of its program files in
-    versions/INCOMING_DIR (%TEMP% on C:, the port on D:). A failed copy is removed and raised; the installation is not
-    touched either way."""
+    versions/INCOMING_DIR (%TEMP% on C:, the port on D:). copy: always the copy (the installer runs from source, whose
+    files it cannot move). A failed copy is removed and raised; the installation is not touched either way."""
     source, versions = Path(source), Path(versions)
     versions.mkdir(parents=True, exist_ok=True)
-    if same_drive(source, versions):
+    if not copy and same_drive(source, versions):
         return source
     staged = versions / INCOMING_DIR
     remove_tree(staged, ignore_errors=True)  # what a switch stopped partway left
@@ -4241,22 +4241,43 @@ def switch_version(target, source, version, wait_pid):
     lease = join('switch', target)   # (from the window that started this: never a moment without the role)
     signal_ready('switch', target, wait_pid)
     wait_for_process(wait_pid)
-    if switch_stuck(target):   # (nothing staged: .incoming may hold the stopped switch's files)
-        ctypes.windll.user32.MessageBoxW(None, _('Could not change the version: {}').format(_(STUCK_TEXT)), NAME, 0x10)
+    return switch_into(target, source, version, lease)
+
+
+def switch_into(target, source, version, lease, update=False):
+    """switch_version's and install_update's work, the switch role held (lease): the release installed in target
+    (version) into target/versions/<version>, the one in source into target, by renames only (switch_files), the most
+    recent backup kept, the launcher in target started. update: install_update's (source is the folder the installer
+    runs from: always copied, never moved; its own messages). Refused while a game of this installation runs (a
+    shortcut's --play, a close_on_play start, another launcher: its files are in use) or a stopped switch is not
+    undone. 0 done, 1 not (target holds the release it had)."""
+    def refuse(text):
+        ctypes.windll.user32.MessageBoxW(None, text, NAME, 0x10)
+        if update:
+            webbrowser.open(RELEASES_PAGE)
         start_launcher(target, lease)
         return 1
+
+    def failure_text(error):
+        return (_('Could not install the update. Download it from the releases page.') + '\n\n' + str(error) if update
+                else _('Could not change the version: {}').format(error))
+    if switch_stuck(target):   # (nothing staged: .incoming may hold the stopped switch's files)
+        return refuse(failure_text(_(STUCK_TEXT)))
+    if held('game', target):
+        return refuse(_('Close the game before updating.') if update else
+                      _('Close the game before changing the version.'))
     backup = target / 'versions' / backup_folder_name(version)
     error = None
     try:
-        staged = stage_release(source, target / 'versions')
+        staged = stage_release(source, target / 'versions', copy=update)
     except OSError as failure:  # the copy to the installation's drive (a full disk): nothing was changed
         staged, error = None, failure
     for _attempt in range(30 if staged else 0):
         try:
             switch_files(target, staged, backup)
             error = None
-            if Path(staged) != Path(source):
-                shutil.rmtree(source, ignore_errors=True)  # the download, copied in
+            if Path(staged) != Path(source) and not update:
+                shutil.rmtree(source, ignore_errors=True)  # the download, copied in (the installer's: at the next start)
             break
         except SwitchIncomplete as failure:  # the files are split: not tried again, nothing deleted, nothing started
             ctypes.windll.user32.MessageBoxW(None, incomplete_message(failure, version, target), NAME, 0x10)
@@ -4270,9 +4291,7 @@ def switch_version(target, source, version, wait_pid):
     if error:
         if staged and Path(staged) != Path(source):
             shutil.rmtree(staged, ignore_errors=True)
-        ctypes.windll.user32.MessageBoxW(None, _('Could not change the version: {}').format(error), NAME, 0x10)
-        start_launcher(target, lease)
-        return 1
+        return refuse(failure_text(error))
     # The switch is done: what fails from here on is logged and changes neither the restart nor the result.
     try:
         prune_backups(target / 'versions')
@@ -4313,34 +4332,18 @@ def incomplete_message(failure, version, target):
 
 
 def install_update(target, wait_pid):
-    """--install-update TARGET PID, run by the downloaded version from its temporary folder:
-    waits for the old launcher to close, copies this version over TARGET (never the saves,
-    settings or art) and starts it."""
+    """--install-update TARGET PID, run by the downloaded version from its temporary folder (both launchers' Update):
+    waits for the old launcher to close, then installs this version as a version change does (switch_into): the
+    installed release moves whole into versions/ (kept as the backup, so Advanced > Version can go back to it) and this
+    one, copied to the installation's drive first, is renamed into place. Every step is a rename, so a file in use (a
+    game this launcher did not start) or a kill leaves one whole release, never a mix of two copied over each other;
+    the saves, settings and art are not touched. Starts the launcher in TARGET either way."""
     target = Path(target)
     lease = join('switch', target)   # (from the launcher that started this: never a moment without the role)
     signal_ready('switch', target, wait_pid)
     wait_for_process(wait_pid)
-    ignore = shutil.ignore_patterns(*USER_FILES)
-    if not (PORT_DIR / RELEASE_FILE).exists():  # the copy-over would leave the old release's one
-        try:
-            (target / RELEASE_FILE).unlink(missing_ok=True)
-        except OSError:
-            pass  # installed_release() still checks it against VERSION
-    for attempt in range(30):
-        try:
-            shutil.copytree(PORT_DIR, target, dirs_exist_ok=True, ignore=ignore)
-            break
-        except OSError:  # a file still in use: the old launcher is closing
-            time.sleep(1)
-    else:
-        ctypes.windll.user32.MessageBoxW(None, _('Could not install the update. Download it from the '
-                                                 'releases page.'), NAME, 0x10)
-        webbrowser.open(RELEASES_PAGE)
-        lease.release()
-        return 1
-    lease.release()
-    subprocess.Popen([str(target / 'Uncharted.exe')], cwd=str(target))
-    return 0
+    # The backup's name: the installed release's own (a release without RELEASE_FILE, older than 0.3.6.65: 'previous').
+    return switch_into(target, PORT_DIR, release_name(target) or 'previous', lease, update=True)
 
 
 def log_header(settings, start=None):

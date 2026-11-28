@@ -35,6 +35,11 @@ LAYOUTS = {'EU 1.00': 'CUSA02343', 'US 1.02': 'CUSA02320'}
 FAILED = []
 
 
+def whole_release(folder):
+    """A whole release kept in folder (the launcher's whole_release)."""
+    return (folder / 'Uncharted.exe').is_file() and (folder / '_internal').is_dir() and (folder / 'bin').is_dir()
+
+
 def check(ok, what):
     print(('ok   ' if ok else 'FAIL ') + what)
     if not ok:
@@ -245,6 +250,7 @@ def scenario(base, work, layout, title):
     pkg = make_package(Path(work) / f'update {layout}' / 'uncharted-windows', new_v, new_launcher=True)
     check(py_update(pkg, install) == 0, '2 .68 -> new (updater): result')
     expect(install, new_v, 'Uncharted.exe', player, '2 .68 -> new (updater)')
+    check(whole_release(install / 'versions' / old68), '2 updater: the replaced .68 is kept as the backup')
     handover(install, '2 .68 -> new (updater)')
     check((install / 'UnchartedLauncher.exe').is_file(), '2 updater: the new launcher is installed')
     shutil.rmtree(install)
@@ -261,7 +267,9 @@ def scenario(base, work, layout, title):
     pkg = make_package(Path(work) / f'update55 {layout}' / 'uncharted-windows', new_v, new_launcher=True)
     check(py_update(pkg, install) == 0, '3 .55 -> new (its Update): result')
     expect(install, new_v, 'Uncharted.exe', player, '3 .55 -> new (updater)')
-    check((install / 'versions' / new_v).is_dir(), '3: the kept 0.4.0 backup is still there for a Back to')
+    # (the updater installs as a switch does: the release it replaced is the backup, 'previous' for one without
+    # release.txt, and the older backup of the release now installed goes)
+    check(whole_release(install / 'versions' / 'previous'), '3: the replaced .55 is kept as the backup for a Back to')
     shutil.rmtree(install)
 
     # 4: a new-launcher switch killed halfway, then --repair (the launcher does the same at its start)
