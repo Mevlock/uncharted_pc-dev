@@ -1180,8 +1180,7 @@ void Instance::CollectPhysicalMemoryInfo() {
                         want = std::min<u64>(driver_budget - sim_budget, local_memory - target);
                     }
                     std::printf("GPU: simulated card's driver reserve %llu MiB (BB_VRAM_SIMULATE_RESERVE=%s): "
-                                "ballast %llu MiB instead of %llu
-",
+                                "ballast %llu MiB instead of %llu\n",
                                 static_cast<unsigned long long>(reserve >> 20), rs,
                                 static_cast<unsigned long long>(want >> 20),
                                 static_cast<unsigned long long>((local_memory - target) >> 20));
