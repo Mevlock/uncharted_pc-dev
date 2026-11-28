@@ -82,6 +82,7 @@ void runtime_fov_take(unsigned percent) {
 void *runtime_near_image_alloc(size_t size); /* runtime_memory.c */
 /* The scene at its own size (runtime_scenesize.c, BB_SCENE_OWN_SIZE=1). */
 int runtime_scenesize_pair2(unsigned *width, unsigned *height);
+extern int runtime_scene_own_size; /* runtime_scenesize.c: the scene at its own size was set up */
 void runtime_scenesize_patch(uint8_t *code, uint64_t size);
 static float *alloc_near(uint8_t *code, uint64_t size) {
     (void)code;
@@ -774,7 +775,9 @@ static int render_resolution(const uint8_t *code, uint64_t size, uint64_t image_
         if (w != asked_w || h != asked_h)
             printf("Render resolution: %ux%u asked, the game is patched to %ux%u (width a multiple of 16, height "
                    "of %u)\n", asked_w, asked_h, w, h, bb_render_height_align());
-        if (w == 1920 && h == 1080) return 0;
+        /* The game's own size needs no patch, unless it draws its scene at a smaller size (runtime_scenesize.c): its
+         * pair 2 and scene readers take that size from here (review 2026-11-27b window_scaling W1). */
+        if (w == 1920 && h == 1080 && !runtime_scene_own_size) return 0;
         int blocks = 0, direct = 0, first = 0, second = 0, chroma = 0, entries = 0;
         int first_us = 0, second_us = 0, chroma_us = 0;
         for (uint64_t i = 0; i + 200 < size; ++i) {
