@@ -1128,6 +1128,10 @@ void runtime_near_image_reserve(const unsigned char *image, uint64_t size) {
     (void)image; (void)size;
 #endif
 }
+/* The hooks' thunk pool holds `address` (for the reports: probe.c describe_address). */
+int runtime_near_image_owns(uintptr_t address) {
+    return near_pool && address-(uintptr_t)near_pool<NEAR_POOL_SIZE;
+}
 void *runtime_near_image_alloc(size_t size) {
     size=size ? (size+4095)&~(size_t)4095 : 4096;   /* whole pages: a hook may change its page's protection */
     size_t used=__atomic_load_n(&near_pool_used,__ATOMIC_RELAXED);

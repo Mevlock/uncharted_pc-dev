@@ -85,6 +85,7 @@ void *runtime_image_map(size_t size, int prot);
  * (zeroed, read/write/execute). NULL elsewhere or once it is used up. */
 void runtime_near_image_reserve(const unsigned char *image, uint64_t size);
 void *runtime_near_image_alloc(size_t size);
+int runtime_near_image_owns(uintptr_t address);
 /* The loaded game's image (guest offset 0), or 0 before it is mapped. */
 uintptr_t runtime_image_base(void);
 /* Its size in bytes (0 before it is mapped). */

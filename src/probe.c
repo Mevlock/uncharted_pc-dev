@@ -230,13 +230,25 @@ static unsigned check_cpu(char *names_out, size_t names_size) {
     const int forced=getenv("BB_FORCE_LEGACY_CPU") && strcmp(getenv("BB_FORCE_LEGACY_CPU"),"0");
     return cpu_missing_rewritable(forced ? none : cpu_feature_words(),names_out,names_size);
 }
+static uint64_t guest_image_size;   /* the loaded segments' end (install_game_callbacks) */
 #ifdef _WIN32
 static void describe_address(char *out, size_t size, uintptr_t address) {
     HMODULE module=NULL;
     char name[MAX_PATH]="?";
-    if (image && address-(uintptr_t)image<0x20000000) { snprintf(out,size,"guest offset 0x%" PRIxPTR,address-(uintptr_t)image); return; }
+    /* The port's own code near the image first (the red-zone thunks 64 MiB above it, the hooks' thunk pool 32 MiB
+     * above it, the ISA stubs right after it): inside the 512 MiB window below, but not the game's code (review
+     * 2026-11-27 B3: a fault in a thunk was named as a guest offset that holds no code). */
     uint64_t site;
     if (red_zone_site(address,&site)) { snprintf(out,size,"red-zone thunk for guest offset %#" PRIx64,site); return; }
+    if (runtime_near_image_owns(address)) {
+        snprintf(out,size,"port thunk (hooks' pool) near the image, image+0x%" PRIxPTR,address-(uintptr_t)image); return;
+    }
+    if (image && guest_image_size && address-(uintptr_t)image<guest_image_size) {
+        snprintf(out,size,"guest offset 0x%" PRIxPTR,address-(uintptr_t)image); return;
+    }
+    if (image && address-(uintptr_t)image<0x20000000) {
+        snprintf(out,size,"port code past the guest image, image+0x%" PRIxPTR,address-(uintptr_t)image); return;
+    }
     if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,(LPCSTR)address,&module) && module) {
         GetModuleFileNameA(module,name,sizeof(name));
         const char *base=strrchr(name,'\\');
