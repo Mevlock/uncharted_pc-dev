@@ -251,4 +251,19 @@ static partial class T
         })
             True(!PageSettings.Accept(k, v, out var why) && why != null, $"{k} = {v?.ToJsonString()}: refused");
     }
+
+    // ---------------- settings.json written by hand (ParseObject) ----------------
+    static void TestARepeatedKeyInTheSettingsTakesItsLastValue()
+    {
+        var o = LauncherSettings.ParseObject("{\"start\": \"u1\", \"art_crops\": {\"u1\": 1, \"u1\": 2}, \"start\": \"u3\"}");
+        Eq((string?)o["start"], "u3", "the last one");
+        Eq((int?)o["art_crops"]?["u1"], 2, "nested too");
+        Eq(o.Count, 2, "once each");
+        Throws<System.Text.Json.JsonException>(() => LauncherSettings.ParseObject("[1]"), "no object");
+        var port = Directory.CreateDirectory(P("port")).FullName;
+        File.WriteAllText(Path.Combine(port, "launcher_settings.json"), "{\"user_dir\": \"\", \"user_dir\": \"D:\\\\saves\", \"start\": \"u2\", \"start\": \"u3\"}");
+        var p = new Paths(port, new Dictionary<string, string> { ["BB_DATA_DIR"] = port });
+        Eq(LauncherData.PeekUserDir(p.ConfigFile), @"D:\saves", "peeked");
+        Eq(GameFiles.Str(LauncherSettings.Load(p).S, "start"), "u3", "the launcher starts with it");
+    }
 }

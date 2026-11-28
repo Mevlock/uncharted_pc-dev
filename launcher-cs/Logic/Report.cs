@@ -65,7 +65,7 @@ public static class Report
     public static string SettingsForReport(string text)
     {
         JsonObject o;
-        try { o = JsonNode.Parse(text) as JsonObject ?? throw new System.Text.Json.JsonException(); }
+        try { o = LauncherSettings.ParseObject(text); }
         catch (Exception e) when (e is System.Text.Json.JsonException or ArgumentException or InvalidOperationException) { return text; }
         o.Remove("window_place");
         foreach (var key in o.Select(kv => kv.Key).Where(k => k.StartsWith("art_") && k != "art_crops").ToList())

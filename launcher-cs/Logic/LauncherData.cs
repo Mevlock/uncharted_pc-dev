@@ -48,7 +48,7 @@ public static class LauncherData
     /// unset or unreadable).</summary>
     public static string PeekUserDir(string settingsFile)
     {
-        try { return File.Exists(settingsFile) && JsonNode.Parse(File.ReadAllText(settingsFile)) is JsonObject o && o["user_dir"] is JsonValue v && v.TryGetValue<string>(out var s) ? s : ""; }
+        try { return File.Exists(settingsFile) && LauncherSettings.ParseObject(File.ReadAllText(settingsFile)) is { } o && o["user_dir"] is JsonValue v && v.TryGetValue<string>(out var s) ? s : ""; }
         catch (Exception) { return ""; }
     }
 }
