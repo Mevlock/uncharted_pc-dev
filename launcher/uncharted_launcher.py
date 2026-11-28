@@ -759,9 +759,10 @@ def controller_probe_path():
 
 
 def controller_probe_environment(probe):
-    """Development builds find SDL beside MSYS2; packages already keep it beside bb-probe."""
+    """Development builds find SDL beside MSYS2; the package's own bb-probe keeps it beside it (and never loads anything
+    from C:\\msys64, which any account of the PC can make)."""
     env = dict(os.environ)
-    if not (probe.parent / 'SDL3.dll').is_file():
+    if probe.resolve().parent != (PORT_DIR / 'bin').resolve() and not (probe.parent / 'SDL3.dll').is_file():
         clang64 = Path(env.get('MSYS2_ROOT', r'C:\msys64')) / 'clang64' / 'bin'
         if clang64.is_dir():
             env['PATH'] = f'{clang64}{os.pathsep}{env.get("PATH", "")}'
@@ -889,10 +890,13 @@ FSR4_DIR = PORT_DIR / 'fsr4_shaders'
 def fsr4_tools():
     """The folder with spirv-cross.exe and glslangValidator.exe: the package's bin, else (developers) MSYS2's
     CLANG64 or the PATH. The Vulkan SDK's spirv-cross 1.4.341 cannot decompile the passes ('Cannot resolve
-    expression type'); the package ships MSYS2's."""
-    for folder in (PORT_DIR / 'bin', Path('C:/msys64/clang64/bin')):
+    expression type'); the package ships MSYS2's. A package only takes its own bin (C:\\msys64 can be made by any
+    account of the PC)."""
+    for folder in (PORT_DIR / 'bin',) + (() if FROZEN else (Path('C:/msys64/clang64/bin'),)):
         if (folder / 'spirv-cross.exe').is_file() and (folder / 'glslangValidator.exe').is_file():
             return folder
+    if FROZEN:
+        return None
     found = [shutil.which(name) for name in ('spirv-cross', 'glslangValidator')]
     return Path(found[0]).parent if all(found) and Path(found[0]).parent == Path(found[1]).parent else None
 

@@ -48,10 +48,12 @@ public static class Upscalers
         return $"{files.Count} of {Fsr4Files().Count} files missing";
     }
 
-    /// <summary>The folder with spirv-cross.exe and glslangValidator.exe (the package's bin, else MSYS2's), or null.</summary>
+    /// <summary>The folder with spirv-cross.exe and glslangValidator.exe (the package's bin; in a source tree also
+    /// MSYS2's), or null. A package never runs them from anywhere else: C:\msys64 can be made by any account of the PC.</summary>
     public static string? Fsr4Tools(Paths p)
     {
-        foreach (var f in new[] { Path.Combine(p.PortDir, "bin"), @"C:\msys64\clang64\bin" })
+        var folders = p.Frozen ? new[] { Path.Combine(p.PortDir, "bin") } : new[] { Path.Combine(p.PortDir, "bin"), @"C:\msys64\clang64\bin" };
+        foreach (var f in folders)
             if (File.Exists(Path.Combine(f, "spirv-cross.exe")) && File.Exists(Path.Combine(f, "glslangValidator.exe"))) return f;
         return null;
     }

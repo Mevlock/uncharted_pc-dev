@@ -325,4 +325,16 @@ static partial class T
         }
         Eq(Versions.ReleaseDownloads, "https://github.com/Mevlock/uncharted_pc-dev/releases/download/", "the prefix");
     }
+
+    // ---------------- FSR 4 tools (Fsr4Tools) ----------------
+    static void TestAPackageRunsOnlyItsOwnTools()
+    {
+        var port = Directory.CreateDirectory(P("port")).FullName;
+        File.WriteAllText(Path.Combine(port, "Uncharted.exe"), "");   // (a package)
+        var p = new Paths(port, new Dictionary<string, string>());
+        Eq(Upscalers.Fsr4Tools(p), (string?)null, "no bin: none, never C:\\msys64");
+        Directory.CreateDirectory(Path.Combine(port, "bin"));
+        File.WriteAllText(Path.Combine(port, "bin", "spirv-cross.exe"), ""); File.WriteAllText(Path.Combine(port, "bin", "glslangValidator.exe"), "");
+        Eq(Upscalers.Fsr4Tools(p), Path.Combine(port, "bin"), "its own bin");
+    }
 }
