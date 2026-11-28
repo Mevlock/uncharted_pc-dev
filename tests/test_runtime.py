@@ -39,6 +39,15 @@ class RuntimeTests(unittest.TestCase):
         r=self.run_case('--rwlock-concurrency')
         self.assertEqual(r.returncode,0,r.stdout+r.stderr)
 
+    def test_rwlock_nested_read_passes_a_waiting_writer(self):
+        r=self.run_case('--rwlock-nested-read')
+        self.assertEqual(r.returncode,0,r.stdout+r.stderr)
+
+    def test_thread_key_made_again_starts_null(self):
+        r=self.run_case('--thread-keys')
+        self.assertEqual(r.returncode,0,r.stdout+r.stderr)
+        self.assertIn('PASS: thread keys',r.stdout)
+
     def test_rwlock_timeouts_use_orbis_errors(self):
         r=self.run_case('--rwlock-timeouts')
         self.assertEqual(r.returncode,0,r.stdout+r.stderr)

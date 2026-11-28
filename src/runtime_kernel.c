@@ -271,20 +271,36 @@ static ABI uint64_t read_tsc(void) {
     const uint64_t now=__rdtsc(); /* the game's own rdtsc clock, never paused (the pause above) */
     return time_scale_setup() ? (uint64_t)map_clock(2,(int64_t)now) : now;
 }
+/* The TSC's rate, measured once (the first caller; others wait for it): the monotonic clock and the TSC read as
+ * close pairs (the tightest of 16 TSC-clock-TSC readings, the clock taken at the TSC's midpoint) 50 ms apart.
+ * Read separately on each side of one 20 ms sleep, a preemption between the two readings (likely at start, when
+ * every core is busy) skewed it, by 1 % for 200 us, and every guest conversion of TSC ticks to time with it for the
+ * whole session; two first callers could also get two values (review 2026-11-27 hle_core B4). */
 static uint64_t tsc_hz;
-static ABI uint64_t tsc_frequency(void) {
-    if (!tsc_hz) {
-        struct timespec a,b,nap={0,20000000};
-        clock_gettime(CLOCK_MONOTONIC,&a); uint64_t t0=__rdtsc();
-#ifdef _WIN32
-        (void)nap; compat_sleep_ns(20000000);
-#else
-        nanosleep(&nap,NULL);
-#endif
-        clock_gettime(CLOCK_MONOTONIC,&b); uint64_t t1=__rdtsc();
-        uint64_t ns=(uint64_t)(b.tv_sec-a.tv_sec)*1000000000+(uint64_t)(b.tv_nsec-a.tv_nsec);
-        tsc_hz=(t1-t0)*1000000000/(ns ? ns : 1);
+static void tsc_clock_pair(int64_t *ns, uint64_t *tsc) {
+    uint64_t best=UINT64_MAX;
+    for (int i=0;i<16;++i) {
+        const uint64_t t0=__rdtsc();
+        const int64_t n=host_mono_ns();
+        const uint64_t t1=__rdtsc();
+        if (t1-t0<best) { best=t1-t0; *ns=n; *tsc=t0+(t1-t0)/2; }
     }
+}
+static void tsc_measure(void) {
+    int64_t n0=0, n1=0; uint64_t t0=0, t1=0;
+    tsc_clock_pair(&n0,&t0);
+#ifdef _WIN32
+    compat_sleep_ns(50000000);
+#else
+    struct timespec nap={0,50000000}; nanosleep(&nap,NULL);
+#endif
+    tsc_clock_pair(&n1,&t1);
+    const int64_t ns=n1-n0;
+    tsc_hz=(uint64_t)((double)(t1-t0)*1e9/(double)(ns>0 ? ns : 1));
+}
+static ABI uint64_t tsc_frequency(void) {
+    static pthread_once_t once=PTHREAD_ONCE_INIT;
+    pthread_once(&once,tsc_measure);
     return tsc_hz;
 }
 /* The guest's TSC as rdtsc instructions patched for BB_TIME_SCALE get it (probe.c). */
@@ -498,14 +514,19 @@ static ABI int32_t thread_once(int32_t *once,void (ABI *routine)(void)) {
 static ABI int32_t posix_once(int32_t *once,void (ABI *routine)(void)) { return thread_once(once,routine) ? 22 : 0; }
 #define KEYS 256
 typedef void (ABI *KeyDestructor)(void *);
-static struct { int used; KeyDestructor destructor; } keys[KEYS];
+/* A key's slot has a generation, bumped at each create: a thread's value counts only for the generation it was set
+ * in. POSIX (and libthr) give a new key NULL in every thread; a slot used again after a delete returned the deleted
+ * key's old value (an object it may have freed) in every thread that had set it (review 2026-11-27 hle_core A3). */
+static struct { int used; uint32_t generation; KeyDestructor destructor; } keys[KEYS];
 static pthread_mutex_t key_lock=PTHREAD_MUTEX_INITIALIZER;
-static _Thread_local void *key_values[KEYS];
+static _Thread_local struct { void *value; uint32_t generation; } key_values[KEYS];
+static uint32_t key_generation(uint32_t key) { return __atomic_load_n(&keys[key].generation,__ATOMIC_ACQUIRE); }
 static ABI int32_t key_create(uint32_t *key,KeyDestructor destructor) {
     if (!key) return ERR(22);
     pthread_mutex_lock(&key_lock);
     for (uint32_t i=1;i<KEYS;++i) if (!keys[i].used) {
         keys[i].used=1; keys[i].destructor=destructor;
+        __atomic_store_n(&keys[i].generation,keys[i].generation+1,__ATOMIC_RELEASE);
         pthread_mutex_unlock(&key_lock);
         *key=i; return 0;
     }
@@ -522,16 +543,19 @@ static ABI int32_t key_delete(uint32_t key) {
 }
 static ABI int32_t key_set(uint32_t key,void *value) {
     if (!key || key>=KEYS || !keys[key].used) return ERR(22);
-    key_values[key]=value; return 0;
+    key_values[key].value=value; key_values[key].generation=key_generation(key); return 0;
 }
-static ABI void *key_get(uint32_t key) { return key && key<KEYS ? key_values[key] : NULL; }
+static ABI void *key_get(uint32_t key) {
+    if (!key || key>=KEYS || key_values[key].generation!=key_generation(key)) return NULL;
+    return key_values[key].value;
+}
 void runtime_thread_keys_cleanup(void) {
     for (int round=0;round<4;++round) {
         int any=0;
         for (uint32_t i=1;i<KEYS;++i) {
-            void *value=key_values[i];
+            void *value=key_get(i);
             if (!value || !keys[i].used || !keys[i].destructor) continue;
-            key_values[i]=NULL; any=1;
+            key_values[i].value=NULL; any=1;
             keys[i].destructor(value);
         }
         if (!any) break;

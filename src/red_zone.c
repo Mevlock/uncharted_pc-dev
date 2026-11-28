@@ -317,8 +317,10 @@ static unsigned char *emit_thunk(const Item *items, size_t n) {
 }
 
 typedef struct { unsigned functions, red, calls, indirect, lsda, undecodable, accesses, jumps, moved, left; } Stats;
-/* One function: decode it, and if it keeps data below rsp, send its accesses to thunks. */
-static void patch_function(const Function *f, const unsigned char *targets, Item **items, size_t *capacity, Stats *st) {
+/* One function decoded into *items: the count; *red: it keeps data below rsp (or below its frame), *calls, *indirect,
+ * *undecoded (where data starts, 0: none). -1 without memory. */
+static long decode_function(const Function *f, Item **items, size_t *capacity, int *red_out, int *calls_out, int *indirect_out,
+                            uint64_t *undecoded_out) {
     size_t n=0;
     int red=0, calls=0, indirect=0;
     uint64_t undecoded=0;
@@ -326,7 +328,7 @@ static void patch_function(const Function *f, const unsigned char *targets, Item
     for (uint64_t at=f->start; at<f->end;) {
         if (n==*capacity) {
             Item *more=realloc(*items,(*capacity=*capacity ? *capacity*2 : 1024)*sizeof(*more));
-            if (!more) { ++st->undecodable; return; }
+            if (!more) return -1;
             *items=more;
         }
         Item *it=&(*items)[n];
@@ -356,6 +358,16 @@ static void patch_function(const Function *f, const unsigned char *targets, Item
         at+=it->in.length;
         ++n;
     }
+    *red_out=red; *calls_out=calls; *indirect_out=indirect; *undecoded_out=undecoded;
+    return (long)n;
+}
+/* One function: decode it, and if it keeps data below rsp, send its accesses to thunks. */
+static void patch_function(const Function *f, const unsigned char *targets, Item **items, size_t *capacity, Stats *st) {
+    int red=0, calls=0, indirect=0;
+    uint64_t undecoded=0;
+    const long decoded=decode_function(f,items,capacity,&red,&calls,&indirect,&undecoded);
+    if (decoded<0) { ++st->undecodable; return; }
+    const size_t n=(size_t)decoded;
     if (!red) return;
     ++st->red;
     if (f->lsda || calls || indirect || undecoded) {
@@ -379,15 +391,20 @@ static void patch_function(const Function *f, const unsigned char *targets, Item
         /* The access and the instructions after it, else the one or two before it. */
         size_t a=i, b=i+1;
         unsigned length=v[i].in.length;
-        while (length<5 && b<n && b-a<REGION_ITEMS && movable(&v[b]) && !bit(targets,v[b].at)) length+=v[b++].in.length;
+        /* A neighbour that accesses memory and names rsp itself (mov [rdi],rsp; push [rax]) would run moved but
+         * without the lowered rsp: a fault there would overwrite the red zone (review 2026-11-27 M7). */
+        while (length<5 && b<n && b-a<REGION_ITEMS && movable(&v[b]) && !(v[b].rsp && v[b].access) && !bit(targets,v[b].at))
+            length+=v[b++].in.length;
         /* An access right after comes along: its own region could start no earlier. */
         while (length>=5 && b<n && b-a<REGION_ITEMS && v[b].access && !v[b].rsp && movable(&v[b]) && !bit(targets,v[b].at))
             length+=v[b++].in.length;
         if (length<5) {
             b=i+1; length=v[i].in.length;
-            if (!bit(targets,v[i].at) && i>0 && v[i-1].at>=covered && movable(&v[i-1])) {
+            if (!bit(targets,v[i].at) && i>0 && v[i-1].at>=covered && movable(&v[i-1]) && !(v[i-1].rsp && v[i-1].access)) {
                 a=i-1; length+=v[a].in.length;
-                if (length<5 && !bit(targets,v[a].at) && a>0 && v[a-1].at>=covered && movable(&v[a-1])) { --a; length+=v[a].in.length; }
+                if (length<5 && !bit(targets,v[a].at) && a>0 && v[a-1].at>=covered && movable(&v[a-1]) && !(v[a-1].rsp && v[a-1].access)) {
+                    --a; length+=v[a].in.length;
+                }
             }
         }
         if (length<5) {
@@ -435,6 +452,65 @@ static void branch_targets(uint64_t start, uint64_t end, int stop, unsigned char
         }
         at+=in.length;
     }
+}
+
+static int function_by_start(const void *a, const void *b) {
+    const uint64_t x=((const Function *)a)->start, y=((const Function *)b)->start;
+    return x<y ? -1 : x>y;
+}
+static Function *code_functions;
+static size_t code_function_count;
+static RedZoneSegment *code_segments;
+int red_zone_code_open(unsigned char *base, uint64_t size, const RedZoneSegment *segs, size_t count) {
+    red_zone_code_close();
+    code_segments=malloc((count ? count : 1)*sizeof(*code_segments));
+    if (!code_segments) return 0;
+    memcpy(code_segments,segs,count*sizeof(*segs));
+    image=base; image_size=size; segments=code_segments; segment_count=count;
+    ZydisDecoderInit(&decoder,ZYDIS_MACHINE_MODE_LONG_64,ZYDIS_STACK_WIDTH_64);
+    code_functions=find_functions(&code_function_count);
+    if (code_functions) qsort(code_functions,code_function_count,sizeof(*code_functions),function_by_start);
+    return code_functions && code_function_count;
+}
+int red_zone_code_start(uint64_t offset) {
+    size_t low=0, high=code_function_count;
+    while (low<high) {                                               /* the last function starting at or before */
+        const size_t middle=(low+high)/2;
+        if (code_functions[middle].start<=offset) low=middle+1; else high=middle;
+    }
+    if (!low) return 0;
+    const Function *f=&code_functions[low-1];
+    if (offset>=f->end) return 0;
+    ZydisDecodedInstruction in;
+    ZydisDecoderContext context;
+    uint64_t at=f->start;
+    while (at<offset) {
+        if (!ZYAN_SUCCESS(ZydisDecoderDecodeInstruction(&decoder,&context,image+at,(ZyanUSize)(f->end-at),&in))) return 0;
+        at+=in.length;
+        if (in.mnemonic==ZYDIS_MNEMONIC_JMP && in.raw.imm[0].is_relative &&
+            at+(uint64_t)in.raw.imm[0].value.s>=image_size)             /* a patch's jump out: its padding */
+            while (at<offset && (image[at]==0x90 || image[at]==0xcc)) ++at;
+    }
+    return at==offset;
+}
+int red_zone_code_keeps_red(uint64_t offset) {
+    size_t low=0, high=code_function_count;
+    while (low<high) {
+        const size_t middle=(low+high)/2;
+        if (code_functions[middle].start<=offset) low=middle+1; else high=middle;
+    }
+    if (!low || offset>=code_functions[low-1].end) return 0;
+    static Item *items;
+    static size_t capacity;
+    int red=0, calls=0, indirect=0;
+    uint64_t undecoded=0;
+    if (decode_function(&code_functions[low-1],&items,&capacity,&red,&calls,&indirect,&undecoded)<0) return 1;
+    return red;
+}
+void red_zone_code_close(void) {
+    free(code_functions); code_functions=NULL; code_function_count=0;
+    free(code_segments); code_segments=NULL;
+    segments=NULL; segment_count=0;
 }
 
 static int by_start(const void *a, const void *b) {
@@ -512,7 +588,9 @@ void red_zone_fault_handled(uint64_t rip) {
     const size_t r=region_of(rip);
     if (r!=SIZE_MAX) {
         const uint64_t n=__atomic_add_fetch(&faults_kept,1,__ATOMIC_RELAXED);
-        if (!__atomic_exchange_n(&regions[r].seen,1,__ATOMIC_RELAXED) || n==1000 || n==10000 || n==100000)
+        /* A plain load first: the exchange (a locked write to a shared line) only for the region's first fault. */
+        const int first=!__atomic_load_n(&regions[r].seen,__ATOMIC_RELAXED) && !__atomic_exchange_n(&regions[r].seen,1,__ATOMIC_RELAXED);
+        if (first || n==1000 || n==10000 || n==100000)
             printf("Red zone: guest page fault %" PRIu64 " inside a function that keeps data below rsp (guest offset "
                    "%#" PRIx64 "); the data was kept\n",n,regions[r].site);
         return;

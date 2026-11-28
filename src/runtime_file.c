@@ -664,6 +664,10 @@ static void touch_for_write(void *buffer,uint64_t size) {
  * complete loses data (U2's script module: 16384 of 392775 bytes, issue #101; streamed level
  * data). Files are read until the request is done or the file ends, touching the rest again.
  * offset -1: at the file position. */
+/* A read that keeps failing (the page protected again at each try, or a carve that spans the retries) waits: after 8
+ * quick tries for any carve on the page to end and 1 ms, for up to about 2 s, then ends with what it has and says so
+ * (a short count the guest takes as complete is the data loss of #101; review 2026-11-27 hle_core C1). A failure that
+ * lasts that long is a bad guest buffer. */
 static ssize_t read_full(int h,void *buffer,uint64_t size,int64_t offset) {
     unsigned char *at=buffer;
     uint64_t done=0;
@@ -673,7 +677,22 @@ static ssize_t read_full(int h,void *buffer,uint64_t size,int64_t offset) {
         ssize_t n=offset<0 ? host_read(h,at+done,size-done) : pread(h,at+done,size-done,offset+(int64_t)done);
         if (n>0) { done+=(uint64_t)n; retries=0; if (h<3) break; continue; }
         if (n==0) break;
-        if (++retries>8) { if (done) break; return -1; }
+        if (++retries<=8) continue;
+        if (retries>8+2000) {
+            const int e=errno;
+            static int told;
+            if (told<20) { ++told; printf("WARNING: a file read into guest memory %p failed for 2 s (errno %d): %llu of %llu bytes read\n",
+                                         (void *)(at+done),e,(unsigned long long)done,(unsigned long long)size); fflush(stdout); }
+            errno=e;
+            if (done) break;
+            return -1;
+        }
+        runtime_memory_wait_carve((uintptr_t)(at+done));
+#ifdef _WIN32
+        Sleep(1);
+#else
+        { struct timespec pause={0,1000000}; nanosleep(&pause,NULL); }
+#endif
     }
     return (ssize_t)done;
 }
