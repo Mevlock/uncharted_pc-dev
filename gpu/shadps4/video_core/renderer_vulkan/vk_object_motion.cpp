@@ -627,6 +627,11 @@ void ObjectMotion::EnsureImage(u32 width, u32 height) {
                         height, (unsigned long long)frame);
         }
         scheduler.Finish();
+    } else {
+        // fix/memfoot: whether the image exists at all (it is port-only video memory).
+        std::printf("Object motion: motion image made at %ux%u (%u MiB, RGBA32F; frame %llu)
+", width, height,
+                    static_cast<u32>((u64{width} * height * 16) >> 20), (unsigned long long)frame);
     }
     view.reset();
     image_layout = vk::ImageLayout::eUndefined;
