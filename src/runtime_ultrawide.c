@@ -28,6 +28,9 @@ int runtime_ultrawide_fill;
 /* The horizontal factor k (<= 1): the UI drawn over a widened frame is squeezed by it back to
  * its 16:9 layout (the pipeline cache's ultrawide UI vertex shaders). */
 float runtime_ultrawide_scale = 1.0f;
+/* The output's shape the view was widened for (0: not widened): the presenter makes and shows frames that fill the
+ * window at it (an output of another shape: letterboxed, not stretched). */
+float runtime_ultrawide_aspect;
 /* Set when BB_RENDER_RES patched the display mode: the presenter shows frames that do not fill
  * the window at 16:9 (the game's layout stretched over the larger buffer). */
 int runtime_render_resolution;
@@ -578,6 +581,7 @@ void runtime_patch_ultrawide(uint8_t *code, uint64_t size, uint64_t image_end) {
         memcpy(site + 5, nops[len - 5], len - 5u);
     }
     runtime_ultrawide_fill = wide || narrow;
+    runtime_ultrawide_aspect = runtime_ultrawide_fill ? aspect : 0.0f;
     /* the UI squeeze: k on x (Hor+), or minus the vertical factor aspect / (16/9) (Vert+: y; emit_spirv_special.cpp) */
     runtime_ultrawide_scale = narrow ? -(aspect / (16.0f / 9.0f)) : k;
     if (constants != (float *)(code + cave)) switch_constants = constants;

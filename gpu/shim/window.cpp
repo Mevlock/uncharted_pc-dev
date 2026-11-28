@@ -232,10 +232,31 @@ extern std::atomic<bool> g_last_frame_scene; // vk_rasterizer.cpp TakeSceneFrame
 static std::atomic<int> back_request{0};
 
 // The menu mouse (runtime_menumouse.c): a widened gameplay frame fills the window (its 16:9 layout stretched across it, so
-// the pause menu over the play is too); other frames are shown at 16:9 in the middle.
-extern "C" int runtime_ultrawide_fill;
-extern "C" int bbgpu_frame_fills_window(void) {
-    return runtime_ultrawide_fill && Vulkan::g_last_frame_scene.load(std::memory_order_relaxed) ? 1 : 0;
+// the pause menu over the play is too); other frames are shown at 16:9 in the middle. The frame presented last, as the
+// presenter showed it (review 2026-11-27b window W4: with Always fill the menus fill the window too, their UI not
+// squeezed; the detector's view took them as 16:9). In a picture of another shape than the start's the filling frame is
+// letterboxed (W3): the position and size become those inside it.
+namespace Vulkan {
+extern std::atomic<int> g_presented_fill; // vk_presenter.cpp
+extern std::atomic<float> g_presented_fill_x0, g_presented_fill_y0, g_presented_fill_w, g_presented_fill_h;
+}
+extern "C" int bbgpu_frame_fills_window(float* x, float* y, int* w, int* h) {
+    const int fill = Vulkan::g_presented_fill.load(std::memory_order_acquire);
+    if (!fill) {
+        return 0;
+    }
+    const float fx0 = Vulkan::g_presented_fill_x0.load(std::memory_order_relaxed);
+    const float fy0 = Vulkan::g_presented_fill_y0.load(std::memory_order_relaxed);
+    const float fw = Vulkan::g_presented_fill_w.load(std::memory_order_relaxed);
+    const float fh = Vulkan::g_presented_fill_h.load(std::memory_order_relaxed);
+    if (fw < 0.9999f || fh < 0.9999f) {
+        const float ww = float(*w), wh = float(*h);
+        *x -= fx0 * ww;
+        *y -= fy0 * wh;
+        *w = std::max(1, int(std::lround(fw * ww)));
+        *h = std::max(1, int(std::lround(fh * wh)));
+    }
+    return fill;
 }
 
 // The menu mouse (runtime_menumouse.c): a cursor position in the window's coordinates and the window's size become the

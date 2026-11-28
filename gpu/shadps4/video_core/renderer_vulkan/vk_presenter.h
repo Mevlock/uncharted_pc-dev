@@ -45,6 +45,8 @@ struct Frame {
     bool is_hdr{false};
     /// bbport: fills the window instead of being letterboxed (a widened gameplay frame).
     bool fill{false};
+    /// bbport: a filling frame whose UI was squeezed back to 16:9 (gameplay; not Always fill's menus): the menu mouse.
+    bool ui_squeezed{false};
     u8 id{};
 
     /// bbport: frame generation: frames between the previous game frame and this one,
