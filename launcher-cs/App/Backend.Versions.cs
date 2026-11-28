@@ -60,7 +60,7 @@ public sealed partial class Backend
             string? msg = null;
             lock (gate)
             {
-                if (updating || run != null || starting) { msg = "Close the game first."; }
+                if (updating || run != null || starting || Instances.Held("game", installation)) { msg = "Close the game first."; }
                 else if (Instances.Held("switch", installation)) msg = "A version change or an update is in progress.";
             }
             if (msg == null)
