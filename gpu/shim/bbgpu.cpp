@@ -267,6 +267,7 @@ static void StartProfileWriter() {
 void BbSamplerStart(); // bbport_sampler.cpp (BB_SAMPLE_THREADS)
 
 extern "C" void runtime_freeze_reason(unsigned reason, int on, const char* why); // runtime_thread.c
+extern "C" void runtime_savedata_finish_for_exit(void); // runtime_savedata.c
 
 extern "C" int bbgpu_init(const BbGpuConfig* config) {
     BbSettings::Load();
@@ -338,15 +339,21 @@ extern "C" int bbgpu_init(const BbGpuConfig* config) {
         // still to save the window is minimized, not hidden: its title (taskbar) says how many are left, and closing
         // it again ends the game at once (what is left is prepared at the next start).
         SDL_Window* sdl_window = window->GetSDLWindow();
-        if (Storage::DataBase::Instance().PendingWrites() == 0) {
+        const bool pending = Storage::DataBase::Instance().PendingWrites() != 0;
+        if (!pending) {
             SDL_HideWindow(sdl_window);
         } else {
             SDL_MinimizeWindow(sdl_window);
+        }
+        SDL_PumpEvents();
+        // A save the game is writing finishes first (at most 5 s, the game running again if it was frozen: the port's
+        // menu, the background; runtime_savedata.c), else the process ended with it half-written.
+        runtime_savedata_finish_for_exit();
+        if (pending) {
             // The game stops where it is while its shader files are saved (its sound and its writes with it), as on
             // the preparation page; the process ends after the wait.
             runtime_freeze_reason(4, 1, "saving shader files at the exit");
         }
-        SDL_PumpEvents();
         Vulkan::FlushPipelineCacheForExit([sdl_window](u32 left) {
             SDL_SetWindowTitle(sdl_window, ExitSavingTitle(left).c_str());
             bool closed_again = false;
@@ -615,7 +622,9 @@ extern "C" void bbgpu_release_presents(void) {
 extern "C" void bbgpu_prepare_exit(void) {
     // The menu's Quit (or a switch to another game of the collection): the window still shows the game; its title
     // says how many shader files are left (the window thread keeps pumping: closing it then minimizes it, and a
-    // second close ends the game at once).
+    // second close ends the game at once). The game stops where it is meanwhile, as when the window is closed (its
+    // sound, its input and its writes with it; runtime_quit let a save being written finish first).
+    runtime_freeze_reason(4, 1, "saving shader files at the exit");
     Vulkan::FlushPipelineCacheForExit([](u32 left) {
         if (g_window) {
             SDL_SetWindowTitle(g_window->GetSDLWindow(), ExitSavingTitle(left).c_str());

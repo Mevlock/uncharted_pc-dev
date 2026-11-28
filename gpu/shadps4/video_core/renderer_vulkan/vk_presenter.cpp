@@ -1157,8 +1157,13 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
 }
 
 Frame* Presenter::PrepareBlankFrame(bool present_thread) {
-    // Request a free presentation frame.
-    Frame* frame = GetRenderFrame();
+    // Request a free presentation frame. bbport: not waiting for one on the present thread while it holds the paused
+    // frame (the menu's pause): the GPU thread can hold all the others for its flips, which only this thread presents
+    // and gives back, so the wait never ended (the flips queued behind it).
+    Frame* frame = GetRenderFrame(false, !(present_thread && paused_frame != nullptr));
+    if (frame == nullptr) {
+        return nullptr;
+    }
     frame->generated_count = 0;
 
     auto& scheduler = present_thread ? present_scheduler : draw_scheduler;
@@ -1512,14 +1517,21 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame,
     if (thumbnail.pending == frame->present_done) {
         thumbnail.pending = vk::Fence{}; // its fence is reset below: that copy is dropped
     }
-    // bbport: a new frame ends the menu's pause: the frame shown again goes back to the free list.
-    if (!is_reusing_frame) {
+    // bbport: a new game frame ends the menu's pause: the frame shown again goes back to the free list. A blank frame
+    // (the preparation page over the paused game) keeps it: the menu goes on over it when the page ends.
+    if (!is_reusing_frame && is_game_frame) {
         ReleasePausedFrame();
     }
     // Free the frame for reuse
     const auto free_frame = [&] {
         if (!is_reusing_frame) {
-            last_submit_frame = frame;
+            // bbport: the frame to show again is the last game frame (PreparePausedFrame), never a blank one drawn
+            // since (the menu sat over black after the page); one drawn into that frame leaves none
+            if (is_game_frame) {
+                last_submit_frame = frame;
+            } else if (last_submit_frame == frame) {
+                last_submit_frame = nullptr;
+            }
             std::scoped_lock fl{free_mutex};
             free_queue.push(frame);
             free_cv.notify_one();
@@ -1999,11 +2011,14 @@ bool Presenter::PresentImage(Frame* frame, vk::Image image, bool last, u64 laten
     return true;
 }
 
-Frame* Presenter::GetRenderFrame(bool fill) {
+Frame* Presenter::GetRenderFrame(bool fill, bool wait_free) {
     // Wait for free presentation frames
     Frame* frame;
     {
         std::unique_lock lock{free_mutex};
+        if (!wait_free && free_queue.empty()) {
+            return nullptr;
+        }
         free_cv.wait(lock, [this] { return !free_queue.empty(); });
         LOG_DEBUG(Render_Vulkan, "Got render frame, remaining {}", free_queue.size() - 1);
 

@@ -165,7 +165,12 @@ static ABI __attribute__((noreturn)) void unresolved(uint32_t id, uintptr_t argu
 void runtime_quit(int code) {
     static volatile long quitting;
     fflush(NULL);
-    if (!__atomic_exchange_n(&quitting,1,__ATOMIC_ACQ_REL) && gpu_enabled) bbgpu_prepare_exit();
+    /* (the first quit: a save being written finishes first, runtime_savedata.c; then bbgpu_prepare_exit freezes the
+     * game while the shader files are saved) */
+    if (!__atomic_exchange_n(&quitting,1,__ATOMIC_ACQ_REL)) {
+        runtime_savedata_finish_for_exit();
+        if (gpu_enabled) bbgpu_prepare_exit();
+    }
     /* even presents: no present left behind a host-released GPU wait (else a zombie process) */
     if (gpu_enabled) bbgpu_release_presents();
     fflush(NULL);
@@ -1407,6 +1412,16 @@ static int game_frame_hooked;            /* game_frame_start runs at every frame
 static FILE *frame_clock_log;
 static const volatile uint64_t *frame_clock_now;
 static uint64_t frame_clock_logged=UINT64_MAX;
+/* The game's last frame time read (find_frame_clock's [now]: the next frame steps the world by the difference to it).
+ * A pause (runtime_freeze_reason: the port's menu, the background, the preparation's hold) stops the game's clocks
+ * but not the TSC it reads itself (runtime_kernel.c), so the first frame after it stepped the world by the whole
+ * pause (up to the game's step cap): that time is added to the last read here, before the frame's own read, so the
+ * step is the frame's own. Paced (the read takes the frame start's stamp): the pauses between the last two frame
+ * starts; the game's own read: the pauses since that read (one that came between this frame's start and its read is
+ * in that frame's step already). */
+static volatile uint64_t *frame_time_last;
+static uint64_t frame_pause_frame=UINT64_MAX, frame_pause_start_tsc;
+uint64_t runtime_tsc_paused_between(uint64_t from, uint64_t to); /* runtime_kernel.c */
 static void __attribute__((ms_abi)) game_frame_start(uint64_t rdi, uint64_t rsi, uint64_t base, uint64_t r14) {
     (void)rdi; (void)rsi; (void)base; (void)r14;
     runtime_scenesize_frame();
@@ -1416,6 +1431,21 @@ static void __attribute__((ms_abi)) game_frame_start(uint64_t rdi, uint64_t rsi,
     if (frame_start_sleeps) {
         const volatile uint64_t *kicked=runtime_draw_frame_number;
         bbgpu_game_frame_start(frame, kicked ? *kicked : UINT64_MAX);
+    }
+    if (frame_time_last && frame!=frame_pause_frame) {
+        frame_pause_frame=frame;
+        const uint64_t now=__rdtsc(), last_start=frame_pause_start_tsc;
+        frame_pause_start_tsc=now;
+        /* (the game's own read is the scaled TSC under BB_TIME_SCALE: its pauses are not told apart there) */
+        const uint64_t from=paced_clock ? last_start : rdtsc_patched ? 0 : *frame_time_last;
+        uint64_t paused=from ? runtime_tsc_paused_between(from,now) : 0;
+        if (paused) {
+            if (rdtsc_patched) paused=(uint64_t)((double)paused*runtime_time_scale_now());
+            *frame_time_last+=paused;
+            printf("Frame clock: %.1f ms the game stood still left out of frame %llu's step\n",
+                   (double)paused*1e3/(double)runtime_tsc_frequency(),(unsigned long long)frame);
+            fflush(stdout);
+        }
     }
     /* the frame function is also entered again within a frame (it is in a table of named functions): one stamp */
     if (paced_clock && frame!=paced_clock_frame) {
@@ -1531,7 +1561,9 @@ static void install_game_frame_start(uint64_t image_size) {
         frame_clock_log=fopen(log_env,"w");
         frame_clock_now=(const volatile uint64_t *)(image+now);
     }
-    if (!low_latency && clock<0 && !frame_clock_log && !runtime_cheats_want_frame()) return;
+    /* (also for the pauses' step alone: game_frame_start) */
+    const int pause_step=found>=0 && now>=0 && (uint64_t)now+8<=image_size;
+    if (!low_latency && clock<0 && !frame_clock_log && !pause_step && !runtime_cheats_want_frame()) return;
     frame_start_sleeps=low_latency;
     if (frame<0 || (uint64_t)frame+16>image_size || memcmp(image+frame,entry,sizeof(entry))) {
         printf("Low latency: the game's frame start was not found (unexpected frame function)\n");
@@ -1551,6 +1583,7 @@ static void install_game_frame_start(uint64_t image_size) {
         return;
     }
     game_frame_hooked=1;
+    if (pause_step) frame_time_last=(volatile uint64_t *)(image+now);
     if (low_latency) {
         printf("Low latency: the game's frame start at %#" PRIx64 " (main loop at %#" PRIx64 ", frame number at %#" PRIx64 ")\n",
                (uint64_t)frame,(uint64_t)(a>=0 ? a : b),(uint64_t)count);
@@ -3327,6 +3360,7 @@ static void patch_package_load_slice(uint64_t image_size) {
 #define RUNTIME_RESTART_EXIT 102
 void runtime_restart(void) {
     fflush(NULL);
+    runtime_savedata_finish_for_exit(); /* a save being written finishes first (runtime_savedata.c) */
 #ifdef _WIN32
     puts("Runtime: restarting through run.py");
     fflush(NULL);

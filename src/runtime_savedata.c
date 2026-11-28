@@ -455,6 +455,35 @@ int runtime_savedata_mounted(void) {
     pthread_mutex_unlock(&lock);
     return n;
 }
+/* The game ends or starts again (its own exit, the menus' Quit, Apply and restart, the window closed: runtime_quit,
+ * runtime_restart, bbgpu.cpp): a save it is writing finishes first, at most 5 s. A freeze (the port's menu open, the
+ * window in the background) would hold it half-written, so the game runs again meanwhile. The lock is only tried: an
+ * exit from a fault inside this file's lock does not wait for itself. */
+void runtime_savedata_finish_for_exit(void) {
+    int released=0;
+    for (int i=0;i<500;++i) {
+        int n=-1;
+        if (!pthread_mutex_trylock(&lock)) {
+            n=0;
+            for (int k=0;k<SLOTS;++k) n+=slots[k].used;
+            pthread_mutex_unlock(&lock);
+        }
+        if (!n) {
+            if (released) { printf("Saves: the save being written finished (%d ms) before the game ends\n",i*10); fflush(stdout); }
+            return;
+        }
+        if (n>0 && !released) {
+            released=1;
+            printf("Saves: a save is being written: it finishes before the game ends\n");
+            fflush(stdout);
+            runtime_freeze_reason(~0u,0,"a save finishes before the game ends");
+        }
+        struct timespec pause={0,10*1000*1000};
+        nanosleep(&pause,NULL);
+    }
+    printf("Saves: a save still mounted after 5 s: the game ends anyway\n");
+    fflush(stdout);
+}
 /* Practice mode (checkpoint jumps, runtime_checkpoint.c): each campaign save of the running game (SAVEDATA0<game>0
  * to 9) is the practice copy the overlay made before the first jump (BbSaves::StartPractice), for mounting and for
  * deleting alike (a game deleting its campaign save, on New Game say, must not delete the player's own). Not only
