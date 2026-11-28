@@ -243,6 +243,12 @@ public:
         RefreshImage(image, cleared_depth);
     }
 
+    /// fix/similar-uploads: UpdateImage for a colour target about to be bound: when its contents
+    /// are still to be loaded and its CMASK (cmask_address, the draw's clear test) marks every
+    /// slice cleared, it is cleared to clear_value on the GPU instead.
+    void UpdateColorTarget(ImageId image_id, const ImageDesc& desc, VAddr cmask_address,
+                           const vk::ClearValue& clear_value);
+
     /// Resolves overlap between existing cache image and pending merged image
     [[nodiscard]] std::tuple<ImageId, int, int> ResolveOverlap(const ImageInfo& info,
                                                                BindingType binding,

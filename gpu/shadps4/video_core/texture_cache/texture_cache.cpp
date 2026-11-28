@@ -1566,6 +1566,70 @@ ImageView& TextureCache::FindTexture(ImageId image_id, const ImageDesc& desc, Vi
     return image.FindView(desc.view_info);
 }
 
+void TextureCache::UpdateColorTarget(ImageId image_id, const ImageDesc& desc, VAddr cmask_address,
+                                     const vk::ClearValue& clear_value) {
+    if (!BbToggle::Disabled(BbToggle::UpdateImageFastPath) && IsUpToDate(image_id)) {
+        return;
+    }
+    // fix/similar-uploads: the CMASK is registered before the contents are decided (FindRenderTarget
+    // registers it again: the entry stays). A new registration counts every slice as cleared.
+    if (desc.info.meta_info.cmask_addr) {
+        std::scoped_lock meta_lock{meta_mutex};
+        surface_metas.emplace(desc.info.meta_info.cmask_addr, MetaDataInfo{.type = MetaType::CMask});
+        NoteMeta(desc.info.meta_info.cmask_addr);
+        slot_images[image_id].info.meta_info.cmask_addr = desc.info.meta_info.cmask_addr;
+    }
+    std::scoped_lock lock{mutex};
+    Image& image = slot_images[image_id];
+    TrackImage(image_id);
+    TouchImage(image);
+    // fix/similar-uploads: a colour target still to be loaded whose CMASK marks every slice
+    // cleared reads as the clear colour everywhere (each slice's bind clears it: Rasterizer,
+    // IsMetaCleared; a sampled read is preceded by the game's fast-clear elimination, which
+    // clears it too): cleared on the GPU instead of loaded from guest memory, the colour twin
+    // of the HTILE-cleared depth target (78c2bded). One mip level (CMASK covers mip 0), single
+    // sample, up to 32 slices (the clear mask's bits). BB_CLEARED_COLOR_LOAD=1: loaded as before.
+    static const bool load_cleared = [] {
+        const char* env = std::getenv("BB_CLEARED_COLOR_LOAD");
+        return env && env[0] == '1';
+    }();
+    bool all_cleared = false;
+    if (!load_cleared && cmask_address && True(image.flags & ImageFlagBits::Dirty) &&
+        !image.info.props.is_depth && !image.info.props.is_block && image.info.num_samples == 1 &&
+        image.info.resources.levels == 1 && image.info.resources.layers <= 32) {
+        all_cleared = true;
+        for (u32 slice = 0; slice < image.info.resources.layers && all_cleared; ++slice) {
+            all_cleared = IsMetaCleared(cmask_address, slice);
+        }
+        // BB_HITCH_MS: the decision for colour targets of 1 MiB or more (at most 300 lines).
+        static const bool decision_log = std::getenv("BB_HITCH_MS") != nullptr;
+        if (decision_log && image.info.guest_size >= (1u << 20)) {
+            static std::atomic<u32> lines{0};
+            if (lines.fetch_add(1, std::memory_order_relaxed) < 300) {
+                std::printf("Color load: %#llx %.1f MiB %ux%u %s, %u layers, cmask %#llx: %s\n",
+                            static_cast<unsigned long long>(image.info.guest_address),
+                            image.info.guest_size / 1048576.0, image.info.size.width,
+                            image.info.size.height, vk::to_string(image.info.pixel_format).c_str(),
+                            image.info.resources.layers,
+                            static_cast<unsigned long long>(cmask_address),
+                            all_cleared ? "cleared, not loaded" : "loaded");
+            }
+        }
+    }
+    if (!all_cleared) {
+        RefreshImage(image);
+        return;
+    }
+    image.cpu_write_pages.clear();
+    image.whole_check_needed = false;
+    RestoreWatchHoles(image);
+    runtime.ClearImage(&image,
+                       SubresourceRange{.base = {0, 0},
+                                        .extent = {image.info.resources.levels,
+                                                   image.info.resources.layers}},
+                       clear_value);
+}
+
 ImageView& TextureCache::FindRenderTarget(ImageId image_id, const ImageDesc& desc) {
     Image& image = slot_images[image_id];
     image.flags |= ImageFlagBits::GpuModified;
