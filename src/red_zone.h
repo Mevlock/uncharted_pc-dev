@@ -25,6 +25,9 @@ int red_zone_site(uint64_t address, uint64_t *site);
  * breakpoints by an earlier patch decodes as such). 0 too for an offset in no listed function or with no table. */
 int red_zone_code_open(unsigned char *image, uint64_t image_size, const RedZoneSegment *segments, size_t count);
 int red_zone_code_start(uint64_t offset);
+/* 1 when `offset` is in a listed function that keeps data below rsp (or below its frame), as the red zone pass
+ * decides it (1 too when it cannot be decoded for want of memory). */
+int red_zone_code_keeps_red(uint64_t offset);
 void red_zone_code_close(void);
 /* The exception handler resolved a fault at `rip` (a guest page tracked by the GPU code). */
 void red_zone_fault_handled(uint64_t rip);

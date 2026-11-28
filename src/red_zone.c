@@ -317,8 +317,10 @@ static unsigned char *emit_thunk(const Item *items, size_t n) {
 }
 
 typedef struct { unsigned functions, red, calls, indirect, lsda, undecodable, accesses, jumps, moved, left; } Stats;
-/* One function: decode it, and if it keeps data below rsp, send its accesses to thunks. */
-static void patch_function(const Function *f, const unsigned char *targets, Item **items, size_t *capacity, Stats *st) {
+/* One function decoded into *items: the count; *red: it keeps data below rsp (or below its frame), *calls, *indirect,
+ * *undecoded (where data starts, 0: none). -1 without memory. */
+static long decode_function(const Function *f, Item **items, size_t *capacity, int *red_out, int *calls_out, int *indirect_out,
+                            uint64_t *undecoded_out) {
     size_t n=0;
     int red=0, calls=0, indirect=0;
     uint64_t undecoded=0;
@@ -326,7 +328,7 @@ static void patch_function(const Function *f, const unsigned char *targets, Item
     for (uint64_t at=f->start; at<f->end;) {
         if (n==*capacity) {
             Item *more=realloc(*items,(*capacity=*capacity ? *capacity*2 : 1024)*sizeof(*more));
-            if (!more) { ++st->undecodable; return; }
+            if (!more) return -1;
             *items=more;
         }
         Item *it=&(*items)[n];
@@ -356,6 +358,16 @@ static void patch_function(const Function *f, const unsigned char *targets, Item
         at+=it->in.length;
         ++n;
     }
+    *red_out=red; *calls_out=calls; *indirect_out=indirect; *undecoded_out=undecoded;
+    return (long)n;
+}
+/* One function: decode it, and if it keeps data below rsp, send its accesses to thunks. */
+static void patch_function(const Function *f, const unsigned char *targets, Item **items, size_t *capacity, Stats *st) {
+    int red=0, calls=0, indirect=0;
+    uint64_t undecoded=0;
+    const long decoded=decode_function(f,items,capacity,&red,&calls,&indirect,&undecoded);
+    if (decoded<0) { ++st->undecodable; return; }
+    const size_t n=(size_t)decoded;
     if (!red) return;
     ++st->red;
     if (f->lsda || calls || indirect || undecoded) {
@@ -480,6 +492,20 @@ int red_zone_code_start(uint64_t offset) {
             while (at<offset && (image[at]==0x90 || image[at]==0xcc)) ++at;
     }
     return at==offset;
+}
+int red_zone_code_keeps_red(uint64_t offset) {
+    size_t low=0, high=code_function_count;
+    while (low<high) {
+        const size_t middle=(low+high)/2;
+        if (code_functions[middle].start<=offset) low=middle+1; else high=middle;
+    }
+    if (!low || offset>=code_functions[low-1].end) return 0;
+    static Item *items;
+    static size_t capacity;
+    int red=0, calls=0, indirect=0;
+    uint64_t undecoded=0;
+    if (decode_function(&code_functions[low-1],&items,&capacity,&red,&calls,&indirect,&undecoded)<0) return 1;
+    return red;
 }
 void red_zone_code_close(void) {
     free(code_functions); code_functions=NULL; code_function_count=0;

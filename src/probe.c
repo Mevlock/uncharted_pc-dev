@@ -3918,7 +3918,19 @@ int main(int argc, char **argv) {
 #endif
     /* The cheats' code sites get their stubs (runtime_cheats.c): after every pass above, which read the game's code
      * by its bytes, and only where a site still holds the instructions the table has. */
-    runtime_cheats_install();
+#ifdef _WIN32
+    {
+        RedZoneSegment *loaded=calloc(ns ? ns : 1,sizeof(*loaded));
+        if (!loaded) fail("allocation failed");
+        for (uint64_t s=0;s<ns;++s) loaded[s]=(RedZoneSegment){segments[s].address,segments[s].size,segments[s].flags};
+        const int table=red_zone_code_open(image,size,loaded,ns);
+        free(loaded);
+        runtime_cheats_install(table ? red_zone_code_keeps_red : NULL);
+        red_zone_code_close();
+    }
+#else
+    runtime_cheats_install(NULL);
+#endif
 #ifdef _WIN32
     /* Last code patch: Windows exception frames and the red zone of leaf functions (red_zone.c). It keeps an
      * instruction boundary where the cheats' stubs jump back into the code. */

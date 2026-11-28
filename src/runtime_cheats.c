@@ -241,10 +241,16 @@ static void install_site(Site *s) {
     stubs_used=(size_t)(code-stubs)+(size_t)length;
 }
 
-void runtime_cheats_install(void) {
+void runtime_cheats_install(int (*keeps_red_zone)(uint64_t offset)) {
     for (unsigned i=0;i<nsites;++i) {
         Site *s=&sites[i];
         if (s->kind==SITE_BOOT) continue;
+        /* a call site's stub only calls or returns: no access of its own (review 2026-11-27 guest_patches M8) */
+        if (s->kind==SITE_STUB && keeps_red_zone && keeps_red_zone(s->at)) {
+            s->why="its code is in a function that keeps data below the stack pointer";
+            printf("Cheats: the code site at %#llx is left as it is (%s)\n",(unsigned long long)s->at,s->why);
+            continue;
+        }
         install_site(s);
         if (!s->installed)
             printf("Cheats: the code site at %#llx is left as it is (%s)\n",(unsigned long long)s->at,s->why);

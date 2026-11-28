@@ -44,6 +44,8 @@ static int is(unsigned at, const char *hex) {
 }
 static int run(unsigned at) { return ((int (*)(void))(void *)(image+at))(); }
 static void set(const char *name, int on) { assert(runtime_cheat_set(name,on)==1); runtime_cheats_frame(); }
+/* The red zone pass's answer: the function at 0x800 keeps data below rsp. */
+static int keeps_red_zone(uint64_t offset) { return offset>=0x800 && offset<0x880; }
 
 int main(void) {
 #ifdef _WIN32
@@ -70,6 +72,8 @@ int main(void) {
     /* pair: a boot site and a code site another load-time patch changes -- the boot site is put back */
     put(0x700,"b803000000c3");
     put(0xb00,"c6050000000001");
+    /* red: a site in a function that keeps data below rsp -- left as the game's code, the cheat stays off */
+    put(0x800,"b807000000c3");
     memset(image+0x2000,0,0x20);
     image[0x2011]=1; image[0x2012]=7;
     char call[16], rel[16];
@@ -91,6 +95,7 @@ int main(void) {
               "stub half 680 b801000000 b801000000e9[685] b802000000e9[685]\n"
               "boot pair b00 c6050000000001 c6050000000000\n"
               "stub pair 700 b803000000 b803000000e9[705] b804000000e9[705]\n"
+              "stub red 800 b807000000 b807000000e9[805] b809000000e9[805]\n"
               "keep c2 2010 1\n"
               "keep nodof 2011 0\n"
               "keep unlock_rewards 2012 1\n"
@@ -100,7 +105,8 @@ int main(void) {
               "on nodof\n"
               "on nothing\n"
               "on half\n"
-              "on pair\n",rel,call,call);
+              "on pair\n"
+              "on red\n",rel,call,call);
     fclose(f);
     runtime_cheats_load(path,image,IMAGE_SIZE);
     remove(path);
@@ -112,7 +118,7 @@ int main(void) {
     assert(!runtime_cheat_live("a") && !runtime_cheat_set("a",1));
     put(0x400,"b806000000");                   /* another load-time patch */
     put(0x700,"b806000000");
-    runtime_cheats_install();
+    runtime_cheats_install(keeps_red_zone);
     runtime_cheats_check();
     /* half: its installed part runs the game's code; pair: its boot site is the game's again */
     assert(run(0x600)==10 && is(0xb00,"c6050000000001") && run(0x700)==6);
@@ -132,6 +138,7 @@ int main(void) {
     assert(runtime_cheat_live("onehit") && runtime_cheat_live("nodof") && runtime_cheat_live("unlock_rewards"));
     assert(!runtime_cheat_live("d") && !runtime_cheat_live("wrong") && !runtime_cheat_live("far"));
     assert(!runtime_cheat_live("half") && !runtime_cheat_set("half",1) && !runtime_cheat_live("pair"));
+    assert(!runtime_cheat_live("red") && !runtime_cheat_set("red",1) && is(0x800,"b807000000") && run(0x800)==7);
     assert(!runtime_cheat_live("devmode") && !runtime_cheat_live("unlock_chapters"));
     assert(!runtime_cheat_set("d",1) && run(0x400)==6);
     /* asked for, then taken over at the frame start; the game's code is not written */
