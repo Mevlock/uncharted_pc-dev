@@ -2402,9 +2402,11 @@ static int64_t cf_worker_index(void) {
     const uint64_t v=*(const volatile uint64_t *)(uintptr_t)(tcb+*(const int64_t *)(uintptr_t)cf_tls_var);
     return (v&0x8000) ? (int64_t)(v^0x8000) : -1;
 }
-static _Thread_local int cf_widx=-2;   /* -2: not looked up yet */
+/* Cached once the thread is a worker; -1 is not cached (a worker's first call may come before the game set its
+ * index: it would never publish its taken jobs). */
+static _Thread_local int cf_widx=-1;
 static inline int cf_my_index(void) {
-    if (cf_widx==-2) { const int64_t i=cf_worker_index(); cf_widx=i>=0 && i<CFL_WORKERS ? (int)i : -1; }
+    if (cf_widx<0) { const int64_t i=cf_worker_index(); if (i>=0 && i<CFL_WORKERS) cf_widx=(int)i; }
     return cf_widx;
 }
 /* Under the manager lock: counters some job or signal still names, waiting to be freed */
@@ -2498,23 +2500,30 @@ static void cf_name(uint64_t c) {
     cf_named[cf_named_n++].counter=c;
     if (cf_named_n>cf_named_peak) cf_named_peak=cf_named_n;
 }
-/* Under the manager lock: about every 10 s one line. */
-static void cf_stats(uint64_t m) {
+/* About every 10 s one line: the numbers are taken under the manager lock (cf_stats_take) and printed after it is
+ * dropped (cf_stats_print): a printf that blocks (a full output pipe) must not hold up every worker that wants it. */
+typedef struct { int due; long deferred, freed, seen; size_t named, peak; int held; uint64_t used; uint32_t size; } CfStats;
+static void cf_stats_take(uint64_t m, CfStats *out) {
     const uint64_t now=__builtin_ia32_rdtsc();
     static uint64_t printed;
+    out->due=0;
     if (!printed) printed=now;
-    if (now-printed>UINT64_C(40000000000)) {   /* about every 10 s */
-        printed=now;
-        /* the pool (manager+0xae0): bitmap +0x20 (32 words), size +0x128 */
-        const uint64_t pool=m+0xae0;
-        uint64_t used=0;
-        for (int k=0;k<32;++k) used+=(uint64_t)__builtin_popcountll(*(const volatile uint64_t *)(uintptr_t)(pool+0x20+k*8));
-        int held=0; for (int k=0;k<CFL_WORKERS;++k) held+=cf_held[k]!=0;
-        printf("Job counters: %ld frees, %ld done, %ld waited (a job or signal still named the counter), waiting now %zu, most "
-               "waiting at once %zu, taken jobs holding a counter now %d; pool %llu of %u in use\n",cf_deferred,cf_freed,cf_named_seen,cf_named_n,cf_named_peak,held,
-               (unsigned long long)used,*(const volatile uint32_t *)(uintptr_t)(pool+0x128));
-        fflush(stdout);
-    }
+    if (now-printed<=UINT64_C(40000000000)) return;   /* about every 10 s */
+    printed=now;
+    /* the pool (manager+0xae0): bitmap +0x20 (32 words), size +0x128 */
+    const uint64_t pool=m+0xae0;
+    uint64_t used=0;
+    for (int k=0;k<32;++k) used+=(uint64_t)__builtin_popcountll(*(const volatile uint64_t *)(uintptr_t)(pool+0x20+k*8));
+    int held=0; for (int k=0;k<CFL_WORKERS;++k) held+=cf_held[k]!=0;
+    *out=(CfStats){1,cf_deferred,__atomic_load_n(&cf_freed,__ATOMIC_RELAXED),cf_named_seen,cf_named_n,cf_named_peak,held,used,
+                   *(const volatile uint32_t *)(uintptr_t)(pool+0x128)};
+}
+static void cf_stats_print(const CfStats *st) {
+    if (!st->due) return;
+    printf("Job counters: %ld frees, %ld done, %ld waited (a job or signal still named the counter), waiting now %zu, most "
+           "waiting at once %zu, taken jobs holding a counter now %d; pool %llu of %u in use\n",st->deferred,st->freed,st->seen,
+           st->named,st->peak,st->held,(unsigned long long)st->used,st->size);
+    fflush(stdout);
 }
 
 /* Under the manager lock: the waiting counters nothing names any more go to the ready list. */
@@ -2564,8 +2573,10 @@ static __attribute__((noinline)) void cf_free_deferred(uint64_t c) {
     if (cf_referenced(m,c)) { cf_name(c); ++cf_named_seen; }   /* something still names it: it waits */
     else cf_ready_push(c);
     if (cf_named_n && __builtin_ia32_rdtsc()-cf_last_drain>100000) cf_drain(m);   /* at most about every 25 us */
-    cf_stats(m);
+    CfStats st;
+    cf_stats_take(m,&st);
     ((MutexOp)cf_unlock_fn)(m+0xd50);
+    cf_stats_print(&st);
     cf_flush(m,0);
 }
 static ABI void cf_free_hook(uint64_t c) { cf_free_deferred(c); }
@@ -2579,26 +2590,51 @@ static ABI int32_t cf_take_hook(uint64_t mutex, uint64_t frame) {
     if (i>=0) __atomic_store_n(&cf_held[i],*(const volatile uint64_t *)(uintptr_t)(frame+(uint64_t)cf_done_off),__ATOMIC_RELEASE);
     return ((MutexOp)cf_unlock_fn)(mutex);
 }
-/* AllocateCounter (its call sites): the game's own; when the pool has no free slot while frees still wait, the slots
- * are on their way back: drain and try again until a slot comes or nothing waits any more (then the game's own
- * result, as without the deferral). What a free waits for is a taken job's completion, a queued job or a GPU signal:
- * none of them needs the allocating thread. */
-static ABI uint64_t cf_alloc_hook(uint64_t a, uint64_t b, uint64_t c, uint64_t d) {
-    typedef uint64_t (ABI *Alloc)(uint64_t, uint64_t, uint64_t, uint64_t);
+/* Under the manager lock, after a drain: will a slot come back without this thread? A free on the ready list will; a
+ * waiting one comes back once what names it is done, unless that is this worker's own taken job (its completion
+ * comes only after this allocation returns: waiting for it never ends). */
+static int cf_frees_on_their_way(void) {
+    if (cf_ready_n) return 1;
+    const int me=cf_my_index();
+    const uint64_t mine=me>=0 ? __atomic_load_n(&cf_held[me],__ATOMIC_ACQUIRE) : 0;
+    for (size_t i=0;i<cf_named_n;++i) if (!mine || cf_named[i].counter!=mine) return 1;
+    return 0;
+}
+/* The pool full while frees wait: drain and try again until a slot comes, or until no free can come back without
+ * this thread (then the game's own result: the pool is full, as it would be without the deferral). What a free waits
+ * for is a taken job's completion, a queued job or a GPU signal; a wait of more than 2 s is logged (with what the
+ * frees wait for), so a stall shows. `pool_locked`: the caller holds the pool lock (RunJobs). */
+typedef uint64_t (*CfRetry)(const uint64_t *args);
+static uint64_t cf_wait_for_slot(uint64_t r, CfRetry retry, const uint64_t *args, int pool_locked, long *waits, const char *who) {
     typedef int32_t (ABI *MutexOp)(uint64_t);
-    uint64_t r=((Alloc)(uintptr_t)cf_alloc_fn)(a,b,c,d);
-    if (r) return r;
     const uint64_t m=*(const volatile uint64_t *)(uintptr_t)job_manager_global;
-    for (int first=1;m;first=0) {
+    uint64_t since=0; int told=0;
+    for (int first=1;m && !r;first=0) {
         ((MutexOp)cf_lock_fn)(m+0xd50);
         cf_drain(m);
-        const int waiting=cf_named_n || cf_ready_n;
+        const int coming=cf_frees_on_their_way();
+        const size_t named=cf_named_n, ready=cf_ready_n;
         ((MutexOp)cf_unlock_fn)(m+0xd50);
-        cf_flush(m,0);
-        r=((Alloc)(uintptr_t)cf_alloc_fn)(a,b,c,d);
-        if (r || !waiting) break;
-        if (first) { const long n=__atomic_add_fetch(&cf_alloc_waits,1,__ATOMIC_RELAXED);
-                     if (n<=20) { printf("Job counters: the pool is full while frees wait: waiting for them (%ld)\n",n); fflush(stdout); } }
+        cf_flush(m,pool_locked);
+        r=retry(args);
+        if (r) break;
+        if (!coming) {
+            if (named) { static long own; const long n=__atomic_add_fetch(&own,1,__ATOMIC_RELAXED);
+                         if (n<=20) { printf("Job counters: %s found the pool full; the %zu frees that wait are for this worker's own "
+                                             "job: the game's own result (no counter)\n",who,named); fflush(stdout); } }
+            break;
+        }
+        const uint64_t now=__builtin_ia32_rdtsc();
+        if (first) {
+            since=now;
+            const long n=__atomic_add_fetch(waits,1,__ATOMIC_RELAXED);
+            if (n<=20) { printf("Job counters: %s found the pool full while frees wait: waiting for them (%ld)\n",who,n); fflush(stdout); }
+        } else if (!told && now-since>UINT64_C(8000000000)) {   /* about 2 s */
+            told=1;
+            printf("WARNING: Job counters: %s has waited about 2 s for a counter (%zu frees wait for a job or GPU signal, %zu ready)\n",
+                   who,named,ready);
+            fflush(stdout);
+        }
 #ifdef _WIN32
         SwitchToThread();
 #else
@@ -2607,33 +2643,26 @@ static ABI uint64_t cf_alloc_hook(uint64_t a, uint64_t b, uint64_t c, uint64_t d
     }
     return r;
 }
-/* RunJobs' own counter allocation (it inlines AllocateCounter: +0xc10 locked, the pool's slot allocator called): on
- * no free slot while frees wait, the same wait, with the frees done by the pool's own steps (this thread holds +0xc10;
- * it takes the manager lock only around the drain, and nothing takes +0xc10 inside the manager lock). Otherwise the
- * game's own result (RunJobs then gives its jobs no completion counter, as without the deferral). */
-static ABI uint64_t cf_runjobs_pool_hook(uint64_t pool) {
+/* AllocateCounter (its call sites): the game's own, and on a full pool while frees wait the wait above. */
+static uint64_t cf_alloc_retry(const uint64_t *a) {
+    typedef uint64_t (ABI *Alloc)(uint64_t, uint64_t, uint64_t, uint64_t);
+    return ((Alloc)(uintptr_t)cf_alloc_fn)(a[0],a[1],a[2],a[3]);
+}
+static ABI uint64_t cf_alloc_hook(uint64_t a, uint64_t b, uint64_t c, uint64_t d) {
+    const uint64_t args[4]={a,b,c,d};
+    return cf_wait_for_slot(cf_alloc_retry(args),cf_alloc_retry,args,0,&cf_alloc_waits,"AllocateCounter");
+}
+/* RunJobs' own counter allocation (it inlines AllocateCounter: +0xc10 locked, the pool's slot allocator called): the
+ * same wait, with the frees done by the pool's own steps (this thread holds +0xc10; it takes the manager lock only
+ * around the drain, and nothing takes +0xc10 inside the manager lock). Otherwise the game's own result (RunJobs then
+ * gives its jobs no completion counter, as without the deferral). */
+static uint64_t cf_pool_retry(const uint64_t *a) {
     typedef uint64_t (ABI *Alloc)(uint64_t);
-    typedef int32_t (ABI *MutexOp)(uint64_t);
-    uint64_t r=((Alloc)(uintptr_t)cf_pool_alloc_fn)(pool);
-    if (r) return r;
-    const uint64_t m=*(const volatile uint64_t *)(uintptr_t)job_manager_global;
-    for (int first=1;m;first=0) {
-        ((MutexOp)cf_lock_fn)(m+0xd50);
-        cf_drain(m);
-        const int waiting=cf_named_n || cf_ready_n;
-        ((MutexOp)cf_unlock_fn)(m+0xd50);
-        cf_flush(m,1);
-        r=((Alloc)(uintptr_t)cf_pool_alloc_fn)(pool);
-        if (r || !waiting) break;
-        if (first) { const long n=__atomic_add_fetch(&cf_runjobs_waits,1,__ATOMIC_RELAXED);
-                     if (n<=20) { printf("Job counters: RunJobs found the pool full while frees wait: waiting for them (%ld)\n",n); fflush(stdout); } }
-#ifdef _WIN32
-        SwitchToThread();
-#else
-        sched_yield();
-#endif
-    }
-    return r;
+    return ((Alloc)(uintptr_t)cf_pool_alloc_fn)(a[0]);
+}
+static ABI uint64_t cf_runjobs_pool_hook(uint64_t pool) {
+    const uint64_t args[1]={pool};
+    return cf_wait_for_slot(cf_pool_retry(args),cf_pool_retry,args,1,&cf_runjobs_waits,"RunJobs");
 }
 /* WaitForCounterAndFree: the game's wait, then the deferred free (the game's own body frees at once). The wait may
  * suspend this job and resume it on another worker: nothing thread-local is kept across it. */
