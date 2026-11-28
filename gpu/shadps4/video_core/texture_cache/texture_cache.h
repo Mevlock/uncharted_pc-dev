@@ -589,6 +589,12 @@ private:
     /// fix/upload-wait diagnosis (BB_HITCH_MS): images of 16 MiB or more freed, with the caller's line.
     void NoteBigFree(ImageId image_id, const std::source_location& where);
 
+    /// fix/upload-wait: FreeImage for an image that a new image at the same guest memory replaces
+    /// (ResolveOverlap): its memory is kept for that image (memory_handoff) where it can be.
+    void FreeImageForReplacement(ImageId image_id);
+    /// fix/upload-wait: frees memory_handoff once the GPU is done with it (no image took it).
+    void ReleaseMemoryHandoff();
+
 private:
     const Vulkan::Instance& instance;
     Vulkan::Scheduler& scheduler;
@@ -607,6 +613,10 @@ private:
     u64 registered_image_bytes = 0; ///< bbport: guest bytes of registered images (diagnostics)
     bool tight_budget = false;                  ///< bbport: card under ~5 GB
     std::atomic<u64> pending_free_bytes{0};     ///< bbport: deleted, not yet destroyed
+    /// fix/upload-wait: memory of a replaced image for the image FindImage makes next at
+    /// memory_handoff_address (released at the end of FindImage when none took it).
+    std::optional<UniqueImage::MemoryHandoff> memory_handoff;
+    VAddr memory_handoff_address = 0;
     u64 gc_evictions = 0, gc_downloads = 0; ///< bbport: pressure report
     std::chrono::steady_clock::time_point gc_report_time{};
     u64 gc_kept = 0, gc_kept_bytes = 0; ///< bbport: old GPU-written tiled images kept by one walk

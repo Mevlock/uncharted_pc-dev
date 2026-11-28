@@ -207,7 +207,7 @@ UniqueImage::ReuseScope::~ReuseScope() {
 
 void UniqueImage::Recycle() {
     // Nothing is kept while an allocation is over the VRAM budget (Vram::urgent).
-    if (!image || image_ci.pNext || size_bytes > MaxRecycledBytes / 2 || !RecyclingEnabled() ||
+    if (!image || !allocation || image_ci.pNext || size_bytes > MaxRecycledBytes / 2 || !RecyclingEnabled() ||
         Vulkan::Vram::urgent.load(std::memory_order_relaxed)) {
         Destroy();
         return;
@@ -287,9 +287,83 @@ static VmaPool ImagePool(VmaAllocator allocator, const VkImageCreateInfo& image_
     return pool;
 }
 
+namespace {
+thread_local std::optional<UniqueImage::MemoryHandoff>* adopt_handoff = nullptr;
+
+/// fix/upload-wait: depth images of 16 MiB or more get memory another image can be bound to later
+/// (VMA's CAN_ALIAS: a dedicated allocation without the dedicated-image info, which would tie the
+/// memory to this one image). BB_DEPTH_MEMORY_HANDOFF=0: off (memory of their own, as before).
+bool HandoffEnabled() {
+    static const bool on = [] {
+        const char* env = std::getenv("BB_DEPTH_MEMORY_HANDOFF");
+        return !(env && env[0] == '0');
+    }();
+    return on;
+}
+constexpr vk::DeviceSize MinHandoffBytes = 16ull << 20;
+} // namespace
+
+UniqueImage::AdoptScope::AdoptScope(std::optional<MemoryHandoff>* handoff)
+    : previous{adopt_handoff} {
+    adopt_handoff = handoff;
+}
+
+UniqueImage::AdoptScope::~AdoptScope() {
+    adopt_handoff = previous;
+}
+
+std::optional<UniqueImage::MemoryHandoff> UniqueImage::DetachMemory() {
+    if (!image || !allocation || !aliasable) {
+        return std::nullopt;
+    }
+    MemoryHandoff handoff{allocator, allocation, size_bytes};
+    allocation = VK_NULL_HANDLE;
+    Vulkan::Vram::image_bytes.fetch_sub(size_bytes, std::memory_order_relaxed);
+    size_bytes = 0;
+    return handoff;
+}
+
+bool UniqueImage::TryAdopt(const vk::ImageCreateInfo& image_ci) {
+    if (!adopt_handoff || !*adopt_handoff || !device || image_ci.pNext ||
+        (*adopt_handoff)->allocator != allocator) {
+        return false;
+    }
+    const MemoryHandoff& handoff = **adopt_handoff;
+    VmaAllocationInfo info{};
+    vmaGetAllocationInfo(allocator, handoff.allocation, &info);
+    const vk::DeviceImageMemoryRequirements query{.pCreateInfo = &image_ci};
+    const auto chain = device.getImageMemoryRequirements<vk::MemoryRequirements2,
+                                                         vk::MemoryDedicatedRequirements>(query);
+    const auto& req = chain.get<vk::MemoryRequirements2>().memoryRequirements;
+    const bool needs_own = chain.get<vk::MemoryDedicatedRequirements>().requiresDedicatedAllocation;
+    if (needs_own || req.size > info.size || !(req.memoryTypeBits & (1u << info.memoryType)) ||
+        (req.alignment && info.offset % req.alignment != 0)) {
+        return false;
+    }
+    VkImage unsafe_image{};
+    const VkImageCreateInfo image_ci_unsafe = static_cast<VkImageCreateInfo>(image_ci);
+    if (vmaCreateAliasingImage(allocator, handoff.allocation, &image_ci_unsafe, &unsafe_image) !=
+        VK_SUCCESS) {
+        return false;
+    }
+    image = vk::Image{unsafe_image};
+    allocation = handoff.allocation;
+    size_bytes = handoff.size;
+    aliasable = true;
+    adopted = true;
+    adopt_handoff->reset();
+    NoteImageAddress(device, allocator, allocation, unsafe_image, size_bytes, image_ci);
+    Vulkan::Vram::image_bytes.fetch_add(size_bytes, std::memory_order_relaxed);
+    Vulkan::Vram::image_count.fetch_add(1, std::memory_order_relaxed);
+    return true;
+}
+
 void UniqueImage::Create(const vk::ImageCreateInfo& image_ci) {
     this->image_ci = image_ci;
     ASSERT(!image);
+    if (TryAdopt(image_ci)) {
+        return;
+    }
     if (reuse_scopes && !image_ci.pNext && RecyclingEnabled()) {
         std::scoped_lock lk{recycled_mutex};
         for (auto it = recycled_images.rbegin(); it != recycled_images.rend(); ++it) {
@@ -303,8 +377,16 @@ void UniqueImage::Create(const vk::ImageCreateInfo& image_ci) {
             }
         }
     }
+    // fix/upload-wait: big depth images can hand their memory to the image replacing them.
+    aliasable = false;
+    if (HandoffEnabled() && device && !image_ci.pNext &&
+        (image_ci.usage & vk::ImageUsageFlagBits::eDepthStencilAttachment)) {
+        const vk::DeviceImageMemoryRequirements query{.pCreateInfo = &image_ci};
+        aliasable = device.getImageMemoryRequirements(query).memoryRequirements.size >= MinHandoffBytes;
+    }
     const VmaAllocationCreateInfo alloc_ci = {
-        .flags = VMA_ALLOCATION_CREATE_WITHIN_BUDGET_BIT,
+        .flags = VMA_ALLOCATION_CREATE_WITHIN_BUDGET_BIT |
+                 (aliasable ? VMA_ALLOCATION_CREATE_CAN_ALIAS_BIT : 0u),
         .usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE,
         .requiredFlags = 0,
         .preferredFlags = 0,

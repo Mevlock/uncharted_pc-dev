@@ -742,7 +742,7 @@ std::tuple<ImageId, int, int> TextureCache::ResolveOverlap(const ImageInfo& imag
             lhs_block_size != rhs_block_size) {
             // Very likely this kind of overlap is caused by allocation from a pool.
             if (safe_to_delete) {
-                FreeImage(cache_image_id);
+                FreeImageForReplacement(cache_image_id);
             }
             return {merged_image_id, -1, -1};
         }
@@ -790,7 +790,7 @@ std::tuple<ImageId, int, int> TextureCache::ResolveOverlap(const ImageInfo& imag
         // Likely the address is reused for a image with a different tiling mode.
         if (image_info.tile_mode != cache_image.info.tile_mode) {
             if (safe_to_delete) {
-                FreeImage(cache_image_id);
+                FreeImageForReplacement(cache_image_id);
             }
             return {merged_image_id, -1, -1};
         }
@@ -1058,6 +1058,8 @@ ImageId TextureCache::FindImage(ImageDesc& desc, bool exact_fmt) {
     Vulkan::Vram::reclaimer = &reclaim;
     SCOPE_EXIT {
         Vulkan::Vram::reclaimer = outer_reclaimer;
+        // fix/upload-wait: memory of a replaced image that no new image took (FreeImageForReplacement)
+        ReleaseMemoryHandoff();
     };
 
     u64 key_hash = info.guest_address ^ info.guest_size << 17 ^ u64(info.pixel_format) << 40 ^
@@ -1306,7 +1308,29 @@ ImageId TextureCache::FindImage(ImageDesc& desc, bool exact_fmt) {
         if (desc.type == BindingType::DepthTarget) {
             PadDepthLayers(new_info, info);
         }
-        image_id = slot_images.insert(instance, runtime, slot_image_views, new_info);
+        {
+            // fix/upload-wait: the image may take the memory of the one it replaces here.
+            const UniqueImage::AdoptScope adopt{
+                memory_handoff && memory_handoff_address == new_info.guest_address ? &memory_handoff
+                                                                                   : nullptr};
+            image_id = slot_images.insert(instance, runtime, slot_image_views, new_info);
+        }
+        if (auto& backing = *slot_images[image_id].backing; backing.image.adopted) {
+            // The memory may still be in use through the replaced image: the first barrier waits
+            // for all earlier work and its writes (layout undefined: the contents are not kept).
+            backing.state.pl_stage = vk::PipelineStageFlagBits2::eAllCommands;
+            backing.state.access_mask =
+                vk::AccessFlagBits2::eMemoryWrite | vk::AccessFlagBits2::eMemoryRead;
+            static const bool big_log = std::getenv("BB_HITCH_MS") != nullptr;
+            static std::atomic<u32> lines{0};
+            if (big_log && lines.fetch_add(1, std::memory_order_relaxed) < 300) {
+                std::printf("Depth memory reused: %#llx %ux%u, %u layers, %.1f MiB of the replaced "
+                            "image\n",
+                            static_cast<unsigned long long>(new_info.guest_address),
+                            new_info.size.width, new_info.size.height, new_info.resources.layers,
+                            backing.image.size_bytes / 1048576.0);
+            }
+        }
         RegisterImage(image_id);
         NoteImageCreate(new_info, desc.type);
         if (std::getenv("BB_MIP_LOG") && new_info.resources.levels == 1 && new_info.size.width >= 200) {
@@ -2009,6 +2033,43 @@ void TextureCache::NoteBigFree(ImageId image_id, const std::source_location& whe
                     True(image.flags & ImageFlagBits::Dirty) ? ", dirty" : "", image.guest_uploads,
                     static_cast<unsigned>(where.line()));
     }
+}
+
+void TextureCache::FreeImageForReplacement(ImageId image_id) {
+    Image& image = slot_images[image_id];
+    if (image.backing_images.size() == 1 && !image.recycle_on_delete) {
+        // The memory goes on at the default priority (as DeleteImage leaves freed memory).
+        if (image.vram_priority != 0.5f) {
+            SetImagePriority(image, 0.5f, false);
+        }
+        if (auto handoff = image.backing->image.DetachMemory()) {
+            // One kept per FindImage (one image is made there): the larger one, which fits more.
+            if (memory_handoff && memory_handoff->size >= handoff->size) {
+                std::swap(memory_handoff, handoff);
+                ReleaseMemoryHandoff(); // this image's
+                memory_handoff = handoff;
+            } else {
+                ReleaseMemoryHandoff();
+                memory_handoff = handoff;
+                memory_handoff_address = image.info.guest_address;
+            }
+        }
+    }
+    FreeImage(image_id);
+}
+
+void TextureCache::ReleaseMemoryHandoff() {
+    if (!memory_handoff) {
+        return;
+    }
+    const UniqueImage::MemoryHandoff handoff = *memory_handoff;
+    memory_handoff.reset();
+    // Freed once the GPU is past the work recorded so far (the replaced image's last use).
+    pending_free_bytes.fetch_add(handoff.size, std::memory_order_relaxed);
+    scheduler.DeferOperation([this, handoff] {
+        vmaFreeMemory(handoff.allocator, handoff.allocation);
+        pending_free_bytes.fetch_sub(handoff.size, std::memory_order_relaxed);
+    });
 }
 
 void TextureCache::RefreshImage(Image& image, const float* cleared_depth) {

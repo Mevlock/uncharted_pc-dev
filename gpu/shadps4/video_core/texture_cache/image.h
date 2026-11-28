@@ -50,7 +50,9 @@ struct UniqueImage {
         : device{other.device}, allocator{std::exchange(other.allocator, VK_NULL_HANDLE)},
           allocation{std::exchange(other.allocation, VK_NULL_HANDLE)},
           image{std::exchange(other.image, VK_NULL_HANDLE)}, image_ci{std::move(other.image_ci)},
-          size_bytes{std::exchange(other.size_bytes, 0)} {}
+          size_bytes{std::exchange(other.size_bytes, 0)},
+          aliasable{std::exchange(other.aliasable, false)},
+          adopted{std::exchange(other.adopted, false)} {}
     UniqueImage& operator=(UniqueImage&& other) {
         if (this == &other) return *this;
         Destroy();
@@ -60,6 +62,8 @@ struct UniqueImage {
         allocation = std::exchange(other.allocation, VK_NULL_HANDLE);
         image_ci = std::move(other.image_ci);
         size_bytes = std::exchange(other.size_bytes, 0);
+        aliasable = std::exchange(other.aliasable, false);
+        adopted = std::exchange(other.adopted, false);
         return *this;
     }
 
@@ -81,6 +85,29 @@ struct UniqueImage {
         ~ReuseScope();
     };
 
+    /// fix/upload-wait: the device memory of an image that a new image at the same guest memory
+    /// replaces (TextureCache::ResolveOverlap), handed to that image instead of freed: a shadow map
+    /// whose size the game changes got a new 50-128 MiB allocation each time, and making it
+    /// resident at a small card's budget stalled the GPU 50-100 ms (U2 museum at 4 GB).
+    struct MemoryHandoff {
+        VmaAllocator allocator{};
+        VmaAllocation allocation{};
+        vk::DeviceSize size{};
+    };
+
+    /// Takes the memory away from this image (only memory made to be aliased, see aliasable);
+    /// the Vulkan image is destroyed later without it. The GPU may still use it through this image:
+    /// the image that adopts it orders its first access after all earlier work.
+    std::optional<MemoryHandoff> DetachMemory();
+
+    /// Create() calls on this thread bind the new image to *handoff where it fits (the size, the
+    /// alignment and the memory type its requirements allow) and then empty it.
+    struct AdoptScope {
+        explicit AdoptScope(std::optional<MemoryHandoff>* handoff);
+        ~AdoptScope();
+        std::optional<MemoryHandoff>* previous;
+    };
+
     operator vk::Image() const {
         return image;
     }
@@ -96,6 +123,11 @@ public:
     vk::Image image{};
     vk::ImageCreateInfo image_ci{};
     vk::DeviceSize size_bytes{};
+    bool aliasable = false; ///< fix/upload-wait: memory made with VMA's CAN_ALIAS (no dedicated info)
+    bool adopted = false;   ///< fix/upload-wait: bound to a replaced image's memory (AdoptScope)
+
+private:
+    bool TryAdopt(const vk::ImageCreateInfo& image_ci);
 };
 
 struct Image {
