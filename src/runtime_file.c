@@ -5,6 +5,7 @@
  * Paths containing ".." components are rejected rather than normalized. */
 #define _GNU_SOURCE
 #include "runtime.h"
+#include "gpu/bbgpu.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -54,8 +55,9 @@ _Static_assert(sizeof(GuestStat)==120,"FreeBSD stat layout");
 typedef struct { char *names; size_t count, *offsets; unsigned char *types; } Listing;
 /* commit: a save file opened for writing is written to a temporary copy (temp), which replaces
  * the file (commit) in one rename when closed: a crash or a kill mid-save leaves the old file
- * (from bloodborne_pc 0.5). */
-typedef struct { int used, host, dirty; Listing *dir; size_t position; char path[512]; char *commit, *temp; } File;
+ * (from bloodborne_pc 0.5). failed: the first error of a write to the copy (a full disk, an I/O
+ * error, a short write): such a copy never replaces the file, whatever the game does next. */
+typedef struct { int used, host, dirty, failed; Listing *dir; size_t position; char path[512]; char *commit, *temp; } File;
 typedef struct { char guest[64]; char host[512]; } Mount;
 static File files[MAX_FILES];
 static Mount mounts[MAX_MOUNTS];
@@ -64,13 +66,46 @@ static uint64_t bytes_read;
 static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER;
 
 static int save_path(const char *p) { return p && !strncmp(p,"/savedata",9); }
-static int temp_name(const char *name) {
-    size_t n=strlen(name);
-    return n>6 && !strcmp(name+n-6,".bbtmp");
+static int ends_with(const char *name,const char *suffix) {
+    const size_t n=strlen(name), k=strlen(suffix);
+    return n>k && !strcmp(name+n-k,suffix);
 }
+/* <file>.N.bbtmp: a save being written; <file>.bbpending: a complete save that could not replace its file
+ * (commit_file). Neither is shown to the game. */
+static int temp_name(const char *name) { return ends_with(name,".bbtmp") || ends_with(name,RUNTIME_FILE_PENDING); }
+#ifdef _WIN32
+/* The replace with POSIX semantics (Windows 10 1709+ on NTFS): it goes through while another program reads the
+ * file with delete sharing (the launcher, the overlay); the classic replace fails then. 0 when not done. */
+static int replace_posix(const char *source,const char *target) {
+    wchar_t from[1024], to[1024], full[1024];
+    if (!MultiByteToWideChar(CP_ACP,0,source,-1,from,1024) || !MultiByteToWideChar(CP_ACP,0,target,-1,to,1024))
+        return 0;
+    const DWORD n=GetFullPathNameW(to,1024,full,NULL);
+    if (!n || n>=1024) return 0;
+    HANDLE h=CreateFileW(from,DELETE|SYNCHRONIZE,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,NULL,
+                         OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,NULL);
+    if (h==INVALID_HANDLE_VALUE) return 0;
+    const size_t size=sizeof(FILE_RENAME_INFO)+(size_t)n*sizeof(wchar_t);
+    FILE_RENAME_INFO *info=calloc(1,size);
+    int ok=0;
+    if (info) {
+        /* FILE_RENAME_FLAG_REPLACE_IF_EXISTS | FILE_RENAME_FLAG_POSIX_SEMANTICS, in the Flags member that shares
+         * ReplaceIfExists's place (older headers name only that one) */
+        const DWORD flags=0x1|0x2;
+        memcpy(info,&flags,sizeof(flags));
+        info->FileNameLength=n*(DWORD)sizeof(wchar_t);
+        memcpy(info->FileName,full,((size_t)n+1)*sizeof(wchar_t));
+        ok=SetFileInformationByHandle(h,(FILE_INFO_BY_HANDLE_CLASS)22 /* FileRenameInfoEx */,info,(DWORD)size)!=0;
+        free(info);
+    }
+    CloseHandle(h);
+    return ok;
+}
+#endif
 /* Replaces target with source in one step (POSIX rename semantics). */
 int runtime_file_replace(const char *source,const char *target) {
 #ifdef _WIN32
+    if (replace_posix(source,target)) return 0;
     if (MoveFileExA(source,target,MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)) return 0;
     errno=compat_errno_from_win32(GetLastError());
     return -1;
@@ -78,7 +113,35 @@ int runtime_file_replace(const char *source,const char *target) {
     return rename(source,target);
 #endif
 }
-/* Copies left by a crash (none of them open): removed when their directory is mounted. */
+/* runtime_file_replace tried again for about two seconds while the target is held by another program (an antivirus
+ * or backup scan, a cloud sync client, a reader without delete sharing): such holds are short. */
+int runtime_file_replace_retried(const char *source,const char *target) {
+    int r=runtime_file_replace(source,target);
+    for (int attempt=0; r && (errno==EACCES || errno==EBUSY) && attempt<24; ++attempt) {
+        const struct timespec pause={0,(attempt<5 ? 20L : 100L)*1000000L};
+        nanosleep(&pause,NULL);
+        r=runtime_file_replace(source,target);
+    }
+    return r;
+}
+/* A complete save that could not replace its file when the game closed it (commit_file) waits beside it as
+ * <file>.bbpending and is put in place the next time its folder is mounted. A later save of the file that does
+ * replace it removes it (it is older then). Tried once (the file lock is held here): a hold that lasts is tried
+ * again at the next mount. */
+static void apply_pending(const char *pending) {
+    char target[1024];
+    const size_t n=strlen(pending)-strlen(RUNTIME_FILE_PENDING);
+    if (n>=sizeof(target)) return;
+    memcpy(target,pending,n);
+    target[n]=0;
+    if (!runtime_file_replace(pending,target))
+        printf("Runtime: save file %s written now (the game saved it when it could not be replaced)\n",target);
+    else
+        fprintf(stderr,"Runtime: save file %s still cannot be replaced (%s); the newer one stays as %s\n",target,
+                strerror(errno),pending);
+}
+/* Copies left by a crash (none of them open): removed when their directory is mounted. Saves kept aside
+ * (.bbpending) are put in place then. */
 static void remove_stale_temps(const char *dir,int depth) {
     DIR *d=opendir(dir);
     if (!d) return;
@@ -86,7 +149,9 @@ static void remove_stale_temps(const char *dir,int depth) {
         if (e->d_name[0]=='.') continue;
         char path[1024];
         if ((size_t)snprintf(path,sizeof(path),"%s/%s",dir,e->d_name)>=sizeof(path)) continue;
-        if (temp_name(e->d_name)) {
+        if (ends_with(e->d_name,RUNTIME_FILE_PENDING)) {
+            apply_pending(path);
+        } else if (temp_name(e->d_name)) {
             int open_now=0;
             for (int i=3;i<MAX_FILES;++i) if (files[i].used && files[i].temp && !strcmp(files[i].temp,path)) open_now=1;
             if (!open_now && !unlink(path)) printf("Runtime: removed %s (a save interrupted earlier; the file it would have replaced is intact)\n",path);
@@ -270,11 +335,28 @@ static int copy_contents(int from,int to) {
     }
 }
 /* A save file open for writing is its copy to the operations by path too (the game may stat
- * the file it is writing). */
-static void current_copy(char *path,size_t size,int write) {
+ * the file it is writing). One whose last save waits beside it (.bbpending: it could not replace it) is that copy:
+ * the game goes on from what it saved, not from the older file. Returns the open copy's index, or 0. */
+static void pending_name(const char *commit,char *out,size_t size);
+static int current_copy(char *path,size_t size,int write) {
     pthread_mutex_lock(&lock);
+    int found=0;
     for (int i=3;i<MAX_FILES;++i)
-        if (files[i].used && files[i].commit && !strcmp(files[i].commit,path)) { snprintf(path,size,"%s",files[i].temp); files[i].dirty|=write; break; }
+        if (files[i].used && files[i].commit && !strcmp(files[i].commit,path)) { snprintf(path,size,"%s",files[i].temp); files[i].dirty|=write; found=i; break; }
+    pthread_mutex_unlock(&lock);
+    if (!found) {
+        char pending[1100];
+        HostStat st;
+        pending_name(path,pending,sizeof(pending));
+        if (!host_stat(pending,&st) && S_ISREG(st.st_mode) && strlen(pending)<size) snprintf(path,size,"%s",pending);
+    }
+    return found;
+}
+/* A write to an open save copy failed: it is not committed (commit_file). */
+static void copy_failed(int index,int e) {
+    pthread_mutex_lock(&lock);
+    if (index>=3 && index<MAX_FILES && files[index].used && files[index].temp && !files[index].failed)
+        files[index].failed=e ? e : EIO;
     pthread_mutex_unlock(&lock);
 }
 /* Returns the descriptor of the copy, or -(errno). */
@@ -312,31 +394,40 @@ static int open_for_commit(const char *path,const char *source,int flags,int mod
     *commit=c; *temp=t;
     return host;
 }
+/* The player is told once a session that a save did not reach the disk (the overlay's notice; the log has each). */
+static void tell_save_failed(const char *guest,int e) {
+    static int told;
+    if (!__atomic_exchange_n(&told,1,__ATOMIC_RELAXED)) bbgpu_save_failed_notice(guest,strerror(e));
+}
+static void pending_name(const char *commit,char *out,size_t size) { snprintf(out,size,"%s%s",commit,RUNTIME_FILE_PENDING); }
 static int commit_file(const File *f) {
     if (!f->dirty) { close(f->host); unlink(f->temp); return 0; } /* opened for writing, not written */
-    int e=fsync(f->host) ? errno : 0;
+    /* A copy a write failed on (a full disk: it can be cut short anywhere) never replaces the file. */
+    int e=f->failed ? f->failed : fsync(f->host) ? errno : 0;
     close(f->host);
-    if (!e && runtime_file_replace(f->temp,f->commit)) e=errno;
-#ifdef _WIN32
-    /* Windows does not replace a file that is open elsewhere (a reader of the same save): the
-       copy is written over it then, as without the temporary copy, so nothing is lost. */
-    if (e==EACCES || e==EBUSY) {
-        int in=open(f->temp,O_RDONLY|O_BINARY), out=open(f->commit,O_WRONLY|O_TRUNC|O_BINARY);
-        int copied=in>=0 && out>=0 && !copy_contents(in,out) && !fsync(out);
-        if (in>=0) close(in);
-        if (out>=0) close(out);
-        if (copied) {
-            fprintf(stderr,"Runtime: save file %s was open elsewhere; written in place\n",f->path);
-            unlink(f->temp);
-            return 0;
-        }
-    }
-#endif
     if (e) {
-        fprintf(stderr,"Runtime: save file %s not replaced (%s); the old one is kept\n",f->path,strerror(e));
+        fprintf(stderr,"Runtime: save file %s NOT written (%s); the old one is kept\n",f->path,strerror(e));
         unlink(f->temp);
+        tell_save_failed(f->path,e);
         return -e;
     }
+    char pending[1100];
+    pending_name(f->commit,pending,sizeof(pending));
+    /* Never written over in place: a file held by another program is tried again for a moment, and one that still
+     * cannot be replaced (a read-only file, a hold that lasts) keeps the complete new copy beside it, put in place at
+     * the next mount (apply_pending). The old file stays whole either way. */
+    if (runtime_file_replace_retried(f->temp,f->commit)) {
+        e=errno;
+        const int kept=!runtime_file_replace(f->temp,pending);
+        fprintf(stderr,"Runtime: save file %s could not replace the old one (%s); the old one is kept%s%s\n",f->path,
+                strerror(e),kept ? ", the new one waits as " : "",kept ? pending : "");
+        if (!kept) unlink(f->temp);
+        tell_save_failed(f->path,e);
+        return -e;
+    }
+    /* (an older copy that could not be put in place is superseded) */
+    HostStat older;
+    if (!host_stat(pending,&older)) unlink(pending);
 #ifndef _WIN32
     char dir[1024];
     snprintf(dir,sizeof(dir),"%s",f->commit);
@@ -606,10 +697,23 @@ static int64_t do_pread(int fd,void *buffer,uint64_t size,int64_t offset) {
 }
 /* The bytes the game has read from its files so far (bbport_start.cpp: a load under way reads). */
 uint64_t runtime_file_bytes_read(void) { return __atomic_load_n(&bytes_read,__ATOMIC_RELAXED); }
+/* A write to a file that stops short or fails: a save copy written so is never committed (a write to a regular
+ * file only stops short at an error, a full disk above all; the game would commit what it has). */
+static void check_write(int fd,ssize_t n,uint64_t wanted) {
+    if (fd<3 || (n>=0 && (uint64_t)n>=wanted)) return;
+    const int e=n<0 ? errno : ENOSPC;
+    copy_failed(fd,e);
+    errno=e;
+}
 static int64_t do_write(int fd,const void *buffer,uint64_t size) {
     int h=host_fd_written(fd);
     if (h<0) return -EBADF;
     ssize_t n=host_write(h,buffer,size);
+#ifdef _WIN32
+    check_write(fd,n,size>0x7ffff000 ? 0x7ffff000 : size);   /* (host_write's own limit per call) */
+#else
+    check_write(fd,n,size);
+#endif
     if (n<0) return -errno;
     __atomic_add_fetch(&writes,1,__ATOMIC_RELAXED);
     return n;
@@ -618,6 +722,7 @@ static int64_t do_pwrite(int fd,const void *buffer,uint64_t size,int64_t offset)
     int h=host_fd_written(fd);
     if (h<0) return -EBADF;
     ssize_t n=pwrite(h,buffer,size,offset);
+    check_write(fd,n,size);
     return n<0 ? -errno : n;
 }
 static int64_t do_lseek(int fd,int64_t offset,int whence) {
@@ -711,28 +816,37 @@ static int64_t do_ftruncate(int fd,int64_t length) {
     int h=host_fd_written(fd);
     if (h<0) return -EBADF;
 #ifdef _WIN32
-    return _chsize_s(h,length) ? -errno : 0;
+    const int r=_chsize_s(h,length) ? -errno : 0;
 #else
-    return ftruncate(h,length) ? -errno : 0;
+    const int r=ftruncate(h,length) ? -errno : 0;
 #endif
+    if (r) copy_failed(fd,-r);
+    return r;
 }
 static int64_t do_truncate(const char *guest,int64_t length) {
     if (game_path(guest)) return -EROFS;
     char path[1024];
     int e=translate(guest,path,sizeof(path));
     if (e) return -e;
-    if (save_path(guest)) current_copy(path,sizeof(path),1);
+    const int copy=save_path(guest) ? current_copy(path,sizeof(path),1) : 0;
 #ifdef _WIN32
     int h=open(path,O_RDWR|O_BINARY);
-    if (h<0) return -errno;
-    int r=_chsize_s(h,length) ? -errno : 0;
-    close(h);
-    return r;
+    int r=h<0 ? -errno : _chsize_s(h,length) ? -errno : 0;
+    if (h>=0) close(h);
 #else
-    return truncate(path,length) ? -errno : 0;
+    int r=truncate(path,length) ? -errno : 0;
 #endif
+    if (r && copy) copy_failed(copy,-r);
+    return r;
 }
-static int64_t do_fsync(int fd) { int h=host_fd(fd); if (h<0) return -EBADF; return fsync(h) ? -errno : 0; }
+static int64_t do_fsync(int fd) {
+    int h=host_fd(fd);
+    if (h<0) return -EBADF;
+    if (!fsync(h)) return 0;
+    const int e=errno;
+    copy_failed(fd,e);
+    return -e;
+}
 static int64_t do_access(const char *guest,int mode) {
     char path[1024];
     int e=translate(guest,path,sizeof(path));

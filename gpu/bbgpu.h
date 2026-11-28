@@ -116,6 +116,9 @@ int bbgpu_window_enter_swallowed(void);
 /* In-game trophy notice (the overlay draws it for a few seconds, one at a time): grade 1 platinum,
  * 2 gold, 3 silver, 4 bronze; png is the trophy's icon (a PNG file) or empty. */
 void bbgpu_trophy_notify(int grade, const char *game, const char *name, const void *png, uint64_t png_size);
+/* A save the game wrote did not reach the disk (runtime_file.c, once a session): a notice like the trophy's, with the
+ * file (a guest path) and the reason. */
+void bbgpu_save_failed_notice(const char *file, const char *why);
 /* The player is aiming (called while the aiming camera runs): BB_DOF=aim leaves out the game's
  * depth of field until shortly after the last call. */
 void bbgpu_note_aiming(void);

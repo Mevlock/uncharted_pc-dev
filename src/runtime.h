@@ -64,6 +64,10 @@ int runtime_file_mount(const char *guest, const char *host);
 void runtime_file_unmount(const char *guest);
 int runtime_file_translate(const char *guest, char *out, size_t size);
 int runtime_file_replace(const char *source, const char *target);
+/* runtime_file_replace, tried again for about two seconds while another program holds the target. */
+int runtime_file_replace_retried(const char *source, const char *target);
+/* A save file's complete new copy that could not replace it yet (put in place at the next mount of its folder). */
+#define RUNTIME_FILE_PENDING ".bbpending"
 int64_t runtime_file_open(const char *path, int flags, int mode);
 int64_t runtime_file_close(int fd);
 int64_t runtime_file_read(int fd, void *buffer, uint64_t size);

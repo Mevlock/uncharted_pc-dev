@@ -576,6 +576,10 @@ extern "C" void bbgpu_trophy_notify(int grade, const char* game, const char* nam
                                               : std::vector<unsigned char>());
 }
 
+extern "C" void bbgpu_save_failed_notice(const char* file, const char* why) {
+    BbOverlay::NotifySaveFailed(file ? file : "", why ? why : "");
+}
+
 extern "C" int bbgpu_overlay_captures_input(void) {
     return BbOverlay::CapturesInput() ? 1 : 0;
 }

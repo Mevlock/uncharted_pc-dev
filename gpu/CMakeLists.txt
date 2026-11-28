@@ -323,6 +323,13 @@ if (WIN32)
     # The PS4 range (64 GiB - 1 TiB) must stay free: no high-entropy ASLR for heaps and stacks.
     # The guest main thread runs on the process stack: 16 MiB, committed (no stack probes).
     target_link_options(bb-probe PRIVATE -Wl,--disable-high-entropy-va "SHELL:-Xlinker --stack -Xlinker 16777216,16777216")
+    # The save commit (runtime_file.c, compiled into the test) under a failing write, a held target, delete sharing:
+    # ninja -C out/gpu file-commit-test && out/gpu/file-commit-test <scratch folder>
+    add_executable(file-commit-test EXCLUDE_FROM_ALL ../tests/test_file_commit.c ../src/compat_win.c)
+    set_target_properties(file-commit-test PROPERTIES C_STANDARD 11 C_EXTENSIONS OFF)
+    target_compile_options(file-commit-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
+    target_include_directories(file-commit-test PRIVATE .. ../src)
+    target_link_libraries(file-commit-test PRIVATE bcrypt -pthread)
     add_executable(bb-gpu-capabilities ../tools/gpu_capabilities.c ../packaging/windows/bb-gpu-capabilities.rc)
     target_link_libraries(bb-gpu-capabilities PRIVATE Vulkan::Vulkan)
     # "Play Bloodborne.exe": the game with the launcher's saved settings, no launcher window.
@@ -349,6 +356,11 @@ add_executable(settings-file-test EXCLUDE_FROM_ALL ../tests/test_settings_file.c
     shim/bbport_live.cpp)
 target_compile_options(settings-file-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 target_include_directories(settings-file-test PRIVATE shim)
+# The overlay's save code against steps cut short and repeated picks (its game-side calls stubbed in the test).
+add_executable(saves-safety-test EXCLUDE_FROM_ALL ../tests/test_saves_safety.cpp shim/bbport_saves.cpp)
+target_compile_options(saves-safety-test PRIVATE -UNDEBUG)  # (bbport_saves.cpp is built without -Werror in the game too)
+target_include_directories(saves-safety-test PRIVATE shim shadps4)
+target_link_libraries(saves-safety-test PRIVATE fmt::fmt OpenSSL::Crypto)
 add_executable(ui-composition-test EXCLUDE_FROM_ALL ../tests/test_ui_composition.cpp)
 target_compile_options(ui-composition-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 target_include_directories(ui-composition-test PRIVATE ..)
