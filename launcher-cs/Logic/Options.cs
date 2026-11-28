@@ -66,6 +66,12 @@ public sealed class Option
 }
 
 /// <summary>The options' table and the store (bbport.ini).</summary>
+/// <summary>bbport.ini is there but could not be read: the launcher neither takes it for an empty store nor writes it.</summary>
+public sealed class StoreUnreadableException : IOException
+{
+    public StoreUnreadableException(string path, Exception cause) : base($"{Path.GetFileName(path)} could not be read ({cause.Message})", cause) { }
+}
+
 public static class Store
 {
     public static readonly List<Option> Options = LoadTable();
@@ -113,12 +119,13 @@ public static class Store
 
     public static Dictionary<string, string> Defaults() => Options.ToDictionary(o => o.Key, o => o.Default);
 
-    /// <summary>Every `key=value` line of the file ({} when there is none).</summary>
+    /// <summary>Every `key=value` line of the file ({} when there is none). A file that is there but cannot be read
+    /// (held by the game replacing it, an antivirus) is tried again for a moment, then StoreUnreadableException: never
+    /// taken for an empty store.</summary>
     public static Dictionary<string, string> ReadIni(string path)
     {
         var values = new Dictionary<string, string>();
-        string text;
-        try { text = ReadText(path); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return values; }
+        if (ReadStoreText(path) is not { } text) return values;
         foreach (var line in Py.Lines(text))
         {
             if (line.Contains('=') && !line.TrimStart().StartsWith('#'))
@@ -133,10 +140,31 @@ public static class Store
     /// <summary>A text file as Python's read_text(encoding='utf-8', errors='replace') reads it (a BOM stays a character).</summary>
     public static string ReadText(string path) => new UTF8Encoding(false, false).GetString(File.ReadAllBytes(path));
 
+    /// <summary>The store's text, null when there is no file. Any other failure (a sharing violation or access denied
+    /// while the game replaces the file, an antivirus or backup tool holding it) is tried again for half a second, then
+    /// thrown as StoreUnreadableException.</summary>
+    public static string? ReadStoreText(string path, int tries = 10)
+    {
+        for (int attempt = 1; ; attempt++)
+        {
+            try { return ReadText(path); }
+            catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return null; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                if (attempt >= tries) throw new StoreUnreadableException(path, e);
+                Thread.Sleep(50);
+            }
+        }
+    }
+
+    /// <summary>The temporary name of WriteAtomic: the launcher's own, never the game's (bbport_settings.cpp and the
+    /// in-game Controls page write `&lt;file&gt;.tmp`): the two never write or rename each other's temporary file.</summary>
+    public const string TempSuffix = ".launcher.tmp";
+
     /// <summary>Writes a whole file through a temporary file and a rename: a crash mid-write leaves the old file.</summary>
     public static void WriteAtomic(string path, string text)
     {
-        var tmp = path + ".tmp";
+        var tmp = path + TempSuffix;
         // (a fresh installation: the data folder is made by the first setting written)
         if (Path.GetDirectoryName(path) is { Length: > 0 } dir) Directory.CreateDirectory(dir);
         using (var f = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
@@ -153,13 +181,13 @@ public static class Store
         }
     }
 
-    /// <summary>Sets keys in the file: a key's line is rewritten in place, new keys go to the end, every other line stays.</summary>
+    /// <summary>Sets keys in the file: a key's line is rewritten in place, new keys go to the end, every other line stays.
+    /// A file that cannot be read is never rewritten (StoreUnreadableException): only a missing one starts new.</summary>
     public static void WriteIni(string path, IReadOnlyDictionary<string, string> updates)
     {
-        List<string> lines;
-        try { lines = Py.Lines(ReadText(path)).ToList(); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        { lines = new() { "# Uncharted PC settings (the launcher and the in-game menu, Insert or L3+R3)" }; }
+        var text = ReadStoreText(path);
+        var lines = text != null ? Py.Lines(text).ToList()
+                                 : new List<string> { "# Uncharted PC settings (the launcher and the in-game menu, Insert or L3+R3)" };
         var outLines = new List<string>(); var seen = new HashSet<string>();
         foreach (var line in lines)
         {
@@ -216,7 +244,8 @@ public static class Store
     }
 
     /// <summary>Once (a store without settings_version, or an older one): the launcher's saved settings become the
-    /// store's values. Returns whether the file was written.</summary>
+    /// store's values. Returns whether the file was written. A store that cannot be read throws
+    /// (StoreUnreadableException): it is not migrated now, and nothing is written over it.</summary>
     public static bool Migrate(string path, JsonObject settings)
     {
         var stored = ReadIni(path);

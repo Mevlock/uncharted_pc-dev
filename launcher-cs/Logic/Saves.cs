@@ -166,13 +166,31 @@ public static class Saves
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
 
-    /// <summary>Load of the Undo copy: the game puts it back at its next start (the save it replaces becomes the next Undo).</summary>
-    public static void RequestUndo(string savedata, int g)
+    /// <summary>Load of the Undo copy: the game puts it back at its next start (the save it replaces becomes the next Undo).
+    /// Returns the request written (CancelRequest takes it back).</summary>
+    public static string RequestUndo(string savedata, int g)
     {
         if (Undo(savedata, g) == null) throw new IOException("There is nothing to undo.");
-        var file = Path.Combine(savedata + ".backups", "pending-load.txt");
+        return WriteRequest(savedata, $"u{g} undo\n");
+    }
+
+    static string RequestFile(string savedata) => Path.Combine(savedata + ".backups", "pending-load.txt");
+
+    static string WriteRequest(string savedata, string text)
+    {
+        var file = RequestFile(savedata);
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-        File.WriteAllText(file, $"u{g} undo\n");
+        File.WriteAllText(file, text);
+        return text;
+    }
+
+    /// <summary>A Load request taken back (the game it was for did not start): removed while it is still that request,
+    /// so a later ordinary start does not apply it.</summary>
+    public static void CancelRequest(string savedata, string request)
+    {
+        var file = RequestFile(savedata);
+        try { if (File.Exists(file) && File.ReadAllText(file) == request) File.Delete(file); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     /// <summary>A practice save made one of your games (the next free number, as the game's Keep this progress), while
@@ -233,17 +251,21 @@ public static class Saves
         var trash = Path.Combine(userDir, "savedata-deleted", "1", Path.GetFileName(savedata), $"practice-{name}-{DateTime.Now:yyyyMMdd-HHmmss}");
         Directory.CreateDirectory(trash);
         Directory.Move(host, Path.Combine(trash, name));
-        if (Directory.Exists(host + ".sce_sys")) Directory.Move(host + ".sce_sys", Path.Combine(trash, name + ".sce_sys"));
+        try { if (Directory.Exists(host + ".sce_sys")) Directory.Move(host + ".sce_sys", Path.Combine(trash, name + ".sce_sys")); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            try { Directory.Move(Path.Combine(trash, name), host); Directory.Delete(trash); } catch (Exception) { }
+            throw;
+        }
         return trash;
     }
 
-    /// <summary>Load: the save is made the one Continue starts at the game's next start (as the in-game Load).</summary>
-    public static void RequestContinue(string savedata, int g, int digit)
+    /// <summary>Load: the save is made the one Continue starts at the game's next start (as the in-game Load). Returns the
+    /// request written (CancelRequest takes it back).</summary>
+    public static string RequestContinue(string savedata, int g, int digit)
     {
         if (!File.Exists(Path.Combine(savedata, CampaignName(g, digit), "USR-DATA"))) throw new IOException("That game is not there any more.");
-        var file = Path.Combine(savedata + ".backups", "pending-load.txt");
-        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-        File.WriteAllText(file, $"u{g} continue {CampaignName(g, digit)}\n");
+        return WriteRequest(savedata, $"u{g} continue {CampaignName(g, digit)}\n");
     }
 
     /// <summary>Delete: the save moves to &lt;saves&gt;/savedata-deleted/1/&lt;title&gt;/&lt;dir&gt;-&lt;time&gt; (never erased);
@@ -259,7 +281,13 @@ public static class Saves
         Directory.CreateDirectory(trash);
         Directory.Move(host, Path.Combine(trash, name));
         var meta = host + ".sce_sys";
-        if (Directory.Exists(meta)) Directory.Move(meta, Path.Combine(trash, name + ".sce_sys"));
+        // (both or neither: a .sce_sys left alone would keep the slot taken for Keep this progress)
+        try { if (Directory.Exists(meta)) Directory.Move(meta, Path.Combine(trash, name + ".sce_sys")); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            try { Directory.Move(Path.Combine(trash, name), host); Directory.Delete(trash); } catch (Exception) { }
+            throw;
+        }
         var backup = Path.Combine(savedata + ".backups", "auto", name);
         if (Directory.Exists(backup)) try { Directory.Move(backup, Path.Combine(trash, "backup")); } catch (IOException) { }
         return trash;

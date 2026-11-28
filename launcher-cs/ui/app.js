@@ -71,13 +71,15 @@ handlers.versions = m => {
     : [[m.installed, m.installed + ' (installed)' + (m.loading ? ' · loading the list…' : '')]];
   if (!items.some(i => i[0] === m.installed)) items.unshift([m.installed, m.installed + ' (installed)']);
   const s = select(items, m.installed, v => { $('#verNote').textContent = v === m.installed ? '' : 'This version may prepare its shaders once more.'; $('#verNote').className = 'line gold'; });
-  const go = el('button', 'btn sm', 'Change version'); go.disabled = m.updating;
+  // (a version change that stopped halfway and is not undone: no other change, no Remove backups, only the undo again)
+  const go = el('button', 'btn sm', 'Change version'); go.disabled = m.updating || m.stuck;
   go.onclick = () => cmd('versions.change', { name: s.value });
   w.append(s, go); c.append(w);
   const kr = $('#keptRow'), kc = $('.ctl', kr); kc.innerHTML = '';
-  kr.hidden = !m.kept.length && !m.removable;
+  kr.hidden = !m.kept.length && !m.removable && !m.stuck;
   const kw = el('div', 'folder');
-  for (const k of m.kept) { const b = el('button', 'btn sm', esc('Back to ' + k.version)); b.disabled = m.updating; b.onclick = () => cmd('versions.back', { path: k.path }); kw.append(b); }
+  if (m.stuck) { const u = el('button', 'btn sm', 'Undo the stopped change again'); u.disabled = m.updating; u.onclick = () => cmd('versions.repair'); kw.append(u); }
+  for (const k of m.kept) { const b = el('button', 'btn sm', esc('Back to ' + k.version)); b.disabled = m.updating || m.stuck; b.onclick = () => cmd('versions.back', { path: k.path }); kw.append(b); }
   if (m.removable) { const r = el('button', 'btn sm ghost', esc('Remove backups' + (m.mb != null ? ` (${m.mb} MB)` : ''))); r.onclick = () => cmd('versions.remove'); kw.append(r); }
   kc.append(kw);
   if (m.note != null) { $('#verNote').textContent = m.note; $('#verNote').className = 'line ' + (m.kind === 'error' ? 'gold' : m.kind || ''); }
@@ -161,7 +163,7 @@ function ask(m) {
 function toggle(on, onChange) {
   const t = el('span', 'tog' + (on ? ' on' : '')); t.tabIndex = 0;
   t.addEventListener('click', () => { t.classList.toggle('on'); onChange(t.classList.contains('on')); });
-  t.addEventListener('keydown', e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); t.click(); } });
+  t.addEventListener('keydown', e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); if (!e.repeat) t.click(); } });
   return t;
 }
 function select(values, current, onChange) {
@@ -563,7 +565,8 @@ function renderHome() {
       cv.append(ed, rs);
       c.addEventListener('click', () => cmd('set', { key: 'start', value: g.key }));
       c.addEventListener('dblclick', () => cmd('play', { game: g.key }));
-      c.addEventListener('keydown', e => { if (e.key === 'Enter') cmd('play', { game: g.key }); });
+      // (a held Enter repeats: only its first press plays)
+      c.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.repeat) cmd('play', { game: g.key }); });
       box.append(c);
     }
     coversDrawn = true;
@@ -815,8 +818,10 @@ document.addEventListener('keydown', e => {
   if (t.tagName === 'INPUT' && t.type !== 'range' || t.tagName === 'SELECT') return;
   if (e.key === 'ArrowDown' || e.key === 'ArrowRight' && !t.matches('input')) { moveFocus(1); e.preventDefault(); }
   else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft' && !t.matches('input')) { moveFocus(-1); e.preventDefault(); }
-  else if (e.key === 'Enter' && t && t.click && !t.matches('button')) { t.click(); }
+  else if (e.key === 'Enter' && !e.repeat && t && t.click && !t.matches('button')) { t.click(); }
 });
+// A held Enter or Space on a button presses it once (the key's repeats would press Play, Load, Continue again).
+document.addEventListener('keydown', e => { if (e.repeat && !capturing && (e.key === 'Enter' || e.key === ' ') && e.target.closest('button')) e.preventDefault(); }, true);
 document.addEventListener('mousedown', () => document.body.classList.remove('kbnav'));
 (() => {
   // The controller: d-pad / left stick move, A presses, B goes back (closes a window, else the home page), LB/RB pages.

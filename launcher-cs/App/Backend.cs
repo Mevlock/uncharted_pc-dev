@@ -27,14 +27,18 @@ public sealed partial class Backend
         this.host = host; this.content = content; this.paths = paths;
         artCache = Path.Combine(launcherData, "art");
         version = Headless.PortVersion(paths);
-        // (a version change stopped halfway is undone before anything else reads the installation)
+        // (a version change stopped halfway is undone before anything else reads the installation; never while a
+        // switcher or installer works on it: Program opens no window then, and this checks again)
+        installation = Instances.Installation(paths.PortDir);
         try
         {
-            repaired = Versions.RepairInterrupted(paths.PortDir);
-            // started from a kept backup (versions/<release>/UnchartedLauncher.exe) after a switch stopped halfway: the
-            // installation it belongs to is two folders up
-            var up = Directory.GetParent(paths.PortDir);
-            if (repaired == null && up?.Name == "versions" && up.Parent != null) repaired = Versions.RepairInterrupted(up.Parent.FullName);
+            if (!Instances.Held("switch", installation))
+            {
+                repaired = Versions.RepairInterrupted(paths.PortDir);
+                // started from a kept backup (versions/<release>/UnchartedLauncher.exe) after a switch stopped halfway:
+                // the installation it belongs to is two folders up
+                if (repaired == null && installation != paths.PortDir) repaired = Versions.RepairInterrupted(installation);
+            }
         }
         catch (Exception e) { Log.Write("switch repair: " + e.Message); }
         ls = LauncherSettings.Load(paths);
@@ -54,15 +58,17 @@ public sealed partial class Backend
         Task.Run(() => DetectController(false));   // (the home page's quick fact from the start)
         Task.Run(() =>
         {
-            try
-            {
-                var update = paths.UpdateDir;
-                if (paths.Frozen && Directory.Exists(update) && !paths.PortDir.StartsWith(update, StringComparison.OrdinalIgnoreCase))
-                    Directory.Delete(update, true);
-            }
-            catch { }
+            // (what a finished update or switch left behind; only with the switch role held here, so never under a
+            // switcher or installer that runs from it, or a download going into it)
+            var update = paths.UpdateDir;
+            if (!paths.Frozen || !Directory.Exists(update) || paths.PortDir.StartsWith(update, StringComparison.OrdinalIgnoreCase)) return;
+            using var claim = Instances.Claim("switch", installation);
+            if (claim == null) { Log.Write("update folder kept: a switch or update is running"); return; }
+            Versions.RemoveTree(update, true);
         });
     }
+
+    readonly string installation;
 
     void On(string name, Action<JsonNode> handler) => cmds[name] = handler;
 
@@ -112,6 +118,9 @@ public sealed partial class Backend
     void OnReady()
     {
         if (repaired != null) { Toast(repaired, repaired.Contains("could not") ? "error" : "gold"); repaired = null; }
+        if (ls.Unreadable is { } un) Toast($"The launcher's settings could not be read ({un}): they are not saved this time, so nothing is written over them. Close the launcher and start it again.", "error");
+        if (ls.KeptBroken is { } kb) Toast($"The launcher's settings file was damaged and starts again from the defaults; the old file is kept as {Path.GetFileName(kb)}.", "error");
+        if (ls.StoreProblem is { } sp) Toast($"The game's settings file could not be read ({sp}): the launcher shows its own copies of the options and changes only the ones you change.", "error");
         var schema = (JsonObject)JsonNode.Parse(Tables.OptionsText())!;
         schema["t"] = "schema";
         var L = Tables.Launcher;

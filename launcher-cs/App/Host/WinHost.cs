@@ -37,6 +37,47 @@ public sealed class WinHost : IHost
         this.content = content; this.dataDir = dataDir; this.devTools = devTools; this.width = width; this.height = height;
     }
 
+    /// <summary>(Uncharted) The web view's folder when the one beside the saves does not work (a network share, a FAT
+    /// stick): the per-user one. Null: none.</summary>
+    public string? FallbackDataDir { get; init; }
+    /// <summary>(Uncharted) Started by the Python launcher's hand-over: a web view that cannot start exits 3 without a
+    /// message, so that launcher opens its own window instead.</summary>
+    public bool HandedOver { get; init; }
+    /// <summary>(Uncharted) Called once the web view is made (the window will show).</summary>
+    public Action? WindowUp { get; set; }
+
+    /// <summary>(Uncharted) The open launcher window of this installation brought forward (a second start). False when
+    /// none was found.</summary>
+    public static bool ActivateExisting(string installation)
+    {
+        IntPtr found = IntPtr.Zero, any = IntPtr.Zero;
+        var root = Path.GetFullPath(installation).TrimEnd('\\') + "\\";
+        EnumWindows((h, _) =>
+        {
+            var cls = new System.Text.StringBuilder(64);
+            if (GetClassName(h, cls, cls.Capacity) == 0 || cls.ToString() != "UnchartedLauncher") return true;
+            if (any == IntPtr.Zero) any = h;
+            GetWindowThreadProcessId(h, out var pid);
+            try
+            {
+                using var p = System.Diagnostics.Process.GetProcessById((int)pid);
+                var exe = p.MainModule?.FileName;
+                if (exe != null && Path.GetFullPath(exe).StartsWith(root, StringComparison.OrdinalIgnoreCase)) { found = h; return false; }
+            }
+            catch (Exception) { }
+            return true;
+        }, IntPtr.Zero);
+        var w = found != IntPtr.Zero ? found : any;
+        if (w == IntPtr.Zero) return false;
+        if (IsIconic(w)) ShowWindow(w, 9);
+        SetForegroundWindow(w);
+        return true;
+    }
+    delegate bool EnumProc(IntPtr h, IntPtr l);
+    [DllImport("user32")] static extern bool EnumWindows(EnumProc f, IntPtr l);
+    [DllImport("user32", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
+    [DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+
     /// <summary>Is the WebView2 runtime on this PC? (Windows 11 always; Windows 10 nearly always via Edge.) The old Setup
     /// rolls back when the new exe exits nonzero fast, so the caller checks this first and exits 3 when it is missing.</summary>
     public static string? RuntimeVersion()
@@ -97,11 +138,29 @@ public sealed class WinHost : IHost
             // (Uncharted) a screenshot run draws off-screen: Chromium must not stop drawing a window it thinks is hidden
             var hidden = Environment.GetEnvironmentVariable("UNCHARTED_SHOT") is { Length: > 0 } ? ",CalculateNativeWinOcclusion --disable-renderer-backgrounding --disable-backgrounding-occluded-windows" : "";
             var opt = new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required --disable-features=msSmartScreenProtection" + hidden);
-            Log.Write("webview: creating the environment in " + dataDir);
-            env = await CoreWebView2Environment.CreateAsync(null, dataDir, opt);
-            Log.Write("webview: environment " + env.BrowserVersionString);
-            ctl = await env.CreateCoreWebView2ControllerAsync(hwnd);
+            // (Uncharted) the folder beside the saves first; when the web view cannot start there (a network share, a
+            // FAT stick, a folder it may not lock), the per-user folder
+            var dirs = new List<string> { dataDir };
+            if (FallbackDataDir is { Length: > 0 } fb && !string.Equals(Path.GetFullPath(fb), Path.GetFullPath(dataDir), StringComparison.OrdinalIgnoreCase)) dirs.Add(fb);
+            for (int i = 0; ; i++)
+            {
+                try
+                {
+                    Log.Write("webview: creating the environment in " + dirs[i]);
+                    Directory.CreateDirectory(dirs[i]);
+                    env = await CoreWebView2Environment.CreateAsync(null, dirs[i], opt);
+                    Log.Write("webview: environment " + env.BrowserVersionString);
+                    ctl = await env.CreateCoreWebView2ControllerAsync(hwnd);
+                    break;
+                }
+                catch (Exception e) when (i + 1 < dirs.Count)
+                {
+                    Log.Write($"webview: could not start in {dirs[i]} ({e.Message}): trying {dirs[i + 1]}");
+                    env = null;
+                }
+            }
             Log.Write("webview: controller made");
+            try { WindowUp?.Invoke(); } catch (Exception e) { Log.Write("window up: " + e.Message); }
             ctl.DefaultBackgroundColor = System.Drawing.Color.FromArgb(255, 15, 13, 10);
             Resize();
             web = ctl.CoreWebView2;
@@ -135,7 +194,8 @@ public sealed class WinHost : IHost
         catch (Exception e)
         {
             Log.Write("webview: " + e);
-            MessageBox(hwnd, "The Uncharted launcher could not open its window (Microsoft Edge WebView2 failed to start).\n\n" + e.Message, "Uncharted", 0x10);
+            // (handed over by Uncharted.exe: it opens its own window on exit 3, so no message here)
+            if (!HandedOver) MessageBox(hwnd, "The Uncharted launcher could not open its window (Microsoft Edge WebView2 failed to start).\n\n" + e.Message, "Uncharted", 0x10);
             Environment.Exit(3);
         }
     }

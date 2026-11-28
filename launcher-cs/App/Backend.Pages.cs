@@ -27,7 +27,7 @@ public sealed partial class Backend
             // Play from here: straight into that checkpoint in practice mode (the campaign saves stay as they are),
             // for this start only (BB_START_CHECKPOINT = the checkpoint's task id, 8 hex digits).
             var g = Game(m); var n = Saves.GameNumber(g);
-            if (run != null) { Toast("Close the game first."); return; }
+            if (GameBusy) { Toast("Close the game first."); return; }
             var c = Saves.Checkpoints(n).FirstOrDefault(x => x.Task == (uint)((long?)m["task"] ?? -1));
             if (c == null) { Toast("That checkpoint is not in this game's list.", "error"); return; }
             Play(g, false, false, into: new StartInto("BB_START_CHECKPOINT", c.Task.ToString("x8"),
@@ -35,22 +35,21 @@ public sealed partial class Backend
         });
         On("saves.delete", m =>
         {
-            var g = Game(m);
-            // ctx "<kind>:<digit>" on the answer (kind: game or practice)
+            // ctx "<game>:<kind>:<digit>" on the answer (kind: game or practice): each answer carries its own question's
+            // game, also when two questions crossed
             var ctx = ((string?)m["ctx"] ?? "").Split(':');
-            var kind = (string?)m["kind"] ?? (ctx.Length == 2 ? ctx[0] : "game");
-            int digit = (int?)m["digit"] ?? (ctx.Length == 2 && int.TryParse(ctx[1], out var c) ? c : -1);
+            var g = ctx.Length == 3 && Tables.GameKeys.Contains(ctx[0]) ? ctx[0] : Game(m);
+            var kind = (string?)m["kind"] ?? (ctx.Length == 3 ? ctx[1] : "game");
+            int digit = (int?)m["digit"] ?? (ctx.Length == 3 && int.TryParse(ctx[2], out var c) ? c : -1);
             var practice = kind == "practice";
             if ((string?)m["id"] != "yes")
             {
                 if ((string?)m["id"] == "no") return;
                 Ask("Delete", $"Delete {(practice ? "this practice save" : $"game {digit + 1}")}? It moves to the savedata-deleted folder (not erased), so it can be put back.",
-                    "saves.delete", new[] { ("yes", "Delete", true), ("no", "Cancel", false) }, $"{kind}:{digit}");
-                pendingDeleteGame = g;
+                    "saves.delete", new[] { ("yes", "Delete", true), ("no", "Cancel", false) }, $"{g}:{kind}:{digit}");
                 return;
             }
-            if (pendingDeleteGame != null) g = pendingDeleteGame;
-            if (run != null) { Toast("Close the game first."); return; }
+            if (!ClaimIdle()) { Toast("Close the game first."); return; }
             string? dir; string user;
             lock (gate) { dir = Saves.SavedataDir(paths, ls.S, g); user = GameFiles.Str(ls.S, "user_dir").Trim(); }
             try
@@ -61,6 +60,7 @@ public sealed partial class Backend
                 Toast($"{(practice ? "The practice save" : $"Game {digit + 1}")} deleted (moved to savedata-deleted).", "gold");
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Toast(e.Message, "error"); }
+            finally { ReleaseIdle(); }
             SendSaves(g);
         });
         On("saves.open", m =>
@@ -86,25 +86,38 @@ public sealed partial class Backend
     /// started straight into it.</summary>
     void LoadSave(string g, string kind, int digit, string how)
     {
-        if (run != null) { Toast("Close the game first: Load starts it at that game."); return; }
+        if (GameBusy) { Toast("Close the game first: Load starts it at that game."); return; }
         string? dir; lock (gate) dir = Saves.SavedataDir(paths, ls.S, g);
         if (dir == null) return;
         var n = Saves.GameNumber(g);
-        try
-        {
-            if (kind == "undo") Saves.RequestUndo(dir, n);
-            else
+        // The request is written once the start is claimed and its checks passed (Play's `before`: one Load at a
+        // time, never beside a running game) and taken back when the game then does not start, so no request waits
+        // for a later, ordinary start. The game applies it at its start and, for this start only, takes the title's
+        // Continue itself (BB_START_CONTINUE): straight into that save.
+        string What() => kind == "undo" ? "the Undo copy" : $"{Saves.CampaignName(n, digit)} (game {digit + 1})";
+        var into = new StartInto("BB_START_CONTINUE", "1", $"straight into save {What()}{how}");
+        string? request = null;
+        Play(g, false, false, into: into,
+            before: () =>
             {
-                // a practice save first becomes one of your games (the next free number), then loads as one
-                if (kind == "practice") { digit = Saves.KeepPractice(dir, n, digit); Toast($"The practice save is now game {digit + 1}.", "gold"); }
-                Saves.RequestContinue(dir, n, digit);
-            }
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Toast(e.Message, "error"); SendSaves(g); return; }
-        // The game applies the request at its next start and, for this start only, takes the title's Continue
-        // itself (BB_START_CONTINUE): straight into that save.
-        var what = kind == "undo" ? "the Undo copy" : $"{Saves.CampaignName(n, digit)} (game {digit + 1})";
-        Play(g, false, false, into: new StartInto("BB_START_CONTINUE", "1", $"straight into save {what}{how}"));
+                try
+                {
+                    if (kind == "undo") request = Saves.RequestUndo(dir, n);
+                    else
+                    {
+                        // a practice save first becomes one of your games (the next free number), then loads as one
+                        if (kind == "practice")
+                        {
+                            digit = Saves.KeepPractice(dir, n, digit);
+                            into.Text = $"straight into save {What()}{how}";
+                            Toast($"The practice save is now game {digit + 1}.", "gold");
+                        }
+                        request = Saves.RequestContinue(dir, n, digit);
+                    }
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { SendSaves(g); throw; }
+            },
+            failed: () => { if (request != null) Saves.CancelRequest(dir, request); });
     }
 
     /// <summary>The home page's Continue line for the selected game: its latest save, or null (none: Play).</summary>
@@ -124,8 +137,6 @@ public sealed partial class Backend
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
-
-    string? pendingDeleteGame;
 
     static string Game(JsonNode m) => (string?)m["game"] is { } g && Tables.GameKeys.Contains(g) ? g : "u1";
 

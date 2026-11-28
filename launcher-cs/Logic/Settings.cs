@@ -14,30 +14,68 @@ public sealed class LauncherSettings
     public JsonObject S;
     /// <summary>The options as the store had them when the launcher last read or wrote it.</summary>
     public Dictionary<string, string> StoreSeen;
+    /// <summary>Why bbport.ini could not be read at Load (null: it was read, or there was none).</summary>
+    public string? StoreProblem { get; private init; }
 
     public static JsonObject AppDefaults => (JsonObject)Tables.Launcher["app_defaults"]!.DeepClone();
 
-    LauncherSettings(Paths p, JsonObject s) { P = p; S = s; StoreSeen = Store.FromLauncher(s); }
+    LauncherSettings(Paths p, JsonObject s) { P = p; S = s; StoreSeen = Store.FromLauncher(s); Baseline = (JsonObject)s.DeepClone(); }
+
+    /// <summary>The settings as this launcher last read or wrote them: Save writes only what changed since (merged into
+    /// the file as it is then), so another launcher's changes in between are kept.</summary>
+    JsonObject Baseline;
+    /// <summary>Why settings.json could not be read at Load (held, access denied): this session then never writes it
+    /// (null: read, or there was none).</summary>
+    public string? Unreadable { get; private set; }
+    /// <summary>A settings file that was there but no JSON: kept under this name, the defaults used.</summary>
+    public string? KeptBroken { get; private set; }
 
     static readonly JsonSerializerOptions Indent2 = new()
     {
         WriteIndented = true, IndentSize = 2, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping, NewLine = "\n",
     };
 
-    public static JsonObject LoadJson(string path)
+    /// <summary>settings.json: {} when there is none. One that is there but cannot be read (another program holding
+    /// it) is tried again for half a second, then IOException: never taken for the defaults, which the next save would
+    /// write over the player's. One that is no JSON object: JsonException.</summary>
+    public static JsonObject ReadJson(string path, int tries = 10)
     {
-        try
+        for (int attempt = 1; ; attempt++)
         {
-            var text = File.ReadAllText(path);   // (utf-8, a BOM skipped: utf-8-sig)
-            return JsonNode.Parse(text) as JsonObject ?? new JsonObject();
+            string text;
+            try { text = File.ReadAllText(path); }   // (utf-8, a BOM skipped: utf-8-sig)
+            catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return new JsonObject(); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                if (attempt >= tries) throw new IOException($"{Path.GetFileName(path)} could not be read ({e.Message})", e);
+                Thread.Sleep(50);
+                continue;
+            }
+            return JsonNode.Parse(text) as JsonObject ?? throw new JsonException("not a JSON object");
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return new JsonObject(); }
+    }
+
+    /// <summary>settings.json as Load takes it: unreadable (said in `unreadable`) or broken (kept aside, said in
+    /// `kept`) give {}.</summary>
+    static JsonObject LoadJson(string path, out string? unreadable, out string? kept)
+    {
+        unreadable = kept = null;
+        try { return ReadJson(path); }
+        catch (IOException e) { unreadable = e.Message; return new JsonObject(); }
+        catch (JsonException)
+        {
+            // (no JSON: nothing in it can be used, so it starts again with the defaults, the file kept for the player)
+            var aside = path + $".broken-{DateTime.Now:yyyyMMdd-HHmmss}";
+            try { File.Copy(path, aside, true); kept = aside; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            return new JsonObject();
+        }
     }
 
     /// <summary>load_settings(): the saved settings over the defaults, the store's option values over both.</summary>
     public static LauncherSettings Load(Paths p)
     {
-        var saved = LoadJson(p.ConfigFile);
+        var saved = LoadJson(p.ConfigFile, out var unreadable, out var kept);
+        var raw = (JsonObject)saved.DeepClone();   // (the file as read, before the changes made here at the start)
         if (saved.Count > 0 && !saved.ContainsKey("mouse_camera_vertical"))
         {
             string? Scaled(string key, double factor, double low, double high)
@@ -50,13 +88,27 @@ public sealed class LauncherSettings
             if (Scaled("mouse_aim_sensitivity", 0.6, Controls.RatioMin, Controls.RatioMax) is { } b) saved["mouse_aim_sensitivity"] = b;
             saved["mouse_camera_vertical"] = "2.0";
         }
-        try { Store.Migrate(p.IniPath, saved); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        // (never from a settings file that could not be read: an empty one would mark the store migrated without them)
+        if (unreadable == null)
+            try { Store.Migrate(p.IniPath, saved); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         var defaults = AppDefaults;
         var s = (JsonObject)defaults.DeepClone();
         foreach (var (k, v) in saved) s[k] = v?.DeepClone();
-        foreach (var (k, v) in Store.ToLauncher(Store.Load(p.IniPath), defaults)) s[k] = v?.DeepClone();
+        // (a store that cannot be read: the saved copies stand for this session; nothing is written over the store
+        // but the options changed here, WriteStore)
+        string? storeProblem = null;
+        try { foreach (var (k, v) in Store.ToLauncher(Store.Load(p.IniPath), defaults)) s[k] = v?.DeepClone(); }
+        catch (StoreUnreadableException e) { storeProblem = e.Message; }
         s["portable"] = p.Portable;
-        var ls = new LauncherSettings(p, s);
+        var ls = new LauncherSettings(p, s) { StoreProblem = storeProblem, Unreadable = unreadable, KeptBroken = kept };
+        // What the start changed against the file (the older mouse settings scaled, the store's values, which win)
+        // counts as changed here: the first save writes it. A key only the defaults give stays unchanged.
+        foreach (var (k, v) in s)
+        {
+            var inRaw = raw.TryGetPropertyValue(k, out var r);
+            if (inRaw ? !JsonNode.DeepEquals(r, v) : saved.ContainsKey(k)) ls.Baseline.Remove(k);
+        }
+        // (the controls the in-game menu changed differ from Baseline: the merge writes them)
         if (Controls.ImportGameControls(p, s).Count > 0)
         {
             try { ls.WriteJson(); Controls.WriteInputIni(p, s); }
@@ -69,17 +121,40 @@ public sealed class LauncherSettings
     /// <summary>json.dumps(s, indent=2) + newline, written as the Python launcher's text-mode file does (CRLF on Windows).</summary>
     public static string Serialize(JsonObject s) => (s.ToJsonString(Indent2) + "\n").Replace("\n", Environment.NewLine);
 
-    void WriteJson()
+    /// <summary>settings.json written: the keys this launcher changed since it last read or wrote the file, over the
+    /// file as it is now (another launcher's changes in between stay, and are taken here too). The options' copies
+    /// (the store's keys) are always this launcher's: the store is where they live. whole: S as it is (a new place
+    /// for the file). Throws when the file could not be read at Load (this session never writes it) or now.</summary>
+    void WriteJson(bool whole = false)
     {
+        if (Unreadable != null) throw new IOException("the launcher's settings file was not read at the start, so it is not written over: " + Unreadable);
         Directory.CreateDirectory(Path.GetDirectoryName(P.ConfigFile)!);
+        if (!whole)
+        {
+            JsonObject file;
+            try { file = ReadJson(P.ConfigFile); }
+            catch (JsonException) { file = new JsonObject(); }   // (no JSON now: nothing in it to keep)
+            bool Changed(string k) => S.TryGetPropertyValue(k, out var a) != Baseline.TryGetPropertyValue(k, out var b) || !JsonNode.DeepEquals(a, b);
+            foreach (var (k, v) in file.ToList())
+            {
+                if (Changed(k) || Store.ByLauncher.ContainsKey(k) || k == "portable") continue;
+                if (!S.TryGetPropertyValue(k, out var mine) || !JsonNode.DeepEquals(mine, v)) S[k] = v?.DeepClone();
+            }
+        }
         Store.WriteAtomic(P.ConfigFile, Serialize(S));
+        Baseline = (JsonObject)S.DeepClone();
     }
 
     /// <summary>collect(): settings.json written, and the options changed here written to the store.</summary>
-    public void Save()
+    public void Save() => Save(false);
+
+    void Save(bool whole)
     {
-        WriteJson();
+        Exception? json = null;
+        try { WriteJson(whole); } catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { json = e; }
+        // (the store is its own file: the options changed here are written also when settings.json is not)
         try { WriteStore(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        if (json != null) throw json as IOException ?? new IOException(json.Message, json);
     }
 
     /// <summary>Save that never throws (a locked settings file: the window keeps working).</summary>
@@ -98,7 +173,9 @@ public sealed class LauncherSettings
     /// launcher keys that changed.</summary>
     public List<string> ReadStore()
     {
-        var fresh = Store.ToLauncher(Store.Load(P.IniPath), AppDefaults);
+        JsonObject fresh;
+        try { fresh = Store.ToLauncher(Store.Load(P.IniPath), AppDefaults); }
+        catch (StoreUnreadableException) { return new(); }   // (not read now: the next look takes the changes)
         var seen = Store.FromLauncher(fresh);
         var changed = new List<string>();
         foreach (var (key, value) in fresh)
@@ -130,8 +207,9 @@ public sealed class LauncherSettings
         P.ConfigFile = on ? P.PortableFile : P.AppDataConfigFile;
         try
         {
+            if (Unreadable != null) throw new IOException("the launcher's settings file could not be read at the start: " + Unreadable);
             S["portable"] = on;
-            Save();
+            Save(true);
             if (!on) File.Delete(P.PortableFile);
         }
         catch

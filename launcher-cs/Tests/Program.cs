@@ -365,6 +365,78 @@ static class T
         }
     }
 
+    static void TestASwitchThatCouldNotBeUndoneBlocksRemovalAndAnotherSwitch()
+    {
+        // A switch stopped halfway whose undo could not move everything back: its journal stays; versions/ holds the
+        // only copy of the old release's files until the undo works.
+        SetUpInstall();
+        var old = MakeRelease(P("download"), "0.3.6.64");
+        var backup = Path.Combine(install, "versions", "0.3.6.65");
+        var real = Versions.Rename; int calls = 0;
+        Versions.Rename = (s, d) => { if (++calls == 4) throw new Stopped(); real(s, d); };
+        Throws<Stopped>(() => Versions.SwitchFiles(install, old, backup), "stopped");
+        Versions.Rename = real;
+        True(Versions.SwitchStuck(install), "stuck");
+        var halfway = Tree(backup);
+        var versions = Path.Combine(install, "versions");
+        Throws<IOException>(() => Versions.RemoveBackups(versions), "Remove backups refused");
+        Versions.PruneBackups(versions);
+        var other = MakeRelease(P("other"), "0.3.6.63");
+        Throws<IOException>(() => Versions.SwitchFiles(install, other, backup), "another switch refused");
+        var said = new List<string>(); var started = new List<string>();
+        Eq(Versions.SwitchVersion(install, other, "0.3.6.65", 0, said.Add, started.Add, _ => { }, _ => { }), 1, "the switcher refuses too");
+        True(said.Count == 1 && said[0].Contains("stopped halfway") && started.Count == 1, "said, and the launcher started again");
+        TreeEq(Tree(backup), halfway, "the half-moved backup untouched");
+        True(File.Exists(Path.Combine(versions, Versions.JournalName)), "the journal kept");
+        // the undo again (the Advanced page's button, the next start): then everything is allowed again
+        var msg = Versions.RepairInterrupted(install);
+        True(msg != null && !msg.Contains("could not") && !Versions.SwitchStuck(install), "undone: " + msg);
+        Versions.RemoveBackups(versions);
+        True(!Directory.Exists(versions), "removable once undone");
+    }
+
+    static void TestAnUnreadableJournalIsSaid()
+    {
+        var target = Directory.CreateDirectory(P("install")).FullName;
+        Directory.CreateDirectory(Path.Combine(target, "versions"));
+        File.WriteAllText(Path.Combine(target, "versions", Versions.JournalName), "");   // (a power loss before the data)
+        var msg = Versions.RepairInterrupted(target);
+        True(msg != null && msg.Contains("could not"), "said to the player: " + msg);
+    }
+
+    static void TestTheSourceIsNeverTheBackupItWouldDelete()
+    {
+        SetUpInstall();
+        // a kept folder named as the installed release's backup but holding another release (its release.txt)
+        var backup = MakeRelease(Path.Combine(install, "versions", "0.3.6.65"), "0.3.6.64");
+        File.WriteAllText(Path.Combine(backup, "release.txt"), "v0.3.6.64");
+        var before = Tree(backup);
+        Throws<IOException>(() => Versions.SwitchFiles(install, backup, backup), "refused");
+        TreeEq(Tree(backup), before, "not deleted");
+    }
+
+    sealed class Stall : Stream
+    {
+        public override bool CanRead => true; public override bool CanSeek => false; public override bool CanWrite => false;
+        public override long Length => 0; public override long Position { get => 0; set { } }
+        public override void Flush() { }
+        public override int Read(byte[] b, int o, int c) => throw new NotSupportedException();
+        public override async ValueTask<int> ReadAsync(Memory<byte> m, CancellationToken t = default) { await Task.Delay(Timeout.Infinite, t); return 0; }
+        public override long Seek(long o, SeekOrigin s) => 0; public override void SetLength(long v) { } public override void Write(byte[] b, int o, int c) { }
+    }
+
+    static void TestAStalledDownloadStops()
+    {
+        var idle = Versions.DownloadIdle;
+        Versions.DownloadIdle = TimeSpan.FromMilliseconds(300);
+        try
+        {
+            var e = Throws<IOException>(() => Versions.DownloadRelease("https://example/release.zip", P("uncharted-update"), _ => { }, () => new Stall(), 1000).GetAwaiter().GetResult(), "stalled");
+            True(e.Message.Contains("stalled") && !Directory.Exists(P("uncharted-update")), "says so, leaves nothing");
+        }
+        finally { Versions.DownloadIdle = idle; }
+    }
+
     static void TestASourceWithoutTheLauncherIsRefused()
     {
         SetUpInstall();
@@ -546,6 +618,12 @@ static class T
         True(File.Exists(vdf + ".bak"), "backup kept");
         // the id Steam gives it: CRC32 of the quoted exe + name, top bit set (Python zlib.crc32)
         Eq(Steam.ShortcutId("\"C:\\a.exe\"", "A"), 0xfe27fa28u, "id as Python's zlib.crc32 gives it");
+        // the entry an earlier launcher made for UnchartedLauncher.exe becomes the one for Uncharted.exe (M6)
+        Eq(Steam.AddShortcut(vdf, "Uncharted", @"C:\Games\uc\Uncharted.exe", @"C:\Games\uc", "z.exe", "--play", new[] { @"C:\Games\uc\UnchartedLauncher.exe" }), "updated", "the older entry replaced");
+        at = 0; list = (List<Steam.Item>)Steam.Parse(File.ReadAllBytes(vdf), ref at)[0].Value;
+        Eq(list.Count, 2, "still two entries");
+        Eq(((List<Steam.Item>)list[0].Value).First(f => f.Key == "Exe").Value.ToString(), "\"C:\\Games\\uc\\Uncharted.exe\"", "now Uncharted.exe");
+        True(!File.Exists(vdf + ".launcher.tmp"), "no temporary file left");
     }
 
     // ---------------- saves and trophies (on the user's test saves and a real release, read only) ----------------
@@ -1033,6 +1111,93 @@ static class T
         True(File.Exists(ini) && Store.Load(ini).GetValueOrDefault("menu_size") == "70", "the folder made, the value written");
     }
 
+    static void TestAHeldStoreIsNeverWrittenOverOrReadAsEmpty()
+    {
+        // The moment the game replaces bbport.ini, or an antivirus holds it: neither an empty store (Load, Migrate)
+        // nor a rewrite with only the changed keys (WriteIni).
+        var ini = P("held", "bbport.ini");
+        Directory.CreateDirectory(P("held"));
+        File.WriteAllText(ini, "# a comment\nfov=120\nbloom=0\n");
+        var before = File.ReadAllBytes(ini);
+        using (File.Open(ini, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Throws<StoreUnreadableException>(() => Store.WriteIni(ini, new Dictionary<string, string> { ["fov"] = "90" }), "write");
+            Throws<StoreUnreadableException>(() => Store.Load(ini), "load");
+            Throws<StoreUnreadableException>(() => Store.Migrate(ini, new JsonObject { ["anti_aliasing"] = "dlss" }), "migrate");
+        }
+        True(File.ReadAllBytes(ini).SequenceEqual(before), "the file as it was");
+        // held for a moment only: read and written as usual
+        var holder = File.Open(ini, FileMode.Open, FileAccess.Read, FileShare.None);
+        _ = Task.Delay(120).ContinueWith(_ => holder.Dispose());
+        Store.WriteIni(ini, new Dictionary<string, string> { ["fov"] = "90" });
+        Eq(File.ReadAllText(ini), "# a comment\nfov=90\nbloom=0\n", "written once free");
+        // no file: a new store; the launcher's temporary file is its own (the game writes bbport.ini.tmp)
+        var fresh = P("held", "new", "bbport.ini");
+        Eq(Store.Load(fresh)["fov"], Store.Defaults()["fov"], "no file: the defaults");
+        True(Store.TempSuffix != ".tmp" && Directory.GetFiles(P("held")).Select(Path.GetFileName).SequenceEqual(new[] { "bbport.ini" }), "no temporary file left");
+    }
+
+    static Paths SettingsPaths() => new(Directory.CreateDirectory(P("port")).FullName,
+        new Dictionary<string, string> { ["APPDATA"] = P("appdata"), ["BB_DATA_DIR"] = P("data") });
+
+    static void TestUnreadableLauncherSettingsAreNeverSavedOver()
+    {
+        var p = SettingsPaths();
+        Directory.CreateDirectory(Path.GetDirectoryName(p.ConfigFile)!);
+        File.WriteAllText(p.ConfigFile, "{\"game_dir\": \"D:/games/uncharted\", \"start\": \"u2\"}");
+        var before = File.ReadAllBytes(p.ConfigFile);
+        LauncherSettings ls;
+        using (File.Open(p.ConfigFile, FileMode.Open, FileAccess.Read, FileShare.None)) ls = LauncherSettings.Load(p);
+        True(ls.Unreadable != null && ls.Get("game_dir") == "", "held at the start: the defaults, said");
+        ls.S["launcher_text_size"] = "large";
+        Throws<IOException>(() => ls.Save(), "not saved");
+        ls.SaveQuiet();
+        True(File.ReadAllBytes(p.ConfigFile).SequenceEqual(before), "the player's file as it was");
+        // a file that is no JSON: kept aside, the defaults used and saved
+        File.WriteAllText(p.ConfigFile, "{ broken");
+        ls = LauncherSettings.Load(p);
+        True(ls.Unreadable == null && ls.KeptBroken != null && File.ReadAllText(ls.KeptBroken) == "{ broken", "kept as " + ls.KeptBroken);
+        ls.Save();
+        True(JsonNode.Parse(File.ReadAllText(p.ConfigFile)) is JsonObject, "written again");
+    }
+
+    static void TestSettingsSavedByTwoLaunchersKeepBothChanges()
+    {
+        var p = SettingsPaths();
+        Directory.CreateDirectory(Path.GetDirectoryName(p.ConfigFile)!);
+        File.WriteAllText(p.ConfigFile, "{\"game_dir\": \"D:/old\", \"user_dir\": \"\"}");
+        var a = LauncherSettings.Load(p);   // the window
+        var b = LauncherSettings.Load(p);   // a --play that asked for the game folder, or another launcher
+        b.S["game_dir"] = "E:/games/uncharted";
+        b.Save();
+        a.S["launcher_text_size"] = "large";
+        a.Save();   // (the window's next save: a window move, its close)
+        var file = (JsonObject)JsonNode.Parse(File.ReadAllText(p.ConfigFile))!;
+        Eq((string?)file["game_dir"], "E:/games/uncharted", "the other launcher's change kept");
+        Eq((string?)file["launcher_text_size"], "large", "this one's change written");
+        Eq(a.Get("game_dir"), "E:/games/uncharted", "and taken here");
+        // a key this one changed wins over the file
+        b.S["launcher_text_size"] = "larger"; b.Save();
+        a.S["launcher_text_size"] = "normal"; a.Save();
+        Eq((string?)((JsonObject)JsonNode.Parse(File.ReadAllText(p.ConfigFile))!)["launcher_text_size"], "normal", "the last change of a key wins");
+        // what the start changes against the file (older mouse settings scaled) is written by the first save
+        File.WriteAllText(p.ConfigFile, "{\"mouse_sensitivity\": \"1.0\"}");
+        var c = LauncherSettings.Load(p);
+        c.Save();
+        file = (JsonObject)JsonNode.Parse(File.ReadAllText(p.ConfigFile))!;
+        Eq((string?)file["mouse_sensitivity"], "2.80", "scaled once, kept");
+        Eq((string?)file["mouse_camera_vertical"], "2.0", "with the marker that it was");
+    }
+
+    static void TestInstanceNamesMatchThePythonLaunchers()
+    {
+        // (tests/test_port_options.py InstanceNameTests has the same names: the two launchers see each other)
+        Eq(Instances.Name("window", @"C:\Games\Uncharted"), @"Local\Uncharted-window-" + PyKey(@"c:\games\uncharted"), "window");
+        Eq(Instances.Name("switch", @"D:\Port\"), @"Local\Uncharted-switch-" + PyKey(@"d:\port"), "switch, trailing slash");
+        Console.WriteLine("     " + Instances.Name("window", @"C:\Games\Uncharted"));
+    }
+    static string PyKey(string norm) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(norm)))[..16].ToLowerInvariant();
+
     // ---------------- Saves: practice saves and the Undo copy ----------------
     static void MakeSave(string folder, string name, byte fill, bool picture = true)
     {
@@ -1075,8 +1240,51 @@ static class T
         File.WriteAllText(Path.Combine(ow, "name.txt"), "SAVEDATA030\n"); File.WriteAllText(Path.Combine(ow, "saved.txt"), "2026-11-27 14:00\n");
         var u = Saves.Undo(sd, 3);
         True(u != null && u.Digit == 0 && u.Date == "2026-11-27 14:00", $"the undo copy: {u}");
-        Saves.RequestUndo(sd, 3);
-        True(File.ReadAllText(Path.Combine(sd + ".backups", "pending-load.txt")) == "u3 undo\n", "undo request");
+        var req = Saves.RequestUndo(sd, 3);
+        var pending = Path.Combine(sd + ".backups", "pending-load.txt");
+        True(File.ReadAllText(pending) == "u3 undo\n" && req == "u3 undo\n", "undo request");
+        // a start that did not happen takes its request back; a newer request is left alone
+        var cont = Saves.RequestContinue(sd, 3, 0);
+        Saves.CancelRequest(sd, req);
+        True(File.ReadAllText(pending) == cont, "another request stays");
+        Saves.CancelRequest(sd, cont);
+        True(!File.Exists(pending), "the request taken back");
+    }
+
+    static void TestADeleteThatStopsHalfwayPutsTheSaveBack()
+    {
+        var sd = P("deltest", "savedata", "1", "CUSA02343");
+        MakeSave(sd, "SAVEDATA030", 1); MakeSave(sd, "SAVEDATA031", 1);
+        var d = Saves.ActiveDigit(sd, 3) == 1 ? 0 : 1;
+        var name = Saves.CampaignName(3, d);
+        // a file held open in the .sce_sys folder: the second move fails
+        using (File.Open(Path.Combine(sd, name + ".sce_sys", "param.bin"), FileMode.Open, FileAccess.Read, FileShare.None))
+            Throws<Exception>(() => Saves.Delete(sd, P("deltest"), 3, d), "the move of a folder with a held file");
+        True(File.Exists(Path.Combine(sd, name, "USR-DATA")) && Directory.Exists(Path.Combine(sd, name + ".sce_sys")), "both back in place");
+        var trash = Saves.Delete(sd, P("deltest"), 3, d);
+        True(Directory.Exists(Path.Combine(trash, name)) && Directory.Exists(Path.Combine(trash, name + ".sce_sys")), "then deleted whole");
+    }
+
+    // ---------------- one installation, several processes (Instances) ----------------
+    static void TestAnInstallationsRolesAreHeldOnce()
+    {
+        var port = Directory.CreateDirectory(P("port")).FullName;
+        var other = Directory.CreateDirectory(P("other")).FullName;
+        Eq(Instances.Name("game", port), Instances.Name("game", port.ToUpperInvariant() + "\\"), "case and a trailing slash aside");
+        True(Instances.Name("game", port) != Instances.Name("game", other) && Instances.Name("game", port) != Instances.Name("switch", port), "per role and folder");
+        True(!Instances.Held("game", port), "free");
+        using (var a = Instances.Claim("game", port))
+        {
+            True(a != null && Instances.Held("game", port), "claimed");
+            True(Instances.Claim("game", port) == null, "a second claim is refused");
+            True(!Instances.Held("game", other), "another installation is free");
+            using var joined = Instances.Join("game", port);
+            a!.Dispose();
+            True(Instances.Held("game", port), "held while any holder has it open (the hand-over to a switcher)");
+        }
+        True(!Instances.Held("game", port) && Instances.WaitFree("game", port, TimeSpan.Zero), "free again");
+        Eq(Instances.Installation(Path.Combine(port, "versions", "0.3.6.60")), Path.Combine(port), "a launcher in a kept backup belongs to the installation");
+        Eq(Instances.Installation(port), port, "the installation itself");
     }
 
     // ---------------- the controller probe (stand-in bb-probe) ----------------

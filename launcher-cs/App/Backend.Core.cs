@@ -81,9 +81,10 @@ public sealed partial class Backend
         });
         On("clearCache", _ =>
         {
-            if (run != null) return;
+            if (!ClaimIdle()) { Toast("Close the game first."); return; }
             try { Shaders.ClearCache(paths); }
             catch (Exception e) { Toast(e.Message, "error"); return; }
+            finally { ReleaseIdle(); }
             Toast("Shader cache cleared. The next start stutters for a while as it is rebuilt.");
             SendState();
         });
@@ -96,6 +97,12 @@ public sealed partial class Backend
     /// <summary>One option changed on a page: written to the store at once (with the members of a preset it sets), and
     /// its copy under the launcher's name kept in settings.json for older versions of the launcher.</summary>
     void SetOption(Option opt, object? value)
+    {
+        try { SetOptionIn(opt, value); }
+        catch (StoreUnreadableException e) { Toast($"The option was not changed: {e.Message}. Try again in a moment.", "error"); }
+    }
+
+    void SetOptionIn(Option opt, object? value)
     {
         if (opt.Key == "hdr" && value is string hs) value = hs is "on" or "1" ? "1" : "0";
         if (opt.Key == "perf_display" && value is bool pb) value = pb ? "fps" : "off";
@@ -123,6 +130,8 @@ public sealed partial class Backend
         SendState();
     }
 
+    Dictionary<string, string>? lastStore;
+
     // ---------------- the state the pages show ----------------
     public void SendState()
     {
@@ -139,7 +148,13 @@ public sealed partial class Backend
     JsonObject BuildState()
     {
         JsonObject s; Dictionary<string, string> store;
-        lock (gate) { s = (JsonObject)ls.S.DeepClone(); store = Store.Load(paths.IniPath); }
+        lock (gate)
+        {
+            s = (JsonObject)ls.S.DeepClone();
+            // (a store held this moment: the page shows what it showed last)
+            try { store = lastStore = Store.Load(paths.IniPath); }
+            catch (StoreUnreadableException) { store = lastStore ?? Store.Defaults().Concat(ls.StoreSeen).GroupBy(kv => kv.Key).ToDictionary(g => g.Key, g => g.Last().Value); }
+        }
         var start = GameFiles.Str(s, "start");
         if (!Tables.GameKeys.Contains(start)) start = "u1";
         bool unset = !Tables.GameKeys.Any(k => GameFiles.GameFolder(s, k).Length > 0);
@@ -174,7 +189,7 @@ public sealed partial class Backend
             ["aa"] = new JsonArray(Upscalers.AvailableModes(paths).Select(x => (JsonNode)x).ToArray()),
             ["fsr4"] = Upscalers.Fsr4Status(paths),
             ["keys"] = new JsonObject(Controls.KeyBindings(s).Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value))),
-            ["running"] = run != null, ["preparing"] = watch?.Preparing ?? false, ["entered"] = watch?.Entered ?? false,
+            ["running"] = run != null || starting, ["preparing"] = watch?.Preparing ?? false, ["entered"] = watch?.Entered ?? false,
             ["fixedEnv"] = new JsonArray(Store.Options.Where(op => op.Env.Any(n => Environment.GetEnvironmentVariable(n) != null)).Select(op => (JsonNode)op.Key).ToArray()),
         };
         if (run == null) o["status"] = new JsonObject { ["text"] = statusText ?? (GameFiles.Info(GameFiles.GameFolder(s, start)) != null ? "Ready: " + Tables.GameTitle(start) : "No game folder yet."), ["kind"] = statusKind ?? "muted" };
@@ -256,13 +271,23 @@ public sealed partial class Backend
     }
 
     // ---------------- desktop shortcut ----------------
+    /// <summary>What shortcuts and the Steam entry start: the installation's Uncharted.exe, which every release has
+    /// (its window hands over to this launcher, its --play starts the game), never a path under versions\ (a launcher
+    /// started from a kept backup), and never UnchartedLauncher.exe, which a release before it lacks: a switch back
+    /// moves it into versions\, where Prune or Remove backups later deletes it. A source tree: this exe.</summary>
+    string ShortcutTarget()
+    {
+        var py = Path.Combine(installation, "Uncharted.exe");
+        return File.Exists(py) ? py : Environment.ProcessPath ?? Path.Combine(paths.PortDir, "UnchartedLauncher.exe");
+    }
+
     void MakeShortcut()
     {
-        // Uncharted.lnk to this launcher (the Python launcher's points at Uncharted.exe; this one replaces it).
-        var exe = Environment.ProcessPath ?? Path.Combine(paths.PortDir, "UnchartedLauncher.exe");
+        // Uncharted.lnk to the installation's Uncharted.exe (as the Python launcher's: ShortcutTarget)
+        var exe = ShortcutTarget();
         string Q(string x) => x.Replace("'", "''");
         var script = "$s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Desktop')+'\\Uncharted.lnk');" +
-                     $"$s.TargetPath='{Q(exe)}';$s.WorkingDirectory='{Q(paths.PortDir)}';$s.IconLocation='{Q(exe)},0';$s.Save()";
+                     $"$s.TargetPath='{Q(exe)}';$s.WorkingDirectory='{Q(installation)}';$s.IconLocation='{Q(exe)},0';$s.Save()";
         try
         {
             using var p = Process.Start(new ProcessStartInfo("powershell", new[] { "-NoProfile", "-Command", script })
@@ -282,7 +307,7 @@ public sealed partial class Backend
 
     void DetectController(bool test)
     {
-        if (run != null) { SendController("", "Unavailable while the game is running.", false, false); return; }
+        if (GameBusy) { SendController("", "Unavailable while the game is running.", false, false); return; }
         int strength; lock (gate) strength = Controls.VibrationStrength(ls.S);
         ControllerInfo info;
         lock (probeGate) info = Controllers.Probe(paths, test, strength);

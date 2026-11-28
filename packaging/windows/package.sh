@@ -80,7 +80,9 @@ cp packaging/windows/README-Uncharted.txt "$dest/README.txt"
 # FSR 4 build. Its version is the port's tag (v0.4.0), else the Python launcher's VERSION. UNCHARTED_SKIP_CS=1 leaves
 # it out (a build without the .NET SDK).
 if [ "${UNCHARTED_SKIP_CS:-0}" != 1 ]; then
-    cs_version=${GITHUB_REF_NAME:-v$(sed -n "s/^VERSION = '\([^']*\)'.*/\1/p" launcher/uncharted_launcher.py)}
+    # (the tag only for a tag build: a manual run of the workflow on a branch has the branch's name there)
+    cs_version=v$(sed -n "s/^VERSION = '\([^']*\)'.*/\1/p" launcher/uncharted_launcher.py)
+    if [ "${GITHUB_REF_TYPE:-}" = tag ] && [ -n "${GITHUB_REF_NAME:-}" ]; then cs_version=$GITHUB_REF_NAME; fi
     powershell -NoProfile -ExecutionPolicy Bypass -File launcher-cs/build.ps1 -Version "$cs_version" -Rid win-x64
     cp launcher-cs/out/UnchartedLauncher.exe "$dest/"
     mkdir -p "$dest/licenses"

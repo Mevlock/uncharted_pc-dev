@@ -54,6 +54,23 @@ public sealed partial class Backend
             if ((string?)m["id"] == "yes") { ChangeVersion(b.Version, null, null, b.Path); return; }
             AskChange(b.Version, null, null, b.Path);
         });
+        // The undo of a version change that stopped halfway, again (the Advanced page offers it while it is not done).
+        On("versions.repair", _ =>
+        {
+            string? msg = null;
+            lock (gate)
+            {
+                if (updating || run != null || starting) { msg = "Close the game first."; }
+                else if (Instances.Held("switch", installation)) msg = "A version change or an update is in progress.";
+            }
+            if (msg == null)
+            {
+                try { msg = Versions.RepairInterrupted(installation) ?? "There is nothing to undo."; }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { msg = "Could not undo the version change: " + e.Message; }
+            }
+            backupsMb = null;
+            SendVersions((msg, msg.Contains("could not", StringComparison.OrdinalIgnoreCase) ? "error" : "muted"));
+        });
         On("versions.confirm", m =>
         {
             if ((string?)m["id"] != "yes" || pendingChange is not { } c) return;
@@ -62,6 +79,7 @@ public sealed partial class Backend
         });
         On("versions.remove", m =>
         {
+            if (Versions.SwitchStuck(installation)) { SendVersions((Versions.StuckText, "error")); return; }
             if (updating || RefusePlayerFolders(new[] { paths.VersionsDir })) return;
             backupsMb ??= Versions.FolderSize(paths.VersionsDir) >> 20;
             if ((string?)m["id"] != "yes")
@@ -70,8 +88,9 @@ public sealed partial class Backend
                     "versions.remove", new[] { ("yes", "Remove", true), ("no", "Cancel", false) });
                 return;
             }
-            try { Versions.RemoveBackups(paths.VersionsDir); SendVersions(($"Backups removed: {backupsMb} MB freed.", "muted")); backupsMb = 0; }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { backupsMb = null; SendVersions(("Could not remove the backups: " + e.Message, "error")); }
+            if (!ClaimUpdate()) return;   // (no version change or game meanwhile)
+            try { Versions.RemoveBackups(paths.VersionsDir); ReleaseUpdate(); SendVersions(($"Backups removed: {backupsMb} MB freed.", "muted")); backupsMb = 0; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { ReleaseUpdate(); backupsMb = null; SendVersions(("Could not remove the backups: " + e.Message, "error")); }
         });
         On("noop", _ => { });
         On("update.check", m => CheckUpdate((bool?)m["manual"] ?? false));
@@ -80,7 +99,7 @@ public sealed partial class Backend
             if (updateOffer is not { } u) return;
             if ((string?)m["id"] != "yes")
             {
-                if (run != null) { Toast("Close the game before updating."); return; }
+                if (GameBusy) { Toast("Close the game before updating."); return; }
                 if (!paths.Frozen || u.Url == null) { OpenUrl(u.Page); return; }
                 Ask("Update", $"Install version {u.Version} now? The launcher closes, installs it and opens again. Saves and settings are kept.",
                     "update.install", new[] { ("yes", "Install", true), ("no", "Cancel", false) });
@@ -99,8 +118,9 @@ public sealed partial class Backend
 
     void AskChange(string name, string? url, string? page, string? backup)
     {
-        if (run != null) { Toast("Close the game before changing the version."); return; }
+        if (GameBusy) { Toast("Close the game before changing the version."); return; }
         if (updating) return;
+        if (Versions.SwitchStuck(installation)) { SendVersions((Versions.StuckText, "error")); return; }
         if (!paths.Frozen) { OpenUrl(page ?? (string)Tables.Launcher["releases_page"]!); return; }   // a source tree changes versions with git
         if (RefusePlayerFolders(Versions.ProgramFiles.Select(n => Path.Combine(paths.PortDir, n)).Append(paths.VersionsDir))) return;
         var text = $"Change to version {name}? The launcher closes, changes the version and opens again. Saves, settings and the shader cache are kept. Version {Installed} is kept in the versions folder, so you can come back to it.\n\nThis version may prepare its shaders once more.";
@@ -124,23 +144,52 @@ public sealed partial class Backend
     /// installation does the switch once this window has closed.</summary>
     void ChangeVersion(string name, string? url, string? page, string? backup)
     {
-        if (run != null) { Toast("Close the game before changing the version."); return; }
-        if (updating) return;
-        updating = true;
+        // (also for the start-failed offer's direct yes: the same checks as the question's)
+        if (!paths.Frozen) return;
+        if (RefusePlayerFolders(Versions.ProgramFiles.Select(n => Path.Combine(paths.PortDir, n)).Append(paths.VersionsDir))) return;
+        if (Versions.SwitchStuck(installation)) { SendVersions((Versions.StuckText, "error")); return; }
+        if (!ClaimUpdate()) return;
         SendVersions(($"{(backup != null ? "Getting" : "Downloading")} version {name}…", "gold"));
         try
         {
             var source = backup ?? Versions.DownloadRelease(url!, paths.UpdateDir, p => SendVersions(($"Downloading version {name}… {p}%", "gold"))).GetAwaiter().GetResult();
-            if (run != null) throw new IOException("Close the game before changing the version.");
-            Versions.StartSwitcher(Environment.ProcessPath!, paths.UpdateDir, paths.PortDir, source, Installed, Environment.ProcessId);
-            RequestClose();
+            HandOver(() => Versions.StartSwitcher(Environment.ProcessPath!, paths.UpdateDir, paths.PortDir, source, Installed, Environment.ProcessId));
         }
         catch (Exception e)
         {
             Versions.RemoveTree(paths.UpdateDir, true);
-            updating = false;
+            ReleaseUpdate();
             SendVersions(("Could not change the version: " + e.Message, "error"));
         }
+    }
+
+    /// <summary>A version change, an update or Remove backups claimed: no game runs or starts, and the installation's
+    /// switch role is held here (from the download on: nothing else cleans the update folder or repairs meanwhile).
+    /// False (said) when a game runs or another change is under way.</summary>
+    bool ClaimUpdate()
+    {
+        lock (gate)
+        {
+            if (updating) return false;
+            if (run != null || starting || Instances.Held("game", installation)) { Toast("Close the game first."); return false; }
+            var lease = Instances.Claim("switch", installation);
+            if (lease == null) { Toast("A version change or an update is already in progress."); return false; }
+            switchLease = lease; updating = true;
+            return true;
+        }
+    }
+    void ReleaseUpdate() { lock (gate) { switchLease?.Dispose(); switchLease = null; updating = false; } }
+    Instances.Lease? switchLease;
+
+    /// <summary>The switcher or installer started, and this window closed once it holds the switch role too (so the
+    /// role is never free in between; an older installer that does not say so: after 15 s). The role stays held here
+    /// until this process ends.</summary>
+    void HandOver(Func<Process> start)
+    {
+        using var ready = Instances.ReadySignal("switch", installation);
+        start().Dispose();
+        if (ready != null && !ready.WaitOne(15000)) Log.Write("the switcher or installer did not say it holds the switch role: closing anyway");
+        RequestClose();
     }
 
     /// <summary>The Version row: the list (test builds with the switch on), the kept backups, a note.</summary>
@@ -157,10 +206,12 @@ public sealed partial class Backend
             kept.Add(new JsonObject { ["version"] = v, ["path"] = p });
         var any = kept.Count > 0 || !Versions.FolderEmpty(paths.VersionsDir);
         if (any) backupsMb ??= Versions.FolderSize(paths.VersionsDir) >> 20;
+        var stuck = Versions.SwitchStuck(installation);
         Send(new JsonObject
         {
             ["t"] = "versions", ["installed"] = installed, ["list"] = list, ["loading"] = releasesLoading, ["kept"] = kept,
-            ["removable"] = any, ["mb"] = any ? backupsMb : null, ["note"] = note?.Text, ["kind"] = note?.Kind, ["updating"] = updating,
+            ["removable"] = any && !stuck, ["mb"] = any ? backupsMb : null, ["note"] = note?.Text ?? (stuck ? Versions.StuckText : null),
+            ["kind"] = note?.Kind ?? (stuck ? "error" : null), ["updating"] = updating, ["stuck"] = stuck,
         });
     }
 
@@ -185,21 +236,17 @@ public sealed partial class Backend
 
     void InstallUpdate(string v, string url, string page)
     {
-        if (updating) return;
-        if (run != null) { Toast("Close the game before updating."); return; }
-        updating = true;
+        if (!ClaimUpdate()) return;
         try
         {
             var dir = Versions.DownloadRelease(url, paths.UpdateDir, p => Send(new JsonObject { ["t"] = "update", ["version"] = v, ["progress"] = p })).GetAwaiter().GetResult();
-            if (run != null) throw new IOException("Close the game before updating.");
             // The new release's own installer copies it over this installation once this one has closed.
-            Versions.StartInstall(dir, paths.PortDir, Environment.ProcessId);
-            RequestClose();
+            HandOver(() => Versions.StartInstall(dir, paths.PortDir, Environment.ProcessId));
         }
         catch (Exception e)
         {
             Versions.RemoveTree(paths.UpdateDir, true);
-            updating = false;
+            ReleaseUpdate();
             Send(new JsonObject { ["t"] = "update", ["version"] = v });
             Toast("Update failed: " + e.Message, "error");
         }

@@ -14,29 +14,39 @@ public sealed partial class Backend
     long gameArtStamp;
     string? gameArtFolder;
 
+    // (SendState calls this from any thread: the decision is taken under artGate, and one Covers run at a time writes
+    // the PNGs, artMake)
+    readonly object artGate = new(), artMake = new();
+
     void StartGameArt()
     {
         string folder;
         lock (gate) folder = GameFiles.GameFolder(ls.S, "u1");
-        if (folder == gameArtFolder && (gameArt != null || gameArtPending)) return;
-        gameArtFolder = folder;
-        gameArt = null; gameArtPending = false;
-        if (folder.Length == 0 || GameArt.MenuPak(folder) == null) return;
-        var key = Path.Combine(artCache, "covers.key");
-        if (File.Exists(key) && Tables.GameKeys.All(g => File.Exists(Path.Combine(artCache, $"cover_{g}.png"))))
+        lock (artGate)
         {
-            // (a cached set is checked against the pak again: Covers returns at once when it still fits)
-            try { gameArt = GameArt.Covers(folder, artCache); gameArtStamp = File.GetLastWriteTimeUtc(key).Ticks; if (gameArt != null) return; } catch { }
+            if (folder == gameArtFolder && (gameArt != null || gameArtPending)) return;
+            gameArtFolder = folder;
+            gameArt = null; gameArtPending = false;
+            if (folder.Length == 0 || GameArt.MenuPak(folder) == null) return;
+            var key = Path.Combine(artCache, "covers.key");
+            if (File.Exists(key) && Tables.GameKeys.All(g => File.Exists(Path.Combine(artCache, $"cover_{g}.png"))))
+            {
+                // (a cached set is checked against the pak again: Covers returns at once when it still fits)
+                try { lock (artMake) gameArt = GameArt.Covers(folder, artCache); gameArtStamp = File.GetLastWriteTimeUtc(key).Ticks; if (gameArt != null) return; } catch { }
+            }
+            gameArtPending = true;
         }
-        gameArtPending = true;
         Task.Run(() =>
         {
             Dictionary<string, string>? made = null;
-            try { made = GameArt.Covers(folder, artCache); }
+            try { lock (artMake) made = GameArt.Covers(folder, artCache); }
             catch (Exception e) { Log.Write("covers from the game files: " + e.Message); }
-            if (gameArtFolder != folder) return;
-            gameArt = made; gameArtFresh = made != null; gameArtPending = false;
-            gameArtStamp = DateTime.UtcNow.Ticks;
+            lock (artGate)
+            {
+                if (gameArtFolder != folder) return;
+                gameArt = made; gameArtFresh = made != null; gameArtPending = false;
+                gameArtStamp = DateTime.UtcNow.Ticks;
+            }
             SendState();
         });
     }

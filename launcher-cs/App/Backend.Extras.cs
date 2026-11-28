@@ -36,14 +36,17 @@ public sealed partial class Backend
                 restart = true;
             }
             lock (gate) ls.SaveQuiet();
-            var exe = Environment.ProcessPath!;
+            // (the installation's Uncharted.exe: every release has it, and its --play starts the game; this launcher's
+            // own exe is missing from a release before it and moves into versions\ with a switch)
+            var exe = ShortcutTarget();
+            var older = new[] { Path.Combine(installation, "UnchartedLauncher.exe"), Environment.ProcessPath ?? "" }.Where(x => x.Length > 0 && x != exe).ToArray();
             try
             {
                 const string title = "Uncharted: The Nathan Drake Collection";
                 string art; lock (gate) art = GameFiles.GameFolder(ls.S, "u1") is { Length: > 0 } u1 && Directory.Exists(u1) ? u1 : GameFiles.GameFolder(ls.S, "u2");
                 foreach (var config in configs)
                 {
-                    Steam.AddShortcut(Path.Combine(config, "shortcuts.vdf"), title, exe, paths.PortDir, exe, "--play");
+                    Steam.AddShortcut(Path.Combine(config, "shortcuts.vdf"), title, exe, installation, exe, "--play", older);
                     // Library pictures (cover, header, hero) from the box art of the player's own game folder, made
                     // here and written only into Steam's grid folder; a nicety: the shortcut works without them.
                     try { Log.Write($"steam: pictures {string.Join(", ", SteamArt.Write(art, Path.Combine(config, "grid"), Steam.ShortcutId($"\"{exe}\"", title)).Select(Path.GetFileName))}"); }
@@ -127,7 +130,7 @@ public sealed partial class Backend
         // ---- Prepare all three games: one after the other, prepared ones and ones without a list skipped ----
         On("prepareAll", _ =>
         {
-            if (run != null) return;
+            if (GameBusy) return;
             lock (gate)
             {
                 prepQueue.Clear();

@@ -57,6 +57,48 @@ class StoreTests(unittest.TestCase):
         self.assertTrue(port_options.migrate(self.ini, {}))
         self.assertEqual(port_options.load(self.ini)['upscaler'], 'fsr3')
 
+    def test_a_held_store_is_never_written_over_or_read_as_empty(self):
+        # The moment the game replaces the file, or an antivirus holds it: a read fails with something other than
+        # "no such file". The store must not be taken for an empty one (migrate, load) nor rewritten (write_ini).
+        self.ini.write_text('# a comment\nfov=120\nbloom=0\nsettings_version=99\n', encoding='utf-8')
+        before = self.ini.read_bytes()
+        real = Path.read_text
+
+        def held(path, *args, **kwargs):
+            if Path(path) == self.ini:
+                raise PermissionError(13, 'Permission denied', str(path))
+            return real(path, *args, **kwargs)
+        Path.read_text = held
+        try:
+            with self.assertRaises(port_options.StoreUnreadable):
+                port_options.write_ini(self.ini, {'fov': '90'})
+            with self.assertRaises(port_options.StoreUnreadable):
+                port_options.load(self.ini)
+            with self.assertRaises(port_options.StoreUnreadable):
+                port_options.migrate(self.ini, {'anti_aliasing': 'dlss'})
+        finally:
+            Path.read_text = real
+        self.assertEqual(self.ini.read_bytes(), before)
+        # a store held for a moment only: read and written as usual
+        calls = []
+
+        def once(path, *args, **kwargs):
+            if Path(path) == self.ini and not calls:
+                calls.append(1)
+                raise PermissionError(13, 'Permission denied', str(path))
+            return real(path, *args, **kwargs)
+        Path.read_text = once
+        try:
+            port_options.write_ini(self.ini, {'fov': '90'})
+        finally:
+            Path.read_text = real
+        self.assertEqual(self.ini.read_text(encoding='utf-8'), '# a comment\nfov=90\nbloom=0\nsettings_version=99\n')
+
+    def test_the_launchers_temporary_file_is_not_the_games(self):
+        port_options.write_ini(self.ini, {'fov': '90'})
+        self.assertNotEqual(port_options.TEMP_SUFFIX, '.tmp')   # bbport_settings.cpp writes bbport.ini.tmp
+        self.assertEqual(sorted(p.name for p in Path(self.folder.name).iterdir()), ['bbport.ini'])
+
     def test_launcher_names_round_trip(self):
         launcher_defaults = {'anti_aliasing': 'off', 'show_fps': False, 'hdr': 'off', 'bloom': True, 'fov': '100'}
         values = {**port_options.defaults(), 'upscaler': 'fsr4', 'perf_display': 'full', 'hdr': '1', 'bloom': '0'}
