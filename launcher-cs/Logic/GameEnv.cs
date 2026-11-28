@@ -86,7 +86,8 @@ public static class GameEnv
         var cache = p.GetEnv("BB_GPU_CACHE_DIR") is { Length: > 0 } c ? c : Path.Combine(p.UserDir, "cache");
         foreach (var item in Py.Split(GameFiles.Str(s, "extra_env")))
             if (item.StartsWith("BB_GPU_CACHE_DIR=")) cache = item[(item.IndexOf('=') + 1)..];
-        return $"Port: Uncharted {build} in {p.PortDir}, starting {start}\nFolders: saves {saves}, shader cache {cache}\n{game}\n";
+        // (players post this log: the Windows user name and the home folder out, Privacy)
+        return Privacy.Clean($"Port: Uncharted {build} in {p.PortDir}, starting {start}\nFolders: saves {saves}, shader cache {cache}\n{game}\n");
     }
 
     /// <summary>str(pathlib.Path(text)) on Windows: forward slashes turned round, repeated separators and "." parts
@@ -127,7 +128,8 @@ public static class GameEnv
                                 new UTF8Encoding(false)) { AutoFlush = true, NewLine = Environment.NewLine };
     }
 
-    public static void WriteLogText(TextWriter w, string text) => w.Write(text.Replace("\r\n", "\n").Replace("\n", Environment.NewLine));
+    /// <summary>Text into last_run.log: line ends as Windows has them, the user name and home folder out (Privacy).</summary>
+    public static void WriteLogText(TextWriter w, string text) => w.Write(Privacy.Clean(text).Replace("\r\n", "\n").Replace("\n", Environment.NewLine));
 }
 
 public static class SystemInfo

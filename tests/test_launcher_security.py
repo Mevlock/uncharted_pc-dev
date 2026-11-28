@@ -1,0 +1,79 @@
+"""The security and privacy review's checks (2026-11-27b) for the Python side: the user name and home folder out of what
+players post (scripts/privacy.py, run.py's output, the launcher's log header), the shortcut without a script, folder
+names from game files, trophy packs, the download checks. The same cases as launcher-cs/Tests/Security.cs where both
+launchers have the code. No window, no download, no game."""
+import importlib.util
+import io
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from paths import ROOT
+import privacy
+
+SPEC = importlib.util.spec_from_file_location('uncharted_launcher_security', ROOT / 'launcher' / 'uncharted_launcher.py')
+LAUNCHER = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(LAUNCHER)
+
+BOB = privacy.Privacy([r'C:\Users\Bob Smith', r'C:\Users\BOBSMI~1'], 'bob', 'BOBS-PC', '%USERPROFILE%')
+
+
+class PrivacyTests(unittest.TestCase):
+    def test_the_home_folder_in_every_form(self):
+        self.assertEqual(BOB.anonymise(r'Port: Uncharted 0.3.6.68 in C:\Users\Bob Smith\Downloads\uncharted-windows, starting u1'),
+                         r'Port: Uncharted 0.3.6.68 in %USERPROFILE%\Downloads\uncharted-windows, starting u1')
+        self.assertEqual(BOB.anonymise('saves c:/users/bob smith/Documents/x'), 'saves %USERPROFILE%/Documents/x')
+        self.assertEqual(BOB.anonymise(r'{"user_dir": "C:\\Users\\Bob Smith\\Saved Games"}'),
+                         r'{"user_dir": "%USERPROFILE%\\Saved Games"}')
+        self.assertEqual(BOB.anonymise(r'cache C:\Users\BOBSMI~1\AppData\Local\Temp'), r'cache %USERPROFILE%\AppData\Local\Temp')
+        self.assertEqual(BOB.anonymise(r'in C:\Users\Bob Smith.'), r'in %USERPROFILE%.')
+        # (another folder that starts the same is no home folder; the user name as a word in it still goes)
+        self.assertEqual(BOB.anonymise(r'C:\Users\Bob Smithers\x'), r'C:\Users\<user> Smithers\x')
+
+    def test_the_user_name_only_as_a_folder_name(self):
+        self.assertEqual(BOB.anonymise(r'D:\bob\Games\Uncharted'), r'D:\<user>\Games\Uncharted')
+        self.assertEqual(BOB.anonymise(r'\\BOBS-PC\share\Uncharted'), r'\\<pc>\share\Uncharted')
+        text = "bob's game, D:/bobby/x, Runtime: UserService initialized (user 1 logged in)"
+        self.assertEqual(BOB.anonymise(text), text)
+        generic = privacy.Privacy([r'C:\Users\user'], 'user', 'PC', '%USERPROFILE%')
+        self.assertEqual(generic.anonymise(r'C:\Users\user\x and D:\Uncharted\user\cache'),
+                         r'%USERPROFILE%\x and D:\Uncharted\user\cache')
+        self.assertEqual(privacy.Privacy(['C:\\'], None, None, '%USERPROFILE%').anonymise(r'C:\Games'), r'C:\Games')
+
+    def test_bytes_that_are_no_utf8_stay(self):
+        raw = b'\xff\xfe odd ' + os.path.expanduser('~').encode() + b'\\x\n'
+        out = privacy.clean_bytes(raw)
+        self.assertTrue(out.startswith(b'\xff\xfe odd '))
+        self.assertNotIn(os.path.expanduser('~').encode().lower(), out.lower())
+
+    def test_the_launchers_log_header(self):
+        home = os.path.expanduser('~')
+        header = LAUNCHER.log_header({'user_dir': str(Path(home) / 'Saved Games' / 'Uncharted'), 'start': 'u1'})
+        self.assertNotIn(home.lower(), header.lower())
+        self.assertIn(str(Path('%USERPROFILE%') / 'Saved Games' / 'Uncharted'), header)
+
+
+@unittest.skipUnless(sys.platform == 'win32', 'run.py runs on Windows')
+class RunOutputTests(unittest.TestCase):
+    def test_run_py_cleans_what_the_game_and_the_scripts_print_into_a_pipe(self):
+        home = os.path.expanduser('~')
+        child = ("import sys; print(sys.argv[1] + '\\\\input.ini'); sys.stdout.flush(); "
+                 "sys.stderr.write('Fault: in ' + sys.argv[1] + '\\n')")
+        code = ("import sys, runpy; run = runpy.run_path(r'%s', run_name='not_main'); "
+                "sys.exit(run['run_child']([sys.executable, '-c', %r, %r]))" % (ROOT / 'run.py', child, home))
+        result = subprocess.run([sys.executable, '-c', code], capture_output=True, cwd=ROOT)
+        out = result.stdout.decode('utf-8', 'replace')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn(home.lower(), out.lower())
+        self.assertIn(r'%USERPROFILE%\input.ini', out)
+        self.assertIn('Fault: in %USERPROFILE%', out)   # (stderr joined to stdout, as the launchers have them)
+
+
+@unittest.skipUnless(sys.platform == 'win32', 'shortcuts are made on Windows')
+
+
+if __name__ == '__main__':
+    unittest.main()

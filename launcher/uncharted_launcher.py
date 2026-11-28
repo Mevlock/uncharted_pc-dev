@@ -47,6 +47,7 @@ DATA_DIR = Path(os.environ.get('BB_DATA_DIR', PORT_DIR))
 if not FROZEN:
     sys.path.insert(0, str(PORT_DIR / 'scripts'))
 import port_options  # noqa: E402  the options table and their store, bbport.ini
+import privacy  # noqa: E402  (scripts/privacy.py: the user name and home folder out of the logs players post)
 # expanduser, not Path.home(): started without USERPROFILE or HOME, the launcher still opens.
 CONFIG_DIR = Path(os.environ.get('APPDATA') or os.path.expanduser('~')) / 'uncharted-launcher'
 CONFIG_FILE = CONFIG_DIR / 'settings.json'
@@ -3220,7 +3221,7 @@ class Launcher:
         except OSError:
             pass
         for raw in iter(process.stdout.readline, b''):
-            text = raw.decode('utf-8', errors='replace')
+            text = privacy.clean(raw.decode('utf-8', errors='replace'))
             if not self.closed:  # nobody shows it once the window is closed (close())
                 self.output.put(text)
             # PREP lines (4 a second while shaders are prepared) feed the bar, not the log file.
@@ -4375,8 +4376,9 @@ def log_header(settings, start=None):
     for item in str(settings.get('extra_env') or '').split():
         if item.startswith('BB_GPU_CACHE_DIR='):
             cache = item.split('=', 1)[1]
-    return (f'Port: {NAME} {build} in {PORT_DIR}, starting {start}\n'
-            f'Folders: saves {saves}, shader cache {cache}\n{game}\n')
+    # (players post this log: the Windows user name and the home folder out)
+    return privacy.clean(f'Port: {NAME} {build} in {PORT_DIR}, starting {start}\n'
+                         f'Folders: saves {saves}, shader cache {cache}\n{game}\n')
 
 
 def log_location(settings):
@@ -4423,7 +4425,7 @@ def _play_without_window(settings):
                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                    stderr=subprocess.STDOUT, creationflags=NO_WINDOW)
         for raw in iter(process.stdout.readline, b''):
-            text = raw.decode('utf-8', errors='replace')
+            text = privacy.clean(raw.decode('utf-8', errors='replace'))
             if not text.startswith('PREP '):  # the bar's lines, 4 a second while preparing
                 log.write(text)
             try:

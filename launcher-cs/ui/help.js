@@ -18,6 +18,7 @@ function buildHelp() {
   }
   const rep = section(h, 'Report a problem');
   rep.append(el('div', 'line', 'Make a zip with what a report needs: the last game logs, the settings files, the launcher\'s log and a short system summary. It goes on your desktop; nothing is sent anywhere. Attach it to an issue at <b>github.com/Mevlock/uncharted_pc-dev/issues</b>.'));
+  rep.append(el('div', 'line muted', 'In the zip and in last_run.log your Windows user name and your user folder are replaced by %USERPROFILE%, and the paths of your own cover pictures are left out.'));
   const rb = el('div', 'btnrow'); const mk = el('button', 'btn sm', 'Make the report zip'); mk.onclick = () => cmd('report');
   const cp = el('button', 'btn sm ghost', 'Copy the issues address'); cp.onclick = () => navigator.clipboard.writeText('https://github.com/Mevlock/uncharted_pc-dev/issues').then(() => toast('Copied.'));
   rb.append(mk, cp); rep.append(rb);

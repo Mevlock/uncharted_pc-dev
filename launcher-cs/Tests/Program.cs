@@ -7,7 +7,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using Uncharted.Logic;
 
-static class T
+static partial class T
 {
     static int failed, passed;
     static string temp = "";
