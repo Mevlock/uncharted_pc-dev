@@ -1268,14 +1268,94 @@ static class T
         var u = Saves.Undo(sd, 3);
         True(u != null && u.Digit == 0 && u.Date == "2026-11-27 14:00", $"the undo copy: {u}");
         var req = Saves.RequestUndo(sd, 3);
-        var pending = Path.Combine(sd + ".backups", "pending-load.txt");
+        var pending = Path.Combine(sd + ".backups", "pending-load-u3.txt");
         True(File.ReadAllText(pending) == "u3 undo\n" && req == "u3 undo\n", "undo request");
         // a start that did not happen takes its request back; a newer request is left alone
         var cont = Saves.RequestContinue(sd, 3, 0);
-        Saves.CancelRequest(sd, req);
+        Saves.CancelRequest(sd, 3, req);
         True(File.ReadAllText(pending) == cont, "another request stays");
-        Saves.CancelRequest(sd, cont);
+        Saves.CancelRequest(sd, 3, cont);
         True(!File.Exists(pending), "the request taken back");
+    }
+
+    static void TestEachGameHasItsOwnLoadRequest()
+    {
+        var sd = P("reqtest", "savedata", "1", "CUSA02343");
+        MakeSave(sd, "SAVEDATA020", 1); MakeSave(sd, "SAVEDATA030", 1);
+        var legacy = Path.Combine(sd + ".backups", "pending-load.txt");
+        Directory.CreateDirectory(sd + ".backups");
+        File.WriteAllText(legacy, "u2 slot1\n");                 // an older release's request for U2
+        var u2 = Saves.RequestContinue(sd, 2, 0);
+        True(!File.Exists(legacy), "an older request for the same game is replaced");
+        File.WriteAllText(legacy, "u1 undo\n");                  // one for another game
+        var u3 = Saves.RequestContinue(sd, 3, 0);
+        True(File.ReadAllText(Path.Combine(sd + ".backups", "pending-load-u2.txt")) == u2, "U3's request leaves U2's alone");
+        True(File.ReadAllText(Path.Combine(sd + ".backups", "pending-load-u3.txt")) == u3, "U3's own file");
+        True(File.ReadAllText(legacy) == "u1 undo\n", "an older request for another game stays for that game");
+        Saves.CancelRequest(sd, 2, u3);
+        True(File.Exists(Path.Combine(sd + ".backups", "pending-load-u3.txt")), "taking back U2's touches only U2's");
+        True(!Directory.EnumerateFiles(sd + ".backups").Any(n => n.EndsWith(".tmp")), "no temporary files");
+    }
+
+    static void TestTheLauncherNeverBlocksTheGamesSaveCommit()
+    {
+        var sd = P("sharetest", "savedata", "1", "CUSA02343");
+        MakeSave(sd, "SAVEDATA030", 1);
+        var bk = Path.Combine(sd + ".backups", "u3"); Directory.CreateDirectory(bk);
+        File.WriteAllText(Path.Combine(bk, "active.txt"), "0\n");
+        var usr = Path.Combine(sd, "SAVEDATA030", "USR-DATA");
+        var temp = usr + ".1.bbtmp";
+        File.WriteAllBytes(temp, Enumerable.Repeat((byte)7, 0x1000).ToArray());
+        // A rename over USR-DATA with POSIX semantics (the game's commit can do this) while the launcher has it open,
+        // as a page refresh does. (A plain MoveFileEx REPLACE_EXISTING fails over any open handle, delete sharing or
+        // not: the game must retry that one.)
+        using (var reading = File.OpenRead(usr))
+            True(!PosixReplace(temp, usr), "read sharing only (the old File.OpenRead): the game's replace is refused");
+        using (var reading = Saves.OpenShared(usr))
+        {
+            True(PosixReplace(temp, usr), "the launcher's shared read does not stand in the way");
+            True(Saves.ReadTextShared(Path.Combine(bk, "active.txt")).Trim() == "0", "active.txt read beside the game");
+        }
+        True(File.ReadAllBytes(usr)[0] == 7, "the game's save replaced the file while the launcher read it");
+        True(Saves.ReadAllShared(usr).Length == 0x1000, "whole read");
+    }
+
+    // SetFileInformationByHandle(FileRenameInfoEx, REPLACE_IF_EXISTS | POSIX_SEMANTICS): replaces a target that is open
+    // with delete sharing (Windows 10 1607+, NTFS).
+    static bool PosixReplace(string from, string to)
+    {
+        var raw = CreateFileW(from, 0x00010000 /*DELETE*/ | 0x80000000, 7, IntPtr.Zero, 3, 0, IntPtr.Zero);
+        if (raw == new IntPtr(-1)) return false;
+        try
+        {
+            var name = System.Text.Encoding.Unicode.GetBytes(Path.GetFullPath(to));
+            var buf = new byte[20 + name.Length + 2];
+            BitConverter.GetBytes(1u | 2u).CopyTo(buf, 0);              // Flags
+            BitConverter.GetBytes((uint)name.Length).CopyTo(buf, 16);   // FileNameLength (RootDirectory 0 at 8)
+            name.CopyTo(buf, 20);
+            return SetFileInformationByHandle(raw, 22 /*FileRenameInfoEx*/, buf, (uint)buf.Length);
+        }
+        finally { CloseHandle(raw); }
+    }
+    [System.Runtime.InteropServices.DllImport("kernel32", SetLastError = true, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    static extern IntPtr CreateFileW(string name, uint access, uint share, IntPtr sa, uint disposition, uint flags, IntPtr template);
+    [System.Runtime.InteropServices.DllImport("kernel32", SetLastError = true)]
+    static extern bool SetFileInformationByHandle(IntPtr h, int cls, byte[] info, uint size);
+    [System.Runtime.InteropServices.DllImport("kernel32")]
+    static extern bool CloseHandle(IntPtr h);
+
+    static void TestALogThatCannotMoveIsKeptNotTruncated()
+    {
+        var dir = Directory.CreateDirectory(P("logs")).FullName;
+        var log = Path.Combine(dir, "last_run.log");
+        File.WriteAllText(log, "the crash the player wants to report\n");
+        // held without delete sharing (a game still shutting down, an antivirus): it cannot move to last_run.1.log
+        using (var held = new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+        using (var w = GameEnv.OpenRunLog(dir)) GameEnv.WriteLogText(w, "new run\n");
+        var text = File.ReadAllText(log);
+        True(text.StartsWith("the crash the player wants to report") && text.TrimEnd().EndsWith("new run"), $"old log kept, new run after it: {text}");
+        using (var w = GameEnv.OpenRunLog(dir)) GameEnv.WriteLogText(w, "third\n");
+        True(File.ReadAllText(log).Trim() == "third" && File.ReadAllText(Path.Combine(dir, "last_run.1.log")).Contains("new run"), "free again: rotated as before");
     }
 
     static void TestADeleteThatStopsHalfwayPutsTheSaveBack()
