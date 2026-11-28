@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <chrono>
+
 #include <cstddef>
 #include <optional>
 #include <span>
@@ -192,6 +194,10 @@ private:
     u64 mapped_size{};
     u64 last_tick{};
     u64 laps{};
+    // fix/memfoot: lap timing for the BB_VRAM_LOG line (StreamBuffer::PrepareMap).
+    std::chrono::steady_clock::time_point lap_log_start{};
+    u64 lap_log_laps{}, lap_waits{};
+    double lap_wait_ms{};
     std::vector<Watch> current_watches;
     std::size_t current_watch_cursor{};
     std::optional<size_t> invalidation_mark;
