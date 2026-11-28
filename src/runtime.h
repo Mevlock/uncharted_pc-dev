@@ -115,6 +115,8 @@ int runtime_pad_tool(int test, int strength);
 uintptr_t runtime_rtc_resolve(const char *name);
 const char *runtime_file_user_dir(void);
 void runtime_savedata_configure(const char *title);
+/* 1 for a title id as the PS4 has them (CUSA02343), the only form param.sfo gives a folder name (runtime_savedata.c). */
+int runtime_title_id_shape(const char *t);
 uintptr_t runtime_savedata_resolve(const char *name);
 /* Trophies (runtime_trophy.c): the folder run.py prepared for the running game (scripts/trophies.py). */
 void runtime_trophy_configure(const char *dir);

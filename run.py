@@ -25,13 +25,17 @@ import sys
 
 class _QuietStream:
     """stdout/stderr that never fail: started without a usable console (the launcher, Steam, a game switch
-    from the collection menu), a print raised OSError [Errno 22] and the game switch stopped (upstream #830)."""
+    from the collection menu), a print raised OSError [Errno 22] and the game switch stopped (upstream #830).
+    clean: what is written goes through privacy.clean first (set once our output is known to be a pipe or a file)."""
 
     def __init__(self, stream):
         self.stream = stream
+        self.clean = None
 
     def write(self, text):
         try:
+            if self.clean:
+                text = self.clean(text)
             return self.stream.write(text) if self.stream else len(text)
         except (OSError, ValueError):
             return len(text)
@@ -58,12 +62,44 @@ PORT = Path(__file__).resolve().parent
 sys.path.insert(0, str(PORT / 'scripts'))
 import cheats
 import port_options
+import privacy
 from prepare import collection_folder
 EXECUTABLES = {'u1': 'eboot.bin', 'u2': 'big2-ps4_Shipping.elf', 'u3': 'big3-ps4_Shipping.elf'}
 LOADEXEC_EXIT = 101  # runtime_services.c: the game asked for another executable
 RESTART_EXIT = 102   # probe.c runtime_restart: the in-game menu's "Apply and restart" (and loading another save)
 # A start straight into play (docs/START.md, docs/BENCHMARK.md): for the first start only.
 START_INTO_PLAY = ('BB_START_CHECKPOINT', 'BB_START_CONTINUE', 'BB_BENCHMARK')
+
+
+def output_cleaned():
+    """Our output goes to a pipe or a file (the launchers read it; it ends up in last_run.log, which players post):
+    then everything printed here, by the scripts and by the game goes through privacy.clean (the Windows user name
+    and the home folder out). A console gets it as it is."""
+    try:
+        return bool(sys.stdout) and not sys.stdout.isatty()
+    except (OSError, ValueError):
+        return False
+
+
+def run_child(command, **options):
+    """subprocess.run(command, **options).returncode for the scripts and the game. With output_cleaned(), the child's
+    output comes through a pipe to here, cleaned line by line, its stderr joined to its stdout as the launchers
+    have them (one handle for both); lines that cannot be written (a launcher that stopped reading) are dropped,
+    so the child never stops on a full pipe."""
+    if not output_cleaned():
+        return subprocess.run(command, **options).returncode
+    join = not (sys.stderr and sys.stderr.isatty())
+    process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT if join else None, **options)
+    out = getattr(sys.stdout, 'buffer', None)
+    with process.stdout:
+        for raw in iter(process.stdout.readline, b''):
+            try:
+                sys.stdout.flush()   # (what was printed here first stays first)
+                out.write(privacy.clean_bytes(raw))
+                out.flush()
+            except (OSError, ValueError, AttributeError):
+                pass
+    return process.wait()
 
 
 def fail(message):
@@ -81,9 +117,9 @@ def run_script(name, *args):
     script = ['--script'] if getattr(sys, 'frozen', False) else []
     command = [sys.executable, *script, str(PORT / 'scripts' / name), *map(str, args)]
     # stdin given: the output handles are passed explicitly (a windowed child would get none).
-    result = subprocess.run(command, stdin=subprocess.DEVNULL, creationflags=no_console())
-    if result.returncode:
-        sys.exit(result.returncode)
+    code = run_child(command, stdin=subprocess.DEVNULL, creationflags=no_console())
+    if code:
+        sys.exit(code)
 
 
 def find_executable(name):
@@ -221,6 +257,11 @@ def main():
     for stream in (sys.stdout, sys.stderr):
         if stream:
             stream.reconfigure(errors='replace', **({} if stream.isatty() else {'encoding': 'utf-8'}))
+    # (a pipe or a file: last_run.log, which players post; the user name and home folder out)
+    if output_cleaned():
+        for stream in (sys.stdout, sys.stderr):
+            if isinstance(stream, _QuietStream):
+                stream.clean = privacy.clean
     env = os.environ
     # Game titles carry "™": the scripts must not fall back to the Windows code page.
     env['PYTHONUTF8'] = '1'
@@ -248,8 +289,9 @@ def main():
     probe = Path(env['BB_PROBE']) if env.get('BB_PROBE') else find_executable('bb-probe.exe')
     if not probe or not probe.is_file():
         fail('bb-probe.exe not found: build it with build.sh (MSYS2 CLANG64) or use a packaged build.')
-    # Development builds run from the MSYS2 tree: its CLANG64 DLLs (SDL3, FFmpeg, ...).
-    if not (probe.parent / 'SDL3.dll').is_file():
+    # Development builds run from the MSYS2 tree: its CLANG64 DLLs (SDL3, FFmpeg, ...). The package's own bb-probe keeps
+    # its own beside it and never loads any from C:\msys64 (any account of the PC can make that folder).
+    if probe.resolve().parent != (PORT / 'bin').resolve() and not (probe.parent / 'SDL3.dll').is_file():
         clang64 = Path(env.get('MSYS2_ROOT', r'C:\msys64')) / 'clang64' / 'bin'
         if clang64.is_dir():
             env['PATH'] = f'{clang64}{os.pathsep}{env.get("PATH", "")}'
@@ -329,8 +371,7 @@ def main():
             command += ['--trophies', str(trophy_dir)]
         loadexec.unlink(missing_ok=True)
         # No stdin: an inherited pipe (shells such as Git Bash) cost the game its console output.
-        code = subprocess.run([*command, *args], stdin=subprocess.DEVNULL, env=child,
-                              creationflags=no_console()).returncode
+        code = run_child([*command, *args], stdin=subprocess.DEVNULL, env=child, creationflags=no_console())
         # The start straight into play was this start's: a restart or another game of the collection starts the
         # normal way (a player who began a new game since is not taken back into the old save, another game does not
         # continue its own save unasked). The overlay's Load asks for its save itself (pending-load.txt).

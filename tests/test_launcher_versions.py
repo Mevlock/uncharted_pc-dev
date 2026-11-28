@@ -558,7 +558,8 @@ class DownloadTests(unittest.TestCase):
 
     def download(self, response):
         with patch.object(LAUNCHER.urllib.request, 'urlopen', lambda *_a, **_k: response):
-            return LAUNCHER.download_release('https://example/release.zip', lambda _percent: None)
+            return LAUNCHER.download_release(LAUNCHER.RELEASE_DOWNLOADS + 'v0.3.6.64/uncharted-windows-v0.3.6.64.zip',
+                                             lambda _percent: None)
 
     def test_a_whole_download(self):
         new = self.download(FakeResponse(release_zip_bytes()))

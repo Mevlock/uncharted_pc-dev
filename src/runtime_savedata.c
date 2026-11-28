@@ -103,8 +103,19 @@ static void bloodborne_sound_hack(void) {
     }
     closedir(dir);
 }
+/* A title id as the PS4 has them (CUSA02343: four capital letters, five digits). Only that from param.sfo becomes the
+ * folder of the saves (and, probe.c, of the shader cache): an edited file cannot name a folder elsewhere. */
+int runtime_title_id_shape(const char *t) {
+    if (!t) return 0;
+    for (int i=0;i<4;++i) if (t[i]<'A' || t[i]>'Z') return 0;
+    for (int i=4;i<9;++i) if (t[i]<'0' || t[i]>'9') return 0;
+    return t[9]==0;
+}
 void runtime_savedata_configure(const char *title) {
-    if (title && *title) snprintf(title_id,sizeof(title_id),"%s",title);
+    if (title && *title) {
+        if (runtime_title_id_shape(title)) snprintf(title_id,sizeof(title_id),"%s",title);
+        else printf("Saves: param.sfo names no title id (\"%.15s\"): the saves are kept under %s\n",title,title_id);
+    }
     bloodborne_sound_hack();
 }
 
@@ -114,14 +125,25 @@ static int make_dirs(const char *path) {
     for (char *p=buffer+1;*p;++p) if (*p=='/') { *p=0; mkdir(buffer,0755); *p='/'; }
     return mkdir(buffer,0755) && errno!=EEXIST ? -1 : 0;
 }
-static void root(int32_t user, const char *title, char *out, size_t size) {
-    snprintf(out,size,"%s/savedata/%d/%s",runtime_file_user_dir(),user,title && *title ? title : title_id);
-}
 static int valid_name(const char *name, size_t max) {
     size_t n=strnlen(name,max);
     if (!n || n==max) return 0;
     for (size_t i=0;i<n;++i) if (name[i]=='/' || name[i]=='\\' || (name[i]=='.' && (i==0 || name[i-1]=='.'))) return 0;
     return 1;
+}
+/* The title a save call names (the game's own mount, list and dialog calls) as a folder: letters, digits, "_" and "-"
+ * only, at most 15 of them (no separator, no "..", no drive); anything else is this game's own (title_id). */
+static const char *title_folder(const char *title) {
+    if (!title || !*title) return title_id;
+    size_t n=strnlen(title,16);
+    if (n==16) return title_id;
+    for (size_t i=0;i<n;++i)
+        if (!((title[i]>='A' && title[i]<='Z') || (title[i]>='a' && title[i]<='z') || (title[i]>='0' && title[i]<='9') ||
+              title[i]=='_' || title[i]=='-')) return title_id;
+    return title;
+}
+static void root(int32_t user, const char *title, char *out, size_t size) {
+    snprintf(out,size,"%s/savedata/%d/%s",runtime_file_user_dir(),user,title_folder(title));
 }
 /* A whole file replaced in one rename (a crash mid-write keeps the old one). */
 static int write_atomic(const char *path, const void *data, size_t size) {
@@ -728,7 +750,7 @@ int runtime_savedata_trash(int32_t user, const char *title, const char *dir) {
 #endif
     strftime(stamp,sizeof(stamp),"%Y%m%d-%H%M%S",&tm);
     snprintf(trash,sizeof(trash),"%s/savedata-deleted/%d/%s/%s-%s",runtime_file_user_dir(),user,
-             title && *title ? title : title_id,dir,stamp);
+             title_folder(title),dir,stamp);
     struct stat st;
     int r=stat(host,&st) || make_dirs(trash) ? -1 : 0;
     if (!r) { snprintf(to,sizeof(to),"%s/%s",trash,dir); r=rename(host,to) ? -1 : 0; }

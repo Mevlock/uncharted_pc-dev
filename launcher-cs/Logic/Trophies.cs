@@ -37,22 +37,26 @@ public static class Trophies
         return EcbEncrypt(TrophyKey, block);
     }
 
-    static Dictionary<string, byte[]> ReadTrp(string path)
+    /// <summary>{entry name: bytes} of a .trp file (scripts/trophies.py read_trp). A corrupt or edited header (an entry
+    /// size below the 52 bytes an entry has, more entries than the file holds, offsets past its end) is an
+    /// InvalidDataException, never a loop or a read outside the file.</summary>
+    public static Dictionary<string, byte[]> ReadTrp(string path) => ReadTrp(File.ReadAllBytes(path), path);
+
+    public static Dictionary<string, byte[]> ReadTrp(byte[] data, string path)
     {
-        var data = File.ReadAllBytes(path);
         uint BE32(int at) => (uint)(data[at] << 24 | data[at + 1] << 16 | data[at + 2] << 8 | data[at + 3]);
         ulong BE64(int at) => (ulong)BE32(at) << 32 | BE32(at + 4);
         if (data.Length < 0x60 || BE32(0) != TrpMagic) throw new InvalidDataException($"{path}: not a trophy pack");
         uint count = BE32(16), size = BE32(20);
+        if (size < 52 || count > (uint)((data.Length - 0x60) / size)) throw new InvalidDataException($"{path}: a broken trophy pack ({count} entries of {size} bytes)");
         var entries = new Dictionary<string, byte[]>();
-        for (int i = 0; i < count; i++)
+        for (long i = 0; i < count; i++)
         {
-            int at = 0x60 + i * (int)size;
-            if (at + 52 > data.Length) break;
+            int at = (int)(0x60 + i * size);
             var nameBytes = data.AsSpan(at, 32); int z = nameBytes.IndexOf((byte)0);
             var name = Encoding.ASCII.GetString(z < 0 ? nameBytes : nameBytes[..z]);
             ulong offset = BE64(at + 32), length = BE64(at + 40);
-            if (offset + length <= (ulong)data.Length) entries[name] = data.AsSpan((int)offset, (int)length).ToArray();
+            if (offset <= (ulong)data.Length && length <= (ulong)data.Length - offset) entries[name] = data.AsSpan((int)offset, (int)length).ToArray();
         }
         return entries;
     }

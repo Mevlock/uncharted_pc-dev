@@ -51,8 +51,31 @@ public sealed class LauncherSettings
                 Thread.Sleep(50);
                 continue;
             }
-            return JsonNode.Parse(text) as JsonObject ?? throw new JsonException("not a JSON object");
+            return ParseObject(text);
         }
+    }
+
+    /// <summary>A settings file's text as a JSON object, as Python's json.loads takes it: a key written twice (a hand
+    /// edit) has its last value. (JsonNode.Parse would throw on the first look at such an object, outside any check:
+    /// the launcher would not start.) Text that is no JSON object: JsonException.</summary>
+    public static JsonObject ParseObject(string text)
+    {
+        using var doc = JsonDocument.Parse(text);
+        return Copy(doc.RootElement) as JsonObject ?? throw new JsonException("not a JSON object");
+    }
+
+    static JsonNode? Copy(JsonElement e) => e.ValueKind switch
+    {
+        JsonValueKind.Object => Fill(new JsonObject(), e),
+        JsonValueKind.Array => new JsonArray(e.EnumerateArray().Select(Copy).ToArray()),
+        JsonValueKind.Null => null,
+        _ => JsonNode.Parse(e.GetRawText()),
+    };
+
+    static JsonObject Fill(JsonObject o, JsonElement e)
+    {
+        foreach (var p in e.EnumerateObject()) o[p.Name] = Copy(p.Value);   // (the last of a repeated key wins)
+        return o;
     }
 
     /// <summary>settings.json as Load takes it: unreadable (said in `unreadable`) or broken (kept aside, said in

@@ -18,6 +18,7 @@ function buildHelp() {
   }
   const rep = section(h, 'Report a problem');
   rep.append(el('div', 'line', 'Make a zip with what a report needs: the last game logs, the settings files, the launcher\'s log and a short system summary. It goes on your desktop; nothing is sent anywhere. Attach it to an issue at <b>github.com/Mevlock/uncharted_pc-dev/issues</b>.'));
+  rep.append(el('div', 'line muted', 'In the zip and in last_run.log your Windows user name and your user folder are replaced by %USERPROFILE%, and the paths of your own cover pictures are left out.'));
   const rb = el('div', 'btnrow'); const mk = el('button', 'btn sm', 'Make the report zip'); mk.onclick = () => cmd('report');
   const cp = el('button', 'btn sm ghost', 'Copy the issues address'); cp.onclick = () => navigator.clipboard.writeText('https://github.com/Mevlock/uncharted_pc-dev/issues').then(() => toast('Copied.'));
   rb.append(mk, cp); rep.append(rb);
@@ -55,7 +56,7 @@ handlers.bench = m => {
   r.hidden = false;
   if (m.live) { r.innerHTML = `<div><b>${esc(m.fps)}</b><span>FPS now</span></div>`; return; }
   if (!m.windows) { r.innerHTML = '<div class="line muted">No frame rate measured (the game did not run long enough).</div>'; return; }
-  r.innerHTML = `<div><b>${m.avg}</b><span>average FPS</span></div><div><b>${m.low}</b><span>slowest 5 s</span></div><div><b>${m.worst} ms</b><span>slowest frame</span></div>`;
+  r.innerHTML = `<div><b>${esc(m.avg)}</b><span>average FPS</span></div><div><b>${esc(m.low)}</b><span>slowest 5 s</span></div><div><b>${esc(m.worst)} ms</b><span>slowest frame</span></div>`;
 };
 handlers.benchHistory = m => {
   const r = $('#benchRes'), c = $('#benchCmp'), h = $('#benchHist'); if (!r) return;
@@ -63,9 +64,9 @@ handlers.benchHistory = m => {
     const x = m.latest;
     benchMsg(`${x.sceneName} · ${x.time}` + (x.settings ? ' · ' + x.settings : ''), 'muted');
     r.hidden = false;
-    r.innerHTML = `<div><b>${fps1(x.avg)}</b><span>average FPS</span></div><div><b>${fps1(x.low1)}</b><span>1% low</span></div>` +
-      `<div><b>${fps1(x.low01)}</b><span>0.1% low</span></div><div><b>${fps1(x.worst)} ms</b><span>slowest frame</span></div>` +
-      `<div><b>${x.over33 ?? '–'}</b><span>frames over 33 ms</span></div>`;
+    r.innerHTML = `<div><b>${esc(fps1(x.avg))}</b><span>average FPS</span></div><div><b>${esc(fps1(x.low1))}</b><span>1% low</span></div>` +
+      `<div><b>${esc(fps1(x.low01))}</b><span>0.1% low</span></div><div><b>${esc(fps1(x.worst))} ms</b><span>slowest frame</span></div>` +
+      `<div><b>${esc(x.over33 ?? '–')}</b><span>frames over 33 ms</span></div>`;
     const notes = [];
     if (x.notComparable) notes.push('A menu, cutscene or loading screen interrupted the run: not comparable.');
     if (x.compiles > 0) notes.push('Shaders were built during the run (hitches): prepare the shaders again.');

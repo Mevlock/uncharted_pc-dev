@@ -47,6 +47,7 @@ DATA_DIR = Path(os.environ.get('BB_DATA_DIR', PORT_DIR))
 if not FROZEN:
     sys.path.insert(0, str(PORT_DIR / 'scripts'))
 import port_options  # noqa: E402  the options table and their store, bbport.ini
+import privacy  # noqa: E402  (scripts/privacy.py: the user name and home folder out of the logs players post)
 # expanduser, not Path.home(): started without USERPROFILE or HOME, the launcher still opens.
 CONFIG_DIR = Path(os.environ.get('APPDATA') or os.path.expanduser('~')) / 'uncharted-launcher'
 CONFIG_FILE = CONFIG_DIR / 'settings.json'
@@ -260,6 +261,88 @@ def _(text):
 
 
 # ---------------------------------------------------------------------------------------------
+# Windows shortcuts (.lnk) through the shell's own IShellLinkW and IPersistFile (ctypes), as the C# launcher's
+# ShellLink: the paths are handed over as values, never put into a script or a command line, so no folder name
+# ("$(...)", "Drake’s") can run as code or break the shortcut.
+
+def _com_method(obj, index, *argtypes, restype=None):
+    """Method `index` of a COM object's table (an HRESULT that is a failure raises OSError)."""
+    table = ctypes.cast(obj, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
+    return lambda *args: ctypes.WINFUNCTYPE(restype or ctypes.HRESULT, ctypes.c_void_p, *argtypes)(table[index])(obj, *args)
+
+
+class _GUID(ctypes.Structure):
+    _fields_ = [('d1', ctypes.c_ulong), ('d2', ctypes.c_ushort), ('d3', ctypes.c_ushort), ('d4', ctypes.c_ubyte * 8)]
+
+
+def _guid(text):
+    g = _GUID()
+    ctypes.oledll.ole32.CLSIDFromString(ctypes.c_wchar_p(text), ctypes.byref(g))
+    return g
+
+
+class _ShellLink:
+    """with _ShellLink() as (link, persist): IShellLinkW and its IPersistFile, released (and COM uninitialised) after."""
+
+    def __enter__(self):
+        ole32 = ctypes.oledll.ole32
+        try:
+            ole32.CoInitializeEx(None, 0x2)   # (S_FALSE, already initialised on this thread, also needs the uninitialise)
+            self.initialised = True
+        except OSError:                       # RPC_E_CHANGED_MODE: initialised otherwise here, which works as well
+            self.initialised = False
+        self.link, self.persist = ctypes.c_void_p(), ctypes.c_void_p()
+        try:
+            ole32.CoCreateInstance(ctypes.byref(_guid('{00021401-0000-0000-C000-000000000046}')), None, 1,
+                                   ctypes.byref(_guid('{000214F9-0000-0000-C000-000000000046}')), ctypes.byref(self.link))
+            _com_method(self.link, 0, ctypes.POINTER(_GUID), ctypes.POINTER(ctypes.c_void_p))(
+                ctypes.byref(_guid('{0000010b-0000-0000-C000-000000000046}')), ctypes.byref(self.persist))
+        except OSError:
+            self.__exit__(None, None, None)
+            raise
+        return self.link, self.persist
+
+    def __exit__(self, *_exc):
+        for obj in (getattr(self, 'persist', None), getattr(self, 'link', None)):
+            if obj:
+                _com_method(obj, 2, restype=ctypes.c_ulong)()
+        if self.initialised:
+            ctypes.windll.ole32.CoUninitialize()
+
+
+def create_shortcut(link, target, arguments, working_dir, icon, icon_index=0):
+    """A .lnk at `link` that starts `target` with `arguments` (a command line) in `working_dir`, with that icon."""
+    w = ctypes.c_wchar_p
+    with _ShellLink() as (sl, persist):
+        _com_method(sl, 20, w)(str(target))                     # SetPath
+        _com_method(sl, 11, w)(str(arguments))                  # SetArguments
+        _com_method(sl, 9, w)(str(working_dir))                 # SetWorkingDirectory
+        _com_method(sl, 17, w, ctypes.c_int)(str(icon), icon_index)  # SetIconLocation
+        _com_method(persist, 6, w, ctypes.c_int)(str(link), 1)  # IPersistFile::Save
+
+
+def read_shortcut(link):
+    """(target, arguments, working folder, icon) of a .lnk (tests)."""
+    w, size = ctypes.c_wchar_p, 32768
+    bufs = [ctypes.create_unicode_buffer(size) for _i in range(4)]
+    index = ctypes.c_int()
+    with _ShellLink() as (sl, persist):
+        _com_method(persist, 5, w, ctypes.c_uint)(str(link), 0)                         # IPersistFile::Load
+        _com_method(sl, 3, w, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint)(bufs[0], size, None, 0x4)  # GetPath, raw
+        _com_method(sl, 10, w, ctypes.c_int)(bufs[1], size)                              # GetArguments
+        _com_method(sl, 8, w, ctypes.c_int)(bufs[2], size)                               # GetWorkingDirectory
+        _com_method(sl, 16, w, ctypes.c_int, ctypes.POINTER(ctypes.c_int))(bufs[3], size, ctypes.byref(index))
+    return tuple(b.value for b in bufs)
+
+
+def desktop_folder():
+    """The player's Desktop folder (CSIDL_DESKTOPDIRECTORY)."""
+    buf = ctypes.create_unicode_buffer(32768)
+    ctypes.oledll.shell32.SHGetFolderPathW(None, 0x10, None, 0, buf)
+    return Path(buf.value)
+
+
+# ---------------------------------------------------------------------------------------------
 # Command line roles of the frozen executable.
 
 def attach_stdio():
@@ -385,12 +468,24 @@ def set_ini(key, value):
     port_options.write_ini(ini_path(), {key: value})
 
 
+def is_title_id(text):
+    """A title id as the PS4 has them (CUSA02343: four capital letters, five digits). Only that from param.sfo names
+    folders (the shader cache's <id>-<build>, the saves): an edited file cannot name one elsewhere (the game and the
+    C# launcher take the same rule)."""
+    return isinstance(text, str) and re.fullmatch(r'[A-Z]{4}[0-9]{5}', text) is not None
+
+
+def folder_id(name):
+    """The id of a folder without a usable param.sfo: its name with letters, digits, "_" and "-" only."""
+    return re.sub(r'[^A-Za-z0-9_-]', '_', name) or 'UNKNOWN'
+
+
 def game_info(folder):
     """{'title', 'id', 'version', 'games': [keys present]} of a game folder, or None."""
     folder = Path(folder or '.')
     if not any((folder / exe).is_file() for _k, _t, _s, exe in GAMES):
         return None
-    info = {'title': 'Uncharted', 'id': folder.name, 'version': '?',
+    info = {'title': 'Uncharted', 'id': folder_id(Path(os.path.abspath(folder)).name), 'version': '?',
             'games': [key for key, _n, _s, exe in GAMES if (folder / exe).is_file()]}
     try:
         from prepare import sfo
@@ -399,7 +494,7 @@ def game_info(folder):
         # A0100-V0102, EU/Russian CUSA02344 1.02 dumps) keeps APP_VER 01.00 and says 01.02 in VERSION.
         versions = [v for v in (values.get('APP_VER'), values.get('VERSION')) if v]
         info.update(title=values.get('TITLE', info['title']).replace('™', '').strip(),
-                    id=values.get('TITLE_ID', info['id']),
+                    id=values['TITLE_ID'] if is_title_id(values.get('TITLE_ID')) else info['id'],
                     version=max(versions, key=lambda v: tuple(int(p) for p in v.split('.') if p.isdigit()))
                     if versions else '?')
     except (OSError, ValueError, ImportError):
@@ -664,9 +759,10 @@ def controller_probe_path():
 
 
 def controller_probe_environment(probe):
-    """Development builds find SDL beside MSYS2; packages already keep it beside bb-probe."""
+    """Development builds find SDL beside MSYS2; the package's own bb-probe keeps it beside it (and never loads anything
+    from C:\\msys64, which any account of the PC can make)."""
     env = dict(os.environ)
-    if not (probe.parent / 'SDL3.dll').is_file():
+    if probe.resolve().parent != (PORT_DIR / 'bin').resolve() and not (probe.parent / 'SDL3.dll').is_file():
         clang64 = Path(env.get('MSYS2_ROOT', r'C:\msys64')) / 'clang64' / 'bin'
         if clang64.is_dir():
             env['PATH'] = f'{clang64}{os.pathsep}{env.get("PATH", "")}'
@@ -794,10 +890,13 @@ FSR4_DIR = PORT_DIR / 'fsr4_shaders'
 def fsr4_tools():
     """The folder with spirv-cross.exe and glslangValidator.exe: the package's bin, else (developers) MSYS2's
     CLANG64 or the PATH. The Vulkan SDK's spirv-cross 1.4.341 cannot decompile the passes ('Cannot resolve
-    expression type'); the package ships MSYS2's."""
-    for folder in (PORT_DIR / 'bin', Path('C:/msys64/clang64/bin')):
+    expression type'); the package ships MSYS2's. A package only takes its own bin (C:\\msys64 can be made by any
+    account of the PC)."""
+    for folder in (PORT_DIR / 'bin',) + (() if FROZEN else (Path('C:/msys64/clang64/bin'),)):
         if (folder / 'spirv-cross.exe').is_file() and (folder / 'glslangValidator.exe').is_file():
             return folder
+    if FROZEN:
+        return None
     found = [shutil.which(name) for name in ('spirv-cross', 'glslangValidator')]
     return Path(found[0]).parent if all(found) and Path(found[0]).parent == Path(found[1]).parent else None
 
@@ -2739,7 +2838,7 @@ class Launcher:
         if self.updating:
             return
         if not FROZEN:  # a source tree changes versions with git
-            webbrowser.open(page or RELEASES_PAGE)
+            open_page(page or RELEASES_PAGE)
             return
         if self.refuse_player_folders([PORT_DIR / name for name in PROGRAM_FILES] + [PORT_DIR / 'versions']):
             return
@@ -3220,7 +3319,7 @@ class Launcher:
         except OSError:
             pass
         for raw in iter(process.stdout.readline, b''):
-            text = raw.decode('utf-8', errors='replace')
+            text = privacy.clean(raw.decode('utf-8', errors='replace'))
             if not self.closed:  # nobody shows it once the window is closed (close())
                 self.output.put(text)
             # PREP lines (4 a second while shaders are prepared) feed the bar, not the log file.
@@ -3419,12 +3518,19 @@ class Launcher:
         self.root.clipboard_append(self.log.get('1.0', 'end'))
 
     def open_path(self, path, key=None):
+        """A folder row's Open: the folder in Explorer. A setting that names a file (a hand-edited settings file) shows
+        it selected in its folder: Open never starts a program."""
         if key == 'user_dir' and not path:
             path = DATA_DIR / 'user'
-        path = Path(path or DATA_DIR)
-        if not path.exists():
+        path = Path(str(path or '').strip() or DATA_DIR)
+        try:
+            if path.is_file():
+                subprocess.Popen(f'explorer /select,"{path.resolve()}"')   # (no file name holds a quote)
+                return
             path.mkdir(parents=True, exist_ok=True)
-        os.startfile(str(path))
+            os.startfile(str(path))
+        except OSError as error:
+            self.messagebox.showerror(NAME, str(error))
 
     # ---- release notes -------------------------------------------------------------------------
     def show_notes(self, notes=None, title=None):
@@ -3565,7 +3671,7 @@ class Launcher:
         if self.updating:
             self.update_button.configure(state='disabled')
         self.pill(buttons, _("What's new"),
-                  lambda: self.show_notes([(version, body)]) if body else webbrowser.open(page),
+                  lambda: self.show_notes([(version, body)]) if body else open_page(page),
                   padding=(12, 6)).pack(
             side='left', padx=(6, 0))
         box.pack(fill='x', padx=18, pady=(0, 14), before=self.side_note)
@@ -3580,7 +3686,7 @@ class Launcher:
             self.messagebox.showinfo(NAME, _('Close the game before updating.'))
             return
         if not FROZEN or not url:  # a source tree updates with git
-            webbrowser.open(page)
+            open_page(page)
             return
         if not self.messagebox.askyesno(NAME, _(
                 'Install version {} now? The launcher closes, installs it and opens again. Saves and settings '
@@ -3645,23 +3751,19 @@ class Launcher:
         self.messagebox.showinfo(NAME, _('Shader cache cleared. The next start stutters for a while as it is rebuilt.'))
 
     def shortcut(self):
-        """Uncharted.lnk on the desktop."""
+        """Uncharted.lnk on the desktop (create_shortcut: the paths are values, never script text)."""
         if FROZEN:
-            target, arguments, icon = sys.executable, '', f'{sys.executable},0'
+            target, arguments, icon = sys.executable, '', sys.executable
         else:
             pythonw = Path(sys.executable).with_name('pythonw.exe')
             target = str(pythonw if pythonw.exists() else sys.executable)
-            arguments, icon = Path(__file__).resolve(), PORT_DIR / 'launcher' / 'uncharted.ico'
-        script = ('$s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath("Desktop")'
-                  '+"\\Uncharted.lnk");'
-                  f'$s.TargetPath="{target}";$s.WorkingDirectory="{PORT_DIR}";$s.IconLocation="{icon}";'
-                  + (f"$s.Arguments='\"{arguments}\"';" if arguments else '') + '$s.Save()')
-        result = subprocess.run(['powershell', '-NoProfile', '-Command', script], capture_output=True,
-                                creationflags=NO_WINDOW)
-        if result.returncode == 0:
-            self.messagebox.showinfo(NAME, _('Shortcut created on the desktop.'))
-        else:
-            self.messagebox.showerror(NAME, result.stderr.decode(errors='replace')[:400])
+            arguments, icon = f'"{Path(__file__).resolve()}"', PORT_DIR / 'launcher' / 'uncharted.ico'
+        try:
+            create_shortcut(desktop_folder() / 'Uncharted.lnk', target, arguments, PORT_DIR, icon)
+        except OSError as error:
+            self.messagebox.showerror(NAME, str(error)[:400])
+            return
+        self.messagebox.showinfo(NAME, _('Shortcut created on the desktop.'))
 
     def add_to_steam(self):
         """The collection in the Steam library (a non-Steam game that starts Uncharted.exe --play)."""
@@ -3826,11 +3928,26 @@ def release_choices(releases, test_builds=False, oldest=OLDEST_SWITCH_VERSION):
     return sorted(found, key=lambda r: (version_tuple(r[0]), not r[3]), reverse=True)
 
 
+# Where the port's release files are (the GitHub API's browser_download_url of each): no other address is downloaded.
+RELEASE_DOWNLOADS = RELEASES_PAGE[:RELEASES_PAGE.rindex('/releases/')] + '/releases/download/'
+MAX_DOWNLOAD = 2 << 30   # a release's zip is about 190 MB
+MAX_UNPACKED = 4 << 30
+
+
+def open_page(url):
+    """A web page in the player's browser: https only (the GitHub API's html_url, the releases page)."""
+    if str(url or '').lower().startswith('https://'):
+        webbrowser.open(url)
+
+
 def download_release(url, progress):
     """Downloads a release's zip into UPDATE_DIR and unpacks it there; returns the folder that holds its
     Uncharted.exe. progress(percent) is called on this thread as the download goes on. Every failure is an OSError
     (a cut connection, a damaged zip: zlib.error, EOFError and http.client errors are not) and leaves nothing in
-    UPDATE_DIR."""
+    UPDATE_DIR. Only a file of the port's releases (RELEASE_DOWNLOADS) is fetched, at most MAX_DOWNLOAD bytes, and
+    unpacked only when its files come to at most MAX_UNPACKED."""
+    if not str(url).startswith(RELEASE_DOWNLOADS):
+        raise OSError(f'{url} is not a file of the port\'s releases')
     shutil.rmtree(UPDATE_DIR, ignore_errors=True)
     try:
         UPDATE_DIR.mkdir(parents=True, exist_ok=True)
@@ -3842,6 +3959,8 @@ def download_release(url, progress):
             while chunk := response.read(1 << 20):
                 out.write(chunk)
                 done += len(chunk)
+                if done > MAX_DOWNLOAD:
+                    raise OSError(f'the download is larger than {MAX_DOWNLOAD >> 30} GB: no release is')
                 percent = done * 100 // total if total else 0
                 if percent != shown:
                     shown = percent
@@ -3850,6 +3969,8 @@ def download_release(url, progress):
             raise OSError(f'the download stopped after {done >> 20} of {total >> 20} MB')
         try:
             with zipfile.ZipFile(archive) as package:
+                if sum(member.file_size for member in package.infolist()) > MAX_UNPACKED:
+                    raise ValueError(f'its files come to more than {MAX_UNPACKED >> 30} GB')
                 package.extractall(UPDATE_DIR / 'new')
         except (zipfile.BadZipFile, zlib.error, EOFError, ValueError, NotImplementedError, RuntimeError) as error:
             # NotImplementedError: a compression method zipfile has not; RuntimeError: an encrypted member
@@ -4378,8 +4499,9 @@ def log_header(settings, start=None):
     for item in str(settings.get('extra_env') or '').split():
         if item.startswith('BB_GPU_CACHE_DIR='):
             cache = item.split('=', 1)[1]
-    return (f'Port: {NAME} {build} in {PORT_DIR}, starting {start}\n'
-            f'Folders: saves {saves}, shader cache {cache}\n{game}\n')
+    # (players post this log: the Windows user name and the home folder out)
+    return privacy.clean(f'Port: {NAME} {build} in {PORT_DIR}, starting {start}\n'
+                         f'Folders: saves {saves}, shader cache {cache}\n{game}\n')
 
 
 def log_location(settings):
@@ -4433,7 +4555,7 @@ def _play_without_window(settings):
                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                    stderr=subprocess.STDOUT, creationflags=NO_WINDOW)
         for raw in iter(process.stdout.readline, b''):
-            text = raw.decode('utf-8', errors='replace')
+            text = privacy.clean(raw.decode('utf-8', errors='replace'))
             if not text.startswith('PREP '):  # the bar's lines, 4 a second while preparing
                 log.write(text)
             try:

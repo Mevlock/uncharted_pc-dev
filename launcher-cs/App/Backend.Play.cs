@@ -265,7 +265,7 @@ public sealed partial class Backend
         statusText = null; statusKind = null;
     }
 
-    void AppendLog(string text) => Send(new JsonObject { ["t"] = "log", ["text"] = text, ["max"] = MaxLogLines });
+    void AppendLog(string text) => Send(new JsonObject { ["t"] = "log", ["text"] = Privacy.Clean(text), ["max"] = MaxLogLines });
 
     string BenchUserDir() { lock (gate) { var u = GameFiles.Str(ls.S, "user_dir").Trim(); return u.Length > 0 ? u : paths.UserDir; } }
 

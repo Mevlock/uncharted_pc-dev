@@ -99,10 +99,22 @@ public static class Versions
         { throw new IOException("the answer from GitHub stopped partway or failed (" + e.Message + ")", e); }
     }
 
+    /// <summary>Where the port's release files are (the GitHub API's browser_download_url of each): no other address is
+    /// downloaded (uncharted_launcher.py RELEASE_DOWNLOADS).</summary>
+    public static string ReleaseDownloads
+    {
+        get { var page = (string)Tables.Launcher["releases_page"]!; return page[..page.LastIndexOf("/releases/", StringComparison.Ordinal)] + "/releases/download/"; }
+    }
+    public const long MaxDownload = 2L << 30;   // (a release's zip is about 190 MB)
+    public const long MaxUnpacked = 4L << 30;
+
     /// <summary>Downloads a release's zip into updateDir and unpacks it; returns the folder holding its Uncharted.exe.
-    /// Every failure is an IOException and leaves nothing in updateDir.</summary>
+    /// Every failure is an IOException and leaves nothing in updateDir. Only a file of the port's releases
+    /// (ReleaseDownloads) is fetched, at most MaxDownload bytes, and unpacked only when its files come to at most
+    /// MaxUnpacked.</summary>
     public static async Task<string> DownloadRelease(string url, string updateDir, Action<int> progress, Func<Stream>? source = null, long? length = null)
     {
+        if (!url.StartsWith(ReleaseDownloads, StringComparison.Ordinal)) throw new IOException($"{url} is not a file of the port's releases");
         RemoveTree(updateDir, true);
         try
         {
@@ -133,6 +145,7 @@ public static class Versions
                     catch (OperationCanceledException) { throw new IOException($"the download stalled (nothing for {DownloadIdle.TotalSeconds:0} s)"); }
                     if (n <= 0) break;
                     output.Write(buf, 0, n); done += n;
+                    if (done > MaxDownload) throw new IOException($"the download is larger than {MaxDownload >> 30} GB: no release is");
                     var percent = total > 0 ? (int)(done * 100 / total) : 0;
                     if (percent != shown) { shown = percent; progress(percent); }
                 }
@@ -156,6 +169,8 @@ public static class Versions
     {
         var root = Path.GetFullPath(to) + Path.DirectorySeparatorChar;
         using var zip = ZipFile.OpenRead(archive);
+        if (zip.Entries.Sum(e => e.Length) > MaxUnpacked) throw new InvalidDataException($"its files come to more than {MaxUnpacked >> 30} GB");
+        long written = 0;
         foreach (var e in zip.Entries)
         {
             var dst = Path.GetFullPath(Path.Combine(to, e.FullName));
@@ -169,6 +184,8 @@ public static class Versions
                 var buf = new byte[1 << 16]; int n;
                 while ((n = input.Read(buf, 0, buf.Length)) > 0)
                 {
+                    // (a member that unpacks to more than it says)
+                    if ((written += n) > MaxUnpacked) throw new InvalidDataException($"its files come to more than {MaxUnpacked >> 30} GB");
                     output.Write(buf, 0, n);
                     for (int i = 0; i < n; i++) crc = CrcTable[(crc ^ buf[i]) & 0xFF] ^ (crc >> 8);
                 }
@@ -502,6 +519,14 @@ public static class Versions
             SwitchLog($"unreadable switch journal {path}: {e.Message}");
             return $"A version change that stopped halfway could not be undone: its record ({path}) could not be read ({e.Message}). If the port does not start, download it again; your saves and settings are not in its program files.";
         }
+        if (JournalProblem(target, j) is { } problem)
+        {
+            // (not one this launcher wrote: nothing is moved; it is kept aside for a look and no longer blocks switches)
+            var aside = path + $".refused-{DateTime.Now:yyyyMMdd-HHmmss}";
+            try { File.Move(path, aside, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { aside = path; }
+            SwitchLog($"switch journal {path} refused ({problem}): nothing moved; kept as {aside}");
+            return $"A record of a version change ({path}) was not used: {problem}. Nothing was moved.";
+        }
         string src = (string)j["source"]!, bak = (string)j["backup"]!;
         var stuck = new List<string>();
         bool Exists(string p) => File.Exists(p) || Directory.Exists(p);
@@ -528,6 +553,36 @@ public static class Versions
         SwitchLog($"a version change that stopped halfway was undone in {target}");
         return "A version change that stopped halfway was undone: the version you had is back.";
     }
+
+    /// <summary>Why a switch journal is not one SwitchFiles wrote for this installation (null: it is): the backup must be a
+    /// folder right inside target\versions, the source a folder outside the installation or inside versions\, and every
+    /// name one entry of the installation's own (one folder name, never a player's folder such as user\ or versions\).
+    /// A journal from a package or a hand edit can then never move anything but the release's own files.</summary>
+    static string? JournalProblem(string target, JsonObject j)
+    {
+        if (j["source"] is not JsonValue sv || !sv.TryGetValue<string>(out var src) || j["backup"] is not JsonValue bv || !bv.TryGetValue<string>(out var bak))
+            return "no source or backup folder";
+        if (j["incoming"] is not JsonArray incoming || j["leaving"] is not JsonArray leaving) return "no lists of names";
+        if (!Path.IsPathFullyQualified(src) || !Path.IsPathFullyQualified(bak)) return "a folder that is no full path";
+        var versions = Norm(Path.Combine(target, "versions"));
+        if (!string.Equals(Path.GetDirectoryName(Norm(bak)), versions, StringComparison.OrdinalIgnoreCase))
+            return $"the backup {bak} is not in {versions}";
+        var source = Norm(src);
+        if (source == Norm(target) || (Inside(source, Norm(target)) && !Inside(source, versions)) || source == versions)
+            return $"the source {src} is the installation itself";
+        var keep = SwitchKeep;
+        foreach (var n in incoming.Concat(leaving))
+        {
+            if (n is not JsonValue nv || !nv.TryGetValue<string>(out var name)) return "a name that is no text";
+            if (name.Length == 0 || name is "." or ".." || Path.GetFileName(name) != name || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+                return $"\"{name}\" is not one file name";
+            if (keep.Contains(name)) return $"\"{name}\" is a folder of yours, never part of a release";
+        }
+        return null;
+    }
+
+    static bool Inside(string path, string folder) =>
+        path.StartsWith(folder.TrimEnd('\\', '/') + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>change_version's last step: a copy of this launcher in &lt;update dir&gt;/switcher (outside the
     /// installation, whose files it moves) started with --switch-version PORT SOURCE VERSION PID. The caller closes.</summary>
