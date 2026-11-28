@@ -274,6 +274,11 @@ public:
     /// shrink and the bytes the full backing had then.
     u16 retired_backings = 0;
     u64 shrunk_us = 0;
+    bool comeback_counted = false; ///< bound again within 10 s of the last shrink: counted once
+    /// fix/mip-evict diagnosis (BB_TEX_TRACE): the trace's last touch of this image (ms) and the
+    /// properties it wrote last.
+    mutable u32 traced_touch_ms = 0;
+    mutable u8 traced_bits = 0xff;
     u64 full_bytes = 0;
     u64 lru_id{};
     u64 hash{};

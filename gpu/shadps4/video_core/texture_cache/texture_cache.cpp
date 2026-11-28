@@ -2192,6 +2192,123 @@ namespace {
 u64 EvictionKey(const ImageInfo& info); // fix/vram-hitches: below (the big-upload line)
 } // namespace
 
+// fix/mip-evict diagnosis: BB_TEX_TRACE=<file>: a compact binary trace of the texture cache for an
+// offline policy simulator (uncharted_autotest/session_tools/texsim.py): image creates (with a
+// content key and the properties that decide shrinking), touches (at most one per image per 100 ms),
+// frees (by the collector or otherwise), the game's own uploads and, every 100 ms, the memory marks.
+namespace TexTrace {
+#pragma pack(push, 1)
+struct Record {
+    u32 t_ms;   ///< since the trace started (wall clock)
+    u8 type;    ///< 'C' create, 'T' touch, 'F' free, 'K' properties changed, 'U' upload, 'M' memory
+    u8 bits;    ///< C/K: 1 shrinkable kind, 2 GPU-written, 4 tiled, 8 render/depth/storage target;
+                ///< F: 1 evicted by the collector
+    u16 levels; ///< C: mip levels; M: trigger mark (MiB)
+    u64 uid;    ///< image uid; M: total used (bytes)
+    u64 key;    ///< C: eviction key ^ first-page hash (same texture again); M: images (bytes)
+    u32 bytes;  ///< C: memory with all levels (KiB); U: guest bytes (KiB); M: pressure mark (MiB)
+    u32 guest;  ///< C: guest size (KiB); M: critical mark (MiB)
+    u32 w_h;    ///< C: width << 16 | height; M: budget (MiB)
+    u32 fmt;    ///< C: Vulkan format; M: free inside VMA's blocks (MiB)
+};
+#pragma pack(pop)
+static_assert(sizeof(Record) == 40);
+
+struct Writer {
+    std::mutex mutex;
+    std::FILE* file = nullptr;
+    std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
+    std::chrono::steady_clock::time_point last_flush{};
+    Writer() {
+        if (const char* path = std::getenv("BB_TEX_TRACE"); path && path[0]) {
+            file = std::fopen(path, "wb");
+            if (file) {
+                std::setvbuf(file, nullptr, _IOFBF, 1 << 20);
+            }
+            std::printf("Texture trace: %s %s\n", path, file ? "recording" : "could not be opened");
+        }
+    }
+    u32 Now() const {
+        return u32(std::chrono::duration_cast<std::chrono::milliseconds>(
+                       std::chrono::steady_clock::now() - start)
+                       .count());
+    }
+    void Write(Record record) {
+        std::scoped_lock lk{mutex};
+        std::fwrite(&record, sizeof(record), 1, file);
+        const auto now = std::chrono::steady_clock::now();
+        if (now - last_flush > std::chrono::seconds(1)) {
+            last_flush = now;
+            std::fflush(file);
+        }
+    }
+};
+
+Writer& Get() {
+    static Writer writer;
+    return writer;
+}
+
+bool On() {
+    static const bool on = Get().file != nullptr;
+    return on;
+}
+
+u8 Bits(const Image& image) {
+    const auto& info = image.info;
+    const bool target = image.usage.render_target || image.usage.depth_target ||
+                        image.usage.storage || image.usage.vo_surface;
+    const bool kind = !target && !info.props.is_depth && !info.props.is_volume &&
+                      info.num_samples == 1 && info.type == AmdGpu::ImageType::Color2D &&
+                      info.resources.levels >= 2 && std::min(info.size.width, info.size.height) >= 32 &&
+                      image.bb_key == 0 && image.bb_prompt == 0;
+    return u8((kind ? 1 : 0) | (True(image.flags & ImageFlagBits::GpuModified) ? 2 : 0) |
+              (info.IsTiled() ? 4 : 0) | (target ? 8 : 0));
+}
+
+u64 FullBytes(const Image& image) {
+    return image.IsLow() ? image.full_bytes : image.backing ? image.backing->image.size_bytes : 0;
+}
+
+u64 Key(const Image& image) {
+    const auto& info = image.info;
+    const u64 words[4] = {
+        u64(info.guest_address),
+        u64(info.guest_size) | u64(static_cast<u32>(info.pixel_format)) << 32,
+        u64(info.size.width) | u64(info.size.height) << 32,
+        u64(info.resources.levels) | u64(info.resources.layers) << 32,
+    };
+    const u64 page_size = std::min<u64>(info.guest_size, 4096 - (info.guest_address & 0xfff));
+    const u64 page =
+        page_size ? XXH3_64bits(std::bit_cast<const u8*>(info.guest_address), page_size) : 0;
+    return XXH3_64bits(words, sizeof(words)) ^ page;
+}
+
+void Create(const Image& image, u64 key) {
+    const auto& info = image.info;
+    image.traced_bits = Bits(image);
+    Get().Write({.t_ms = Get().Now(), .type = 'C', .bits = image.traced_bits,
+                 .levels = u16(info.resources.levels), .uid = image.image_uid, .key = key,
+                 .bytes = u32(FullBytes(image) >> 10), .guest = u32(info.guest_size >> 10),
+                 .w_h = (std::min(info.size.width, 65535u) << 16) | std::min(info.size.height, 65535u),
+                 .fmt = u32(info.pixel_format)});
+}
+
+void Touch(const Image& image) {
+    const u32 now = Get().Now();
+    if (now - image.traced_touch_ms < 100 && image.traced_touch_ms != 0) {
+        return;
+    }
+    image.traced_touch_ms = now ? now : 1;
+    const u8 bits = Bits(image);
+    if (bits != image.traced_bits) {
+        image.traced_bits = bits;
+        Get().Write({.t_ms = now, .type = 'K', .bits = bits, .uid = image.image_uid});
+    }
+    Get().Write({.t_ms = now, .type = 'T', .uid = image.image_uid});
+}
+} // namespace TexTrace
+
 void TextureCache::NoteBigFree(ImageId image_id, const std::source_location& where) {
     static const bool on = std::getenv("BB_HITCH_MS") != nullptr;
     const Image& image = slot_images[image_id];
@@ -2507,6 +2624,10 @@ void TextureCache::RefreshImage(Image& image, const float* cleared_depth) {
         }
     }
     ++image.guest_uploads;
+    if (TexTrace::On()) [[unlikely]] {
+        TexTrace::Get().Write({.t_ms = TexTrace::Get().Now(), .type = 'U', .uid = image.image_uid,
+                               .bytes = u32(image.info.guest_size >> 10)});
+    }
     // antikmewzik's key and Xbox pictures where he has them; ours (button_prompts.cpp) for the Nintendo buttons and the
     // pictures his tables don't know.
     image.bb_key = 0;
@@ -2607,6 +2728,9 @@ void TextureCache::RegisterImage(ImageId image_id) {
     image.touched_clock_us = gc_clock_us;
     ForEachPage(image.info.guest_address, image.info.guest_size,
                 [this, image_id](u64 page) { page_table[page].push_back(image_id); });
+    if (TexTrace::On()) [[unlikely]] {
+        TexTrace::Create(image, TexTrace::Key(image));
+    }
 }
 
 void TextureCache::UnregisterImage(ImageId image_id) {
@@ -2616,6 +2740,10 @@ void TextureCache::UnregisterImage(ImageId image_id) {
     image.flags &= ~ImageFlagBits::Registered;
     ++registry_generation;
     lru_cache.Free(image.lru_id);
+    if (TexTrace::On()) [[unlikely]] {
+        TexTrace::Get().Write({.t_ms = TexTrace::Get().Now(), .type = 'F',
+                               .bits = u8(image.evicted ? 1 : 0), .uid = image.image_uid});
+    }
     // fix/review-vram: saturating (the usage is read from the driver less pending frees and VMA's
     // free block space at each collection, and may be below this image's bytes; a wrap made the
     // rest of a pass ignore its stop mark).
@@ -2951,6 +3079,20 @@ void TextureCache::GarbageCollectImages() {
     // feature/low-vram: the always-kept counters' line, the memory priorities, and the clean-up
     // while a level or area loads (each takes the lock itself when it has work).
     ReportVram();
+    if (TexTrace::On()) [[unlikely]] {
+        static u32 last_sample = 0;
+        const u32 now = TexTrace::Get().Now();
+        if (now - last_sample >= 100) {
+            last_sample = now;
+            const auto mib = [](u64 bytes) { return u32(bytes >> 20); };
+            TexTrace::Get().Write({.t_ms = now, .type = 'M',
+                                   .levels = u16(std::min<u64>(trigger_gc_memory >> 20, 65535)),
+                                   .uid = total_used_memory,
+                                   .key = Vulkan::Vram::image_bytes.load(std::memory_order_relaxed),
+                                   .bytes = mib(pressure_gc_memory), .guest = mib(critical_gc_memory),
+                                   .w_h = mib(gc_budget_now), .fmt = mib(gc_holes)});
+        }
+    }
     GarbageCollectAtLoad();
     RestoreWantedMips(); // fix/mip-evict
     if (total_used_memory < trigger_gc_memory && !urgent_pass) {
@@ -3170,6 +3312,9 @@ void TextureCache::TouchImage(const Image& image) {
     image.lru_touched_tick = gc_tick;
     image.touched_clock_us = gc_clock_us;
     lru_cache.Touch(image.lru_id, gc_tick);
+    if (TexTrace::On()) [[unlikely]] {
+        TexTrace::Touch(image);
+    }
 }
 
 void TextureCache::DeleteImage(ImageId image_id) {
@@ -3924,6 +4069,7 @@ bool TextureCache::ShrinkImage(ImageId image_id) {
         low_images.emplace_back(image_id, image.image_uid);
     }
     image.shrunk_us = gc_clock_us;
+    image.comeback_counted = false;
     ++mip_shrinks;
     mip_shrink_freed += freed;
     return true;
@@ -3983,7 +4129,8 @@ void TextureCache::SwitchToFullMips(Image& image) {
     image.flags |= ImageFlagBits::CpuDirty;
     // fix/cut-thrash's protect window counts levels wanted back within 10 s of the shrink as it
     // counts images made again soon after their eviction.
-    if (gc_clock_us - std::min(image.shrunk_us, gc_clock_us) < 10000000) {
+    if (!image.comeback_counted && gc_clock_us - std::min(image.shrunk_us, gc_clock_us) < 10000000) {
+        image.comeback_counted = true;
         std::scoped_lock lk{evicted_keys_mutex};
         comeback_soon_bytes += image.full_bytes;
     }
@@ -4062,6 +4209,16 @@ void TextureCache::RestoreWantedMips() {
         // Bound in the last half second (TouchImage, once per submission).
         if (gc_clock_us - std::min(image->touched_clock_us, gc_clock_us) < 500000) {
             wanted.push_back({entry.first, image->touched_clock_us});
+            // fix/cut-thrash's protect window grows from images made again within 10 s of their
+            // eviction; a shrunk texture bound again that soon is the same signal (v2 without it:
+            // the window fell to its 2 s base, so ever more textures were shrunk, and evicted ones
+            // made again: 5453 in the museum, test9 2438).
+            if (!image->comeback_counted &&
+                gc_clock_us - std::min(image->shrunk_us, gc_clock_us) < 10000000) {
+                image->comeback_counted = true;
+                std::scoped_lock lk{evicted_keys_mutex};
+                comeback_soon_bytes += image->full_bytes;
+            }
         }
         return false;
     });
