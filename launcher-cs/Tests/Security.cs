@@ -278,4 +278,36 @@ static partial class T
         LogFile.Rotate(log, 100);
         True(!File.Exists(log) && File.ReadAllText(P("launcher.1.log")).Length == 200, "over the size: launcher.1.log");
     }
+
+    // ---------------- shortcuts.vdf (Steam) ----------------
+    static void TestABrokenShortcutsFileIsNeverWritten()
+    {
+        var vdf = P("shortcuts.vdf");
+        var deep = new List<byte>();
+        for (int i = 0; i < 5000; i++) { deep.Add(0); deep.Add((byte)'a'); deep.Add(0); }
+        foreach (var bad in new[] { new byte[] { 0, (byte)'s', 0, 2, (byte)'n', 0, 1, 2 }, new byte[] { 0, (byte)'s', 0, 7, (byte)'n', 0, 1 }, deep.ToArray() })
+        {
+            File.WriteAllBytes(vdf, bad);
+            Throws<InvalidDataException>(() => Steam.AddShortcut(vdf, "Uncharted", @"C:\uc\Uncharted.exe", @"C:\uc", "", "--play"), "refused");
+            True(File.ReadAllBytes(vdf).SequenceEqual(bad), "the file as it was");
+        }
+    }
+
+    static void TestOtherShortcutsBytesAndTheFirstBackupStay()
+    {
+        var vdf = P("shortcuts.vdf");
+        // another program's entry with a name that is no UTF-8 (Latin-1 "é")
+        var other = new List<byte> { 0 }; other.AddRange("shortcuts"u8.ToArray()); other.Add(0);
+        other.Add(0); other.Add((byte)'0'); other.Add(0);
+        other.Add(1); other.AddRange("AppName"u8.ToArray()); other.Add(0); other.AddRange(new byte[] { (byte)'C', 0xE9, (byte)'z' }); other.Add(0);
+        other.Add(1); other.AddRange("Exe"u8.ToArray()); other.Add(0); other.AddRange("\"C:\\o.exe\""u8.ToArray()); other.Add(0);
+        other.Add(8); other.Add(8); other.Add(8);
+        File.WriteAllBytes(vdf, other.ToArray());
+        Steam.AddShortcut(vdf, "Uncharted", @"C:\uc\Uncharted.exe", @"C:\uc", "", "--play");
+        var data = File.ReadAllBytes(vdf);
+        True(data.AsSpan().IndexOf(new byte[] { (byte)'C', 0xE9, (byte)'z', 0 }) >= 0, "the other entry's bytes as they were");
+        True(File.ReadAllBytes(vdf + ".bak").SequenceEqual(other), "the backup: the file before");
+        Steam.AddShortcut(vdf, "Uncharted", @"C:\uc\Uncharted.exe", @"C:\uc", "x", "--play");
+        True(File.ReadAllBytes(vdf + ".bak").SequenceEqual(other), "a second add keeps the first backup");
+    }
 }

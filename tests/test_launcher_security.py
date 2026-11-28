@@ -128,5 +128,31 @@ class TrophyPackTests(unittest.TestCase):
             self.assertEqual(trophies.read_trp(pack), {})
 
 
+class SteamShortcutsTests(unittest.TestCase):
+    def test_a_broken_file_is_never_written(self):
+        import bbport_steam
+        with tempfile.TemporaryDirectory() as temp:
+            vdf = Path(temp) / 'shortcuts.vdf'
+            for bad in (bytes([0]) + b's\0' + bytes([2]) + b'n\0\x01\x02', bytes([0]) + b's\0' + bytes([7]) + b'n\0\x01',
+                        b'\0a\0' * 5000):
+                vdf.write_bytes(bad)
+                with self.assertRaises(ValueError):
+                    bbport_steam.add_shortcut(vdf, 'Uncharted', r'C:\uc\Uncharted.exe', r'C:\uc', '', '--play')
+                self.assertEqual(vdf.read_bytes(), bad)
+
+    def test_other_entries_bytes_and_the_first_backup_stay(self):
+        import bbport_steam
+        with tempfile.TemporaryDirectory() as temp:
+            vdf = Path(temp) / 'shortcuts.vdf'
+            other = (b'\0shortcuts\0' + b'\x000\0' + b'\x01AppName\0C\xe9z\0' + b'\x01Exe\0"C:\\o.exe"\0' + b'\x08\x08\x08')
+            vdf.write_bytes(other)
+            bbport_steam.add_shortcut(vdf, 'Uncharted', r'C:\uc\Uncharted.exe', r'C:\uc', '', '--play')
+            self.assertIn(b'C\xe9z\0', vdf.read_bytes())
+            backup = Path(temp) / 'shortcuts.vdf.bak'
+            self.assertEqual(backup.read_bytes(), other)
+            bbport_steam.add_shortcut(vdf, 'Uncharted', r'C:\uc\Uncharted.exe', r'C:\uc', 'x', '--play')
+            self.assertEqual(backup.read_bytes(), other)
+
+
 if __name__ == '__main__':
     unittest.main()

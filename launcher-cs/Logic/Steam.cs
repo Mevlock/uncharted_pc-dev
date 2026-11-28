@@ -10,17 +10,38 @@ public static class Steam
 {
     const byte MAP = 0, STRING = 1, INT32 = 2, UINT64 = 7, END = 8;
 
-    public sealed record Item(byte Kind, string Key, object Value);
+    /// <summary>One field. KeyBytes: the key as the file had it (null: Key in UTF-8); a string read from the file is a
+    /// Raw (its bytes as they were), one made here a string.</summary>
+    public sealed record Item(byte Kind, string Key, object Value, byte[]? KeyBytes = null);
 
-    static string CString(byte[] d, ref int at)
+    /// <summary>A string of the file, kept as its bytes: other entries' texts (not always UTF-8) are written back
+    /// exactly as they were. ToString(): the text (UTF-8).</summary>
+    public sealed class Raw
+    {
+        public readonly byte[] Bytes;
+        public Raw(byte[] bytes) { Bytes = bytes; }
+        public override string ToString() => Encoding.UTF8.GetString(Bytes);
+    }
+
+    // (Steam's own file has 4 levels: root, shortcuts, an entry, its tags)
+    const int MaxDepth = 16;
+
+    static byte[] CString(byte[] d, ref int at)
     {
         int end = Array.IndexOf(d, (byte)0, at);
         if (end < 0) throw new InvalidDataException("unterminated string in shortcuts.vdf");
-        var s = Encoding.UTF8.GetString(d, at, end - at); at = end + 1; return s;
+        var s = d[at..end]; at = end + 1; return s;
     }
 
-    public static List<Item> Parse(byte[] d, ref int at)
+    static int Take(byte[] d, ref int at, int size)
     {
+        if (d.Length - at < size) throw new InvalidDataException("shortcuts.vdf ends inside a number");
+        at += size; return at - size;
+    }
+
+    public static List<Item> Parse(byte[] d, ref int at, int depth = 0)
+    {
+        if (depth > MaxDepth) throw new InvalidDataException("shortcuts.vdf is nested deeper than Steam's");
         var items = new List<Item>();
         while (at < d.Length)
         {
@@ -29,13 +50,13 @@ public static class Steam
             var key = CString(d, ref at);
             object value = kind switch
             {
-                MAP => Parse(d, ref at),
-                STRING => CString(d, ref at),
-                INT32 => BitConverter.ToInt32(d, (at += 4) - 4),
-                UINT64 => BitConverter.ToUInt64(d, (at += 8) - 8),
+                MAP => Parse(d, ref at, depth + 1),
+                STRING => new Raw(CString(d, ref at)),
+                INT32 => BitConverter.ToInt32(d, Take(d, ref at, 4)),
+                UINT64 => BitConverter.ToUInt64(d, Take(d, ref at, 8)),
                 _ => throw new InvalidDataException($"unknown field type {kind} in shortcuts.vdf"),
             };
-            items.Add(new Item(kind, key, value));
+            items.Add(new Item(kind, Encoding.UTF8.GetString(key), value, key));
         }
         return items;
     }
@@ -45,11 +66,11 @@ public static class Steam
         var o = new MemoryStream();
         foreach (var it in items)
         {
-            o.WriteByte(it.Kind); o.Write(Encoding.UTF8.GetBytes(it.Key)); o.WriteByte(0);
+            o.WriteByte(it.Kind); o.Write(it.KeyBytes ?? Encoding.UTF8.GetBytes(it.Key)); o.WriteByte(0);
             switch (it.Kind)
             {
                 case MAP: o.Write(Dump((List<Item>)it.Value)); o.WriteByte(END); break;
-                case STRING: o.Write(Encoding.UTF8.GetBytes(it.Value.ToString() ?? "")); o.WriteByte(0); break;
+                case STRING: o.Write(it.Value is Raw r ? r.Bytes : Encoding.UTF8.GetBytes(it.Value.ToString() ?? "")); o.WriteByte(0); break;
                 case INT32: o.Write(BitConverter.GetBytes((int)it.Value)); break;
                 case UINT64: o.Write(BitConverter.GetBytes((ulong)it.Value)); break;
             }
@@ -83,8 +104,10 @@ public static class Steam
     }
 
     /// <summary>Adds the shortcut, or updates the entry that starts the same exe, or one of `replaces` (an older entry
-    /// of the same installation; keeping play time and tags). The old file is kept as shortcuts.vdf.bak; the new one
-    /// is written through a temporary file and a rename. Returns "added" or "updated".</summary>
+    /// of the same installation; keeping play time and tags). The file as it was before the launcher first changed it
+    /// is kept as shortcuts.vdf.bak (never written over by a later Add); the new one is written through a temporary
+    /// file and a rename. A file that cannot be read is an InvalidDataException and is not touched. Returns "added" or
+    /// "updated".</summary>
     public static string AddShortcut(string vdfPath, string name, string exe, string startDir, string icon, string options = "",
                                      IEnumerable<string>? replaces = null)
     {
@@ -107,7 +130,7 @@ public static class Steam
             result = "updated";
         }
         else shortcuts.Add(new Item(MAP, shortcuts.Count.ToString(), fresh));
-        if (data.Length > 0) File.WriteAllBytes(vdfPath + ".bak", data);
+        if (data.Length > 0 && !File.Exists(vdfPath + ".bak")) File.WriteAllBytes(vdfPath + ".bak", data);
         Directory.CreateDirectory(Path.GetDirectoryName(vdfPath)!);
         // (a crash mid-write leaves the old file, never a broken one)
         var tmp = vdfPath + ".launcher.tmp";
