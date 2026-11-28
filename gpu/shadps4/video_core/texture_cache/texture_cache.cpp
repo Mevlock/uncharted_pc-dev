@@ -1324,7 +1324,7 @@ ImageId TextureCache::FindImage(ImageDesc& desc, bool exact_fmt) {
             static const bool big_log = std::getenv("BB_HITCH_MS") != nullptr;
             static std::atomic<u32> lines{0};
             if (big_log && lines.fetch_add(1, std::memory_order_relaxed) < 300) {
-                std::printf("Depth memory reused: %#llx %ux%u, %u layers, %.1f MiB of the replaced "
+                std::printf("Depth memory reused: %#llx %ux%u, %u layers, %.1f MiB of a replaced "
                             "image\n",
                             static_cast<unsigned long long>(new_info.guest_address),
                             new_info.size.width, new_info.size.height, new_info.resources.layers,
@@ -2064,11 +2064,12 @@ void TextureCache::ReleaseMemoryHandoff() {
     }
     const UniqueImage::MemoryHandoff handoff = *memory_handoff;
     memory_handoff.reset();
-    // Freed once the GPU is past the work recorded so far (the replaced image's last use).
+    // Once the GPU is past the work recorded so far (the replaced image's last use): a spare for
+    // the next big depth image while there is room (UniqueImage::ParkSpare frees it otherwise).
     pending_free_bytes.fetch_add(handoff.size, std::memory_order_relaxed);
     scheduler.DeferOperation([this, handoff] {
-        vmaFreeMemory(handoff.allocator, handoff.allocation);
         pending_free_bytes.fetch_sub(handoff.size, std::memory_order_relaxed);
+        UniqueImage::ParkSpare(handoff, false);
     });
 }
 
@@ -2645,6 +2646,14 @@ void TextureCache::GarbageCollectImages() {
             pressure_gc_memory = std::min(pressure_gc_memory, pressure_cap);
             trigger_gc_memory = std::min(trigger_gc_memory, trigger_cap);
         }
+    }
+    // fix/upload-wait: spare depth memory (UniqueImage::ParkSpare) lives only in headroom: at the
+    // pressure mark (or after an allocation over the budget) it goes before any image is evicted.
+    if (const u64 spare = UniqueImage::SpareBytes(); spare != 0) {
+        const bool drop_all = urgent_pass || total_used_memory >= pressure_gc_memory;
+        UniqueImage::DropSpares(drop_all);
+        const u64 dropped = spare - std::min(spare, UniqueImage::SpareBytes());
+        total_used_memory -= std::min(total_used_memory, dropped);
     }
     // fix/review-vram (review M1): ages come from the collector's clock, which advances by at most
     // 100 ms between two collections. On the wall clock a stall of 2 s or more (a shader build, a

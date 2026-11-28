@@ -102,6 +102,12 @@ struct UniqueImage {
 
     /// Create() calls on this thread bind the new image to *handoff where it fits (the size, the
     /// alignment and the memory type its requirements allow) and then empty it.
+    /// Keeps memory no image took (the GPU done with it) for a later big depth image; counted:
+    /// already in Vram::image_bytes. DropSpares: those past their time, or all of them.
+    static void ParkSpare(const MemoryHandoff& memory, bool counted);
+    static void DropSpares(bool everything);
+    static u64 SpareBytes();
+
     struct AdoptScope {
         explicit AdoptScope(std::optional<MemoryHandoff>* handoff);
         ~AdoptScope();
