@@ -268,9 +268,34 @@ BufferCache::BufferCache(const Vulkan::Instance& instance_, Vulkan::Scheduler& s
         (blocks_per_arena_page * num_arena_pages) * sizeof(vk::DeviceAddress);
     fault_manager = std::make_unique<FaultManager>(instance, scheduler, *this, block_shift,
                                                    blocks_per_arena_page * num_arena_pages);
-    bda_pagetable_buffer = std::make_unique<Buffer>(
-        instance, 0, bda_pagetable_size, MemoryType::DeviceLocal, "BDA Page Table Buffer");
-    runtime.FillBuffer(bda_pagetable_buffer.get(), 0u, bda_pagetable_size, 0u);
+    // fix/memfoot: a sparse page table where unbacked entries read as 0 (BackPageTable).
+    {
+        const auto sparse_props = instance.GetPhysicalDevice().getProperties().sparseProperties;
+        const char* env = std::getenv("BB_BDA_SPARSE");
+        bda_sparse = sparse_props.residencyNonResidentStrict && !(env && env[0] == '0') &&
+                     !Vulkan::Vram::Legacy();
+    }
+    if (bda_sparse) {
+        bda_pagetable_buffer = std::make_unique<Buffer>(instance, 0, bda_pagetable_size,
+                                                        MemoryType::Sparse, "BDA Page Table Buffer");
+        const auto reqs = device.getBufferMemoryRequirements(bda_pagetable_buffer->Handle());
+        bda_slice_bytes = blocks_per_arena_page * sizeof(vk::DeviceAddress);
+        if (!((reqs.memoryTypeBits >> arena_memory_type_index) & 1) || !reqs.alignment ||
+            bda_slice_bytes % reqs.alignment != 0) {
+            bda_sparse = false;
+            bda_pagetable_buffer.reset();
+        }
+    }
+    if (!bda_sparse) {
+        bda_pagetable_buffer = std::make_unique<Buffer>(
+            instance, 0, bda_pagetable_size, MemoryType::DeviceLocal, "BDA Page Table Buffer");
+        runtime.FillBuffer(bda_pagetable_buffer.get(), 0u, bda_pagetable_size, 0u);
+    }
+    std::printf("GPU: BDA page table %s (%llu MiB of address space%s)
+",
+                bda_sparse ? "sparse: backed per arena page" : "dense",
+                static_cast<unsigned long long>(bda_pagetable_size >> 20),
+                bda_sparse ? ", 512 KiB of memory per 4 GiB arena page" : "; BB_BDA_SPARSE");
     static BufferCache* crash_report_cache;
     crash_report_cache = this;
     Vulkan::g_gpu_crash_context = [] { crash_report_cache->DumpArenas(); };
@@ -3377,6 +3402,7 @@ const Buffer* BufferCache::GetArena(u64 first_block, u64 last_block) {
                                      num_pages << arena_page_bits, MemoryType::Sparse);
             address_space[first_page] = new_arena;
             address_space[last_page] = new_arena;
+            BackPageTable(new_arena);
         }
         return address_space[first_page];
     }
@@ -3413,7 +3439,38 @@ const Buffer* BufferCache::GetArena(u64 first_block, u64 last_block) {
     for (u32 page = 0; page < (last_size >> arena_page_bits); ++page) {
         address_space[base_page + page] = new_arena;
     }
+    BackPageTable(new_arena);
     return new_arena;
+}
+
+void BufferCache::BackPageTable(const Buffer* arena) {
+    if (!bda_sparse) {
+        return;
+    }
+    const u64 first = arena->cpu_addr >> arena_page_bits;
+    const u64 end = (arena->cpu_addr + arena->size_bytes) >> arena_page_bits;
+    for (u64 page = first; page < end && page < MAX_ARENA_PAGES; ++page) {
+        if (bda_backed[page]) {
+            continue;
+        }
+        auto [result, memory] = instance.GetDevice().allocateMemory(vk::MemoryAllocateInfo{
+            .allocationSize = bda_slice_bytes,
+            .memoryTypeIndex = arena_memory_type_index,
+        });
+        ASSERT_MSG(result == vk::Result::eSuccess, "BDA page table memory: {}",
+                   vk::to_string(result));
+        bda_backed[page] = true;
+        Vulkan::Vram::buffer_bytes.fetch_add(bda_slice_bytes, std::memory_order_relaxed);
+        // Bound before the next submission (SubmitPendingArenaBinds), which runs the fill.
+        BindsForArena(bda_pagetable_buffer.get())
+            ->binds.push_back(vk::SparseMemoryBind{
+                .resourceOffset = page * bda_slice_bytes,
+                .size = bda_slice_bytes,
+                .memory = memory,
+                .memoryOffset = 0,
+            });
+        runtime.FillBuffer(bda_pagetable_buffer.get(), page * bda_slice_bytes, bda_slice_bytes, 0u);
+    }
 }
 
 u64 BufferCache::AllocateArenaMemory(u64 size, vk::DeviceMemory& memory) {

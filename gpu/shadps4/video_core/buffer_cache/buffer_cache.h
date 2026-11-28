@@ -10,6 +10,7 @@
 
 #include <array>
 #include <atomic>
+#include <bitset>
 #include <chrono>
 #include <condition_variable>
 #include <deque>
@@ -550,6 +551,16 @@ private:
 
     std::unique_ptr<FaultManager> fault_manager;
     std::unique_ptr<Buffer> bda_pagetable_buffer;
+    /// fix/memfoot: the BDA page table (8 bytes per 64 KiB block of the 40-bit guest address
+    /// space = 128 MiB) is a sparse buffer: only the slices of arena pages that exist are backed
+    /// (512 KiB per 4 GiB arena page; the game uses 2: 1 MiB). Unbacked slices read as 0 on
+    /// drivers with residencyNonResidentStrict, exactly as the zero entries of a dense table (a
+    /// missing page: the fault path). BB_BDA_SPARSE=0, or no strict residency: the dense table.
+    bool bda_sparse{};
+    u64 bda_slice_bytes{};
+    std::bitset<MAX_ARENA_PAGES> bda_backed{};
+    /// Backs (and zeroes) the page table's slices for the arena pages `arena` covers.
+    void BackPageTable(const Buffer* arena);
 
     std::array<const Buffer*, MAX_ARENA_PAGES> address_space{};
     u64 arena_page_bits{MAX_ARENA_PAGE_BITS};
