@@ -21,6 +21,7 @@
 #include "video_core/renderer_vulkan/vk_gpu_profiler.h"
 #include "video_core/landing_gate.h"
 #include "bbport_toggles.h"
+#include "video_core/renderer_vulkan/vk_vram.h"
 #include "bbport_trace.h"
 #include "common/assert.h"
 #include "common/debug.h"
@@ -881,6 +882,8 @@ void Scheduler::SubmitOnRecorder(u64 signal_value) {
     vk::Result submit_result;
     {
         std::scoped_lock queue_lk{g_graphics_queue_mutex};
+        const Vram::SpanTimer submit_timer{Vram::queue_submits, Vram::queue_submit_ns,
+                                           Vram::queue_submit_max_ns};
         submit_result = instance.GetGraphicsQueue().submit(submit_info, nullptr);
     }
     if (submit_result == vk::Result::eErrorDeviceLost) {
@@ -1074,6 +1077,8 @@ void Scheduler::SubmitExecution(SubmitInfo& info) {
     vk::Result submit_result;
     {
         std::scoped_lock queue_lk{g_graphics_queue_mutex};
+        const Vram::SpanTimer submit_timer{Vram::queue_submits, Vram::queue_submit_ns,
+                                           Vram::queue_submit_max_ns};
         submit_result = instance.GetGraphicsQueue().submit(submit_info, info.fence);
     }
     if (submit_result == vk::Result::eErrorDeviceLost) {

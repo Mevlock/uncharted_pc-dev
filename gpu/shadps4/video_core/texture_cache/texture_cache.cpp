@@ -1950,6 +1950,10 @@ void TextureCache::UpdateButtonPrompts() {
     }
 }
 
+namespace {
+u64 EvictionKey(const ImageInfo& info); // fix/vram-hitches: below (the big-upload line)
+} // namespace
+
 void TextureCache::RefreshImage(Image& image) {
     if (False(image.flags & ImageFlagBits::Dirty) || image.info.num_samples > 1) {
         return;
@@ -2090,6 +2094,28 @@ void TextureCache::RefreshImage(Image& image) {
     }
 
     runtime.UploadImage(&image, buffer, image_copies);
+    // fix/vram-hitches (BB_HITCH_MS): uploads of 16 MiB or more by name (at most 300 lines): which
+    // image comes back, and whether it was evicted before (its key among the evicted ones).
+    static const bool big_log = std::getenv("BB_HITCH_MS") != nullptr;
+    if (big_log && image.info.guest_size >= (16ull << 20)) {
+        static std::atomic<u32> lines{0};
+        if (lines.fetch_add(1, std::memory_order_relaxed) < 300) {
+            bool was_evicted = false;
+            {
+                const u64 key = EvictionKey(image.info);
+                std::scoped_lock lk{evicted_keys_mutex};
+                was_evicted = evicted_keys.contains(key) || evicted_keys_old.contains(key);
+            }
+            std::printf("Big upload: %#llx %.1f MiB %ux%u, %u levels, %u layers, %s, %s%s; %s\n",
+                        static_cast<unsigned long long>(image.info.guest_address),
+                        image.info.guest_size / 1048576.0, image.info.size.width,
+                        image.info.size.height, image.info.resources.levels,
+                        image.info.resources.layers, vk::to_string(image.info.pixel_format).c_str(),
+                        image.info.IsTiled() ? "tiled" : "linear",
+                        is_gpu_modified ? ", GPU-written" : "",
+                        was_evicted ? "evicted before (key kept)" : "not among the evicted");
+        }
+    }
     // antikmewzik's key and Xbox pictures where he has them; ours (button_prompts.cpp) for the Nintendo buttons and the
     // pictures his tables don't know.
     image.bb_key = 0;
@@ -2378,6 +2404,8 @@ static bool GcSmartOn() {
 }
 
 void TextureCache::GarbageCollectImages() {
+    const Vulkan::Vram::SpanTimer gc_timer{Vulkan::Vram::gc_passes, Vulkan::Vram::gc_ns,
+                                           Vulkan::Vram::gc_max_ns}; // fix/vram-hitches
     // fix/review-vram (review m5): an allocation over the budget makes this pass an urgent one on
     // every card. The flag was cleared only for discrete cards, so on integrated GPUs (or with
     // BB_GC_BUDGET_MB) it stayed set for the session and UniqueImage::Recycle never kept an image.

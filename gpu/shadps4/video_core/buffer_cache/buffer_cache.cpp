@@ -3917,6 +3917,8 @@ void BufferCache::SubmitPendingArenaBinds(Vulkan::SubmitInfo& info) {
     {
         // the side queue's lock when the sparse queue is the side queue (Instance)
         std::scoped_lock queue_lk{instance.GetSparseQueueMutex()};
+        const Vulkan::Vram::SpanTimer bind_timer{Vulkan::Vram::sparse_binds, Vulkan::Vram::sparse_bind_ns,
+                                                 Vulkan::Vram::sparse_bind_max_ns};
         submit_result = instance.GetSparseQueue().bindSparse(sparse_info);
     }
     if (submit_result == vk::Result::eErrorDeviceLost) {
