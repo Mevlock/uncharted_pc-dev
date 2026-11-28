@@ -7094,7 +7094,10 @@ bool Rasterizer::TexturesBindableOnHelper(const Shader::Info& stage,
             image_id = depth_image_id;
             image = &texture_cache.GetImage(image_id);
         }
+        // fix/mip-evict: a low image read other than by normalized sampling gets its levels
+        // back first, on this thread.
         if (image->binding.needs_rebind || !texture_cache.IsUpToDate(image_id) ||
+            (image->IsLow() && image_desc.needs_native) ||
             scene_targets->Tracks(image->image_uid) ||
             (upscaler->Enabled() && upscaler->RedirectsSampled(image_id))) {
             return false;
@@ -8733,6 +8736,9 @@ void Rasterizer::BindTextures(const Shader::Info& stage, const PreparedStage* pr
     // SampleSceneProxies: bindings that may read a reduced scene proxy instead of the native
     // image (normalized sampling only; see Shader::ImageResource::needs_native).
     boost::container::small_vector<bool, 16> binding_proxy_ok;
+    // fix/mip-evict: bindings that may sample a low image (top mip levels dropped under memory
+    // pressure): normalized sampling only (Shader::ImageResource::needs_native), not written.
+    boost::container::small_vector<bool, 16> binding_low_ok;
     const bool sample_proxies = !BbToggle::Disabled(BbToggle::SampleSceneProxies) &&
                                 !on_helper && scene_targets->Reduced();
 
@@ -8770,6 +8776,7 @@ void Rasterizer::BindTextures(const Shader::Info& stage, const PreparedStage* pr
                 image_bindings.emplace_back(VideoCore::ImageId{}, &null_desc);
                 image_binding_entries.push_back(nullptr);
                 binding_proxy_ok.push_back(false);
+                binding_low_ok.push_back(false);
             }
             image_descriptor_array_sizes.push_back(count);
         };
@@ -8800,6 +8807,8 @@ void Rasterizer::BindTextures(const Shader::Info& stage, const PreparedStage* pr
             mip_fallback_mode == Shader::MipStorageFallbackMode::DynamicIndex
                 ? Shader::ImageResource::MipBindingCount(tsharp)
                 : 1u;
+        const bool low_ok = !image_desc.needs_native && !image_desc.is_written &&
+                            mip_fallback_mode == Shader::MipStorageFallbackMode::None;
         const bool proxy_candidate = sample_proxies && num_bindings == 1 &&
                                      !image_desc.needs_native && !image_desc.is_written &&
                                      mip_fallback_mode == Shader::MipStorageFallbackMode::None;
@@ -8834,6 +8843,7 @@ void Rasterizer::BindTextures(const Shader::Info& stage, const PreparedStage* pr
                     image_bindings.emplace_back(desc_entry.found_id, &desc_entry.found_desc);
                 image_binding_entries.push_back(&desc_entry);
                 binding_proxy_ok.push_back(proxy_candidate);
+                binding_low_ok.push_back(low_ok);
                 texture_cache.MarkFound(image_id);
                 auto* image = &texture_cache.GetImage(image_id);
                 if (auto depth_image_id = texture_cache.GetAssociatedDepth(
@@ -8852,6 +8862,7 @@ void Rasterizer::BindTextures(const Shader::Info& stage, const PreparedStage* pr
             auto& [image_id, _] = image_bindings.emplace_back(VideoCore::ImageId{}, &desc);
             image_binding_entries.push_back(nullptr);
             binding_proxy_ok.push_back(proxy_candidate);
+            binding_low_ok.push_back(low_ok);
 
             if (mip_fallback_mode == Shader::MipStorageFallbackMode::ConstantIndex) {
                 ASSERT(num_bindings == 1);
@@ -8913,6 +8924,11 @@ void Rasterizer::BindTextures(const Shader::Info& stage, const PreparedStage* pr
 
             bound_images.emplace_back(image_id);
 
+            // fix/mip-evict: texel loads, size queries and the like need all the levels.
+            // (Not on the binding helper: TexturesBindableOnHelper leaves those draws to this thread.)
+            if (!binding_low_ok[binding_index] && !on_helper) {
+                texture_cache.EnsureFullMips(image_id);
+            }
             auto& image = texture_cache.GetImage(image_id);
             auto& image_view = texture_cache.FindTexture(
                 image_id, desc, memo_entry ? &memo_entry->view_memo : nullptr, !on_helper);

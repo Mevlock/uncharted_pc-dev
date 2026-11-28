@@ -7,7 +7,9 @@
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
+#include <memory>
 #include <mutex>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 #include <xxhash.h>
@@ -299,6 +301,7 @@ TextureCache::TextureCache(const Vulkan::Instance& instance_, Vulkan::Scheduler&
       readback_linear_images{EmulatorSettings.IsReadbackLinearImagesEnabled()} {
     // bbport: the button prompt pictures are drawn ahead (the first prompt waited for its sheet: a hitch).
     ButtonPrompts::Prebuild();
+    runtime.SetFullMipsHook(&TextureCache::FullMipsHook, this); // fix/mip-evict
 
     u32 max_samplers = instance.GetMaxSamplerAllocationCount();
     trigger_gc_samplers = max_samplers * 3 / 4;
@@ -546,7 +549,7 @@ void NoteCpuWrite(Image& image, VAddr addr, size_t size, bool before_write) {
 } // namespace
 
 void TextureCache::InvalidateMemory(VAddr addr, size_t size, bool before_write) {
-    std::scoped_lock lock{mutex};
+    CacheLock lock{*this};
     const auto pages_start = PageManager::GetPageAddr(addr);
     const auto pages_end = PageManager::GetNextPageAddr(addr + size - 1);
     ForEachImageInRegion(pages_start, pages_end - pages_start, [&](ImageId image_id, Image& image) {
@@ -608,7 +611,7 @@ void TextureCache::InvalidateMemoryFromGPU(VAddr address, size_t max_size, bool 
         const char* env = std::getenv("BB_CHAIN_INVALIDATE");
         return !(env && env[0] == '0');
     }();
-    std::scoped_lock lock{mutex};
+    CacheLock lock{*this};
     boost::container::small_vector<std::pair<VAddr, Image*>, 8> after;
     VAddr next_end = 0;
     ForEachImageInRegion(address, max_size, [&](ImageId image_id, Image& image) {
@@ -644,7 +647,7 @@ void TextureCache::InvalidateMemoryFromGPU(VAddr address, size_t max_size, bool 
 }
 
 void TextureCache::UnmapMemory(VAddr cpu_addr, size_t size) {
-    std::scoped_lock lk{mutex};
+    CacheLock lk{*this};
 
     ImageIds deleted_images;
     ForEachImageInRegion(cpu_addr, size, [&](ImageId id, Image&) { deleted_images.push_back(id); });
@@ -1144,7 +1147,7 @@ ImageId TextureCache::FindImage(ImageDesc& desc, bool exact_fmt) {
     const auto& info = desc.info;
     ASSERT(info.guest_address != 0);
 
-    std::scoped_lock lock{mutex};
+    CacheLock lock{*this};
     // fix/review-vram: an allocation below that fails even over the budget may evict (see
     // ReclaimForAllocation); images in this request's range stay.
     AllocationReclaimer reclaim;
@@ -1209,6 +1212,9 @@ ImageId TextureCache::FindImage(ImageDesc& desc, bool exact_fmt) {
         }
         if (cached.view_slice > 0) {
             desc.view_info.range.base.layer = cached.view_slice;
+        }
+        if (desc.type != BindingType::Texture && image.IsLow()) [[unlikely]] {
+            RestoreFullMipsNow(cached.image_id, MipRestoreWhy::Native); // fix/mip-evict
         }
         return cached.image_id;
     }
@@ -1524,6 +1530,10 @@ ImageId TextureCache::FindImage(ImageDesc& desc, bool exact_fmt) {
         .view_mip = view_mip,
         .view_slice = view_slice,
     };
+    // fix/mip-evict: only sampled textures may stay low (targets, storage, video out: all levels).
+    if (desc.type != BindingType::Texture && image.IsLow()) [[unlikely]] {
+        RestoreFullMipsNow(image_id, MipRestoreWhy::Native);
+    }
     return image_id;
 }
 
@@ -1562,6 +1572,7 @@ ImageView& TextureCache::FindTexture(ImageId image_id, const ImageDesc& desc, Vi
     Image& image = slot_images[image_id];
     LogHugeBind(desc.type == BindingType::Storage ? "storage" : "texture", image, desc);
     if (desc.type == BindingType::Storage) {
+        EnsureFullMips(image_id); // fix/mip-evict
         image.flags |= ImageFlagBits::GpuModified;
         if (readback_linear_images && (!image.info.props.is_tiled || image.info.size.width <= 8) &&
             image.info.guest_address != 0) {
@@ -1598,6 +1609,7 @@ ImageView& TextureCache::FindTexture(ImageId image_id, const ImageDesc& desc, Vi
 
 void TextureCache::UpdateColorTarget(ImageId image_id, const ImageDesc& desc, VAddr cmask_address,
                                      const vk::ClearValue& clear_value) {
+    EnsureFullMips(image_id); // fix/mip-evict
     if (!BbToggle::Disabled(BbToggle::UpdateImageFastPath) && IsUpToDate(image_id)) {
         return;
     }
@@ -1609,7 +1621,7 @@ void TextureCache::UpdateColorTarget(ImageId image_id, const ImageDesc& desc, VA
         NoteMeta(desc.info.meta_info.cmask_addr);
         slot_images[image_id].info.meta_info.cmask_addr = desc.info.meta_info.cmask_addr;
     }
-    std::scoped_lock lock{mutex};
+    CacheLock lock{*this};
     Image& image = slot_images[image_id];
     TrackImage(image_id);
     TouchImage(image);
@@ -1661,6 +1673,7 @@ void TextureCache::UpdateColorTarget(ImageId image_id, const ImageDesc& desc, VA
 }
 
 ImageView& TextureCache::FindRenderTarget(ImageId image_id, const ImageDesc& desc) {
+    EnsureFullMips(image_id); // fix/mip-evict
     Image& image = slot_images[image_id];
     image.flags |= ImageFlagBits::GpuModified;
     // bbport diagnosis: BB_SMALL_RT_LOG=1: render targets of at most 32x32 pixels, once each
@@ -1731,6 +1744,7 @@ ImageView& TextureCache::FindRenderTarget(ImageId image_id, const ImageDesc& des
 
 ImageView& TextureCache::FindDepthTarget(ImageId image_id, const ImageDesc& desc,
                                          const DepthBindClear* bind_clear) {
+    EnsureFullMips(image_id); // fix/mip-evict
     Image& image = slot_images[image_id];
     image.flags |= ImageFlagBits::GpuModified;
     image.usage.depth_target = 1u;
@@ -2320,6 +2334,13 @@ void TextureCache::RefreshImage(Image& image, const float* cleared_depth) {
         }
     }
 
+    // fix/mip-evict: a low image whose guest memory changed gets all its levels back here (the
+    // upload below fills them).
+    if (image.IsLow()) [[unlikely]] {
+        SwitchToFullMips(image);
+        ++mip_restores[static_cast<size_t>(MipRestoreWhy::Dirty)];
+        mip_restore_bytes[static_cast<size_t>(MipRestoreWhy::Dirty)] += image.info.guest_size;
+    }
     BbStats::image_upload_bytes.fetch_add(image.info.guest_size, std::memory_order_relaxed);
     boost::container::small_vector<vk::BufferImageCopy, 14> image_copies;
     u64 hashed_bytes = 0;
@@ -2774,6 +2795,29 @@ static bool GcSmartOn() {
     return on;
 }
 
+namespace {
+/// fix/mip-evict (BB_MIP_EVICT=0: off, whole images are evicted as before): the collector drops
+/// the top BB_MIP_EVICT_LEVELS (1, at most 3) mip levels of sampled textures instead of evicting
+/// them.
+bool MipEvictOn() {
+    static const bool on = [] {
+        const bool value = !Vulkan::Vram::Legacy() && Vulkan::Vram::OnUnlessZero("BB_MIP_EVICT");
+        std::printf("Texture cache: partial eviction (top mip levels) %s\n",
+                    value ? "on (BB_MIP_EVICT=0: off)" : "off");
+        return value;
+    }();
+    return on;
+}
+
+u32 MipEvictLevels() {
+    static const u32 levels = [] {
+        const char* env = std::getenv("BB_MIP_EVICT_LEVELS");
+        return std::clamp<u32>(env && env[0] ? u32(std::strtoul(env, nullptr, 10)) : 1u, 1u, 3u);
+    }();
+    return levels;
+}
+} // namespace
+
 void TextureCache::GarbageCollectImages() {
     const Vulkan::Vram::SpanTimer gc_timer{Vulkan::Vram::gc_passes, Vulkan::Vram::gc_ns,
                                            Vulkan::Vram::gc_max_ns}; // fix/vram-hitches
@@ -2908,6 +2952,7 @@ void TextureCache::GarbageCollectImages() {
     // while a level or area loads (each takes the lock itself when it has work).
     ReportVram();
     GarbageCollectAtLoad();
+    RestoreWantedMips(); // fix/mip-evict
     if (total_used_memory < trigger_gc_memory && !urgent_pass) {
         return;
     }
@@ -2938,7 +2983,7 @@ void TextureCache::GarbageCollectImages() {
         const char* env = std::getenv("BB_GC_HYSTERESIS");
         return env && env[0] == '1';
     }();
-    std::scoped_lock lock{mutex};
+    CacheLock lock{*this};
     // feature/low-vram (BB_GC_SMART): above the pressure mark (or after an allocation over the
     // budget) the smart rules decide instead of the ones below.
     if (GarbageCollectSmart(urgent_pass)) {
@@ -3046,7 +3091,7 @@ void TextureCache::GarbageCollectImages() {
 
 TextureCache::ImageStats TextureCache::GetImageStats() {
     ImageStats stats{};
-    std::scoped_lock lock{mutex};
+    CacheLock lock{*this};
     for (Image& image : slot_images) {
         u64 bytes = 0;
         for (const auto& backing : image.backing_images) {
@@ -3241,6 +3286,7 @@ void TextureCache::EvictImage(ImageId image_id, bool download) {
         ++gc_downloads;
     }
     ++gc_evictions;
+    mip_low_evicted += image.IsLow(); // fix/mip-evict
     Vulkan::Vram::evictions.fetch_add(1, std::memory_order_relaxed);
     Vulkan::Vram::evicted_bytes.fetch_add(BackingBytes(image), std::memory_order_relaxed);
     {
@@ -3533,18 +3579,30 @@ bool TextureCache::GarbageCollectSmart(bool urgent_pass) {
     // own: up to 96 in a critical pass). The write-backs of one pass stage at most 256 MiB; the
     // next pass takes the rest.
     static constexpr u64 MaxWriteBackBytes = 256_MB;
-    static thread_local std::vector<ImageId> chosen, write_backs;
+    static thread_local std::vector<ImageId> chosen, write_backs, shrinks;
     chosen.clear();
     write_backs.clear();
+    shrinks.clear();
     u64 estimate = total_used_memory, staged = 0;
     for (const Candidate& candidate : candidates) {
         // After an allocation over the budget a few go even under the stop mark (the driver's
         // budget is what ran out; the marks may not show it yet).
-        if (chosen.size() >= max_evictions ||
-            (estimate < stop && !(urgent_pass && chosen.size() < 8))) {
+        const size_t picked = chosen.size() + shrinks.size();
+        if (picked >= max_evictions || (estimate < stop && !(urgent_pass && picked < 8))) {
             break;
         }
         const Image& image = slot_images[candidate.id];
+        // fix/mip-evict: a sampled texture loses its top mip levels instead (a quarter of it stays,
+        // still drawn, a level blurrier, until it is used again and there is room: RestoreWantedMips).
+        // One already low goes on the next pass that picks it. Not after an allocation over the
+        // budget (the smaller image needs memory first).
+        if (!candidate.download && !urgent_pass && CanShrink(image)) {
+            const u64 usage = UsageBytes(image);
+            const u64 kept = usage >> (2 * std::min<u32>(MipEvictLevels(), image.info.resources.levels - 1));
+            estimate = estimate > usage - kept ? estimate - (usage - kept) : 0;
+            shrinks.push_back(candidate.id);
+            continue;
+        }
         if (candidate.download) {
             const u64 bytes = u64(image.info.pitch) * image.info.size.height * image.info.size.depth *
                               image.info.resources.layers * (image.info.num_bits / 8);
@@ -3566,7 +3624,13 @@ bool TextureCache::GarbageCollectSmart(bool urgent_pass) {
     for (const ImageId image_id : chosen) {
         EvictImage(image_id, false);
     }
-    const size_t evicted = chosen.size();
+    for (const ImageId image_id : shrinks) {
+        if (!ShrinkImage(image_id)) {
+            ++mip_shrink_fails;
+            EvictImage(image_id, false);
+        }
+    }
+    const size_t evicted = chosen.size() + shrinks.size();
     if (evicted == 0) {
         gc_smart_quiet_until = now + std::chrono::milliseconds(250);
     }
@@ -3614,7 +3678,7 @@ void TextureCache::GarbageCollectAtLoad() {
     if (at == 0) {
         return;
     }
-    std::scoped_lock lock{mutex};
+    CacheLock lock{*this};
     u32 visited = 0, evicted = 0;
     u64 bytes = 0;
     lru_cache.ForEachItemBelow(at - 1, [&](ImageId image_id) {
@@ -3672,7 +3736,7 @@ void TextureCache::UpdateMemoryPriorities() {
     }
     const u64 second = gc_second; // the collector's clock (GarbageCollectImages)
     const u64 idle_tick = gc_tick_at_second[(second - 30) % gc_tick_at_second.size()];
-    std::scoped_lock lock{mutex};
+    CacheLock lock{*this};
     for (Image& image : slot_images) {
         if (image.backing_images.empty() || False(image.flags & ImageFlagBits::Registered)) {
             continue;
@@ -3768,6 +3832,291 @@ void TextureCache::ReportVram() {
         (unsigned long long)V::reclaims.load(), (unsigned long long)(V::reclaimed_bytes.load() >> 20),
         (unsigned long long)V::host_fallbacks.load());
     prev = t;
+}
+
+// ---- fix/mip-evict: partial eviction ------------------------------------------------------------
+// Under memory pressure the smart collector drops the top mip levels of a cold sampled texture
+// instead of evicting it: a new image with the lower levels, filled by a GPU copy, takes its place
+// in the same Image (same registration, tracking, LRU entry; views are made on it with the levels
+// mapped). Normalized sampling of it reads the same texture a level blurrier; every other use
+// (texel loads and size queries: ImageResource::needs_native; targets, storage, copies, clears,
+// read-backs: Runtime::EnsureFullMips) first gets all levels back, exact, from guest memory - the
+// same contents a re-made evicted image would load, as only images not written by the GPU qualify.
+// Images bound again get their levels back in the background (RestoreWantedMips), while there is
+// room, instead of a whole upload on the draw that needs them.
+
+thread_local u32 TextureCache::lock_depth = 0;
+
+bool TextureCache::CanShrink(const Image& image) const {
+    if (!MipEvictOn() || !image.backing || image.IsLow() || image.retired_backings >= 30 ||
+        image.backing_images.size() != size_t(image.retired_backings) + 1 ||
+        image.backing->num_samples != 1) {
+        return false;
+    }
+    constexpr auto bad_flags = ImageFlagBits::Dirty | ImageFlagBits::GpuModified;
+    if (False(image.flags & ImageFlagBits::Registered) || True(image.flags & bad_flags)) {
+        return false;
+    }
+    if (!image.usage.texture || image.usage.storage || image.usage.render_target ||
+        image.usage.depth_target || image.usage.vo_surface || image.binding.is_target) {
+        return false;
+    }
+    const auto& info = image.info;
+    if (info.props.is_depth || info.props.is_volume || info.num_samples != 1 ||
+        info.type != AmdGpu::ImageType::Color2D || image.scene_proxy || image.depth_id ||
+        image.recycle_on_delete || image.bb_key != 0 || image.bb_prompt != 0) {
+        return false;
+    }
+    const u32 drop = MipEvictLevels();
+    // Enough levels, a kept top level of 16 texels or more, 256 KiB or more of memory.
+    return info.resources.levels > drop &&
+           (std::min(info.size.width, info.size.height) >> drop) >= 16 &&
+           image.backing->image.size_bytes >= (256u << 10);
+}
+
+bool TextureCache::ShrinkImage(ImageId image_id) {
+    Image& image = slot_images[image_id];
+    if (!CanShrink(image)) {
+        return false;
+    }
+    const u32 drop = MipEvictLevels();
+    Image::BackingImage& full = *image.backing;
+    vk::ImageCreateInfo image_ci = full.image.image_ci;
+    image_ci.extent.width = std::max(image_ci.extent.width >> drop, 1u);
+    image_ci.extent.height = std::max(image_ci.extent.height >> drop, 1u);
+    image_ci.mipLevels -= drop;
+    // The memory goes back at the driver's default priority (as DeleteImage leaves freed memory).
+    if (image.vram_priority != 0.5f) {
+        SetImagePriority(image, 0.5f, false);
+    }
+    auto& low = image.backing_images.emplace_back();
+    low.num_samples = full.num_samples;
+    low.base_level = drop;
+    low.image = UniqueImage{instance.GetDevice(), instance.GetAllocator()};
+    low.image.Create(image_ci);
+    Vulkan::SetObjectName(instance.GetDevice(), low.image.image,
+                          "Image {}x{} {} {:#x}:{:#x} L:{} M:{} (low, -{} levels)",
+                          image_ci.extent.width, image_ci.extent.height,
+                          vk::to_string(image.info.pixel_format), image.info.guest_address,
+                          image.info.guest_size, image.info.resources.layers, image_ci.mipLevels,
+                          drop);
+    const u64 full_bytes = full.image.size_bytes;
+    runtime.CopyToLowBacking(&image, low, drop); // the image is on `low` from here
+    RetireBacking(image, full);
+    const u64 low_bytes = low.image.size_bytes;
+    const u64 freed = full_bytes > low_bytes ? full_bytes - low_bytes : 0;
+    if (instance.CanReportMemoryUsage()) {
+        total_used_memory = total_used_memory > freed ? total_used_memory - freed : 0;
+    }
+    image.full_bytes = full_bytes;
+    image.shrunk_us = gc_clock_us;
+    low_images.emplace_back(image_id, image.image_uid);
+    ++mip_shrinks;
+    mip_shrink_freed += freed;
+    return true;
+}
+
+void TextureCache::RetireBacking(Image& image, Image::BackingImage& retired) {
+    // Kept as an empty entry: a memo holding its address (ViewMemo, the texture-set memo) never
+    // matches a later backing.
+    ++image.retired_backings;
+    const u64 bytes = retired.image.size_bytes;
+    auto unique = std::make_shared<UniqueImage>(std::move(retired.image));
+    auto views = std::make_shared<boost::container::small_vector<ImageViewId, 4>>(
+        std::move(retired.image_view_ids));
+    retired.image_view_ids.clear();
+    retired.image_view_infos.clear();
+    retired.subresource_states.clear();
+    retired.last_view = 0;
+    retired.num_samples = 0; // never a sample-count backing (Runtime::SetBackingSamples)
+    pending_free_bytes.fetch_add(bytes, std::memory_order_relaxed);
+    scheduler.DeferOperation([this, bytes, unique, views] {
+        pending_free_bytes.fetch_sub(bytes, std::memory_order_relaxed);
+        for (const ImageViewId view_id : *views) {
+            slot_image_views.erase(view_id);
+        }
+        unique->Destroy();
+    });
+}
+
+void TextureCache::SwitchToFullMips(Image& image) {
+    if (!image.IsLow()) {
+        return;
+    }
+    Image::BackingImage& low = *image.backing;
+    vk::ImageCreateInfo image_ci = low.image.image_ci;
+    image_ci.extent.width = image.info.size.width;
+    image_ci.extent.height = image.info.size.height;
+    image_ci.mipLevels = image.info.resources.levels;
+    // An allocation that fails over the budget may evict (FindImage's reclaimer): not this image.
+    image.tick_accessed_last = scheduler.CurrentTick();
+    auto& full = image.backing_images.emplace_back();
+    full.num_samples = low.num_samples;
+    full.image = UniqueImage{instance.GetDevice(), instance.GetAllocator()};
+    full.image.Create(image_ci);
+    Vulkan::SetObjectName(instance.GetDevice(), full.image.image,
+                          "Image {}x{} {} {:#x}:{:#x} L:{} M:{} (levels back)", image.info.size.width,
+                          image.info.size.height, vk::to_string(image.info.pixel_format),
+                          image.info.guest_address, image.info.guest_size,
+                          image.info.resources.layers, image.info.resources.levels);
+    const u64 low_bytes = low.image.size_bytes;
+    image.backing = &full;
+    RetireBacking(image, low);
+    if (instance.CanReportMemoryUsage() && True(image.flags & ImageFlagBits::Registered)) {
+        total_used_memory += full.image.size_bytes > low_bytes ? full.image.size_bytes - low_bytes : 0;
+    }
+    // All levels come from guest memory (the image is not GPU-written: what is there is its
+    // contents, or newer ones the CPU wrote, which marked it dirty anyway).
+    image.flags |= ImageFlagBits::CpuDirty;
+    // fix/cut-thrash's protect window counts levels wanted back within 10 s of the shrink as it
+    // counts images made again soon after their eviction.
+    if (gc_clock_us - std::min(image.shrunk_us, gc_clock_us) < 10000000) {
+        std::scoped_lock lk{evicted_keys_mutex};
+        comeback_soon_bytes += image.full_bytes;
+    }
+}
+
+void TextureCache::RestoreFullMipsNow(ImageId image_id, MipRestoreWhy why) {
+    std::optional<CacheLock> lock;
+    if (lock_depth == 0) {
+        lock.emplace(*this);
+    }
+    Image& image = slot_images[image_id];
+    if (!image.IsLow()) {
+        return;
+    }
+    SwitchToFullMips(image);
+    // As UpdateImage: watched before the upload, so a CPU write after it marks the image dirty.
+    TrackImage(image_id);
+    RefreshImage(image);
+    ++mip_restores[static_cast<size_t>(why)];
+    mip_restore_bytes[static_cast<size_t>(why)] += image.info.guest_size;
+}
+
+void TextureCache::FullMipsHook(void* context, Image* image) {
+    // A Runtime image operation on a low image (an overlap copy, a clear, a read-back...): the
+    // image's id, then its levels back before the operation records anything.
+    auto& cache = *static_cast<TextureCache*>(context);
+    std::optional<CacheLock> lock;
+    if (lock_depth == 0) {
+        lock.emplace(cache);
+    }
+    ImageId found{};
+    cache.ForEachImageInRegion(image->info.guest_address,
+                               std::max<u64>(image->info.guest_size, 1),
+                               [&](ImageId id, Image& other) {
+                                   if (&other == image) {
+                                       found = id;
+                                   }
+                               });
+    if (found) {
+        cache.RestoreFullMipsNow(found, MipRestoreWhy::Operation);
+        return;
+    }
+    // Not registered (being freed): its levels back, filled from guest memory as well.
+    cache.SwitchToFullMips(*image);
+    cache.RefreshImage(*image);
+    ++cache.mip_restores[static_cast<size_t>(MipRestoreWhy::Operation)];
+}
+
+void TextureCache::RestoreWantedMips() {
+    ReportMipEvict();
+    if (low_images.empty()) {
+        return;
+    }
+    // BB_MIP_RESTORE_MBPS (256): uploads a second for levels wanted back, on the collector's clock.
+    static const u64 rate = [] {
+        const char* env = std::getenv("BB_MIP_RESTORE_MBPS");
+        return std::clamp<u64>(env && env[0] ? std::strtoull(env, nullptr, 10) : 256, 16, 4096)
+               << 20;
+    }();
+    const u64 elapsed_ms = (gc_clock_us - std::min(mip_restore_clock_us, gc_clock_us)) / 1000;
+    mip_restore_clock_us = gc_clock_us;
+    mip_restore_tokens = std::min<u64>(mip_restore_tokens + rate / 1000 * elapsed_ms,
+                                       std::max<u64>(rate / 8, 16_MB));
+    CacheLock lock{*this};
+    struct Wanted {
+        ImageId id;
+        u64 touched_us;
+    };
+    static thread_local std::vector<Wanted> wanted;
+    wanted.clear();
+    std::erase_if(low_images, [&](const std::pair<ImageId, u64>& entry) {
+        Image* image = TryGetImage(entry.first, entry.second);
+        if (!image || !image->IsLow() || False(image->flags & ImageFlagBits::Registered)) {
+            return true;
+        }
+        // Bound in the last half second (TouchImage, once per submission).
+        if (gc_clock_us - std::min(image->touched_clock_us, gc_clock_us) < 500000) {
+            wanted.push_back({entry.first, image->touched_clock_us});
+        }
+        return false;
+    });
+    if (wanted.empty()) {
+        return;
+    }
+    std::sort(wanted.begin(), wanted.end(),
+              [](const Wanted& a, const Wanted& b) { return a.touched_us > b.touched_us; });
+    // Room: under the pressure mark after the restore, and clear of the driver's budget (the
+    // smart collector's near-budget rule).
+    const u64 driver_headroom = std::max<u64>(gc_budget_now / 32, 128_MB);
+    for (const Wanted& entry : wanted) {
+        Image& image = slot_images[entry.id];
+        const u64 low_bytes = BackingBytes(image);
+        const u64 extra = image.full_bytes > low_bytes ? image.full_bytes - low_bytes : 0;
+        if (pressure_gc_memory != 0 && total_used_memory + extra >= pressure_gc_memory) {
+            break;
+        }
+        if (gc_budget_now != 0 &&
+            total_used_memory + gc_holes + driver_headroom + extra >= gc_budget_now) {
+            break;
+        }
+        if (mip_restore_tokens < image.info.guest_size) {
+            break;
+        }
+        mip_restore_tokens -= image.info.guest_size;
+        RestoreFullMipsNow(entry.id, MipRestoreWhy::Background);
+    }
+}
+
+void TextureCache::ReportMipEvict() {
+    static const bool on = std::getenv("BB_HITCH_MS") != nullptr || Vulkan::Vram::Log();
+    const auto now = std::chrono::steady_clock::now();
+    if (!on || now - mip_report < std::chrono::seconds(5)) {
+        return;
+    }
+    mip_report = now;
+    u64 restores = 0;
+    for (const u64 n : mip_restores) {
+        restores += n;
+    }
+    if (mip_shrinks == 0 && restores == 0 && mip_low_evicted == 0 && low_images.empty()) {
+        return;
+    }
+    u64 low_count = 0, low_bytes = 0;
+    {
+        CacheLock lock{*this};
+        for (const auto& [id, uid] : low_images) {
+            if (const Image* image = TryGetImage(id, uid); image && image->IsLow()) {
+                ++low_count;
+                low_bytes += BackingBytes(*image);
+            }
+        }
+    }
+    const auto mib = [](u64 bytes) { return bytes / 1048576.0; };
+    std::printf("Mip evict, 5 s: shrunk %llu (%.0f MiB freed, %llu could not), evicted while low "
+                "%llu; levels back: background %llu (%.0f MiB), CPU write %llu (%.0f), texel read "
+                "or target %llu (%.0f), image operation %llu (%.0f); low now %llu (%.0f MiB)\n",
+                (unsigned long long)mip_shrinks, mib(mip_shrink_freed),
+                (unsigned long long)mip_shrink_fails, (unsigned long long)mip_low_evicted,
+                (unsigned long long)mip_restores[0], mib(mip_restore_bytes[0]),
+                (unsigned long long)mip_restores[1], mib(mip_restore_bytes[1]),
+                (unsigned long long)mip_restores[2], mib(mip_restore_bytes[2]),
+                (unsigned long long)mip_restores[3], mib(mip_restore_bytes[3]),
+                (unsigned long long)low_count, mib(low_bytes));
+    mip_shrinks = mip_shrink_freed = mip_shrink_fails = mip_low_evicted = 0;
+    mip_restores = {};
+    mip_restore_bytes = {};
 }
 
 } // namespace VideoCore

@@ -130,7 +130,9 @@ ImageView::ImageView(const Vulkan::Instance& instance, const ImageViewInfo& info
     // entry at a reused address, e.g. at a level load). Vulkan does not check this without the
     // validation layer and the GPU then reads past the image's memory (device lost on NVIDIA).
     // Keep the view inside the image.
-    const u32 image_levels = std::max(image.info.resources.levels, 1u);
+    // fix/mip-evict: the levels of the backing the view is made on (a low backing has fewer).
+    const u32 image_levels = std::max(
+        image.backing ? image.backing->image.image_ci.mipLevels : image.info.resources.levels, 1u);
     const u32 image_layers = std::max(image.info.resources.layers, 1u);
     auto& range = info.range;
     if (range.base.level >= image_levels || range.extent.levels > image_levels - range.base.level ||

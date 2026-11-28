@@ -201,6 +201,7 @@ void WriteTexture(const std::string& path, u32 dxgi, u32 width, u32 height, cons
 /// Copies mip 0 of `image` (`size` bytes) into a host buffer after the commands recorded so
 /// far and writes it to `path` once the GPU is done (same steps as Runtime::DownloadImage).
 bool SaveImage(Runtime& runtime, VideoCore::Image& image, u64 size, const std::string& path) {
+    runtime.EnsureFullMips(&image); // fix/mip-evict: mip 0 at the image's size
     const vk::Format format = image.info.pixel_format;
     const u32 width = image.info.size.width, height = image.info.size.height;
     const Instance& instance = runtime.GetInstance();
