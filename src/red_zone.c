@@ -379,15 +379,20 @@ static void patch_function(const Function *f, const unsigned char *targets, Item
         /* The access and the instructions after it, else the one or two before it. */
         size_t a=i, b=i+1;
         unsigned length=v[i].in.length;
-        while (length<5 && b<n && b-a<REGION_ITEMS && movable(&v[b]) && !bit(targets,v[b].at)) length+=v[b++].in.length;
+        /* A neighbour that accesses memory and names rsp itself (mov [rdi],rsp; push [rax]) would run moved but
+         * without the lowered rsp: a fault there would overwrite the red zone (review 2026-11-27 M7). */
+        while (length<5 && b<n && b-a<REGION_ITEMS && movable(&v[b]) && !(v[b].rsp && v[b].access) && !bit(targets,v[b].at))
+            length+=v[b++].in.length;
         /* An access right after comes along: its own region could start no earlier. */
         while (length>=5 && b<n && b-a<REGION_ITEMS && v[b].access && !v[b].rsp && movable(&v[b]) && !bit(targets,v[b].at))
             length+=v[b++].in.length;
         if (length<5) {
             b=i+1; length=v[i].in.length;
-            if (!bit(targets,v[i].at) && i>0 && v[i-1].at>=covered && movable(&v[i-1])) {
+            if (!bit(targets,v[i].at) && i>0 && v[i-1].at>=covered && movable(&v[i-1]) && !(v[i-1].rsp && v[i-1].access)) {
                 a=i-1; length+=v[a].in.length;
-                if (length<5 && !bit(targets,v[a].at) && a>0 && v[a-1].at>=covered && movable(&v[a-1])) { --a; length+=v[a].in.length; }
+                if (length<5 && !bit(targets,v[a].at) && a>0 && v[a-1].at>=covered && movable(&v[a-1]) && !(v[a-1].rsp && v[a-1].access)) {
+                    --a; length+=v[a].in.length;
+                }
             }
         }
         if (length<5) {
@@ -557,7 +562,9 @@ void red_zone_fault_handled(uint64_t rip) {
     const size_t r=region_of(rip);
     if (r!=SIZE_MAX) {
         const uint64_t n=__atomic_add_fetch(&faults_kept,1,__ATOMIC_RELAXED);
-        if (!__atomic_exchange_n(&regions[r].seen,1,__ATOMIC_RELAXED) || n==1000 || n==10000 || n==100000)
+        /* A plain load first: the exchange (a locked write to a shared line) only for the region's first fault. */
+        const int first=!__atomic_load_n(&regions[r].seen,__ATOMIC_RELAXED) && !__atomic_exchange_n(&regions[r].seen,1,__ATOMIC_RELAXED);
+        if (first || n==1000 || n==10000 || n==100000)
             printf("Red zone: guest page fault %" PRIu64 " inside a function that keeps data below rsp (guest offset "
                    "%#" PRIx64 "); the data was kept\n",n,regions[r].site);
         return;
