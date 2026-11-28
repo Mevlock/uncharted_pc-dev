@@ -824,9 +824,16 @@ private:
     std::atomic<u64> meta_clears{0}; ///< see MetaClears ///< a deletion since the last rebuild (NoteMeta)
     /// bbport: most layers, and most bytes, a request for a depth array at an address asked for
     /// (PadDepthLayers).
+    /// fix/arena-limit: a depth array shape at the address and its true layer count (its HTILE).
+    struct DepthArrayShape {
+        u32 width, height;
+        vk::Format format;
+        u32 layers;
+    };
     struct DepthArraySeen {
         u32 layers = 0;
         u64 bytes = 0;
+        boost::container::small_vector<DepthArrayShape, 4> shapes;
     };
     tsl::robin_map<VAddr, DepthArraySeen> depth_array_layers;
     void PadDepthLayers(ImageInfo& info, const ImageInfo& requested);

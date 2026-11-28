@@ -689,22 +689,52 @@ void TextureCache::PadDepthLayers(ImageInfo& info, const ImageInfo& requested) {
     seen.layers = std::max(seen.layers, requested.resources.layers);
     seen.bytes = std::max<u64>(seen.bytes, requested.guest_size);
     const u64 slice = info.guest_size / std::max(1u, info.resources.layers);
-    const u32 fits = slice ? static_cast<u32>(std::min<u64>(2 * seen.bytes / slice, 2048)) : 0;
-    const u32 cap = std::max(requested.resources.layers, fits);
-    // fix/arena-limit (shadow array growth): also as many layers as the most bytes a request at
-    // the address covered hold at this layer size. U2 binds a new shadow array's slices a few at a
-    // time (2048x2048 x2, then x3, then x4 in one frame): each step made a new image, copied, with
-    // memory of its own (a 48 and a 64 MiB allocation, 60-95 ms at 4 GB), though the address had
-    // held 128 MiB a moment before. Made at the bytes seen, the array takes that memory once
-    // (UniqueImage handoff) and the next steps fit in it. BB_DEPTH_ARRAY_FILL=0: layers only.
-    static const bool fill = [] {
-        const char* env = std::getenv("BB_DEPTH_ARRAY_FILL");
+    // fix/arena-limit (from the gamemem agent's finding): U2 puts a depth array's HTILE right
+    // after its last slice, so (HTILE - base) / slice is the array's true layer count, known at the
+    // first bind. The game binds one slice at a time (2048x2048 x2, x3, x4 in one frame): each
+    // step was a new image, copied, with memory of its own (60-95 ms at 4 GB), and the per-address
+    // padding below made every shape of the shadow pool as deep as the deepest one (2048x2048 x8 =
+    // 128 MiB where 64 are used). Taken when it is an exact multiple between the requested layers
+    // and 64; remembered per shape for later lookups without an HTILE (a sampled texture).
+    // BB_DEPTH_ARRAY_HTILE=0: off.
+    static const bool by_htile = [] {
+        const char* env = std::getenv("BB_DEPTH_ARRAY_HTILE");
         return !(env && env[0] == '0');
     }();
-    const u32 fill_layers =
-        fill && slice ? static_cast<u32>(std::min<u64>(seen.bytes / slice, 2048)) : 0;
-    const u32 layers = std::clamp(std::max({info.resources.layers, seen.layers, fill_layers}),
-                                  requested.resources.layers, cap);
+    const auto shape = std::ranges::find_if(seen.shapes, [&](const DepthArrayShape& s) {
+        return s.width == info.size.width && s.height == info.size.height &&
+               s.format == info.pixel_format;
+    });
+    const VAddr htile = info.meta_info.htile_addr;
+    if (by_htile && slice && info.resources.levels == 1 && htile > info.guest_address &&
+        (htile - info.guest_address) % slice == 0) {
+        const u64 n = (htile - info.guest_address) / slice;
+        if (n >= requested.resources.layers && n <= 64) {
+            if (shape != seen.shapes.end()) {
+                shape->layers = static_cast<u32>(n);
+            } else if (seen.shapes.size() < 16) {
+                seen.shapes.push_back({info.size.width, info.size.height, info.pixel_format,
+                                       static_cast<u32>(n)});
+            }
+            if (info.resources.layers != n) {
+                info.resources.layers = static_cast<u32>(n);
+                info.UpdateSize();
+            }
+            return;
+        }
+    }
+    if (by_htile && shape != seen.shapes.end() && shape->layers >= requested.resources.layers) {
+        // This shape's true layer count, seen with its HTILE before.
+        if (info.resources.layers != shape->layers) {
+            info.resources.layers = shape->layers;
+            info.UpdateSize();
+        }
+        return;
+    }
+    const u32 fits = slice ? static_cast<u32>(std::min<u64>(2 * seen.bytes / slice, 2048)) : 0;
+    const u32 cap = std::max(requested.resources.layers, fits);
+    const u32 layers =
+        std::clamp(std::max(info.resources.layers, seen.layers), requested.resources.layers, cap);
     if (layers != info.resources.layers) {
         info.resources.layers = layers;
         info.UpdateSize();
