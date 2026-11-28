@@ -232,10 +232,31 @@ extern std::atomic<bool> g_last_frame_scene; // vk_rasterizer.cpp TakeSceneFrame
 static std::atomic<int> back_request{0};
 
 // The menu mouse (runtime_menumouse.c): a widened gameplay frame fills the window (its 16:9 layout stretched across it, so
-// the pause menu over the play is too); other frames are shown at 16:9 in the middle.
-extern "C" int runtime_ultrawide_fill;
-extern "C" int bbgpu_frame_fills_window(void) {
-    return runtime_ultrawide_fill && Vulkan::g_last_frame_scene.load(std::memory_order_relaxed) ? 1 : 0;
+// the pause menu over the play is too); other frames are shown at 16:9 in the middle. The frame presented last, as the
+// presenter showed it (review 2026-11-27b window W4: with Always fill the menus fill the window too, their UI not
+// squeezed; the detector's view took them as 16:9). In a picture of another shape than the start's the filling frame is
+// letterboxed (W3): the position and size become those inside it.
+namespace Vulkan {
+extern std::atomic<int> g_presented_fill; // vk_presenter.cpp
+extern std::atomic<float> g_presented_fill_x0, g_presented_fill_y0, g_presented_fill_w, g_presented_fill_h;
+}
+extern "C" int bbgpu_frame_fills_window(float* x, float* y, int* w, int* h) {
+    const int fill = Vulkan::g_presented_fill.load(std::memory_order_acquire);
+    if (!fill) {
+        return 0;
+    }
+    const float fx0 = Vulkan::g_presented_fill_x0.load(std::memory_order_relaxed);
+    const float fy0 = Vulkan::g_presented_fill_y0.load(std::memory_order_relaxed);
+    const float fw = Vulkan::g_presented_fill_w.load(std::memory_order_relaxed);
+    const float fh = Vulkan::g_presented_fill_h.load(std::memory_order_relaxed);
+    if (fw < 0.9999f || fh < 0.9999f) {
+        const float ww = float(*w), wh = float(*h);
+        *x -= fx0 * ww;
+        *y -= fy0 * wh;
+        *w = std::max(1, int(std::lround(fw * ww)));
+        *h = std::max(1, int(std::lround(fh * wh)));
+    }
+    return fill;
 }
 
 // The menu mouse (runtime_menumouse.c): a cursor position in the window's coordinates and the window's size become the
@@ -408,6 +429,15 @@ WindowSDL::WindowSDL(s32 width_, s32 height_, const char* title) : width{width_}
                     bounds.h, bounds.x, bounds.y, shown ? "" : ", shown at the first picture");
     }
     UpdateOutputSize();
+    PublishSizes();
+}
+
+void WindowSDL::PublishSizes() {
+    const auto field = [](s32 v) { return u64(std::clamp<s32>(v, 0, 0xffff)); };
+    sizes.store(field(width.load(std::memory_order_relaxed)) | field(height.load(std::memory_order_relaxed)) << 16 |
+                    field(output_width.load(std::memory_order_relaxed)) << 32 |
+                    field(output_height.load(std::memory_order_relaxed)) << 48,
+                std::memory_order_release);
 }
 
 void WindowSDL::UpdateOutputSize() {
@@ -709,6 +739,16 @@ bool WindowSDL::PollEvents() {
         case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
         case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
             UpdateOutputSize();
+            PublishSizes();
+            break;
+        // The desktop's shape for the in-game menu's Fullscreen row and Alt+Enter (review 2026-11-27b window M2: it
+        // was seen only at start and at a switch): again when the desktop's mode changes or the window moves to
+        // another display.
+        case SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED:
+        case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
+            DesktopAspect(window);
+            UpdateOutputSize();
+            PublishSizes();
             break;
         case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
         case SDL_EVENT_WINDOW_RESIZED: {
@@ -717,6 +757,7 @@ bool WindowSDL::PollEvents() {
             UpdateOutputSize(); // before the size: the presenter reads both (the output first fits any swapchain)
             width = w;
             height = h;
+            PublishSizes();
             if (event.type == SDL_EVENT_WINDOW_RESIZED && event.window.data1 > 0 && event.window.data2 > 0 &&
                 !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN)) {
                 windowed_w = event.window.data1;

@@ -105,8 +105,11 @@ int bbgpu_offline_npid(void);
  * click (the hand), 2 the left button held. */
 void bbgpu_menu_cursor(int open);
 void bbgpu_set_cursor(int state);
-/* 1 when the last frame filled the window (a widened gameplay frame: its 16:9 layout stretched), 0 when shown at 16:9. */
-int bbgpu_frame_fills_window(void);
+/* How the frame last presented sits in the picture: 0 shown at 16:9 in the middle; 1 filling it (a widened gameplay
+ * frame, its UI squeezed back to 16:9 by runtime_ultrawide_scale); 2 filling it with its 16:9 layout stretched (Always
+ * fill's menus). For 1 and 2 the position (x, y) and size (w, h) in the picture (after bbgpu_window_to_picture) become
+ * those in the filling frame, which is letterboxed in a picture of another shape than the start's. */
+int bbgpu_frame_fills_window(float *x, float *y, int *w, int *h);
 /* The menu mouse: a cursor position (x, y) in the window's coordinates and the window's size (w, h) become the position
  * in the game's picture and the picture's size. Unchanged when the picture is the whole window; a fullscreen picture
  * below the screen's size (BB_FULLSCREEN_RES) is shown scaled with bars where its shape differs. */

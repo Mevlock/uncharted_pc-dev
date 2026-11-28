@@ -1524,10 +1524,13 @@ void Rasterizer::PrepareRenderState(const GraphicsPipeline* pipeline) {
     // bbport: depth-tested draws on a full-size depth buffer: the 3D scene; a menu's backdrop
     // into the display buffer: a menu over it (TakeSceneFrame). Under BB_RENDER_RES a
     // full-size depth buffer is nearly the render size: half-resolution passes (particles at
-    // 1720x720 for 3440x1440) do not count.
+    // 1720x720 for 3440x1440) do not count. (Review 2026-11-27b window W2: the 1280x720 floor is the game's own
+    // 1920x1080 only, where it keeps out its 960x540 passes; with a patched size 7/8 of it does, and the floor kept
+    // render sizes under 720 rows, 2560x1080 Balanced or 1920x1200 Performance, from ever counting as gameplay.)
+    const u32 scene_w = SceneTargetWidth(), scene_h = SceneTargetHeight();
     if (regs.depth_control.depth_enable && regs.depth_buffer.DepthValid() &&
-        regs.depth_buffer.Pitch() >= std::max(1280u, SceneTargetWidth() * 7 / 8) &&
-        regs.depth_buffer.Height() >= std::max(720u, SceneTargetHeight() * 7 / 8)) {
+        regs.depth_buffer.Pitch() >= (scene_w ? scene_w * 7 / 8 : 1280u) &&
+        regs.depth_buffer.Height() >= (scene_h ? scene_h * 7 / 8 : 720u)) {
         g_frame_scene_draws.fetch_add(1, std::memory_order_relaxed);
     } else if (regs.color_buffers[0] &&
                FrameCapture::IsDisplayBuffer(regs.color_buffers[0].Address())) {

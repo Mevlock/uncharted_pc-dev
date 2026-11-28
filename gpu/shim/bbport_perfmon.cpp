@@ -518,7 +518,7 @@ void AdlSample(Machine& m, u32 needs) {
 }
 #else
 struct {
-    bool tried = false;
+    bool tried = false, ok = false;
 } adl;
 void AdlOpen(const char*) {
     adl.tried = true;
@@ -857,6 +857,11 @@ void VramAdjust(Machine& m) {
 
 void Sampler() {
     Common::SetCurrentThreadName("bb:perfmon");
+    // (review 2026-11-27b hotpath B2) below the game's threads: on a 4-core processor its samples (the system's GPU
+    // engine counters cost milliseconds) wait for them, not the other way round
+#ifdef _WIN32
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
+#endif
     Machine m{};
     Gpu g;
     {
@@ -882,15 +887,14 @@ void Sampler() {
         if (needs & NeedRam) {
             load.Memory(m);
         }
-        if (needs & NeedGpuLoad) {
-            load.GpuLoad(m);
-        }
         if (needs & NeedVram) {
             load.GpuMemory(m);
             VulkanMemory(g, m);
         }
-        const u32 vendor = (needs & (NeedVram | NeedGpuSensors)) |
-                           ((needs & NeedGpuLoad) && !load.HasGpuLoad() ? u32(NeedGpuLoad) : 0u);
+        // The GPU's load from the vendor's library first (NVML, ADL: microseconds), the system's GPU engine
+        // counters (every process's engines: 5-40 ms of processor time a sample) only where it gives none (review
+        // 2026-11-27b hotpath B2; they came first before).
+        const u32 vendor = needs & (NeedVram | NeedGpuSensors | NeedGpuLoad);
         if (vendor && g.vendor == 0x10de) {
             if (!nvml.tried) {
                 NvmlOpen(g.name);
@@ -902,6 +906,9 @@ void Sampler() {
                 AdlOpen(g.name);
             }
             AdlSample(m, vendor);
+        }
+        if ((needs & NeedGpuLoad) && m.gpu_pct < 0.0f) {
+            load.GpuLoad(m);
         }
         if (needs & NeedVram) {
             VramAdjust(m);
