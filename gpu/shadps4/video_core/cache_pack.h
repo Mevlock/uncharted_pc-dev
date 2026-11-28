@@ -63,6 +63,8 @@ struct OpenStats {
     uint64_t torn_bytes = 0;   ///< the cut-off end (a record the last session did not finish)
     uint64_t file_bytes = 0;   ///< file size when opened
     bool compacted = false;    ///< rewritten at open (dead or bad bytes)
+    uint32_t set_aside_version = 0; ///< a newer build's pack (this format version) kept as <pack>.v<version>
+    bool restored = false;     ///< this build's pack, set aside by an older build, was put back
     double ms = 0;             ///< time to open
     std::string error;         ///< why it is not usable
 };
@@ -79,7 +81,12 @@ public:
     OpenStats Open(const std::filesystem::path& path, bool want_writer, bool compact = true);
     void Close();
     [[nodiscard]] bool IsOpen() const {
-        return open_;
+        return open_.load(std::memory_order_acquire);
+    }
+    /// The file could not be opened again after a Clear or a compaction renamed a new one over it (another program
+    /// held it without sharing): the pack is closed for the session (IsOpen false) instead of left without handles.
+    [[nodiscard]] bool LostHandles() const {
+        return lost_handles_;
     }
     [[nodiscard]] bool IsWriter() const {
         return writer_;
@@ -115,7 +122,8 @@ public:
     std::vector<std::string> Names(uint16_t type) const;
     /// Writer only. Flushes everything written to the disk (before the prepared marker, at the exit).
     bool Sync();
-    /// Writer only. A new empty pack (new id) in place of this one. Readers forget the index.
+    /// Writer only. A new empty pack (new id) in place of this one. Readers forget the index. False: not cleared
+    /// (LostHandles: not usable any more this session).
     bool Clear();
     /// Writer only. Rewrites the live records into a new file (same id) and renames it over the pack.
     bool Compact();
@@ -137,6 +145,9 @@ public:
     static uint64_t BodyHash(std::string_view name, const void* data, size_t size);
     /// Reads only the header of a pack file: its id (for tools and the prepared marker check). 0: none or invalid.
     static uint64_t ReadId(const std::filesystem::path& path);
+    /// Where a pack of another format version `version` is kept beside `path` ("shaders.pack.v<version>"): an older
+    /// build sets a newer build's pack aside there instead of making it new; the build of that version puts it back.
+    static std::filesystem::path SetAsidePath(const std::filesystem::path& path, uint32_t version);
 
     /// Test hook: called before each write's system call with the bytes about to be written; returning a smaller
     /// count writes only that many (a simulated crash or a full disk). Never set in the game.
@@ -145,6 +156,9 @@ public:
     /// the writer's lock held as a slow write holds it (BB_PACK_WRITE_DELAY_MS); each flush sleeps this long per MB
     /// appended since the last one, as a slow drive takes for them (BB_PACK_SYNC_DELAY_MS_PER_MB).
     uint32_t test_write_delay_ms = 0;
+    /// Test hook: called by a Clear or compaction with the pack's handles closed, just before the new file is renamed
+    /// over it (another program opening the file right then). Never set in the game.
+    std::function<void()> test_before_replace;
     uint32_t test_sync_delay_ms_per_mb = 0;
 
 private:
@@ -156,6 +170,12 @@ private:
     };
     static std::string Key(uint16_t type, std::string_view name);
     bool OpenHandles(bool writable);
+    /// OpenHandles, tried again for about a second (another process can hold the file for a moment without sharing
+    /// it: a backup tool, an antivirus).
+    bool OpenHandlesRetrying(bool writable);
+    /// Writer, before the pack is read: a newer build's pack is set aside, this build's own is put back (see
+    /// SetAsidePath). False: a newer build's pack could not be set aside (it is left as it is: `error` set).
+    bool SetAsideOtherVersions(OpenStats& stats);
     void CloseHandles();
     bool WriteHeaderFile(const std::filesystem::path& file, uint64_t id, uint64_t* written_size);
     bool Scan(OpenStats& stats);
@@ -163,21 +183,26 @@ private:
     bool ReadAt(uint64_t offset, void* dst, size_t size) const;
     bool WriteAt(uint64_t offset, const void* src, size_t size);
     bool Truncate(uint64_t size);
-    bool ReplaceWith(const std::filesystem::path& tmp);
+    /// Renames `tmp` over the pack and opens the handles again (on the new file; on the old one when the rename
+    /// failed). True: renamed. `*reopened` false: neither could be opened again; the pack is then closed for the
+    /// session (LostHandles).
+    bool ReplaceWith(const std::filesystem::path& tmp, bool* reopened);
     bool CompactLocked();
 
     std::filesystem::path path_;
-    bool open_ = false;
+    std::atomic<bool> open_{false}; ///< read without the locks by Put, Sync and the storage layer
     bool writer_ = false;
+    bool lost_handles_ = false;
+    uint64_t compact_lost_ = 0; ///< records the last compaction dropped (damaged since the open)
     bool damaged_ = false;
     uint64_t id_ = 0;
     std::atomic<uint64_t> end_{0};
     std::atomic<uint64_t> dead_bytes_{0};
     std::atomic<uint64_t> same_skipped_{0};
     std::atomic<uint64_t> unsynced_bytes_{0}; ///< appended since the last flush
-    uint64_t synced_end_ = 0; ///< the end at the last flush (under write_mutex_); 0: never flushed
+    // Lock order: write_mutex_, then mutex_ (an append holds the first and takes the second to update the index).
     mutable std::shared_mutex mutex_;  ///< index and file identity (shared: reads; unique: index changes, Clear)
-    std::mutex write_mutex_;           ///< one append at a time
+    std::mutex write_mutex_;           ///< one append at a time; the handles (Clear, Compact, Close)
     std::unordered_map<std::string, Entry> index_;
 #ifdef _WIN32
     void* read_handle_ = nullptr;  ///< overlapped: parallel positional reads

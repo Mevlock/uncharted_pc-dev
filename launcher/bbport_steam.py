@@ -10,15 +10,23 @@ import struct
 import zlib
 
 MAP, STRING, INT32, UINT64, END = 0, 1, 2, 7, 8
+MAX_DEPTH = 16   # (Steam's own file has 4 levels: root, shortcuts, an entry, its tags)
 
 
 def _cstring(data, at):
-    end = data.index(b'\0', at)
-    return data[at:end].decode('utf-8', errors='replace'), end + 1
+    """A NUL-ended string. Bytes that are no UTF-8 (other entries' texts) come back as surrogates, so dump() writes
+    them back exactly as they were."""
+    end = data.find(b'\0', at)
+    if end < 0:
+        raise ValueError('unterminated string in shortcuts.vdf')
+    return data[at:end].decode('utf-8', errors='surrogateescape'), end + 1
 
 
-def parse(data, at=0):
-    """A map as a list of (type, key, value); nested maps are lists too. Returns (items, next)."""
+def parse(data, at=0, depth=0):
+    """A map as a list of (type, key, value); nested maps are lists too. Returns (items, next). A file that cannot
+    be read is a ValueError (and is not written)."""
+    if depth > MAX_DEPTH:
+        raise ValueError("shortcuts.vdf is nested deeper than Steam's")
     items = []
     while at < len(data):
         kind = data[at]
@@ -27,13 +35,14 @@ def parse(data, at=0):
             return items, at
         key, at = _cstring(data, at)
         if kind == MAP:
-            value, at = parse(data, at)
+            value, at = parse(data, at, depth + 1)
         elif kind == STRING:
             value, at = _cstring(data, at)
-        elif kind == INT32:
-            value, at = struct.unpack_from('<i', data, at)[0], at + 4
-        elif kind == UINT64:
-            value, at = struct.unpack_from('<Q', data, at)[0], at + 8
+        elif kind in (INT32, UINT64):
+            size = 4 if kind == INT32 else 8
+            if len(data) - at < size:
+                raise ValueError('shortcuts.vdf ends inside a number')
+            value, at = struct.unpack_from('<i' if kind == INT32 else '<Q', data, at)[0], at + size
         else:
             raise ValueError(f'unknown field type {kind} in shortcuts.vdf')
         items.append((kind, key, value))
@@ -43,11 +52,11 @@ def parse(data, at=0):
 def dump(items):
     out = bytearray()
     for kind, key, value in items:
-        out += bytes([kind]) + key.encode('utf-8') + b'\0'
+        out += bytes([kind]) + key.encode('utf-8', errors='surrogateescape') + b'\0'
         if kind == MAP:
             out += dump(value) + bytes([END])
         elif kind == STRING:
-            out += str(value).encode('utf-8') + b'\0'
+            out += str(value).encode('utf-8', errors='surrogateescape') + b'\0'
         elif kind == INT32:
             out += struct.pack('<i', value)
         elif kind == UINT64:
@@ -76,7 +85,9 @@ def entry(name, exe, start_dir, icon, options=''):
 
 def add_shortcut(vdf_path, name, exe, start_dir, icon, options=''):
     """Adds the shortcut to one shortcuts.vdf, or updates the entry that starts the same exe.
-    Returns 'added' or 'updated'. A copy of the old file is kept as shortcuts.vdf.bak."""
+    Returns 'added' or 'updated'. The file as it was before the launcher first changed it is kept as
+    shortcuts.vdf.bak (never written over by a later add); the new one is written through a temporary file and a
+    rename (a crash mid-write leaves the old file)."""
     vdf_path = Path(vdf_path)
     data = vdf_path.read_bytes() if vdf_path.exists() else b''
     root = parse(data)[0] if data else []
@@ -99,10 +110,16 @@ def add_shortcut(vdf_path, name, exe, start_dir, icon, options=''):
     else:
         shortcuts.append((MAP, str(len(shortcuts)), new))
         result = 'added'
-    if data:
-        vdf_path.with_name(vdf_path.name + '.bak').write_bytes(data)
+    backup = vdf_path.with_name(vdf_path.name + '.bak')
+    if data and not backup.exists():
+        backup.write_bytes(data)
     vdf_path.parent.mkdir(parents=True, exist_ok=True)
-    vdf_path.write_bytes(dump(root) + bytes([END]))
+    temporary = vdf_path.with_name(vdf_path.name + '.launcher.tmp')
+    with open(temporary, 'wb') as out:
+        out.write(dump(root) + bytes([END]))
+        out.flush()
+        os.fsync(out.fileno())
+    os.replace(temporary, vdf_path)
     return result
 
 

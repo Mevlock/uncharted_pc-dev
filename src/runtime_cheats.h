@@ -29,8 +29,10 @@ void runtime_cheats_frame(void);
 void runtime_cheats_load(const char *path, unsigned char *image, uint64_t image_size);
 /* bb-probe, after the other load-time passes that read the game's code by its bytes (hooks, patches, the ISA
  * rewrite, the TCB loads) and before the red zone pass: every code site still as the table has it gets its stub (the
- * site becomes a jump or call to it), set to the cheat's state at start. */
-void runtime_cheats_install(void);
+ * site becomes a jump or call to it), set to the cheat's state at start. A site in a function that keeps data below
+ * rsp (`keeps_red_zone`, NULL: none) stays the game's code: its stub runs outside the image, where the red zone pass
+ * does not lower rsp around its memory accesses, so a fault there would overwrite that data; such a cheat stays off. */
+void runtime_cheats_install(int (*keeps_red_zone)(uint64_t offset));
 /* bb-probe, after the last load-time pass (the red zone pass), the image still writable: a site whose jump a later
  * pass changed loses its stub. A cheat with any part left out or not installed stays off in this session, every part
  * of it (never half on: its boot sites are put back, its installed sites go to the original code). */

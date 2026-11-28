@@ -12,7 +12,7 @@ New-Item -ItemType Directory -Force $tmp | Out-Null
 try {
     $env:APPDATA = "$tmp\appdata"; $env:BB_DATA_DIR = "$tmp\data"; $env:UNCHARTED_TEST_ROOT = "$tmp\root"
     $env:UNCHARTED_PORT_DIR = $PortDir; $env:UNCHARTED_OFFLINE = '1'; $env:BB_PROBE = 'none'
-    $env:UNCHARTED_SHOT = "$tmp\end.png@30000"
+    $env:UNCHARTED_SHOT = "$tmp\end.png@30000"; $env:UNCHARTED_TEST_PICK = "$tmp\mine.png"
     # a picture of the player's own for the picture editor's checks: 400 x 200, red left half, blue right half
     Add-Type -AssemblyName System.Drawing
     $bmp = New-Object System.Drawing.Bitmap 400, 200; $g = [System.Drawing.Graphics]::FromImage($bmp)

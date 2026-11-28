@@ -45,6 +45,19 @@ static inline void bb_game_size(unsigned *w, unsigned *h) {
     *h -= *h % bb_render_height_align();
 }
 
+/* The one rule for how the game's size relates to the output's (review 2026-11-27b window_scaling W1): bb-probe's
+ * split of a scaled mode into a smaller scene before the post (probe.c), the scene's own size (runtime_scenesize.c) and
+ * the upscaler (vk_temporal_upscaler.cpp) compare the PATCHED sizes, both rounded by bb_game_size. 0: the game at the
+ * output size (native: 1366x768 is the game's 1360x768 for both), 1: scaled (the render size below the output's in a
+ * dimension, above it in none), -1: neither (larger than the output). Comparing a rounded render size with a raw
+ * output size made 1366x768, 1720x720 and 1680x1050 'scaled' on one side and 'native' on the other. */
+static inline int bb_render_scaled(unsigned render_w, unsigned render_h, unsigned output_w, unsigned output_h) {
+    bb_game_size(&render_w, &render_h);
+    bb_game_size(&output_w, &output_h);
+    if (render_w == output_w && render_h == output_h) return 0;
+    return render_w <= output_w && render_h <= output_h ? 1 : -1;
+}
+
 /* The fullscreen output size for a desktop of desktop_w x desktop_h: BB_FULLSCREEN_RES when it is set, at least
  * 640x360 and fits the desktop (each axis), else the desktop itself. 1: a size below the desktop's is used. */
 static inline int bb_fullscreen_size(unsigned desktop_w, unsigned desktop_h, unsigned *w, unsigned *h) {

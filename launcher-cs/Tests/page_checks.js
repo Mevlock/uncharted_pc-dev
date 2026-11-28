@@ -88,7 +88,7 @@
   await check('picture editor: the player\'s picture drawn with its crop', async () => {
     if (!window.PAGE_ART) return 'no test picture';
     document.getElementById('artEd').classList.remove('on');
-    cmd('set', { key: 'art_u1', value: window.PAGE_ART });
+    cmd('art', { key: 'u1' });   // (page_checks.ps1: UNCHARTED_TEST_PICK answers the picker; the page's "set" takes no path)
     if (!await until(() => ST.settings.art_u1 === window.PAGE_ART)) return 'art_u1 not set';
     openArtEditor('u1');
     if (!await until(() => AE.iw === 400)) return 'picture not loaded';

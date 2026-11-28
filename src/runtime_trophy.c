@@ -29,7 +29,8 @@
 /* Microseconds from 0001-01-01 to the Unix epoch (SceRtcTick). */
 #define RTC_UNIX_EPOCH_US UINT64_C(62135596800000000)
 
-typedef struct { char grade; int hidden, present; char *name, *detail; int64_t when; } Trophy;
+/* logged: its unlock is in the log (0: earned this session, not written yet: append_unlock tries again). */
+typedef struct { char grade; int hidden, present, logged; char *name, *detail; int64_t when; } Trophy;
 
 static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER;
 static int next_id=1;
@@ -78,7 +79,7 @@ static void load_unlocks(void) {
     for (char *line=strtok(text,"\r\n");line;line=strtok(NULL,"\r\n")) {
         int id; long long when;
         if (sscanf(line,"%d %lld",&id,&when)==2 && id>=0 && id<MAX_TROPHIES && set.t[id].present &&
-            (!set.t[id].when || when<set.t[id].when)) set.t[id].when=when ? when : 1;
+            (!set.t[id].when || when<set.t[id].when)) { set.t[id].when=when ? when : 1; set.t[id].logged=1; }
     }
     free(text);
 }
@@ -91,6 +92,10 @@ void runtime_trophy_configure(const char *dir) {
     memset(&set,0,sizeof(set));
     set.platinum=-1;
     snprintf(set.dir,sizeof(set.dir),"%s",dir);
+    /* The writers (scripts/trophies.py, the C# launcher) end the file with "end<TAB><number of trophies>": a set
+       without it, or with another number, is not taken (a file cut short would leave the trophies past the cut
+       unearnable for good). */
+    int listed=0, end=-1;
     for (char *line=strtok(text,"\r\n");line;line=strtok(NULL,"\r\n")) {
         char *field[7]={0}; int n=0;
         for (char *p=line;n<7;) { field[n++]=p; char *tab=strchr(p,'\t'); if (!tab) break; *tab=0; p=tab+1; }
@@ -98,7 +103,9 @@ void runtime_trophy_configure(const char *dir) {
         else if (!strcmp(field[0],"title") && n>1) copy_text(set.title,sizeof(set.title),field[1]);
         else if (!strcmp(field[0],"detail") && n>1) copy_text(set.detail,sizeof(set.detail),field[1]);
         else if (!strcmp(field[0],"groups") && n>1) set.groups=atoi(field[1]);
+        else if (!strcmp(field[0],"end") && n>1) end=atoi(field[1]);
         else if (!strcmp(field[0],"trophy") && n>=6) {
+            ++listed;
             int id=atoi(field[1]);
             if (id<0 || id>=MAX_TROPHIES) continue;
             Trophy *t=&set.t[id];
@@ -108,6 +115,11 @@ void runtime_trophy_configure(const char *dir) {
         }
     }
     free(text);
+    if (end!=listed) {
+        printf("Trophies: the set in %s is incomplete (accepted and logged only; the next start makes it again)\n",dir);
+        set.id[0]=0;
+        return;
+    }
     if (!set.id[0]) { printf("Trophies: %s has no set id\n",dir); return; }
     load_unlocks();
     int have=0, earned=0;
@@ -131,19 +143,36 @@ static void announce(int id) {
     free(png);
 }
 
-static void append_unlock(int id,int64_t when) {
+/* The unlocks earned this session and not in the log yet, appended to it; the lock is held. A reader that holds the
+ * log without write sharing (the launcher's Trophies page, a backup tool) makes the open fail for a moment: tried
+ * again for 200 ms, then at the next unlock, and said in the log either way. */
+static void append_unlock(void) {
     char path[700];
     snprintf(path,sizeof(path),"%s/trophy",runtime_file_user_dir());
     mkdir(path,0755);
     unlock_log_path(path,sizeof(path));
-    FILE *log=fopen(path,"a");
-    if (log) { fprintf(log,"%d %lld\n",id,(long long)when); fclose(log); }
+    FILE *log=NULL;
+    for (int attempt=0;attempt<10 && !(log=fopen(path,"a"));++attempt) {
+        struct timespec pause={0,20*1000*1000};
+        nanosleep(&pause,NULL);
+    }
+    int waiting=0, written=1;
+    for (int i=0;i<MAX_TROPHIES;++i) {
+        if (!set.t[i].present || !set.t[i].when || set.t[i].logged) continue;
+        if (log && fprintf(log,"%d %lld\n",i,(long long)set.t[i].when)>0) set.t[i].logged=1;
+        else ++waiting;
+    }
+    if (log && fclose(log)) written=0;
+    if (!log || !written || waiting)
+        printf("Trophies: the unlock log %s could not be written (%d unlock%s waiting; tried again at the next unlock)\n",
+               path,waiting,waiting==1 ? "" : "s");
 }
 
 /* Marks a trophy earned, keeps it and shows the notice; the lock is held. */
 static void earn(int id,int64_t when) {
     set.t[id].when=when;
-    append_unlock(id,when);
+    set.t[id].logged=0;
+    append_unlock();
     printf("Runtime: trophy %d unlocked (%s: %s)\n",id,set.id,set.t[id].name ? set.t[id].name : "");
     announce(id);
 }

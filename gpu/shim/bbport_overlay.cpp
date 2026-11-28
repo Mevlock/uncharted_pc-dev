@@ -1534,20 +1534,9 @@ void ControlsSave() {
             text += values[i].first + "=" + values[i].second + "\n";
         }
     }
-    // tmp + rename: the game and the launcher never read half a file
-    const std::string tmp = controls.path + ".tmp";
-    FILE* f = std::fopen(tmp.c_str(), "wb");
-    bool ok = f && std::fwrite(text.data(), 1, text.size(), f) == text.size();
-    if (f) {
-        ok = std::fclose(f) == 0 && ok;
-    }
-#ifdef _WIN32
-    ok = ok && MoveFileExA(tmp.c_str(), controls.path.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
-#else
-    ok = ok && std::rename(tmp.c_str(), controls.path.c_str()) == 0;
-#endif
-    if (!ok) {
-        std::remove(tmp.c_str());
+    // tmp + rename, flushed to the disk first: the game and the launcher never read half a file, a power cut leaves
+    // the old file or the new one
+    if (!BbSettings::WriteWhole(controls.path, text)) {
         controls.message = T("Could not write input.ini.");
         return;
     }
@@ -2696,10 +2685,12 @@ void TrophyToast() {
     const float eased = 1.0f - (1.0f - slide) * (1.0f - slide);
     const float alpha = std::min(1.0f, (ToastSeconds - t) / 0.5f);
     static const ImVec4 colors[] = {ImVec4(0.62f, 0.82f, 0.96f, 1.0f), ImVec4(0.96f, 0.78f, 0.28f, 1.0f),
-                                    ImVec4(0.80f, 0.83f, 0.88f, 1.0f), ImVec4(0.82f, 0.52f, 0.24f, 1.0f)};
+                                    ImVec4(0.80f, 0.83f, 0.88f, 1.0f), ImVec4(0.82f, 0.52f, 0.24f, 1.0f),
+                                    ImVec4(0.95f, 0.36f, 0.32f, 1.0f)};
     static const char* const names[] = {N_("Platinum trophy earned"), N_("Gold trophy earned"),
-                                        N_("Silver trophy earned"), N_("Bronze trophy earned")};
-    const int grade = std::clamp(toast_now.grade, 1, 4) - 1;
+                                        N_("Silver trophy earned"), N_("Bronze trophy earned"), N_("Not saved")};
+    // (grade 0: a save that did not reach the disk, NotifySaveFailed)
+    const int grade = toast_now.grade == 0 ? 4 : std::clamp(toast_now.grade, 1, 4) - 1;
 
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(
@@ -2814,7 +2805,8 @@ const char* ChoiceLabel(const std::string& item) {
 // The runtime's texts in the list (runtime_services.c, in English there): the headings, translated where shown (T
 // leaves any other text, the game's own, as it is).
 [[maybe_unused]] static const char* const ChoiceRuntimeTexts[] = {N_("Load game"), N_("Save game"),
-                                                                  N_("Where to save"), N_("Undo")};
+                                                                  N_("Where to save"), N_("Undo"),
+                                                                  N_("Save over this game?")};
 // An entry's name line from the runtime (its first line): "New save", "Game 2", "Game 2 - the one you are playing";
 // the game's own lines after it stay as they are.
 std::string ChoiceTranslate(const std::string& item) {
@@ -2823,6 +2815,12 @@ std::string ChoiceTranslate(const std::string& item) {
     static const std::string playing = " - the one you are playing";
     if (first == "New save") {
         return T("New save") + rest;
+    }
+    // (the overwrite question's answers)
+    for (const char* answer : {N_("Yes, save over it"), N_("No")}) {
+        if (first == answer) {
+            return T(answer) + rest;
+        }
     }
     if (first.rfind("Game ", 0) == 0) {
         const bool in_play = first.size() > playing.size() &&
@@ -3974,6 +3972,11 @@ void NotifyTrophy(int grade, std::string game, std::string name, std::vector<uns
     }
 }
 
+void NotifySaveFailed(std::string file, std::string why) {
+    NotifyTrophy(0, why + " (" + file + ")",
+                 T("The game could not write its save. The save from before is kept."), {});
+}
+
 void SaveTunedSettings(const std::vector<std::string>& applied) {
     std::scoped_lock lock{imgui_mutex}; // (the store: the overlay's)
     for (const std::string& change : applied) {
@@ -4386,9 +4389,12 @@ void Render(vk::CommandBuffer cmdbuf, vk::ImageView view, vk::Extent2D extent) {
                 uploads = uploads || tex->Status != ImTextureStatus_OK;
             }
         }
-        std::scoped_lock submit_lock{Vulkan::Scheduler::submit_mutex};
-        std::unique_lock<std::mutex> queue_lock;
+        // Without uploads it only records into the presenter's command buffer (and grows its own vertex buffers):
+        // neither lock (review 2026-11-27b hotpath B3: the submit lock was held for every draw of the overlay, the FPS
+        // counter's each present, and the GPU thread's submissions waited meanwhile).
+        std::unique_lock<std::mutex> submit_lock, queue_lock;
         if (uploads) {
+            submit_lock = std::unique_lock{Vulkan::Scheduler::submit_mutex};
             queue_lock = std::unique_lock{Vulkan::g_graphics_queue_mutex};
         }
         ImGui_ImplVulkan_RenderDrawData(draw_data, cmdbuf);

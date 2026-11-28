@@ -117,7 +117,7 @@ public sealed partial class Backend
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { SendSaves(g); throw; }
             },
-            failed: () => { if (request != null) Saves.CancelRequest(dir, request); });
+            failed: () => { if (request != null) Saves.CancelRequest(dir, n, request); });
     }
 
     /// <summary>The home page's Continue line for the selected game: its latest save, or null (none: Play).</summary>
@@ -125,8 +125,9 @@ public sealed partial class Backend
     {
         try
         {
+            // (none while a game runs: its saves are not read then, SendSaves)
             var dir = Saves.SavedataDir(paths, s, g);
-            if (dir == null || Saves.Latest(dir, Saves.GameNumber(g)) is not { } l) return null;
+            if (dir == null || GameBusy || Saves.Latest(dir, Saves.GameNumber(g)) is not { } l) return null;
             var c = l.Checkpoint;
             return new JsonObject
             {
@@ -154,6 +155,14 @@ public sealed partial class Backend
             ["number"] = s.Checkpoint.Number, ["name"] = s.Checkpoint.Name, ["known"] = s.Checkpoint.Known,
         };
         var games = new JsonArray(); var practice = new JsonArray(); JsonObject? undo = null;
+        // While a game of this installation runs (this window's, another launcher's, a shortcut's --play) its save files
+        // are not read: the game writes them then, and the page can do nothing with them until it is closed (Load and
+        // Delete wait for that). The page is brought up to date when this window's game exits.
+        if (GameBusy)
+        {
+            Send(new JsonObject { ["t"] = "saves", ["game"] = g, ["running"] = true, ["games"] = games, ["practice"] = practice, ["undo"] = null, ["folder"] = dir, ["noFolder"] = dir == null });
+            return;
+        }
         if (dir != null)
         {
             foreach (var s in Saves.Games(dir, n)) games.Add(Item(s, "game"));
@@ -218,7 +227,8 @@ public sealed partial class Backend
         string? dir; lock (gate) dir = Saves.SavedataDir(paths, ls.S, g);
         var n = Saves.GameNumber(g);
         Checkpoint? now = null;
-        if (dir != null && Directory.Exists(dir))
+        // (the save in play is not read while a game runs: SendSaves)
+        if (dir != null && Directory.Exists(dir) && !GameBusy)
             now = Saves.ReadCheckpoint(n, Path.Combine(dir, Saves.CampaignName(n, Saves.ActiveDigit(dir, n))));
         var arr = new JsonArray();
         foreach (var c in Saves.Checkpoints(n))
@@ -265,17 +275,17 @@ public sealed partial class Backend
         if (part[0] == "save" && int.TryParse(kind == 'g' ? part[2] : part[2][1..], out var digit))
         {
             string? dir; lock (gate) dir = Saves.SavedataDir(paths, ls.S, part[1]);
-            if (dir == null) return null;
+            if (dir == null || GameBusy) return null;   // (the game's files are not read while it runs: SendSaves)
             var n = Saves.GameNumber(part[1]);
             var save = kind == 'p' ? Saves.Practice(dir, n).FirstOrDefault(s => s.Digit == digit)
                      : kind == 'u' ? Saves.Undo(dir, n)
                      : Saves.Games(dir, n).FirstOrDefault(s => s.Digit == digit);
-            return save?.Picture != null ? (File.ReadAllBytes(save.Picture), "image/png") : null;
+            return save?.Picture != null ? (Saves.ReadAllShared(save.Picture), "image/png") : null;
         }
         if (part[0] == "trophy" && System.Text.RegularExpressions.Regex.IsMatch(part[2], @"^(TROP\d+|ICON0)\.PNG$"))
         {
             var f = Path.Combine(Trophies.CacheFolder(paths, part[1]), part[2]);
-            return File.Exists(f) ? (File.ReadAllBytes(f), "image/png") : null;
+            return File.Exists(f) ? (Saves.ReadAllShared(f), "image/png") : null;
         }
         return null;
     }

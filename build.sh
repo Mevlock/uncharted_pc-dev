@@ -172,10 +172,16 @@ if [[ ${1:-} == --test ]]; then
     out/runtime-test
     "$CC" -std=c11 -O2 -g -Wall -Wextra -Werror -pthread -Isrc tests/test_file_mods.c -o out/file-mods-test
     out/file-mods-test
+    # The save commit (runtime_file.c) under a failing write, a held target and a reader with delete sharing.
+    "$CC" -std=c11 -O2 -g -Wall -Wextra -Werror -pthread -I. -Isrc tests/test_file_commit.c -o out/file-commit-test
+    out/file-commit-test out/file-commit-scratch
     "$CC" -std=c11 -O2 -g -Wall -Wextra -Werror -pthread -I. -Isrc tests/test_sema.c "${runtime[@]}" out/libatrac9.a -lm "${gpu[@]}" "${libraries[@]}" -o out/sema-test
     out/sema-test
     "$CC" -std=c11 -D_GNU_SOURCE -O2 -g -Wall -Wextra -Werror -I. -Isrc tests/test_content.c src/runtime_content.c -o out/content-test
     out/content-test
+    # The patched size rule and the scaled / native decision bb-probe, the scene size and the upscaler share.
+    "$CC" -std=c11 -O1 -g -Wall -Wextra -Werror -I. tests/test_sizes.c -o out/sizes-test
+    out/sizes-test
     # The cheats' table and their switching in a running image (one locked write, the gate, a detour, kept switches).
     "$CC" -std=c11 -O1 -g -Wall -Wextra -Werror -pthread -I. -Isrc tests/test_cheats_live.c src/runtime_cheats.c -o out/cheats-live-test
     out/cheats-live-test

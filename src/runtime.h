@@ -67,6 +67,10 @@ int runtime_file_mount(const char *guest, const char *host);
 void runtime_file_unmount(const char *guest);
 int runtime_file_translate(const char *guest, char *out, size_t size);
 int runtime_file_replace(const char *source, const char *target);
+/* runtime_file_replace, tried again for about two seconds while another program holds the target. */
+int runtime_file_replace_retried(const char *source, const char *target);
+/* A save file's complete new copy that could not replace it yet (put in place at the next mount of its folder). */
+#define RUNTIME_FILE_PENDING ".bbpending"
 int64_t runtime_file_open(const char *path, int flags, int mode);
 int64_t runtime_file_close(int fd);
 int64_t runtime_file_read(int fd, void *buffer, uint64_t size);
@@ -88,6 +92,7 @@ void *runtime_image_map(size_t size, int prot);
  * (zeroed, read/write/execute). NULL elsewhere or once it is used up. */
 void runtime_near_image_reserve(const unsigned char *image, uint64_t size);
 void *runtime_near_image_alloc(size_t size);
+int runtime_near_image_owns(uintptr_t address);
 /* The loaded game's image (guest offset 0), or 0 before it is mapped. */
 uintptr_t runtime_image_base(void);
 /* Its size in bytes (0 before it is mapped). */
@@ -114,12 +119,15 @@ int runtime_pad_tool(int test, int strength);
 uintptr_t runtime_rtc_resolve(const char *name);
 const char *runtime_file_user_dir(void);
 void runtime_savedata_configure(const char *title);
+/* 1 for a title id as the PS4 has them (CUSA02343), the only form param.sfo gives a folder name (runtime_savedata.c). */
+int runtime_title_id_shape(const char *t);
 uintptr_t runtime_savedata_resolve(const char *name);
 /* Trophies (runtime_trophy.c): the folder run.py prepared for the running game (scripts/trophies.py). */
 void runtime_trophy_configure(const char *dir);
 uintptr_t runtime_trophy_resolve(const char *name);
 void runtime_savedata_report(void);
 int runtime_savedata_mounted(void);
+void runtime_savedata_finish_for_exit(void);
 /* "Quit" in the games' main menus (runtime_exit_menu.c). */
 void __attribute__((ms_abi)) runtime_exit_menu_u1_eu_add(uint64_t rdi, uint64_t rsi, uint64_t image, uint64_t r14,
                                                          const uint64_t *regs);
@@ -228,6 +236,8 @@ float *runtime_callback_xmm(const uint64_t *regs, int x);
 /* BB_PAD_TIMING=1 (diagnosis): blocking waits noted per thread (name, start, duration); the pad
  * read prints the ones since the last read. runtime_wait_begin returns 0 when off. */
 double runtime_wait_begin(void);
+/* runtime_wait_begin without its freeze point (a wait that holds a guest lock at its start: the cond waits). */
+double runtime_wait_timer(void);
 /* BB_LATENCY_TRACE=1: this thread's waits by kind since the last call (seconds), taken and reset; returns the count. */
 int runtime_frame_waits_take(const char **what, double *seconds, int max);
 void runtime_wait_end(const char *what, double start);
@@ -240,6 +250,10 @@ static inline void runtime_freeze_point(void) {
     if (__builtin_expect(runtime_freeze_flag, 0)) runtime_freeze_wait();
 }
 void runtime_freeze_guest(int on);
+/* runtime_thread.c: the freeze's reasons (bits, runtime_freeze_reason) and how often the game ran again after one. */
+void runtime_freeze_reason(unsigned reason,int on,const char *why);
+unsigned runtime_freeze_reasons(void);
+unsigned runtime_freeze_resume_count(void);
 void runtime_wait_print(double now);
 void runtime_wait_caller(uint64_t caller, uint64_t arg);
 #endif

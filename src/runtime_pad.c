@@ -589,6 +589,7 @@ static int menu_keys_armed, menu_keys_latched;
 /* The overlay, the save list or the game's text box took the input (sample_host returns early): the menu keys must be
  * released before they count again, so an Enter that confirmed one of those is not the game menu's Cross once it closes. */
 static void menu_keys_disarm(void) { menu_keys_armed=0; menu_keys_latched=1; }
+static int hold_after_capture; /* (sample) */
 static const bool *menu_keys(const bool *k, int menu, uint32_t *buttons) {
     static bool held_out[SDL_SCANCODE_COUNT];
 #define armed menu_keys_armed
@@ -1497,6 +1498,22 @@ static void sample_host(PadData *d) {
     float mdx=0, mdy=0;
     uint32_t mouse=0;
     int wheel=0, captured=bbgpu_mouse_sample(&mdx,&mdy,&mouse,&wheel);
+    {
+        /* The game runs again after a freeze (the port's menu with "Pause while the menu is open", the window in the
+         * background, the preparation page; runtime_thread.c): no read saw the menu or the other program have the
+         * input, so the guards such a read arms are armed here. The presses the event watch took meanwhile (pad_taps:
+         * the menu's own navigation, another program's) are dropped, the menu keys count only once released, and
+         * what is still held (the Esc or L3+R3 that closed the menu) stays hidden until released (sample). */
+        static unsigned resumes_seen;
+        const unsigned resumes=runtime_freeze_resume_count();
+        if (resumes!=resumes_seen) {
+            resumes_seen=resumes;
+            __atomic_store_n(&pad_taps,0ull,__ATOMIC_RELAXED);
+            menu_keys_disarm();
+            hold_after_capture=1;
+            printf("Pad: the game runs again after a freeze: presses made meanwhile dropped, held ones hidden until released\n");
+        }
+    }
     if (bbgpu_overlay_captures_input()) { menu_keys_disarm(); return; } /* settings menu open: neutral input */
     /* Scripted runs (BB_PAD_FILE) ignore the player's controller and keyboard: a pad in use on
      * the same PC reached the test window (BB_PAD_HOST=1 keeps them). */
@@ -1889,8 +1906,8 @@ static void dev_menu_key(void) {
     f8_was_down=f8;
 }
 /* After the menu or the text dialog closes, buttons still held (the Cross that accepted a
- * name) stay hidden until released: the game would take them as a new press. */
-static int hold_after_capture;
+ * name) stay hidden until released: the game would take them as a new press (hold_after_capture,
+ * declared above: sample_host also arms it when the game runs again after a freeze). */
 int bbport_bench_pad(uint8_t *right_x, uint8_t *right_y); /* gpu/shim/bbport_benchmark.cpp */
 int bbport_start_holds_input(void);                       /* gpu/shim/bbport_start.cpp */
 static void sample(PadData *d) {
@@ -1901,18 +1918,6 @@ static void sample(PadData *d) {
     read_inject();
     replay_sample(d);
     d->buttons|=injected.buttons;
-    {
-        /* BB_PAUSE_ON_FOCUS_LOST=1 (from El Dorado 2bc14455): back from the background while it was in gameplay
-         * (window.cpp; the game stood still meanwhile), Options is held 150 ms so the game's pause menu is up. */
-        static uint64_t options_until_us;
-        const uint64_t t=now_us();
-        if (bbgpu_take_back_request()) {
-            options_until_us=t+150000u;
-            printf("Pause: back from the background: the game's pause menu\n");
-            fflush(stdout);
-        }
-        if (t<options_until_us) d->buttons|=BTN_OPTIONS;
-    }
     {
         const int held=(d->buttons & BTN_L2)!=0;
         if (mouse_debug() && held!=aim_held) printf("Mouse: L2 %s (t=%.4f)\n",held ? "held" : "released",now_us()*1e-6);
@@ -1942,6 +1947,19 @@ static void sample(PadData *d) {
     if (hold_after_capture) {
         if (d->buttons) d->buttons=0;
         else hold_after_capture=0;
+    }
+    {
+        /* BB_PAUSE_ON_FOCUS_LOST=1 (from El Dorado 2bc14455): back from the background while it was in gameplay
+         * (window.cpp; the game stood still meanwhile), Options is held 150 ms so the game's pause menu is up (after
+         * the hold above, which the freeze's end arms: it hides the player's own held buttons, not this one). */
+        static uint64_t options_until_us;
+        const uint64_t t=now_us();
+        if (bbgpu_take_back_request()) {
+            options_until_us=t+150000u;
+            printf("Pause: back from the background: the game's pause menu\n");
+            fflush(stdout);
+        }
+        if (t<options_until_us) d->buttons|=BTN_OPTIONS;
     }
     /* (BilalReloaded, PR #349 by the-best-is-best) a save made from the pause menu's save list gets the picture of
      * the game from before Options was pressed (the camera hooks keep running behind that menu). */

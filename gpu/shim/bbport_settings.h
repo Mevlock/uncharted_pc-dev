@@ -267,6 +267,12 @@ std::vector<std::pair<std::string, std::string>> Snapshot();
 /// Sets these keys in the file: a key's line is rewritten in place, new keys go to the end, every other line stays
 /// (the launcher writes the same file). Through a temporary file and a rename. False when it could not be written.
 bool WriteFile(const std::vector<std::pair<std::string, std::string>>& pairs);
+/// The game's own values of these keys as it starts with them (BbOptions::Load): WriteFile leaves a key the game has
+/// not changed since as the file has it, so a change the launcher made while the game runs is not undone.
+void Remember(const std::vector<std::pair<std::string, std::string>>& pairs);
+/// `text` as the whole of `path`: written to <path>.tmp, flushed to the disk, renamed over it (tried again for a
+/// second while another program holds it). False when it could not be (the old file is as it was).
+bool WriteWhole(const std::string& path, const std::string& text);
 
 /// Switching the upscaler while the game runs (the menus' one entry point).
 /// The order now in effect (UpscalerOrder).

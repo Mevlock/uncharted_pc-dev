@@ -4,17 +4,24 @@
 #include "bbport_live.h"
 
 #include <algorithm>
+#include <cerrno>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <map>
 #include <string>
+#include <thread>
 #include <string_view>
 #include <utility>
 #include <vector>
 #ifdef _WIN32
+#include <io.h>
 #include <windows.h>
 #include <dxgi1_6.h>
+#else
+#include <unistd.h>
 #endif
 
 namespace BbSettings {
@@ -298,6 +305,7 @@ void Load() {
         }
     }
     v.startup_preset = v.preset;
+    Remember(Snapshot());   // (the game's own values at the start, for WriteFile)
     v.startup_upscaler = v.upscaler;
     v.startup_object_motion = v.object_motion;
     v.startup_character_motion = v.character_motion;
@@ -374,17 +382,47 @@ bool ResolutionNeedsRestart() {
 namespace {
 
 /// The file's lines, of any length, without their line ends; false without a file.
-bool ReadLines(std::vector<std::string>& lines) {
-    std::ifstream in(Path(), std::ios::binary);
-    if (!in) {
-        return false;
+// The file's lines. Missing: there is no file (an empty store). Unreadable: there is one, but it could not be read for
+// half a second (the launcher replacing it, an antivirus or backup tool holding it): never taken for an empty one,
+// which a write would then fill with only the game's keys.
+enum class Read { Ok, Missing, Unreadable };
+Read ReadLines(std::vector<std::string>& lines) {
+    for (int attempt = 0;; ++attempt) {
+        lines.clear();
+        errno = 0;
+        std::FILE* file = std::fopen(Path(), "rb");
+        if (!file && errno == ENOENT) {
+            return Read::Missing;
+        }
+        if (file) {
+            std::string text;
+            char buffer[4096];
+            size_t n;
+            while ((n = std::fread(buffer, 1, sizeof(buffer), file)) > 0) {
+                text.append(buffer, n);
+            }
+            const bool failed = std::ferror(file) != 0;
+            std::fclose(file);
+            if (!failed) {
+                for (size_t start = 0; start < text.size();) {
+                    size_t end = text.find('\n', start);
+                    if (end == std::string::npos) {
+                        end = text.size();
+                    }
+                    std::string line = text.substr(start, end - start);
+                    line.erase(line.find_last_not_of('\r') + 1);
+                    lines.push_back(std::move(line));
+                    start = end + 1;
+                }
+                return Read::Ok;
+            }
+        }
+        if (attempt >= 10) {
+            std::printf("Settings: %s could not be read\n", Path());
+            return Read::Unreadable;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
-    std::string text;
-    while (std::getline(in, text)) {
-        text.erase(text.find_last_not_of('\r') + 1);
-        lines.push_back(std::move(text));
-    }
-    return true;
 }
 
 std::string Trim(const std::string& text) {
@@ -416,6 +454,51 @@ std::vector<std::pair<std::string, std::string>> ReadFile() {
         }
     }
     return pairs;
+}
+
+namespace {
+// The game's own value of each key as it last took it in or wrote it (Remember, WriteFile): a key the game has not
+// changed since then is not written over a value another program (the launcher, while the game runs) put in the
+// file meanwhile.
+std::map<std::string, std::string> known;
+} // namespace
+
+void Remember(const std::vector<std::pair<std::string, std::string>>& pairs) {
+    for (const auto& [key, value] : pairs) {
+        known[key] = value;
+    }
+}
+
+bool WriteWhole(const std::string& path, const std::string& text) {
+    const std::string temporary = path + ".tmp";
+    std::FILE* file = std::fopen(temporary.c_str(), "wb");
+    if (!file) {
+        return false;
+    }
+    bool ok = std::fwrite(text.data(), 1, text.size(), file) == text.size() && std::fflush(file) == 0;
+    // On the disk before the rename: a power cut leaves the old file or the new one, never an empty one.
+#ifdef _WIN32
+    ok = ok && _commit(_fileno(file)) == 0;
+#else
+    ok = ok && fsync(fileno(file)) == 0;
+#endif
+    ok = std::fclose(file) == 0 && ok;
+    // A reader holding the file without delete sharing (an antivirus, a backup tool) for a moment: tried again.
+    bool moved = false;
+    for (int attempt = 0; ok && !moved && attempt <= 20; ++attempt) {
+        if (attempt) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+#ifdef _WIN32
+        moved = MoveFileExA(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+#else
+        moved = std::rename(temporary.c_str(), path.c_str()) == 0;
+#endif
+    }
+    if (!moved) {
+        std::remove(temporary.c_str());
+    }
+    return moved;
 }
 
 bool Apply(const std::string& key, const std::string& value) {
@@ -492,7 +575,12 @@ std::vector<std::pair<std::string, std::string>> Snapshot() {
 bool WriteFile(const std::vector<std::pair<std::string, std::string>>& pairs) {
     // The file's other lines stay as they are (comments, keys of the launcher this build does not know).
     std::vector<std::string> lines;
-    if (!ReadLines(lines)) {
+    const Read read = ReadLines(lines);
+    if (read == Read::Unreadable) {
+        std::printf("Settings: %s not written (it could not be read)\n", Path());
+        return false;
+    }
+    if (read == Read::Missing) {
         lines.emplace_back("# Uncharted PC settings (the launcher and the in-game menu, Insert or L3+R3)");
     }
     std::vector<bool> written(pairs.size(), false);
@@ -502,9 +590,15 @@ bool WriteFile(const std::vector<std::pair<std::string, std::string>>& pairs) {
             continue;
         }
         for (size_t i = 0; i < pairs.size(); ++i) {
-            if (pairs[i].first == key) {
+            if (pairs[i].first != key) {
+                continue;
+            }
+            written[i] = true;
+            // Not changed by the game since it last took it in or wrote it, and changed in the file meanwhile (the
+            // launcher, while the game runs): the file's value stays.
+            const auto was = known.find(key);
+            if (was == known.end() || was->second != pairs[i].second || value == pairs[i].second) {
                 line = key + "=" + pairs[i].second;
-                written[i] = true;
             }
         }
     }
@@ -514,26 +608,16 @@ bool WriteFile(const std::vector<std::pair<std::string, std::string>>& pairs) {
         }
     }
     // Through a temporary file and a rename: a crash mid-write leaves the old file.
-    const std::string path = Path(), temporary = path + ".tmp";
-    FILE* file = std::fopen(temporary.c_str(), "w");
-    if (!file) {
-        std::printf("Settings: cannot write %s\n", temporary.c_str());
+    std::string text;
+    for (const std::string& line : lines) {
+        text += line + "\n";
+    }
+    if (!WriteWhole(Path(), text)) {
+        std::printf("Settings: cannot write %s\n", Path());
         return false;
     }
-    bool ok = true;
-    for (const std::string& line : lines) {
-        ok = ok && std::fprintf(file, "%s\n", line.c_str()) >= 0;
-    }
-    ok = std::fclose(file) == 0 && ok;
-#ifdef _WIN32
-    ok = ok && MoveFileExA(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
-#else
-    ok = ok && std::rename(temporary.c_str(), path.c_str()) == 0;
-#endif
-    if (!ok) {
-        std::printf("Settings: cannot write %s\n", path.c_str());
-    }
-    return ok;
+    Remember(pairs);
+    return true;
 }
 
 void ResetHdr() {

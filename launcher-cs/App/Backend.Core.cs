@@ -18,8 +18,13 @@ public sealed partial class Backend
             {
                 if (key == "portable") { SetPortable((bool?)m["value"] ?? false); return; }   // (sends the state itself)
                 if (Store.ByLauncher.TryGetValue(key, out var opt)) SetOption(opt, Store.Plain(m["value"]));
+                // (only the settings the page's rows edit, with their values: PageSettings)
+                // (refused: the page gets the state back as it is)
+                else if (!PageSettings.Accept(key, m["value"], out var why)) Log.Write($"page: set {key} refused ({why})");
                 else
                 {
+                    if (key == "extra_env" && GameFiles.Str(ls.S, key) != ((string?)m["value"] ?? ""))
+                        Log.Write("Environment (extra variables for the game) set to: " + Privacy.Clean((string?)m["value"] ?? ""));
                     ls.S[key] = m["value"]?.DeepClone();
                     ls.SaveQuiet();
                 }
@@ -64,17 +69,25 @@ public sealed partial class Backend
                     try { OpenFolder(folder, file); } catch (Exception e) { Toast(e.Message, "error"); }
                     return;
                 }
-                path = GameFiles.Str(ls.S, what);
+                // (the folders of the folder rows only; never a file: Open must not start a program)
+                if (what is not ("user_dir" or "game_dir" or "game_dir_u1" or "game_dir_u2" or "game_dir_u3")) return;
+                path = GameFiles.Str(ls.S, what).Trim();
                 if (what == "user_dir" && path.Length == 0) path = paths.UserDir;
                 if (path.Length == 0) path = paths.DataDir;
             }
-            try { OpenFolder(path); } catch (Exception e) { Toast(e.Message, "error"); }
+            // (a setting that names a file, from a hand-edited settings file: shown selected in its folder, never started)
+            try { if (File.Exists(path)) OpenFolder(Path.GetDirectoryName(Path.GetFullPath(path))!, path); else OpenFolder(path); }
+            catch (Exception e) { Toast(e.Message, "error"); }
         });
         On("url", m => OpenUrl((string?)m["url"] ?? ""));
         On("music", _ => RequestMusic());
         On("reset", m =>
         {
             if ((string?)m["id"] == "no") return;
+            // Not while a game runs: it keeps its own copy of bbport.ini's options and input.ini's controls and writes
+            // them back at its next in-game change (undoing the reset), and the controls it changed before the reset
+            // would be lost (the reset's input.ini has no game header for the exit's import).
+            if (GameBusy) { Toast("Close the game first: the game would put its settings back."); return; }
             lock (gate) { ls.Reset(); ls.SaveQuiet(); try { Controls.WriteInputIni(paths, ls.S); } catch { } }
             SendState();
             Toast("All settings are back to their defaults.", "gold");
@@ -283,19 +296,14 @@ public sealed partial class Backend
 
     void MakeShortcut()
     {
-        // Uncharted.lnk to the installation's Uncharted.exe (as the Python launcher's: ShortcutTarget)
+        // Uncharted.lnk to the installation's Uncharted.exe (as the Python launcher's: ShortcutTarget), made through the
+        // shell's IShellLinkW: the paths are values, never script text (a folder named "$(...)" or "Drake’s" is safe)
         var exe = ShortcutTarget();
-        string Q(string x) => x.Replace("'", "''");
-        var script = "$s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Desktop')+'\\Uncharted.lnk');" +
-                     $"$s.TargetPath='{Q(exe)}';$s.WorkingDirectory='{Q(installation)}';$s.IconLocation='{Q(exe)},0';$s.Save()";
         try
         {
-            using var p = Process.Start(new ProcessStartInfo("powershell", new[] { "-NoProfile", "-Command", script })
-            { CreateNoWindow = true, UseShellExecute = false, RedirectStandardError = true })!;
-            var err = p.StandardError.ReadToEnd();
-            p.WaitForExit();
-            if (p.ExitCode == 0) Toast("Shortcut created on the desktop.", "gold");
-            else Toast(err.Length > 400 ? err[..400] : err, "error");
+            ShellLink.Create(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Uncharted.lnk"),
+                             exe, "", installation, exe, 0);
+            Toast("Shortcut created on the desktop.", "gold");
         }
         catch (Exception e) { Toast(e.Message, "error"); }
     }

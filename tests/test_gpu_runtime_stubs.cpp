@@ -13,6 +13,7 @@ const volatile uint64_t* runtime_game_frame_count = nullptr;
 volatile int runtime_movie_opens = 0;
 volatile int runtime_movie_starts = 0;
 float runtime_ultrawide_scale = 1.0f;
+float runtime_ultrawide_aspect = 0.0f;
 void runtime_ultrawide_select(int) {}
 int runtime_fov_live() { return 0; }
 void runtime_fov_take(unsigned) {}

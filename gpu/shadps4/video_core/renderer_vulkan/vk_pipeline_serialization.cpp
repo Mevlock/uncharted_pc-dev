@@ -394,6 +394,11 @@ bool LoadShaderMeta(Serialization::Archive& ar, Shader::Info& info,
         meta.Read(in.reads);
     }
 
+    // bbport: a meta shorter than its fields (Serialization::Archive::Failed): stale, removed and translated again,
+    // never an assert at every start.
+    if (ar.Failed()) {
+        return false;
+    }
     // bbport: BB_VS_CHECK instruments every vertex shader: none comes from the cache.
     if (info.hw_stage == Shader::HwStage::Vertex && Shader::VertexCheck::address) {
         return false;
@@ -887,7 +892,9 @@ static std::optional<ListedVariant> ParseVariantLine(const std::string& line) {
             UnhexBytes(f["fetch"], bytes.data(), bytes.size());
             Serialization::Archive ar{std::move(bytes)};
             Shader::Gcn::FetchShaderData fetch;
-            fetch.Deserialize(ar);
+            if (!fetch.Deserialize(ar)) {
+                return std::nullopt;
+            }
             v.spec.fetch_shader_data = fetch;
         }
         return v;
@@ -1384,6 +1391,9 @@ static void DumpSpecs(Storage::DataBase& db, const char* path) {
                 reads = u32(ud_reads.size()) + 1;
             }
         }
+        if (ar.Failed()) {
+            return; // a damaged meta
+        }
         const auto& rt = spec.runtime_info;
         std::string line = fmt::format("{:016x}\t{}\t{}\treads={}\tprops={}", info.pgm_hash, perm_idx,
                                        u32(info.hw_stage), reads, HexOf(rt.props));
@@ -1772,6 +1782,8 @@ void PipelineCache::WarmUpThread() {
     auto& db = Storage::DataBase::Instance();
     // The driver's cache data is saved after the preload when the driver compiled any pipeline in it meanwhile (the end).
     const u64 driver_cache_misses_at_start = PipelineBinaries::DriverCacheMisses();
+    // Every compile (the binaries' capture path too): what tells a cold driver cache (step 5c's twins).
+    const u64 compiles_at_start = PipelineBinaries::Compiles();
     // bbport (pack cache): the first start after the update moves an earlier build's folder cache (one file per blob)
     // into the pack, before anything reads the cache or its prepared markers (the move ties them to the pack). On a PC
     // where each file is slow to open (an antivirus) that takes as long as that build's starts did, once: it shows on
@@ -1815,6 +1827,54 @@ void PipelineCache::WarmUpThread() {
         return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0)
             .count();
     };
+
+    if (const char* dump = std::getenv("BB_SPEC_DUMP")) {
+        DumpSpecs(db, dump);
+    }
+    // Check if cache is compatible. Before the prepared marker is read: a cache made new here (another graphics card
+    // or driver profile) has a new pack id and none of its markers, so it is prepared on the page like any other
+    // unprepared cache (the marker read before the clear said "prepared": it was prepared behind the game).
+    std::vector<u8> profile_data{};
+    db.Load(Storage::BlobType::ShaderProfile, "profile", profile_data);
+    const auto write_profile = [&] {
+        profile_data.resize(sizeof(profile));
+        std::memcpy(profile_data.data(), &profile, sizeof(profile));
+        db.Save(Storage::BlobType::ShaderProfile, "profile", std::move(profile_data));
+    };
+    bool compatible = true;
+    if (profile_data.empty()) {
+        db.FinishPreload();
+        write_profile();
+        compatible = false;
+    } else {
+        if (profile_data.size() != sizeof(Shader::Profile)) {
+            LOG_WARNING(Render, "Pipeline cache profile has unexpected size ({} != {})",
+                        profile_data.size(), sizeof(Shader::Profile));
+        }
+        Shader::Profile cached_profile{};
+        if (profile_data.size() == sizeof(Shader::Profile)) {
+            std::memcpy(&cached_profile, profile_data.data(), sizeof(cached_profile));
+        }
+        // bbport (BB_KEY_DUMP): a player's cache comes from another GPU or build; its keys are only read out as text,
+        // so it is kept instead of rebuilt.
+        static const bool key_dump = std::getenv("BB_KEY_DUMP") != nullptr;
+        if (key_dump && (profile_data.size() != sizeof(Shader::Profile) || cached_profile != profile)) {
+            std::printf("Pipeline cache: from another GPU or build; kept for BB_KEY_DUMP\n");
+        } else if (profile_data.size() != sizeof(Shader::Profile) || cached_profile != profile) {
+            // bbport: upstream closed the cache for the session here, so it was never rewritten
+            // and every later session compiled every shader again (stutters on each new area).
+            // Start a fresh cache for this build and GPU instead.
+            LOG_WARNING(Render,
+                        "Pipeline cache isn't compatible with current system: rebuilding it");
+            db.Clear();
+            // The pipeline binaries' tag went with it (AMD): saved again, or the next start drops every binary
+            // saved from now on as another driver's.
+            PipelineBinaries::CacheCleared();
+            db.FinishPreload();
+            write_profile();
+            compatible = false;
+        }
+    }
 
     // bbport: the full-screen preparation page before the game starts (BbOverlay::SetPreparationScreen): on for a
     // first launch with a variant list (no matching "prepared_<list>" marker in the cache yet: a changed list, as an
@@ -1908,48 +1968,6 @@ void PipelineCache::WarmUpThread() {
         BbOverlay::SetPreparationSaves(ship_list != nullptr && PageSavesShaders());
     }
 
-    if (const char* dump = std::getenv("BB_SPEC_DUMP")) {
-        DumpSpecs(db, dump);
-    }
-    // Check if cache is compatible
-    std::vector<u8> profile_data{};
-    db.Load(Storage::BlobType::ShaderProfile, "profile", profile_data);
-    const auto write_profile = [&] {
-        profile_data.resize(sizeof(profile));
-        std::memcpy(profile_data.data(), &profile, sizeof(profile));
-        db.Save(Storage::BlobType::ShaderProfile, "profile", std::move(profile_data));
-    };
-    bool compatible = true;
-    if (profile_data.empty()) {
-        db.FinishPreload();
-        write_profile();
-        compatible = false;
-    } else {
-        if (profile_data.size() != sizeof(Shader::Profile)) {
-            LOG_WARNING(Render, "Pipeline cache profile has unexpected size ({} != {})",
-                        profile_data.size(), sizeof(Shader::Profile));
-        }
-        Shader::Profile cached_profile{};
-        if (profile_data.size() == sizeof(Shader::Profile)) {
-            std::memcpy(&cached_profile, profile_data.data(), sizeof(cached_profile));
-        }
-        // bbport (BB_KEY_DUMP): a player's cache comes from another GPU or build; its keys are only read out as text,
-        // so it is kept instead of rebuilt.
-        static const bool key_dump = std::getenv("BB_KEY_DUMP") != nullptr;
-        if (key_dump && (profile_data.size() != sizeof(Shader::Profile) || cached_profile != profile)) {
-            std::printf("Pipeline cache: from another GPU or build; kept for BB_KEY_DUMP\n");
-        } else if (profile_data.size() != sizeof(Shader::Profile) || cached_profile != profile) {
-            // bbport: upstream closed the cache for the session here, so it was never rewritten
-            // and every later session compiled every shader again (stutters on each new area).
-            // Start a fresh cache for this build and GPU instead.
-            LOG_WARNING(Render,
-                        "Pipeline cache isn't compatible with current system: rebuilding it");
-            db.Clear();
-            db.FinishPreload();
-            write_profile();
-            compatible = false;
-        }
-    }
     // A new (or rebuilt) cache has nothing to load; with a variant list there is still everything to prepare (a new
     // player's first start, or Prepare after Clear shader cache, used to end here unprepared).
     if (!compatible && !ship_list) {
@@ -2036,6 +2054,11 @@ void PipelineCache::WarmUpThread() {
         } else {
             entry.gkey.Deserialize(ar);
             entry.gsdata.Deserialize(ar);
+        }
+        if (ar.Failed()) {
+            // Shorter than a key (Serialization::Archive::Failed): it can never load, dropped as an old layout is.
+            db.Remove(Storage::BlobType::PipelineKey, names[i]);
+            return;
         }
         entry.parsed = true;
     });
@@ -3209,7 +3232,7 @@ void PipelineCache::WarmUpThread() {
             const char* env = std::getenv("BB_MOTION_TWIN_PREP");
             return !(env && env[0] == '0');
         }();
-        const u64 compiled_now = PipelineBinaries::DriverCacheMisses() - driver_cache_misses_at_start;
+        const u64 compiled_now = PipelineBinaries::Compiles() - compiles_at_start;
         const bool rebuild_twins = Shader::MotionVectors::characters && twins_possible && marker_twins &&
                                    compiled_now * 10 > u64(num_pipelines.load());
         if (rebuild_twins) {
@@ -3561,7 +3584,7 @@ void PipelineCache::WarmUpThread() {
             }
             const double t_twin_built = elapsed_ms();
             const u32 before_twins = num_pipelines.load();
-            const u64 misses_before_twins = PipelineBinaries::DriverCacheMisses();
+            const u64 misses_before_twins = PipelineBinaries::Compiles();
             BbOverlay::SetShaderPreparation(2, 0, u32(twin_keys.size()));
             std::atomic<u32> twins_done{0};
             building_twins.store(true, std::memory_order_relaxed);
@@ -3586,7 +3609,7 @@ void PipelineCache::WarmUpThread() {
                         prepare_twins ? "" : " (built again: the driver's cache was cold)", candidates.size(),
                         twin_stages.size(), twins_known, twin_listed.size(), twins_built.load(), twins_failed.load(),
                         twin_keys.size(), stored.size() - first_twin, stored_twins, num_pipelines.load() - before_twins,
-                        static_cast<unsigned long long>(PipelineBinaries::DriverCacheMisses() - misses_before_twins),
+                        static_cast<unsigned long long>(PipelineBinaries::Compiles() - misses_before_twins),
                         elapsed_ms() - t_twin, t_twin_read - t_twin, t_twin_built - t_twin_read,
                         elapsed_ms() - t_twin_built);
         }
@@ -4029,7 +4052,7 @@ bool Info::Deserialize(Serialization::Archive& ar) {
     }
     info.Read(flattened_ud_buf);
 
-    return srt_info.Deserialize(ar);
+    return srt_info.Deserialize(ar) && !ar.Failed();
 }
 
 bool Info::DeserializeRaw(Serialization::Archive& ar) {
@@ -4041,7 +4064,7 @@ bool Info::DeserializeRaw(Serialization::Archive& ar) {
     vs_step_rate_reads = 0;
     info.Read(flattened_ud_buf);
 
-    return srt_info.DeserializeRaw(ar);
+    return srt_info.DeserializeRaw(ar) && !ar.Failed();
 }
 
 void Gcn::FetchShaderData::Serialize(Serialization::Archive& ar) const {
@@ -4062,7 +4085,7 @@ bool Gcn::FetchShaderData::Deserialize(Serialization::Archive& ar) {
     fetch.Read(instance_offset_sgpr);
     fetch.Read(attributes);
 
-    return true;
+    return !ar.Failed();
 }
 
 void PersistentSrtInfo::Serialize(Serialization::Archive& ar) const {
@@ -4083,11 +4106,17 @@ bool PersistentSrtInfo::Deserialize(Serialization::Archive& ar) {
     srt.Read(flattened_bufsize_dw);
     walker_func = nullptr;
     if (walker_func_size) {
+        // bbport: the walker's code is copied from the archive: never more than it holds (a damaged meta).
+        if (!ar.Has(walker_func_size)) {
+            ar.Fail();
+            walker_func_size = 0;
+            return false;
+        }
         walker_func = RegisterWalkerCode(ar.CurrPtr(), walker_func_size);
         ar.Advance(walker_func_size);
     }
 
-    return true;
+    return !ar.Failed();
 }
 
 bool PersistentSrtInfo::DeserializeRaw(Serialization::Archive& ar) {
@@ -4096,11 +4125,16 @@ bool PersistentSrtInfo::DeserializeRaw(Serialization::Archive& ar) {
     srt.Read(this, sizeof(*this));
     walker_func = nullptr;
     if (walker_func_size) {
+        if (!ar.Has(walker_func_size)) {
+            ar.Fail();
+            walker_func_size = 0;
+            return false;
+        }
         walker_func = RegisterWalkerCode(ar.CurrPtr(), walker_func_size);
         ar.Advance(walker_func_size);
     }
 
-    return true;
+    return !ar.Failed();
 }
 
 void StageSpecialization::Serialize(Serialization::Archive& ar) const {
@@ -4133,6 +4167,11 @@ bool StageSpecialization::Deserialize(Serialization::Archive& ar) {
 
     std::string bits{};
     spec.Read(bits);
+    // bbport: std::bitset throws on any character but 0 and 1 (a damaged meta): failed instead.
+    if (!std::ranges::all_of(bits, [](char c) { return c == '0' || c == '1'; })) {
+        ar.Fail();
+        return false;
+    }
     bitset = std::bitset<MaxStageResources>(bits);
 
     u64 fetch_data_size{};
@@ -4150,7 +4189,7 @@ bool StageSpecialization::Deserialize(Serialization::Archive& ar) {
     spec.Read(fmasks);
     spec.Read(samplers);
 
-    return true;
+    return !ar.Failed();
 }
 
 } // namespace Shader

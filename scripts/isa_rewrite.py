@@ -15,6 +15,7 @@ Reads the BBPROBE5 image, scans its executable segments and writes
 import argparse
 from dataclasses import dataclass
 import hashlib
+import os
 from pathlib import Path
 import struct
 import sys
@@ -205,6 +206,17 @@ def fixture_code():
         'c3'))                     # ret
 
 
+def write_replacing(path, data):
+    """`path` replaced by `data` in one rename once it is on disk: run.py reuses the table while it is newer than
+    boot-linked.bin, so a write cut short (Stop, a crash, a power cut) must never leave one there."""
+    temp = path.with_name(path.name + '.tmp')
+    with temp.open('wb') as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(temp, path)
+
+
 def main(argv):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('boot', type=Path)
@@ -216,7 +228,7 @@ def main(argv):
         segments, image, pointed = read_boot_linked(a.boot.read_bytes())
         sites = [site for address, size, flags in segments if flags & 1
                  for site in scan_segment(span(image, address, size), address, image, pointed)]
-        (a.out / 'isa-rewrite.bin').write_bytes(encode_table(image, sites))
+        write_replacing(a.out / 'isa-rewrite.bin', encode_table(image, sites))
     except (OSError, ValueError, RuntimeError) as e:
         print(f'ISA: rewrite table unavailable ({e})')
         return 1

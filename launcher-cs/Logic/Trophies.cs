@@ -21,7 +21,7 @@ public static class Trophies
     {
         ["u1"] = ("trophy01.trp", "NPWR09798_00"), ["u2"] = ("trophy02.trp", "NPWR09799_00"), ["u3"] = ("trophy03.trp", "NPWR09801_00"),
     };
-    const int Format = 2;
+    const int Format = 3;   // as trophies.py FORMAT (3: the end line)
     const uint TrpMagic = 0xDCA24D00;
     public static readonly Dictionary<string, string> GradeNames = new() { ["P"] = "Platinum", ["G"] = "Gold", ["S"] = "Silver", ["B"] = "Bronze" };
 
@@ -37,22 +37,26 @@ public static class Trophies
         return EcbEncrypt(TrophyKey, block);
     }
 
-    static Dictionary<string, byte[]> ReadTrp(string path)
+    /// <summary>{entry name: bytes} of a .trp file (scripts/trophies.py read_trp). A corrupt or edited header (an entry
+    /// size below the 52 bytes an entry has, more entries than the file holds, offsets past its end) is an
+    /// InvalidDataException, never a loop or a read outside the file.</summary>
+    public static Dictionary<string, byte[]> ReadTrp(string path) => ReadTrp(File.ReadAllBytes(path), path);
+
+    public static Dictionary<string, byte[]> ReadTrp(byte[] data, string path)
     {
-        var data = File.ReadAllBytes(path);
         uint BE32(int at) => (uint)(data[at] << 24 | data[at + 1] << 16 | data[at + 2] << 8 | data[at + 3]);
         ulong BE64(int at) => (ulong)BE32(at) << 32 | BE32(at + 4);
         if (data.Length < 0x60 || BE32(0) != TrpMagic) throw new InvalidDataException($"{path}: not a trophy pack");
         uint count = BE32(16), size = BE32(20);
+        if (size < 52 || count > (uint)((data.Length - 0x60) / size)) throw new InvalidDataException($"{path}: a broken trophy pack ({count} entries of {size} bytes)");
         var entries = new Dictionary<string, byte[]>();
-        for (int i = 0; i < count; i++)
+        for (long i = 0; i < count; i++)
         {
-            int at = 0x60 + i * (int)size;
-            if (at + 52 > data.Length) break;
+            int at = (int)(0x60 + i * size);
             var nameBytes = data.AsSpan(at, 32); int z = nameBytes.IndexOf((byte)0);
             var name = Encoding.ASCII.GetString(z < 0 ? nameBytes : nameBytes[..z]);
             ulong offset = BE64(at + 32), length = BE64(at + 40);
-            if (offset + length <= (ulong)data.Length) entries[name] = data.AsSpan((int)offset, (int)length).ToArray();
+            if (offset <= (ulong)data.Length && length <= (ulong)data.Length - offset) entries[name] = data.AsSpan((int)offset, (int)length).ToArray();
         }
         return entries;
     }
@@ -148,11 +152,12 @@ public static class Trophies
         var trp = TrpFor(gameDir, game, own);
         var txt = Path.Combine(outDir, "trophies.txt");
         if (trp == null) { try { File.Delete(txt); } catch { } return null; }
-        var fi = new FileInfo(trp);
-        var stamp = $"{Path.GetFullPath(trp)}|{fi.Length}|{(fi.LastWriteTimeUtc - DateTime.UnixEpoch).Ticks * 100}|{lang}";
+        var stamp = Stamp(trp, lang);
         string current = "";
-        try { current = File.ReadAllLines(txt).FirstOrDefault(x => x.StartsWith("stamp\t"))?[6..] ?? ""; } catch { }
+        try { current = ReadShared(txt).Split('\n').FirstOrDefault(x => x.StartsWith("stamp\t"))?[6..].TrimEnd('\r') ?? ""; } catch { }
         if (current == stamp && ReadCache(outDir) != null) return outDir;
+        List<string> lines;
+        List<(string Name, byte[] Blob)> pictures;
         try
         {
             var entries = ReadTrp(trp);
@@ -170,39 +175,90 @@ public static class Trophies
                     have["name"] = t["name"]; have["detail"] = t["detail"];
                 }
             }
-            Directory.CreateDirectory(outDir);
-            var lines = new List<string> { $"format\t{Format}", "stamp\t" + stamp, "npcommid\t" + id, "title\t" + Escape(structure.Title),
-                                           "detail\t" + Escape(structure.Detail), $"groups\t{structure.Groups}" };
+            lines = new List<string> { $"format\t{Format}", "stamp\t" + stamp, "npcommid\t" + id, "title\t" + Escape(structure.Title),
+                                       "detail\t" + Escape(structure.Detail), $"groups\t{structure.Groups}" };
             foreach (var (n, t) in structure.Trophies)
                 lines.Add(string.Join('\t', "trophy", n.ToString(), t["grade"], t["hidden"], Escape(t["name"]), Escape(t["detail"])));
-            foreach (var (name, blob) in entries)
-                if (Regex.IsMatch(name, @"^(TROP\d+|ICON0)\.PNG$")) File.WriteAllBytes(Path.Combine(outDir, name), blob);
-            File.WriteAllText(txt, string.Join("\n", lines) + "\n", new UTF8Encoding(false));
-            return outDir;
+            lines.Add($"end\t{structure.Trophies.Count}");
+            pictures = entries.Where(e => Regex.IsMatch(e.Key, @"^(TROP\d+|ICON0)\.PNG$")).Select(e => (e.Key, e.Value)).ToList();
         }
         catch (Exception e) when (e is IOException or InvalidDataException or System.Xml.XmlException or CryptographicException or UnauthorizedAccessException)
         {
             try { File.Delete(txt); } catch { }
             return null;
         }
+        // The pictures first, trophies.txt last, each written whole and renamed into place (run.py's trophies.py may
+        // write the same cache at the same time: the same bytes, under its own temporary names). A file held for a
+        // moment (the game reading it): the cache there stays as it was and is made again next time.
+        try
+        {
+            Directory.CreateDirectory(outDir);
+            foreach (var (name, blob) in pictures) WriteReplacing(Path.Combine(outDir, name), blob);
+            WriteReplacing(txt, new UTF8Encoding(false).GetBytes(string.Join("\n", lines) + "\n"));
+            return outDir;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return ReadCache(outDir) != null ? outDir : null;
+        }
+    }
+
+    /// <summary>What a cache was made from, as trophies.py trp_stamp writes it: the pack's size and time (100 ns) and
+    /// the language. No path: .NET's GetFullPath and Python's resolve() name a junction, a mapped drive or a folder's
+    /// case differently, and each side then took the other's cache for stale and wrote it again at every look.</summary>
+    public static string Stamp(string trp, int lang)
+    {
+        var fi = new FileInfo(trp);
+        return $"{fi.Length}|{(fi.LastWriteTimeUtc - DateTime.UnixEpoch).Ticks * 100}|{lang}";
+    }
+
+    static void WriteReplacing(string path, byte[] data)
+    {
+        var temp = $"{path}.{Environment.ProcessId}.launcher.tmp";
+        try
+        {
+            using (var f = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                f.Write(data);
+                f.Flush(true);
+            }
+            File.Move(temp, path, true);
+        }
+        catch
+        {
+            try { File.Delete(temp); } catch { }
+            throw;
+        }
+    }
+
+    /// <summary>A file the game or run.py may write meanwhile, read without keeping it from them: read, write and
+    /// delete sharing (.NET's ReadAll* share read only, so the game's append to its unlock log failed then).</summary>
+    static string ReadShared(string path)
+    {
+        using var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(f, new UTF8Encoding(false));
+        return reader.ReadToEnd();
     }
 
     public static TrophySet? ReadCache(string outDir)
     {
         string[] lines;
-        try { lines = File.ReadAllText(Path.Combine(outDir, "trophies.txt"), Encoding.UTF8).Split('\n'); } catch { return null; }
+        try { lines = ReadShared(Path.Combine(outDir, "trophies.txt")).Split('\n'); } catch { return null; }
         string id = "", title = "", detail = ""; var list = new List<Trophy>();
+        int end = -1;
         foreach (var raw in lines)
         {
             var part = raw.TrimEnd('\r').Split('\t');
             if (part[0] == "format" && (part.Length < 2 || part[1] != Format.ToString())) return null;
+            if (part[0] == "end" && part.Length > 1 && part[1].All(char.IsAsciiDigit) && int.TryParse(part[1], out var count)) end = count;
             if (part[0] == "npcommid" && part.Length > 1) id = Unescape(part[1]);
             else if (part[0] == "title" && part.Length > 1) title = Unescape(part[1]);
             else if (part[0] == "detail" && part.Length > 1) detail = Unescape(part[1]);
             else if (part[0] == "trophy" && part.Length >= 6 && int.TryParse(part[1], out var n))
                 list.Add(new Trophy(n, part[2], part[3] == "1", Unescape(part[4]), Unescape(part[5])));
         }
-        return list.Count > 0 ? new TrophySet(id, title, detail, list, outDir) : null;
+        // (no end line, or another count: a file cut short; trophies.py read_cache and the runtime refuse it too)
+        return list.Count > 0 && end == list.Count ? new TrophySet(id, title, detail, list, outDir) : null;
     }
 
     /// <summary>{trophy id: earliest unlock time (unix)} from the game's log.</summary>
@@ -210,7 +266,7 @@ public static class Trophies
     {
         var unlocked = new Dictionary<int, long>();
         string text;
-        try { text = File.ReadAllText(Path.Combine(userDir, "trophy", npcommid + ".log")); } catch { return unlocked; }
+        try { text = ReadShared(Path.Combine(userDir, "trophy", npcommid + ".log")); } catch { return unlocked; }
         foreach (var line in text.Split('\n'))
         {
             var part = Py.Split(line);

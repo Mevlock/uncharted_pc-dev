@@ -6,7 +6,9 @@ using System.Text.Json.Nodes;
 namespace Uncharted.Logic;
 
 /// <summary>Report a problem: one zip with what a report needs (the last game logs, the settings files, the
-/// launcher's own log, the switcher's log, a short system summary). Nothing is sent anywhere: the player attaches it.</summary>
+/// launcher's own log, the switcher's log, a short system summary). Nothing is sent anywhere: the player attaches it.
+/// Every text in it goes through Privacy (the Windows user name and the home folder out); the settings file loses the
+/// paths of the player's own cover pictures and the window's place.</summary>
 public static class Report
 {
     public static string Make(Paths p, JsonObject s, string version, string launcherLog, int vramMib, string toFolder)
@@ -15,23 +17,30 @@ public static class Report
         var zipPath = Path.Combine(toFolder, $"uncharted-report-{DateTime.Now:yyyy-MM-dd_HHmm}.zip");
         if (File.Exists(zipPath)) File.Delete(zipPath);
         using var zip = ZipFile.Open(zipPath, ZipArchiveMode.Create);
-        void Add(string file, string name)
+        void Write(string name, string text)
         {
+            using var w = new StreamWriter(zip.CreateEntry(name, CompressionLevel.Optimal).Open(), new UTF8Encoding(false));
+            w.Write(Privacy.Clean(text));
+        }
+        void Add(string file, string name, Func<string, string>? edit = null)
+        {
+            string text;
             try
             {
                 if (!File.Exists(file)) return;
                 using var src = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                using var dst = zip.CreateEntry(name, CompressionLevel.Optimal).Open();
-                src.CopyTo(dst);
+                using var r = new StreamReader(src, new UTF8Encoding(false), true);
+                text = r.ReadToEnd();
             }
-            catch (IOException) { }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return; }
+            Write(name, edit != null ? edit(text) : text);
         }
         var (logDir, _) = GameEnv.LogLocation(p, s);
         Add(Path.Combine(logDir, "last_run.log"), "last_run.log");
         for (int n = 1; n < 5; n++) Add(Path.Combine(logDir, $"last_run.{n}.log"), $"last_run.{n}.log");
         Add(p.IniPath, "bbport.ini");
         Add(p.InputIniPath, "input.ini");
-        Add(p.ConfigFile, "launcher_settings.json");
+        Add(p.ConfigFile, "launcher_settings.json", SettingsForReport);
         Add(launcherLog, "launcher.log");
         Add(Versions.SwitchLogPath, "uncharted-switch.log");
         Add(Path.Combine(p.PortDir, "commit.txt"), "commit.txt");
@@ -47,7 +56,20 @@ public static class Report
             var gi = GameFiles.Info(folder);
             info.AppendLine($"{g}: " + (gi == null ? "no game folder" : $"{gi.Id} {gi.Version}, game code {GameFiles.GameCode(s, g) ?? "?"}, shaders prepared: {Shaders.Prepared(p, s, g)?.ToString() ?? "no list"}"));
         }
-        using (var w = new StreamWriter(zip.CreateEntry("system.txt").Open(), new UTF8Encoding(false))) w.Write(info.ToString());
+        Write("system.txt", info.ToString());
         return zipPath;
+    }
+
+    /// <summary>settings.json for the report: the cover pictures' paths (often in the player's Pictures) only as "a picture
+    /// of your own", the window's place (the monitor layout) left out. Text that is no JSON object is kept as it is.</summary>
+    public static string SettingsForReport(string text)
+    {
+        JsonObject o;
+        try { o = LauncherSettings.ParseObject(text); }
+        catch (Exception e) when (e is System.Text.Json.JsonException or ArgumentException or InvalidOperationException) { return text; }
+        o.Remove("window_place");
+        foreach (var key in o.Select(kv => kv.Key).Where(k => k.StartsWith("art_") && k != "art_crops").ToList())
+            if (o[key] is JsonValue v && v.TryGetValue<string>(out var path) && path.Length > 0) o[key] = "(a picture of your own)";
+        return o.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
     }
 }

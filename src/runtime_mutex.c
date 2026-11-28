@@ -16,6 +16,8 @@ typedef struct { int type; } GuestAttr;
 #define GUEST_MUTEX_BYTES 0x100
 /* owner/depth: which thread holds the mutex and how often, for the cond-wait check only
  * (the host mutex enforces the type's rules). They sit below +0x20, the word libc writes. */
+#ifdef _WIN32
+/* winpthreads' pthread_mutex_t is one pointer: the host fields fit below +0x20. */
 typedef struct {
     pthread_mutex_t native;
     uintptr_t owner;
@@ -23,9 +25,23 @@ typedef struct {
     int32_t type;
     unsigned char ps4_fields[GUEST_MUTEX_BYTES - sizeof(pthread_mutex_t) - sizeof(uintptr_t) - 2 * sizeof(uint32_t)];
 } GuestMutex;
+#else
+/* glibc's pthread_mutex_t is 40 bytes: it would cover +0x20, so it goes at the block's end (review 2026-11-27 M9:
+ * the assert below failed on a non-Windows build). */
+typedef struct {
+    uintptr_t owner;
+    uint32_t depth;
+    int32_t type;
+    unsigned char ps4_fields[GUEST_MUTEX_BYTES - sizeof(pthread_mutex_t) - sizeof(uintptr_t) - 2 * sizeof(uint32_t)];
+    pthread_mutex_t native;
+} GuestMutex;
+#endif
 _Static_assert(sizeof(GuestMutex) == GUEST_MUTEX_BYTES, "GuestMutex must cover the PS4 mutex object");
-_Static_assert(offsetof(GuestMutex, ps4_fields) <= 0x20, "libc's word at +0x20 must lie in ps4_fields");
-static size_t created, locks, unlocks;
+_Static_assert(offsetof(GuestMutex, ps4_fields) <= 0x20 && offsetof(GuestMutex, ps4_fields) + sizeof(((GuestMutex *)0)->ps4_fields) >= 0x28,
+               "libc's word at +0x20 must lie in ps4_fields");
+/* (review 2026-11-27b hotpath D2: no lock, unlock, wait or wakeup counts: plain counters every guest thread wrote on
+ * every call, one shared cache line, with updates lost under contention) */
+static size_t created;
 /* A per-thread address identifies the calling thread. */
 static _Thread_local char thread_tag;
 static uintptr_t self_id(void) { return (uintptr_t)&thread_tag; }
@@ -112,14 +128,14 @@ static ABI int32_t mutex_lock(GuestMutex **mutex) {
     int32_t e = ensure_mutex(mutex);
     if (e) return e;
     e = orbis_error(pthread_mutex_lock(&(*mutex)->native));
-    if (!e) { ++locks; note_locked(*mutex); }
+    if (!e) note_locked(*mutex);
     return e;
 }
 static ABI int32_t mutex_trylock(GuestMutex **mutex) {
     int32_t e = ensure_mutex(mutex);
     if (e) return e;
     e = orbis_error(pthread_mutex_trylock(&(*mutex)->native));
-    if (!e) { ++locks; note_locked(*mutex); }
+    if (!e) note_locked(*mutex);
     return e;
 }
 static ABI int32_t mutex_unlock(GuestMutex **mutex) {
@@ -132,7 +148,6 @@ static ABI int32_t mutex_unlock(GuestMutex **mutex) {
     if (owner == self_id()) note_unlocked(m);
     int32_t e = orbis_error(pthread_mutex_unlock(&m->native));
     if (!e) {
-        ++unlocks;
         /* NORMAL type: released by a thread that does not hold it; a new holder may already have set its own. */
         uintptr_t expected = owner;
         if (owner != self_id() && owner)
@@ -165,7 +180,7 @@ static ABI int32_t mutex_timedlock(GuestMutex **mutex, uint32_t usec) {
     struct timespec end;
     if (deadline_after(&end, usec)) return orbis_error(EINVAL);
     e = timed_error(pthread_mutex_timedlock(&(*mutex)->native, &end));
-    if (!e) { ++locks; note_locked(*mutex); }
+    if (!e) note_locked(*mutex);
     return e;
 }
 /* Condition variables: opaque handles over host pthread_cond (CLOCK_REALTIME,
@@ -198,7 +213,7 @@ static void wait_reacquired(GuestMutex *m, uint32_t depth) {
     m->depth = depth;
     __atomic_store_n(&m->owner, self_id(), __ATOMIC_RELAXED);
 }
-static size_t conds, waits, wakeups;
+static size_t conds;
 static ABI int32_t cond_init(GuestCond **out, void **attr, const char *name) {
     (void)attr; (void)name;
     if (!out) return orbis_error(EINVAL);
@@ -228,16 +243,25 @@ static ABI int32_t cond_destroy(GuestCond **cond) {
     if (!e) { free(*cond); *cond = NULL; }
     return orbis_error(e);
 }
-static ABI int32_t cond_wait(GuestCond **cond, GuestMutex **mutex) {
+/* The freeze point of a cond wait: after the wait, with the guest mutex let go for it (the caller holds the mutex
+ * when it calls, so a freeze at the start held it for the whole pause, and the host threads that never freeze, the
+ * callback and sound output threads, blocked on it; review 2026-11-27 hle_core B2). To the caller it is part of the
+ * wait. */
+static void cond_freeze_point(GuestMutex *m) {
+    if (__builtin_expect(!runtime_freeze_flag, 1)) return;
+    pthread_mutex_unlock(&m->native);
     runtime_freeze_point();
+    pthread_mutex_lock(&m->native);
+}
+static ABI int32_t cond_wait(GuestCond **cond, GuestMutex **mutex) {
     runtime_wait_caller((uint64_t)(uintptr_t)__builtin_return_address(0), 0);
     int32_t e = ensure_cond(cond);
     if (e) return e;
     if (!mutex || (uintptr_t)*mutex < 3) return orbis_error(EINVAL);
-    ++waits;
     const uint32_t depth = wait_release(*mutex, (uint64_t)(uintptr_t)__builtin_return_address(0));
-    const double t0 = runtime_wait_begin();
+    const double t0 = runtime_wait_timer();
     const int32_t r = orbis_error(pthread_cond_wait(&(*cond)->native, &(*mutex)->native));
+    cond_freeze_point(*mutex);
     runtime_wait_end("cond", t0);
     wait_reacquired(*mutex, depth);
     return r;
@@ -247,10 +271,10 @@ static int32_t cond_wait_until(GuestCond **cond, GuestMutex **mutex, const struc
     int32_t e = ensure_cond(cond);
     if (e) return e;
     if (!mutex || (uintptr_t)*mutex < 3 || !end) return orbis_error(EINVAL);
-    ++waits;
     const uint32_t depth = wait_release(*mutex, caller);
-    const double t0 = runtime_wait_begin();
+    const double t0 = runtime_wait_timer();
     const int32_t r = timed_error(pthread_cond_timedwait(&(*cond)->native, &(*mutex)->native, end));
+    cond_freeze_point(*mutex);
     runtime_wait_end("cond timed", t0);
     wait_reacquired(*mutex, depth);
     return r;
@@ -265,12 +289,12 @@ static ABI int32_t cond_timedwait(GuestCond **cond, GuestMutex **mutex, uint32_t
 static ABI int32_t cond_signal(GuestCond **cond) {
     int32_t e = ensure_cond(cond);
     if (e) return e;
-    ++wakeups; return orbis_error(pthread_cond_signal(&(*cond)->native));
+    return orbis_error(pthread_cond_signal(&(*cond)->native));
 }
 static ABI int32_t cond_broadcast(GuestCond **cond) {
     int32_t e = ensure_cond(cond);
     if (e) return e;
-    ++wakeups; return orbis_error(pthread_cond_broadcast(&(*cond)->native));
+    return orbis_error(pthread_cond_broadcast(&(*cond)->native));
 }
 /* PS4 struct timespec is {int64 sec, int64 nsec}, identical to Linux x86-64. */
 typedef struct { int64_t sec, nsec; } GuestTimespec;
@@ -347,7 +371,7 @@ uintptr_t runtime_mutex_resolve(const char *name) {
     return 0;
 }
 void runtime_mutex_report(void) {
-    printf("Runtime: mutexes created=%zu, locks=%zu, unlocks=%zu\n", created, locks, unlocks);
-    printf("Runtime: condition variables created=%zu, waits=%zu, wakeups=%zu\n", conds, waits, wakeups);
+    printf("Runtime: mutexes created=%zu\n", created);
+    printf("Runtime: condition variables created=%zu\n", conds);
 }
 

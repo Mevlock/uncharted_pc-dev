@@ -61,31 +61,41 @@ static struct {
     TimeBase mono, real, tsc;
 } clocks={0,1.0,0,{0,0},{0,0},{0,0}};
 static int64_t ts_ns(const struct timespec *t) { return (int64_t)t->tv_sec*1000000000+t->tv_nsec; }
-/* The game's clocks stand still while its threads are frozen (runtime_freeze_guest: the preparation page, and the
- * hold on a later launch, which freezes a game that already runs). Without this it resumed with a step of up to
- * ~35 s in its frame time and movie clocks. Monotonic time, process time, the TSC and the GPU clock all read
- * "host reading minus the time spent paused", which is constant while paused and continuous afterwards. Wall-clock
- * time (gettimeofday, realtime, RTC) is left alone, and host code reads the host clocks, so it keeps real time.
- * A seqlock with the host clock read inside it: a reader racing a pause or resume retries rather than mixing the
- * old state with a newer reading, so no reader ever sees time go backwards. */
+/* The game's clocks stand still while its threads are frozen (runtime_freeze_reason: the preparation page, and the
+ * hold on a later launch, which freezes a game that already runs; the window in the background; the port's menu).
+ * Without this it resumed with a step of up to ~35 s in its movie clocks. Monotonic time, process time and the GPU
+ * clock read "host reading minus the time spent paused", which is constant while paused and continuous afterwards.
+ * Wall-clock time (gettimeofday, realtime, RTC) is left alone, and host code reads the host clocks, so it keeps real
+ * time. A seqlock with the host clock read inside it: a reader racing a pause or resume retries rather than mixing the
+ * old state with a newer reading, so no reader ever sees time go backwards.
+ * The TSC is not paused: the games read it themselves (hundreds of rdtsc instructions, U1 to U3), which only a trap
+ * per read could stop, so sceKernelReadTsc and the flip and vblank TSCs stay that same clock (paused, they trailed
+ * the game's own reads by every pause so far, the boot's preparation freeze included). The step a pause makes in the
+ * world is taken out where the world is stepped: the frame clock's step (probe.c game_frame_start, with
+ * runtime_tsc_paused_between: the pauses' TSC intervals). */
 static struct {
     uint32_t seq;                  /* odd while a change is written; 0: never paused */
     int active;
-    int64_t mono_start, tsc_start; /* host readings where the current pause began */
-    int64_t mono_total, tsc_total; /* the length of the finished pauses */
-} clock_pause={0,0,0,0,0,0};
+    int64_t mono_start;            /* the host reading where the current pause began */
+    int64_t mono_total;            /* the length of the finished pauses */
+} clock_pause={0,0,0,0};
 static pthread_mutex_t pause_lock=PTHREAD_MUTEX_INITIALIZER;
+/* The TSC intervals of the last pauses (pause_lock; the one under way ends at UINT64_MAX), for
+ * runtime_tsc_paused_between. */
+#define PAUSE_SPANS 16
+static struct { uint64_t start, end; } pause_spans[PAUSE_SPANS];
+static unsigned pause_span_count;
 static int64_t host_mono_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t); return ts_ns(&t); }
-/* which 0: monotonic ns, 1: TSC ticks. host_out (optional): the host reading it came from. */
-static int64_t unpaused(int which,int64_t *host_out) {
+/* The game's monotonic ns. host_out (optional): the host reading it came from. */
+static int64_t unpaused(int64_t *host_out) {
     for (;;) {
         const uint32_t s1=__atomic_load_n(&clock_pause.seq,__ATOMIC_ACQUIRE);
         if (s1&1) { _mm_pause(); continue; }
-        const int64_t now=which ? (int64_t)__rdtsc() : host_mono_ns();
+        const int64_t now=host_mono_ns();
         if (host_out) *host_out=now;
         const int active=__atomic_load_n(&clock_pause.active,__ATOMIC_RELAXED);
-        const int64_t start=__atomic_load_n(which ? &clock_pause.tsc_start : &clock_pause.mono_start,__ATOMIC_RELAXED);
-        const int64_t total=__atomic_load_n(which ? &clock_pause.tsc_total : &clock_pause.mono_total,__ATOMIC_RELAXED);
+        const int64_t start=__atomic_load_n(&clock_pause.mono_start,__ATOMIC_RELAXED);
+        const int64_t total=__atomic_load_n(&clock_pause.mono_total,__ATOMIC_RELAXED);
         __atomic_thread_fence(__ATOMIC_ACQUIRE);
         if (__atomic_load_n(&clock_pause.seq,__ATOMIC_RELAXED)!=s1) continue;
         return (active ? start : now)-total;
@@ -100,15 +110,32 @@ void runtime_guest_clock_pause(int on) {
         /* A hair ahead of now: a reader whose host reading lands just after ours but which still passes with the
          * old state (store-buffer latency) gets less than the frozen value, never more. */
         __atomic_store_n(&clock_pause.mono_start,mono+2000,__ATOMIC_RELAXED);
-        __atomic_store_n(&clock_pause.tsc_start,tsc+20000,__ATOMIC_RELAXED);
+        const unsigned i=pause_span_count++%PAUSE_SPANS;
+        pause_spans[i].start=(uint64_t)tsc; pause_spans[i].end=UINT64_MAX;
     } else {
         __atomic_store_n(&clock_pause.mono_total,clock_pause.mono_total+(mono-clock_pause.mono_start),__ATOMIC_RELAXED);
-        __atomic_store_n(&clock_pause.tsc_total,clock_pause.tsc_total+(tsc-clock_pause.tsc_start),__ATOMIC_RELAXED);
+        if (pause_span_count) pause_spans[(pause_span_count-1)%PAUSE_SPANS].end=(uint64_t)tsc;
         printf("Runtime: the game's clocks stood still for %.0f ms\n",(double)(mono-clock_pause.mono_start)/1e6);
     }
     __atomic_store_n(&clock_pause.active,on ? 1 : 0,__ATOMIC_RELAXED);
     __atomic_add_fetch(&clock_pause.seq,1,__ATOMIC_RELEASE);
     pthread_mutex_unlock(&pause_lock);
+}
+/* The TSC ticks of [from, to) the game stood still (the pauses' intervals; the one under way up to `to`). */
+uint64_t runtime_tsc_paused_between(uint64_t from,uint64_t to) {
+    if (to<=from || !__atomic_load_n(&clock_pause.seq,__ATOMIC_ACQUIRE)) return 0;
+    uint64_t paused=0;
+    pthread_mutex_lock(&pause_lock);
+    const unsigned n=pause_span_count<PAUSE_SPANS ? pause_span_count : PAUSE_SPANS;
+    for (unsigned k=0;k<n;++k) {
+        const unsigned i=(pause_span_count-1-k)%PAUSE_SPANS;
+        const uint64_t a=pause_spans[i].start>from ? pause_spans[i].start : from;
+        const uint64_t b=pause_spans[i].end<to ? pause_spans[i].end : to;
+        if (b>a) paused+=b-a;
+        if (pause_spans[i].end<=from) break; /* (older ones end before it too) */
+    }
+    pthread_mutex_unlock(&pause_lock);
+    return paused;
 }
 static int64_t map_clock(int which,int64_t host) {
     for (;;) {
@@ -124,8 +151,8 @@ static int64_t map_clock(int which,int64_t host) {
 }
 static void set_time_scale(double scale) {
     struct timespec b; clock_gettime(CLOCK_REALTIME,&b);
-    /* monotonic and TSC bases in the paused domain (minus the frozen time), as map_clock gets them */
-    const int64_t mono=unpaused(0,NULL), real=ts_ns(&b), tsc=unpaused(1,NULL);
+    /* the monotonic base in the paused domain (minus the frozen time) and the TSC's raw, as map_clock gets them */
+    const int64_t mono=unpaused(NULL), real=ts_ns(&b), tsc=(int64_t)__rdtsc();
     const TimeBase m={mono,map_clock(0,mono)}, r={real,map_clock(1,real)}, t={tsc,map_clock(2,tsc)};
     __atomic_add_fetch(&clocks.seq,1,__ATOMIC_ACQ_REL);
     clocks.mono=m; clocks.real=r; clocks.tsc=t; clocks.scale=scale; clocks.changed=1;
@@ -191,7 +218,7 @@ static void scale_clock(struct timespec *t,int which) {
 }
 /* The game's monotonic clock: stopped while it is frozen (pause above), then scaled (BB_TIME_SCALE). */
 static void guest_mono(struct timespec *t) {
-    const int64_t ns=unpaused(0,NULL);
+    const int64_t ns=unpaused(NULL);
     t->tv_sec=ns/1000000000; t->tv_nsec=ns%1000000000;
     scale_clock(t,0);
 }
@@ -241,23 +268,39 @@ static ABI uint64_t process_time_counter(void) {
 }
 static ABI uint64_t process_time_frequency(void) { return 1000000000; }
 static ABI uint64_t read_tsc(void) {
-    const uint64_t now=(uint64_t)unpaused(1,NULL); /* stopped while the game is frozen */
+    const uint64_t now=__rdtsc(); /* the game's own rdtsc clock, never paused (the pause above) */
     return time_scale_setup() ? (uint64_t)map_clock(2,(int64_t)now) : now;
 }
+/* The TSC's rate, measured once (the first caller; others wait for it): the monotonic clock and the TSC read as
+ * close pairs (the tightest of 16 TSC-clock-TSC readings, the clock taken at the TSC's midpoint) 50 ms apart.
+ * Read separately on each side of one 20 ms sleep, a preemption between the two readings (likely at start, when
+ * every core is busy) skewed it, by 1 % for 200 us, and every guest conversion of TSC ticks to time with it for the
+ * whole session; two first callers could also get two values (review 2026-11-27 hle_core B4). */
 static uint64_t tsc_hz;
-static ABI uint64_t tsc_frequency(void) {
-    if (!tsc_hz) {
-        struct timespec a,b,nap={0,20000000};
-        clock_gettime(CLOCK_MONOTONIC,&a); uint64_t t0=__rdtsc();
-#ifdef _WIN32
-        (void)nap; compat_sleep_ns(20000000);
-#else
-        nanosleep(&nap,NULL);
-#endif
-        clock_gettime(CLOCK_MONOTONIC,&b); uint64_t t1=__rdtsc();
-        uint64_t ns=(uint64_t)(b.tv_sec-a.tv_sec)*1000000000+(uint64_t)(b.tv_nsec-a.tv_nsec);
-        tsc_hz=(t1-t0)*1000000000/(ns ? ns : 1);
+static void tsc_clock_pair(int64_t *ns, uint64_t *tsc) {
+    uint64_t best=UINT64_MAX;
+    for (int i=0;i<16;++i) {
+        const uint64_t t0=__rdtsc();
+        const int64_t n=host_mono_ns();
+        const uint64_t t1=__rdtsc();
+        if (t1-t0<best) { best=t1-t0; *ns=n; *tsc=t0+(t1-t0)/2; }
     }
+}
+static void tsc_measure(void) {
+    int64_t n0=0, n1=0; uint64_t t0=0, t1=0;
+    tsc_clock_pair(&n0,&t0);
+#ifdef _WIN32
+    compat_sleep_ns(50000000);
+#else
+    struct timespec nap={0,50000000}; nanosleep(&nap,NULL);
+#endif
+    tsc_clock_pair(&n1,&t1);
+    const int64_t ns=n1-n0;
+    tsc_hz=(uint64_t)((double)(t1-t0)*1e9/(double)(ns>0 ? ns : 1));
+}
+static ABI uint64_t tsc_frequency(void) {
+    static pthread_once_t once=PTHREAD_ONCE_INIT;
+    pthread_once(&once,tsc_measure);
     return tsc_hz;
 }
 /* The guest's TSC as rdtsc instructions patched for BB_TIME_SCALE get it (probe.c). */
@@ -277,7 +320,7 @@ uint64_t runtime_guest_gpu_clock(uint64_t host_ns) {
          * epoch works, only the length counts). host_ns was read a moment before the pause state, so the result
          * is kept from stepping back. */
         int64_t host;
-        const int64_t adjusted=unpaused(0,&host);
+        const int64_t adjusted=unpaused(&host);
         host_ns-=(uint64_t)(host-adjusted);
         static uint64_t last;
         uint64_t prev=__atomic_load_n(&last,__ATOMIC_RELAXED);
@@ -471,14 +514,19 @@ static ABI int32_t thread_once(int32_t *once,void (ABI *routine)(void)) {
 static ABI int32_t posix_once(int32_t *once,void (ABI *routine)(void)) { return thread_once(once,routine) ? 22 : 0; }
 #define KEYS 256
 typedef void (ABI *KeyDestructor)(void *);
-static struct { int used; KeyDestructor destructor; } keys[KEYS];
+/* A key's slot has a generation, bumped at each create: a thread's value counts only for the generation it was set
+ * in. POSIX (and libthr) give a new key NULL in every thread; a slot used again after a delete returned the deleted
+ * key's old value (an object it may have freed) in every thread that had set it (review 2026-11-27 hle_core A3). */
+static struct { int used; uint32_t generation; KeyDestructor destructor; } keys[KEYS];
 static pthread_mutex_t key_lock=PTHREAD_MUTEX_INITIALIZER;
-static _Thread_local void *key_values[KEYS];
+static _Thread_local struct { void *value; uint32_t generation; } key_values[KEYS];
+static uint32_t key_generation(uint32_t key) { return __atomic_load_n(&keys[key].generation,__ATOMIC_ACQUIRE); }
 static ABI int32_t key_create(uint32_t *key,KeyDestructor destructor) {
     if (!key) return ERR(22);
     pthread_mutex_lock(&key_lock);
     for (uint32_t i=1;i<KEYS;++i) if (!keys[i].used) {
         keys[i].used=1; keys[i].destructor=destructor;
+        __atomic_store_n(&keys[i].generation,keys[i].generation+1,__ATOMIC_RELEASE);
         pthread_mutex_unlock(&key_lock);
         *key=i; return 0;
     }
@@ -495,16 +543,19 @@ static ABI int32_t key_delete(uint32_t key) {
 }
 static ABI int32_t key_set(uint32_t key,void *value) {
     if (!key || key>=KEYS || !keys[key].used) return ERR(22);
-    key_values[key]=value; return 0;
+    key_values[key].value=value; key_values[key].generation=key_generation(key); return 0;
 }
-static ABI void *key_get(uint32_t key) { return key && key<KEYS ? key_values[key] : NULL; }
+static ABI void *key_get(uint32_t key) {
+    if (!key || key>=KEYS || key_values[key].generation!=key_generation(key)) return NULL;
+    return key_values[key].value;
+}
 void runtime_thread_keys_cleanup(void) {
     for (int round=0;round<4;++round) {
         int any=0;
         for (uint32_t i=1;i<KEYS;++i) {
-            void *value=key_values[i];
+            void *value=key_get(i);
             if (!value || !keys[i].used || !keys[i].destructor) continue;
-            key_values[i]=NULL; any=1;
+            key_values[i].value=NULL; any=1;
             keys[i].destructor(value);
         }
         if (!any) break;

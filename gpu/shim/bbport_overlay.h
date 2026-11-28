@@ -47,6 +47,9 @@ void SaveTunedSettings(const std::vector<std::string>& applied);
 /// Any thread: queues the notice of an earned trophy (grade 1 platinum .. 4 bronze, `png` the
 /// trophy's icon file or empty). Notices are shown at the top of the screen one after the other.
 void NotifyTrophy(int grade, std::string game, std::string name, std::vector<unsigned char> png);
+/// Any thread: the same notice for a save the game wrote that did not reach the disk (`file` the game's path, `why`
+/// the reason).
+void NotifySaveFailed(std::string file, std::string why);
 
 /// Any thread (bbport shader variant list): progress of the background shader preparation, shown in a corner
 /// while it runs; `phase` 0 = none, 1 = shaders (`done` of `total`), 2 = pipelines.

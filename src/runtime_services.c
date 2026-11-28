@@ -321,7 +321,8 @@ DIALOG(msg,1) DIALOG(profile,3) DIALOG(commerce,4)
  * userMsgParam, sysMsgParam, errorCodeParam, progressBarParam, userData, optionParam. */
 enum { SAVE_LIST=1, SAVE_USER_MSG=2, SAVE_SYSTEM_MSG=3, SAVE_ERROR_CODE=4, SAVE_PROGRESS_BAR=5 };
 #define SAVE_PARAM_SIZE 1328 /* OrbisSaveDataParam */
-static struct { uint32_t mode; int waits, pick; void *user_data; char dir[32]; unsigned char param[SAVE_PARAM_SIZE]; } save_dialog;
+/* button: the answer to a Yes/No message (1 Yes, 2 No). confirming: the overwrite question shown in the overlay. */
+static struct { uint32_t mode; int waits, pick, button, confirming; void *user_data; char dir[32]; unsigned char param[SAVE_PARAM_SIZE]; } save_dialog;
 /* List mode: SaveDialogItems {userId, pad, titleId*, dirName*, dirNameNum, pad, newItem*,
  * focusPos, pad, focusPosDirName*, ...}; dispType 1 save, 2 load, 3 delete. focusPos 0 list head (the new
  * save entry comes first), 1 list tail, 2 first slot, 3 last slot, 4 latest, 5 oldest, 6 named.
@@ -338,17 +339,18 @@ static struct { uint32_t mode; int waits, pick; void *user_data; char dir[32]; u
  * undo), so the game loads it with no restart. Index as in BbSaves (0-4 slots, 5 before
  * the last load, 6 story save). */
 #define SAVE_LIST_SLOTS 20
-#define SAVE_UNDO 200                /* the game kept before it was saved over (bbport_saves.cpp) */
+#define SAVE_UNDO 200                /* the games kept before they were saved over (bbport_saves.cpp): SAVE_UNDO + n */
+#define SAVE_UNDO_KEPT 3             /* (bbport_saves.cpp UndoKept) */
 int bbport_saves_keep_before_overwrite(const char *dir);
 void bbport_saves_fresh_start(const char *dir);
-int bbport_saves_undo_name(char *out, size_t size);
+int bbport_saves_undo_name(int index, char *out, size_t size);
 int bbport_saves_game(void);
 void bbport_saves_active_name(char *out, size_t size);
 int bbport_saves_campaign_digit(const char *dir);
 int bbport_saves_list_entry(int index, char *label, size_t label_size, char *picture, size_t picture_size);
 int bbport_saves_list_pick(int index);
 void bbport_saves_list_cancel(void);
-int bbport_saves_trash_undo(void);
+int bbport_saves_trash_undo(int index);
 /* runtime_exit_menu.c: the pause menu's Save Game was just picked (taken once). */
 int runtime_exit_menu_take_save_request(void);
 static struct {
@@ -357,6 +359,9 @@ static struct {
     int choosing, offer_new, count, user, with_slots, saving, choosing_game, slot_count, slots[SAVE_LIST_SLOTS];
     const char *heading;
     char title[16], campaign[16], dirs[SAVE_LIST_MAX][32];
+    /* over: the last pick saves over one of the player's games (its Undo copy is taken as the game writes it): the
+     * game's "overwrite?" message that follows is the player's to answer. */
+    int over;
 } save_choice;
 static char save_choice_labels[SAVE_LIST_MAX+SAVE_LIST_SLOTS+1][800],
             save_choice_icons[SAVE_LIST_MAX+SAVE_LIST_SLOTS+1][720];
@@ -385,8 +390,9 @@ static void save_choice_finish(int entry) {
          * go on with changes nothing. */
         static char undo_dir[32];
         memset(undo_dir,0,sizeof(undo_dir));
-        if (slot<save_choice.slot_count && save_choice.slots[slot]==SAVE_UNDO &&
-            bbport_saves_undo_name(undo_dir,sizeof(undo_dir)) && bbport_saves_list_pick(SAVE_UNDO)) {
+        const int kept=slot<save_choice.slot_count ? save_choice.slots[slot]-SAVE_UNDO : -1;
+        if (kept>=0 && kept<SAVE_UNDO_KEPT && bbport_saves_undo_name(kept,undo_dir,sizeof(undo_dir)) &&
+            bbport_saves_list_pick(SAVE_UNDO+kept)) {
             one=(const char (*)[32])undo_dir;
             printf("Runtime: SaveDataDialog list: Undo picked: %.32s put back when the game opens it\n",undo_dir);
         } else {
@@ -401,7 +407,7 @@ static void save_choice_finish(int entry) {
          * a copy first, for Undo. */
         if ((save_choice.saving || save_choice.choosing_game) && !runtime_checkpoint_practice() &&
             (!save_choice.saving || strncmp(save_choice.dirs[dir],save_choice.campaign,32)))
-            bbport_saves_keep_before_overwrite(save_choice.dirs[dir]);
+            save_choice.over=bbport_saves_keep_before_overwrite(save_choice.dirs[dir]);
         /* Chapter Select or New Game over a game: it starts afresh, so it shows the game's icon until it is saved by
          * hand (its old picture stays with its Undo copy). Its first save is written as the title screen or the menu
          * is still shown, and that picture went on it. */
@@ -445,16 +451,19 @@ static int save_choice_show(int focus) {
                                        sizeof(save_choice_icons[n])) ? NULL : save_choice_icons[n];
         ++n;
     }
-    /* Load game: Undo, when a game was kept before it was saved over (re-read each time the list shows). */
+    /* Load game: Undo, one entry for each game kept before it was saved over, the newest first (re-read each time the
+     * list shows). */
     save_choice.slot_count=0;
-    if (save_choice.with_slots && !save_choice.saving && !save_choice.choosing_game && !runtime_checkpoint_practice() &&
-        bbport_saves_list_entry(SAVE_UNDO,save_choice_labels[n],sizeof(save_choice_labels[n]),save_choice_icons[n],
-                                sizeof(save_choice_icons[n]))) {
-        labels[n]=save_choice_labels[n];
-        icons[n]=save_choice_icons[n][0] ? save_choice_icons[n] : NULL;
-        sections[n]="Undo";
-        save_choice.slots[save_choice.slot_count++]=SAVE_UNDO;
-        ++n;
+    for (int kept=0;kept<SAVE_UNDO_KEPT;++kept) {
+        if (save_choice.with_slots && !save_choice.saving && !save_choice.choosing_game && !runtime_checkpoint_practice() &&
+            bbport_saves_list_entry(SAVE_UNDO+kept,save_choice_labels[n],sizeof(save_choice_labels[n]),
+                                    save_choice_icons[n],sizeof(save_choice_icons[n]))) {
+            labels[n]=save_choice_labels[n];
+            icons[n]=save_choice_icons[n][0] ? save_choice_icons[n] : NULL;
+            sections[n]=save_choice.slot_count ? NULL : "Undo";
+            save_choice.slots[save_choice.slot_count++]=SAVE_UNDO+kept;
+            ++n;
+        }
     }
     if (!n) return 0;
     if (focus>=n) focus=n-1;
@@ -563,8 +572,8 @@ static void save_choice_update(void) {
                    !runtime_savedata_trash(save_choice.user,save_choice.title,save_choice.dirs[dir])) {
             memmove(save_choice.dirs[dir],save_choice.dirs[dir+1],(size_t)(save_choice.count-dir-1)*32);
             --save_choice.count;
-        } else if (slot>=0 && slot<save_choice.slot_count && save_choice.slots[slot]==SAVE_UNDO) {
-            bbport_saves_trash_undo();
+        } else if (slot>=0 && slot<save_choice.slot_count && save_choice.slots[slot]>=SAVE_UNDO) {
+            bbport_saves_trash_undo(save_choice.slots[slot]-SAVE_UNDO);
         }
         save_choice.choosing=0;
         if (!save_choice_show(entry)) save_choice_finish(-1);
@@ -572,9 +581,29 @@ static void save_choice_update(void) {
     }
     save_choice_finish(choice<0 ? -1 : choice);
 }
+/* The game's "overwrite?" system message after a pick that saves over one of the player's games: shown in the overlay
+ * and answered by the player (it was answered Yes unseen: one wrong press saved over a game). No forgets the pick (no
+ * Undo copy is taken, the game's picture stays). 1 shown. */
+static int save_confirm_show(void) {
+    static const char *const labels[]={"Yes, save over it","No"};
+    if (!bbgpu_choice_begin("Save over this game?",labels,NULL,NULL,2,1,-1)) return 0;
+    printf("Runtime: SaveDataDialog: the overwrite question shown\n");
+    save_dialog.confirming=1;
+    return 1;
+}
+static void save_confirm_update(void) {
+    const int choice=bbgpu_choice_poll();
+    if (choice==-1) return;
+    save_dialog.confirming=0;
+    save_dialog.button=choice==0 ? 1 : 2;
+    if (choice!=0) bbport_saves_list_cancel();
+    printf("Runtime: SaveDataDialog: overwrite %s\n",choice==0 ? "confirmed" : "declined");
+    dialogs[2].status=3;
+}
 static ABI int32_t save_init(void) { return dialog_init(2); }
 static ABI int32_t save_term(void) {
     if (save_choice.choosing) { bbgpu_choice_cancel(); save_choice_finish(-1); }
+    if (save_dialog.confirming) { bbgpu_choice_cancel(); save_dialog.confirming=0; save_dialog.button=2; }
     return dialog_term(2);
 }
 static ABI int32_t save_open(const unsigned char *param) {
@@ -588,8 +617,13 @@ static ABI int32_t save_open(const unsigned char *param) {
     if (mode==SAVE_USER_MSG && user_msg) memcpy(&buttons,user_msg,4);   /* OK, YESNO, NONE, OKCANCEL */
     if (mode==SAVE_SYSTEM_MSG && sys_msg) memcpy(&kind,sys_msg,4);      /* NODATA, CONFIRM, OVERWRITE, ... PROGRESS=5 */
     save_dialog.mode=mode; save_dialog.user_data=user_data;
+    save_dialog.button=1;
     save_dialog.waits=mode==SAVE_PROGRESS_BAR || (mode==SAVE_USER_MSG && buttons==2) || (mode==SAVE_SYSTEM_MSG && kind==5);
+    /* OVERWRITE (3) after a pick that saves over one of the player's games: the player answers it. */
+    const int over=save_choice.over;
+    if (mode!=SAVE_SYSTEM_MSG || kind!=3) save_choice.over=0;
     if (mode==SAVE_LIST) save_list(param);
+    else if (mode==SAVE_SYSTEM_MSG && kind==3 && over && save_list_enabled() && save_confirm_show()) save_choice.over=0;
     else printf("Runtime: SaveDataDialog mode %u (message type %u)%s\n",mode,mode==SAVE_SYSTEM_MSG ? kind : buttons,
            save_dialog.waits ? ": shown until the game closes it" : ": answered OK/Yes");
     dialogs[2].status=2; /* RUNNING */
@@ -597,6 +631,7 @@ static ABI int32_t save_open(const unsigned char *param) {
 }
 static ABI int32_t save_status(void) {
     if (save_choice.choosing) { save_choice_update(); return dialogs[2].status; }   /* RUNNING until the player answers */
+    if (save_dialog.confirming) { save_confirm_update(); return dialogs[2].status; }
     if (dialogs[2].status==2 && !save_dialog.waits) dialogs[2].status=3;
     return dialogs[2].status;
 }
@@ -607,7 +642,7 @@ static ABI int32_t save_result(unsigned char *result) {
     if (!result) return (int32_t)0x80B80006; /* ARG_NULL */
     if (dialogs[2].status!=3) return (int32_t)0x80B80005; /* NOT_FINISHED */
     int cancelled=save_dialog.mode==SAVE_LIST && save_dialog.pick<0;
-    uint32_t outcome=cancelled ? 1 : 0, button=cancelled ? 0 : 1; /* OK / USER_CANCELED; button YES */
+    uint32_t outcome=cancelled ? 1 : 0, button=cancelled ? 0 : (uint32_t)save_dialog.button; /* OK / USER_CANCELED; YES 1, NO 2 */
     memcpy(result,&save_dialog.mode,4); memcpy(result+4,&outcome,4); memcpy(result+8,&button,4);
     memcpy(result+32,&save_dialog.user_data,8);
     if (save_dialog.mode==SAVE_LIST && !cancelled) {
@@ -623,6 +658,7 @@ static ABI int32_t save_progress(int32_t target,uint32_t rate) { (void)target; (
 static ABI int32_t save_close(const void *param) {
     (void)param;
     if (save_choice.choosing) { bbgpu_choice_cancel(); save_choice_finish(-1); }   /* the game closed the list */
+    if (save_dialog.confirming) { bbgpu_choice_cancel(); save_dialog.confirming=0; save_dialog.button=2; bbport_saves_list_cancel(); }
     if (dialogs[2].status==2) dialogs[2].status=3;
     return 0;
 }

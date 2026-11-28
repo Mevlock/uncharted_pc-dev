@@ -7,7 +7,13 @@ namespace Uncharted.Launcher;
 public static class Log
 {
     static readonly object gate = new();
-    public static string? FilePath;
+    static string? filePath;
+    /// <summary>(Uncharted) set at the start: a log over 1 MB becomes launcher.1.log first (LogFile.Rotate)</summary>
+    public static string? FilePath
+    {
+        get => filePath;
+        set { if (value != null) Uncharted.Logic.LogFile.Rotate(value); filePath = value; }
+    }
 
     public static void Write(string line)
     {

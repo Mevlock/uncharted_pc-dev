@@ -40,6 +40,8 @@ handlers.saves = m => {
   b.innerHTML = '';
   const s = section(b, GAME_NAMES[m.game] + ' · your games');
   if (m.noFolder) { s.append(el('div', 'line muted', 'Choose the game folder on the Game page first.')); return; }
+  // (the game's save files are not read while it runs: it writes them then)
+  if (m.running) { s.append(el('div', 'line muted', 'The game is running: your games show here once it is closed.')); return; }
   if (!m.games.length) { s.append(el('div', 'line muted', 'No saved games yet: they appear here once the game has saved.')); }
   const card = (grid, g, kind, title, loadTip, canDelete) => {
     const c = el('div', 'slot' + (g.playing ? ' on' : ''));

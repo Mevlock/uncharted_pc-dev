@@ -162,15 +162,18 @@ public static class Store
     public const string TempSuffix = ".launcher.tmp";
 
     /// <summary>Writes a whole file through a temporary file and a rename: a crash mid-write leaves the old file.</summary>
-    public static void WriteAtomic(string path, string text)
+    public static void WriteAtomic(string path, string text) => WriteAtomic(path, new UTF8Encoding(false).GetBytes(text));
+
+    /// <summary>Writes a whole file through a temporary file (flushed to the disk) and a rename: a crash or a power cut
+    /// mid-write leaves the old file, never a short or zeroed one.</summary>
+    public static void WriteAtomic(string path, byte[] data)
     {
         var tmp = path + TempSuffix;
         // (a fresh installation: the data folder is made by the first setting written)
         if (Path.GetDirectoryName(path) is { Length: > 0 } dir) Directory.CreateDirectory(dir);
         using (var f = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
         {
-            var b = new UTF8Encoding(false).GetBytes(text);
-            f.Write(b);
+            f.Write(data);
             f.Flush(true);
         }
         for (int attempt = 0; ; attempt++)

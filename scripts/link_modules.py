@@ -13,6 +13,7 @@ Output: out/boot-linked.bin (format BBPROBE5) and out/link.json.
 import collections
 import hashlib
 import json
+import os
 from pathlib import Path
 import struct
 from prepare import parse_self, span, unpack
@@ -237,7 +238,10 @@ def link(game, out, module_names=DEFAULT_MODULES, exe='eboot.bin'):
                      or main_tls['vaddr'] + main_tls['filesz'] > size):
         raise ValueError('unsupported eboot TLS layout')
     procparam = next(p for p in main['ph'] if p['type'] == 0x61000001)
-    with (out / 'boot-linked.bin').open('wb') as f:
+    # Written beside its place and renamed over it once complete and on disk: run.py reuses boot-linked.bin while it
+    # is newer than its sources, so a write cut short (Stop, a crash, a power cut) must never leave one there.
+    linked, temp = out / 'boot-linked.bin', out / 'boot-linked.bin.tmp'
+    with temp.open('wb') as f:
         f.write(struct.pack('<8s6Q', b'BBPROBE5', len(image), entry, len(segments), len(relocs), len(names), flags))
         f.write(struct.pack('<Q', procparam['vaddr']))
         f.write(struct.pack('<4Q', *main_tls_values))
@@ -257,6 +261,9 @@ def link(game, out, module_names=DEFAULT_MODULES, exe='eboot.bin'):
         for relocation in relocs:
             f.write(struct.pack('<QQqq', *relocation))
         f.write(image)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(temp, linked)
     report = dict(modules=[{k: (hex(v) if k in ('base', 'init', 'tls_address') else v) for k, v in t.items()} for t in table],
                   bindings=len(bindings), imports=len(names), fs_loads_patched=fs_patched,
                   main_tls=dict(zip(('vaddr', 'filesz', 'memsz', 'align'), main_tls_values)),

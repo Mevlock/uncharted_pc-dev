@@ -16,7 +16,9 @@
 #include <errno.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#ifndef _WIN32
+#ifdef _WIN32
+#include <windows.h>
+#else
 #include <ftw.h>
 #endif
 
@@ -101,8 +103,19 @@ static void bloodborne_sound_hack(void) {
     }
     closedir(dir);
 }
+/* A title id as the PS4 has them (CUSA02343: four capital letters, five digits). Only that from param.sfo becomes the
+ * folder of the saves (and, probe.c, of the shader cache): an edited file cannot name a folder elsewhere. */
+int runtime_title_id_shape(const char *t) {
+    if (!t) return 0;
+    for (int i=0;i<4;++i) if (t[i]<'A' || t[i]>'Z') return 0;
+    for (int i=4;i<9;++i) if (t[i]<'0' || t[i]>'9') return 0;
+    return t[9]==0;
+}
 void runtime_savedata_configure(const char *title) {
-    if (title && *title) snprintf(title_id,sizeof(title_id),"%s",title);
+    if (title && *title) {
+        if (runtime_title_id_shape(title)) snprintf(title_id,sizeof(title_id),"%s",title);
+        else printf("Saves: param.sfo names no title id (\"%.15s\"): the saves are kept under %s\n",title,title_id);
+    }
     bloodborne_sound_hack();
 }
 
@@ -112,14 +125,25 @@ static int make_dirs(const char *path) {
     for (char *p=buffer+1;*p;++p) if (*p=='/') { *p=0; mkdir(buffer,0755); *p='/'; }
     return mkdir(buffer,0755) && errno!=EEXIST ? -1 : 0;
 }
-static void root(int32_t user, const char *title, char *out, size_t size) {
-    snprintf(out,size,"%s/savedata/%d/%s",runtime_file_user_dir(),user,title && *title ? title : title_id);
-}
 static int valid_name(const char *name, size_t max) {
     size_t n=strnlen(name,max);
     if (!n || n==max) return 0;
     for (size_t i=0;i<n;++i) if (name[i]=='/' || name[i]=='\\' || (name[i]=='.' && (i==0 || name[i-1]=='.'))) return 0;
     return 1;
+}
+/* The title a save call names (the game's own mount, list and dialog calls) as a folder: letters, digits, "_" and "-"
+ * only, at most 15 of them (no separator, no "..", no drive); anything else is this game's own (title_id). */
+static const char *title_folder(const char *title) {
+    if (!title || !*title) return title_id;
+    size_t n=strnlen(title,16);
+    if (n==16) return title_id;
+    for (size_t i=0;i<n;++i)
+        if (!((title[i]>='A' && title[i]<='Z') || (title[i]>='a' && title[i]<='z') || (title[i]>='0' && title[i]<='9') ||
+              title[i]=='_' || title[i]=='-')) return title_id;
+    return title;
+}
+static void root(int32_t user, const char *title, char *out, size_t size) {
+    snprintf(out,size,"%s/savedata/%d/%s",runtime_file_user_dir(),user,title_folder(title));
 }
 /* A whole file replaced in one rename (a crash mid-write keeps the old one). */
 static int write_atomic(const char *path, const void *data, size_t size) {
@@ -167,6 +191,11 @@ static void remove_tree(const char *path) { nftw(path,remove_entry,16,FTW_DEPTH|
  * with data is never overwritten. A save the game deletes moves its backup to <dir name>.deleted, and
  * a save whose folder is gone when the game opens or creates it (a new save, or one deleted outside the
  * game) moves it to <dir name>.stale: a new save of that name is not "repaired" from the old one.
+ * A backed-up file that changes keeps its previous backup in <dir name>/.prev/ (one generation): a close that left
+ * a save with wrong data (data, so it is backed up) still leaves the save from before it there.
+ * .closed starts with the save folder's identity ("I <id>": its file id, which a rename keeps and a copy does not):
+ * a folder the port or the launcher has since put another save under the same name (Undo, a Load, New save, Keep
+ * this progress) is never repaired from the old save's backup, which moves to <dir name>.stale (a mix of two saves).
  * The practice copy of checkpoint jumps is left alone. BB_SAVE_BACKUP=0: off. */
 #define BACKUP_MAX_FILE (256u<<20)
 static pthread_mutex_t backup_lock=PTHREAD_MUTEX_INITIALIZER;
@@ -195,8 +224,27 @@ static int holds_data(const unsigned char *data, size_t size) {
     return 0;
 }
 static int is_temp_name(const char *name) {
-    const size_t n=strlen(name);
-    return name[0]=='.' || (n>6 && !strcmp(name+n-6,".bbtmp"));
+    const size_t n=strlen(name), k=strlen(RUNTIME_FILE_PENDING);
+    return name[0]=='.' || (n>6 && !strcmp(name+n-6,".bbtmp")) || (n>k && !strcmp(name+n-k,RUNTIME_FILE_PENDING));
+}
+/* The save folder's identity: its file id (Windows: volume serial and file index; elsewhere device and inode).
+ * 0 when it cannot be read. */
+static unsigned long long folder_identity(const char *dir) {
+#ifdef _WIN32
+    HANDLE h=CreateFileA(dir,FILE_READ_ATTRIBUTES,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,NULL,OPEN_EXISTING,
+                         FILE_FLAG_BACKUP_SEMANTICS,NULL);
+    if (h==INVALID_HANDLE_VALUE) return 0;
+    BY_HANDLE_FILE_INFORMATION info;
+    const int ok=GetFileInformationByHandle(h,&info)!=0;
+    CloseHandle(h);
+    if (!ok) return 0;
+    const unsigned long long index=((unsigned long long)info.nFileIndexHigh<<32)|info.nFileIndexLow;
+    return index^((unsigned long long)info.dwVolumeSerialNumber<<48);
+#else
+    struct stat st;
+    if (stat(dir,&st)) return 0;
+    return (unsigned long long)st.st_ino^((unsigned long long)st.st_dev<<48);
+#endif
 }
 /* The last close's state of a save's files (.closed in its backup): a text of "D <path>\n" / "E <path>\n" lines. */
 typedef struct { char *text; size_t size, capacity; } Closed;
@@ -217,26 +265,28 @@ static int closed_had_data(const char *closed, const char *rel) {
     snprintf(needle,sizeof(needle),"\nD %s\n",rel);
     return strstr(closed,needle)!=NULL;
 }
-/* backup=1: the files of `from` (the save) that hold data into `to` (its backup), each file's state into `out`.
+/* backup=1: the files of `from` (the save) that hold data into `to` (its backup), each file's state into `out`, a
+ * backup file replaced kept in `prev` first.
  * backup=0: the files of `to` (the save) that are empty or all zeros put back from `from` (the backup), if `closed`
  * (the last close's states; NULL: not known) says that close left them with data. `rel`: the path in the save. */
 static void backup_walk(const char *from, const char *to, int backup, int depth, const char *save, const char *rel,
-                        Closed *out, const char *closed) {
+                        Closed *out, const char *closed, const char *prev) {
     if (depth>4) return;
     DIR *dir=opendir(from);
     if (!dir) return;
     for (struct dirent *e; (e=readdir(dir));) {
         if (is_temp_name(e->d_name)) continue;
-        char src[760], dst[760], path[700];
+        char src[760], dst[760], path[700], kept[900];
         snprintf(src,sizeof(src),"%s/%s",from,e->d_name);
         snprintf(dst,sizeof(dst),"%s/%s",to,e->d_name);
+        snprintf(kept,sizeof(kept),"%s/%s",prev ? prev : "",e->d_name);
         snprintf(path,sizeof(path),"%s%s%s",rel,*rel ? "/" : "",e->d_name);
         struct stat st;
         if (stat(src,&st)) continue;
         if (S_ISDIR(st.st_mode)) {
             struct stat target;
             if (backup || (!stat(dst,&target) && S_ISDIR(target.st_mode)))
-                backup_walk(src,dst,backup,depth+1,save,path,out,closed);
+                backup_walk(src,dst,backup,depth+1,save,path,out,closed,prev ? kept : NULL);
             continue;
         }
         if (!S_ISREG(st.st_mode)) continue;
@@ -251,6 +301,9 @@ static void backup_walk(const char *from, const char *to, int backup, int depth,
             /* only a file with data, and only when it changed */
             if (holds_data(src_data,src_size) &&
                 !(dst_data && dst_size==src_size && !memcmp(dst_data,src_data,src_size))) {
+                if (prev && holds_data(dst_data,dst_data ? dst_size : 0) &&
+                    (make_dirs(prev) || write_atomic(kept,dst_data,dst_size)))
+                    printf("Runtime: the previous backup of '%s/%s' could not be kept\n",save,e->d_name);
                 if (make_dirs(to) || write_atomic(dst,src_data,src_size))
                     printf("Runtime: save backup of '%s/%s' could not be written\n",save,e->d_name);
             } else if (!holds_data(src_data,src_size)) {
@@ -292,8 +345,15 @@ static void save_backup(const char *host) {
     backup_path(base,name,backup,sizeof(backup));
     snprintf(closed_path,sizeof(closed_path),"%s/.closed",backup);
     Closed closed={0};
+    {
+        char identity[32];
+        snprintf(identity,sizeof(identity),"%llx",folder_identity(host));
+        closed_add(&closed,'I',identity);   /* "I <id>" first */
+    }
     pthread_mutex_lock(&backup_lock);
-    backup_walk(host,backup,1,0,name,"",&closed,NULL);
+    char prev[820];
+    snprintf(prev,sizeof(prev),"%s/.prev",backup);
+    backup_walk(host,backup,1,0,name,"",&closed,NULL,prev);
     if (make_dirs(backup) || write_atomic(closed_path,closed.text ? closed.text : "",closed.size))
         printf("Runtime: save backup state of '%s' could not be written\n",name);
     pthread_mutex_unlock(&backup_lock);
@@ -313,7 +373,19 @@ static void save_repair(const char *host) {
         if (closed) { closed[0]='\n'; memcpy(closed+1,text,size); closed[size+1]=0; }
         free(text);
     }
-    backup_walk(backup,host,0,0,name,"",NULL,closed);
+    /* Another folder under this name since the backup's last close: that backup is another save's. */
+    unsigned long long was=0;
+    const unsigned long long now=folder_identity(host);
+    if (closed && sscanf(closed,"\nI %llx",&was)==1 && was && now && was!=now) {
+        char old[820];
+        snprintf(old,sizeof(old),"%s.stale",backup);
+        remove_tree(old);
+        if (rename(backup,old)) remove_tree(backup);
+        printf("Runtime: save '%s' is another folder than at its last close (put there by the port or the launcher): "
+               "its old backup moved to backups/auto/%s.stale\n",name,name);
+    } else {
+        backup_walk(backup,host,0,0,name,"",NULL,closed,NULL);
+    }
     pthread_mutex_unlock(&backup_lock);
     free(closed);
 }
@@ -345,7 +417,7 @@ static int32_t last_user=1;
 void bbport_saves_apply_pending(void);
 void bbport_saves_closed(const char *host_dir);
 void bbport_saves_before_mount(const char *dir, int read_only);
-void bbport_saves_mounted(const char *dir, int read_only);
+void bbport_saves_mounted(const char *dir, int read_only, int practice);
 /* A request from before the restart (a Load from the overlay's Saves page, Keep this progress), applied once before
  * the game first looks at its saves: its first search (what Continue starts) or its first mount. */
 static pthread_once_t pending_once=PTHREAD_ONCE_INIT;
@@ -383,6 +455,35 @@ int runtime_savedata_mounted(void) {
     pthread_mutex_unlock(&lock);
     return n;
 }
+/* The game ends or starts again (its own exit, the menus' Quit, Apply and restart, the window closed: runtime_quit,
+ * runtime_restart, bbgpu.cpp): a save it is writing finishes first, at most 5 s. A freeze (the port's menu open, the
+ * window in the background) would hold it half-written, so the game runs again meanwhile. The lock is only tried: an
+ * exit from a fault inside this file's lock does not wait for itself. */
+void runtime_savedata_finish_for_exit(void) {
+    int released=0;
+    for (int i=0;i<500;++i) {
+        int n=-1;
+        if (!pthread_mutex_trylock(&lock)) {
+            n=0;
+            for (int k=0;k<SLOTS;++k) n+=slots[k].used;
+            pthread_mutex_unlock(&lock);
+        }
+        if (!n) {
+            if (released) { printf("Saves: the save being written finished (%d ms) before the game ends\n",i*10); fflush(stdout); }
+            return;
+        }
+        if (n>0 && !released) {
+            released=1;
+            printf("Saves: a save is being written: it finishes before the game ends\n");
+            fflush(stdout);
+            runtime_freeze_reason(~0u,0,"a save finishes before the game ends");
+        }
+        struct timespec pause={0,10*1000*1000};
+        nanosleep(&pause,NULL);
+    }
+    printf("Saves: a save still mounted after 5 s: the game ends anyway\n");
+    fflush(stdout);
+}
 /* Practice mode (checkpoint jumps, runtime_checkpoint.c): each campaign save of the running game (SAVEDATA0<game>0
  * to 9) is the practice copy the overlay made before the first jump (BbSaves::StartPractice), for mounting and for
  * deleting alike (a game deleting its campaign save, on New Game say, must not delete the player's own). Not only
@@ -415,11 +516,13 @@ static int32_t mount(int32_t user, const char *title, const DirName *dir, uint32
     apply_pending_once();
     if (!dir || !result || !valid_name(dir->data,sizeof(dir->data))) return ERR_PARAMETER;
     bbport_saves_before_mount(dir->data,(mode & MODE_RDONLY)!=0);   /* an Undo picked in the Load list, put back now */
-    char base[600], host[640], meta[680];
+    char base[600], host[640], meta[680], own[640];
     root(user,title,base,sizeof(base));
     snprintf(host,sizeof(host),"%s/%s",base,dir->data);
+    snprintf(own,sizeof(own),"%s",host);
     snprintf(meta,sizeof(meta),"%s/%s.sce_sys",base,dir->data);
     practice_redirect(base,dir->data,host,sizeof(host),meta,sizeof(meta));
+    const int practice_copy=strcmp(own,host)!=0;
     struct stat st;
     int exists=!stat(host,&st) && S_ISDIR(st.st_mode);
     if ((mode & MODE_CREATE) && exists) return ERR_EXISTS;
@@ -455,7 +558,7 @@ static int32_t mount(int32_t user, const char *title, const DirName *dir, uint32
     printf("Runtime: save data '%s' mounted at %s (%s%s)\n",dir->data,result->point.data,
            exists ? "existing" : "created",(mode & MODE_RDONLY) ? ", read-only" : "");
     /* Open now: a campaign save is the one the game plays on (a probe of a save that is not there changes nothing). */
-    bbport_saves_mounted(dir->data,(mode & MODE_RDONLY)!=0);
+    bbport_saves_mounted(dir->data,(mode & MODE_RDONLY)!=0,practice_copy);
     return 0;
 }
 static ABI int32_t save_mount(const Mount1 *m, MountResult *result) {
@@ -541,10 +644,11 @@ static ABI int32_t save_delete(const Delete *d) {
     practice_redirect(base,d->dir->data,host,sizeof(host),meta,sizeof(meta));
     struct stat st;
     if (stat(host,&st)) return ERR_NOT_FOUND;
-    remove_tree(host);
-    remove_tree(meta);
-    save_backup_aside(host,".deleted",NULL);
-    printf("Runtime: save data '%s' deleted\n",d->dir->data);
+    /* Moved to savedata-deleted with its backup, as a delete from the save list: the port answers the game's own
+     * questions (a save it finds corrupted, "delete?"), so a delete here must be undoable. */
+    (void)meta;
+    if (runtime_savedata_trash(d->user,d->title ? d->title->data : NULL,d->dir->data)) return ERR_INTERNAL;
+    printf("Runtime: save data '%s' deleted (moved to savedata-deleted)\n",d->dir->data);
     return 0;
 }
 /* An existing slot of a save list (slots that do not exist are not listed, as on the console):
@@ -675,7 +779,7 @@ int runtime_savedata_trash(int32_t user, const char *title, const char *dir) {
 #endif
     strftime(stamp,sizeof(stamp),"%Y%m%d-%H%M%S",&tm);
     snprintf(trash,sizeof(trash),"%s/savedata-deleted/%d/%s/%s-%s",runtime_file_user_dir(),user,
-             title && *title ? title : title_id,dir,stamp);
+             title_folder(title),dir,stamp);
     struct stat st;
     int r=stat(host,&st) || make_dirs(trash) ? -1 : 0;
     if (!r) { snprintf(to,sizeof(to),"%s/%s",trash,dir); r=rename(host,to) ? -1 : 0; }
@@ -727,6 +831,8 @@ static ABI int32_t save_search(const SearchCond *cond, SearchResult *result) {
         for (struct dirent *e; d && (e=readdir(d));) {
             size_t n=strlen(e->d_name);
             if (e->d_name[0]=='.' || n>=32 || (n>8 && !strcmp(e->d_name+n-8,".sce_sys"))) continue;
+            /* (a swap's or a copy's folder of the port's: .bbswap, .bbold, .bbnew, .bbload, .bbkeep) */
+            if (strstr(e->d_name,".bb")) continue;
             if (game && campaign_name(e->d_name,game)!=pass) continue;
             if (cond->dir && cond->dir->data[0] && !like(e->d_name,cond->dir->data)) continue;
             if (count==capacity) { capacity=capacity ? capacity*2 : 16; entries=realloc(entries,capacity*sizeof(*entries)); }
@@ -781,11 +887,21 @@ static int32_t memory_io(void *buffer, uint64_t size, int64_t offset, int write)
     pthread_mutex_lock(&lock);
     if (!memory_size) { pthread_mutex_unlock(&lock); return ERR_MEMORY_NOT_READY; }
     if ((uint64_t)offset+size>memory_size) { pthread_mutex_unlock(&lock); return ERR_PARAMETER; }
-    FILE *f=fopen(memory_path,"r+b");
     int32_t r=ERR_INTERNAL;
-    if (f && !fseek(f,offset,SEEK_SET) &&
-        (write ? fwrite(buffer,1,size,f) : fread(buffer,1,size,f))==size) r=0;
-    if (f) fclose(f);
+    if (write) {
+        /* The whole blob replaced in one rename (a crash mid-write keeps the old one). */
+        size_t have=0;
+        unsigned char *data=read_whole(memory_path,&have);
+        if (data && have>=memory_size) {
+            memcpy(data+offset,buffer,size);
+            if (!write_atomic(memory_path,data,have)) r=0;
+        }
+        free(data);
+    } else {
+        FILE *f=fopen(memory_path,"rb");
+        if (f && !fseek(f,offset,SEEK_SET) && fread(buffer,1,size,f)==size) r=0;
+        if (f) fclose(f);
+    }
     if (!r && write) ++memory_writes;
     pthread_mutex_unlock(&lock);
     return r;

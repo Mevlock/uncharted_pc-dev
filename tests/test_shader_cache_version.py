@@ -42,9 +42,11 @@ class ShadersPreparedTests(unittest.TestCase):
         self.list_file.write_text('x' * 123)
         self.cache = root / 'cache'
         self.cache.mkdir()
-        # The pack the markers are written for (gpu .../cache_pack.h header: magic, version 1, size 64, id).
-        (self.cache / 'shaders.pack').write_bytes(b'BBSHPACK' + (1).to_bytes(4, 'little') + (64).to_bytes(4, 'little')
-                                                  + (0xABC).to_bytes(8, 'little') + bytes(40))
+        # The pack the markers are written for (gpu .../cache_pack.h header: magic, version 1, size 64, id, and the
+        # XXH3-64 of the 56 bytes before it).
+        head = (b'BBSHPACK' + (1).to_bytes(4, 'little') + (64).to_bytes(4, 'little') + (0xABC).to_bytes(8, 'little')
+                + bytes(32))
+        (self.cache / 'shaders.pack').write_bytes(head + LAUNCHER.xxh3_64_short(head).to_bytes(8, 'little'))
         self.saved = LAUNCHER.shader_list, LAUNCHER.shader_cache_dirs
         LAUNCHER.shader_list = lambda key: [self.list_file]
         LAUNCHER.shader_cache_dirs = lambda s, key: [self.cache]

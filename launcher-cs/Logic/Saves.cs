@@ -2,10 +2,13 @@
 // The launcher's Saves and Checkpoints pages, on the same files as the in-game menu's (gpu/shim/bbport_saves.cpp):
 // the campaign saves SAVEDATA0<game><digit> in <saves>/savedata/1/<title id>, the one in play (active.txt in
 // <savedata>.backups/u<game>, else the newest), each save's checkpoint (the Blowfish-encrypted task id at 0xc + 0x9a8
-// of USR-DATA, looked up in the checkpoint table), Load (pending-load.txt "u<game> continue <save>", applied by the
-// game at its next start) and Delete (moved to savedata-deleted, never erased). Also the saves the game keeps beside
+// of USR-DATA, looked up in the checkpoint table), Load (pending-load-u<game>.txt "u<game> continue <save>", applied by
+// the game at its next start) and Delete (moved to savedata-deleted, never erased). Also the saves the game keeps beside
 // them in <savedata>.backups/u<game>: the practice saves (practice/: the game saves there while practice mode is on,
 // a New save included) and the Undo copy (overwrite/: the save a New save or a load replaced).
+// The game's files are read with read, write and delete sharing (OpenShared): a launcher handle with read sharing only
+// made the game's save commit (a rename over the file) and its in-place fallback fail, so a checkpoint save was lost.
+using System.Text;
 using System.Text.Json.Nodes;
 
 namespace Uncharted.Logic;
@@ -21,13 +24,38 @@ public static class Saves
 
     public static int GameNumber(string key) => key switch { "u1" => 1, "u2" => 2, "u3" => 3, _ => 0 };
 
-    /// <summary>&lt;saves&gt;/savedata/1/&lt;title id&gt; of a game, or null without a game folder.</summary>
+    /// <summary>A file the game writes, opened for reading without standing in the game's way: the game may write it,
+    /// replace it (a rename over it) or delete it while it is open here.</summary>
+    public static FileStream OpenShared(string path) =>
+        new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+
+    /// <summary>A whole file the game writes (OpenShared).</summary>
+    public static byte[] ReadAllShared(string path)
+    {
+        using var f = OpenShared(path);
+        using var m = new MemoryStream();
+        f.CopyTo(m);
+        return m.ToArray();
+    }
+
+    /// <summary>A text file the game writes (OpenShared; UTF-8, a byte order mark skipped).</summary>
+    public static string ReadTextShared(string path)
+    {
+        using var r = new StreamReader(OpenShared(path), new UTF8Encoding(false), true);
+        return r.ReadToEnd();
+    }
+
+    /// <summary>&lt;saves&gt;/savedata/1/&lt;title id&gt; of a game, or null without a game folder. Always a folder of
+    /// its own right inside savedata/1 (the id is one folder name, GameFiles.Info): Load, Delete and Keep never write
+    /// anywhere else.</summary>
     public static string? SavedataDir(Paths p, JsonObject s, string game)
     {
         var info = GameFiles.Info(GameFiles.GameFolder(s, game));
         if (info == null) return null;
         var user = GameFiles.Str(s, "user_dir").Trim();
-        return Path.Combine(user.Length > 0 ? user : p.UserDir, "savedata", "1", info.Id);
+        var root = Path.GetFullPath(Path.Combine(user.Length > 0 ? user : p.UserDir, "savedata", "1"));
+        var dir = Path.GetFullPath(Path.Combine(root, info.Id));
+        return string.Equals(Path.GetDirectoryName(dir), root.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase) ? dir : null;
     }
 
     static string Backups(string savedata, int g) => Path.Combine(savedata + ".backups", "u" + g);
@@ -63,7 +91,7 @@ public static class Saves
         var block = new byte[8];
         try
         {
-            using var f = File.OpenRead(Path.Combine(saveDir, "USR-DATA"));
+            using var f = OpenShared(Path.Combine(saveDir, "USR-DATA"));
             if (f.Length < TaskOffset + 8) return null;
             f.Seek(TaskOffset, SeekOrigin.Begin);
             if (f.ReadAtLeast(block, 8, false) < 8) return null;
@@ -81,7 +109,7 @@ public static class Saves
     {
         try
         {
-            var text = File.ReadAllText(Path.Combine(Backups(savedata, g), "active.txt")).Trim();
+            var text = ReadTextShared(Path.Combine(Backups(savedata, g), "active.txt")).Trim();
             if (int.TryParse(text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault(), out var d) && d is >= 0 and <= 9) return d;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
@@ -142,7 +170,7 @@ public static class Saves
 
     static bool SameBytes(string a, string b)
     {
-        try { return new FileInfo(a).Length == new FileInfo(b).Length && File.ReadAllBytes(a).AsSpan().SequenceEqual(File.ReadAllBytes(b)); }
+        try { return new FileInfo(a).Length == new FileInfo(b).Length && ReadAllShared(a).AsSpan().SequenceEqual(ReadAllShared(b)); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }
 
@@ -156,12 +184,12 @@ public static class Saves
         {
             var file = Path.Combine(dir, "name.txt");
             if (!File.Exists(file)) return null;
-            var name = File.ReadAllText(file).Trim();
+            var name = ReadTextShared(file).Trim();
             var prefix = CampaignName(g, 0)[..^1];
             int d = name.Length == prefix.Length + 1 && name.StartsWith(prefix) && char.IsAsciiDigit(name[^1]) ? name[^1] - '0' : -1;
             if (d < 0 || ReadOne(dir, g, d, -1) is not { } s) return null;
             var saved = Path.Combine(dir, "saved.txt");
-            return File.Exists(saved) && File.ReadLines(saved).FirstOrDefault()?.Trim() is { Length: > 0 } when ? s with { Date = when } : s;
+            return File.Exists(saved) && ReadTextShared(saved).Split('\n').FirstOrDefault()?.Trim() is { Length: > 0 } when ? s with { Date = when } : s;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
@@ -171,25 +199,34 @@ public static class Saves
     public static string RequestUndo(string savedata, int g)
     {
         if (Undo(savedata, g) == null) throw new IOException("There is nothing to undo.");
-        return WriteRequest(savedata, $"u{g} undo\n");
+        return WriteRequest(savedata, g, $"u{g} undo\n");
     }
 
-    static string RequestFile(string savedata) => Path.Combine(savedata + ".backups", "pending-load.txt");
+    /// <summary>The request file of one game (bbport_saves.cpp PendingFile): one per game, so a request for one game
+    /// never replaces another's.</summary>
+    public static string RequestFile(string savedata, int g) => Path.Combine(savedata + ".backups", $"pending-load-u{g}.txt");
 
-    static string WriteRequest(string savedata, string text)
+    /// <summary>The one request file of older releases, for all three games (its line starts with the game's "u&lt;n&gt;").</summary>
+    public static string LegacyRequestFile(string savedata) => Path.Combine(savedata + ".backups", "pending-load.txt");
+
+    static string WriteRequest(string savedata, int g, string text)
     {
-        var file = RequestFile(savedata);
-        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-        File.WriteAllText(file, text);
+        // Through a flushed temporary file and a rename: a crash or a power cut never leaves half a request.
+        Store.WriteAtomic(RequestFile(savedata, g), text);
+        // An older release's request for this game is replaced by this one (as a new Load replaced it then); one for
+        // another game stays for that game.
+        var legacy = LegacyRequestFile(savedata);
+        try { if (File.Exists(legacy) && ReadTextShared(legacy).StartsWith($"u{g} ")) File.Delete(legacy); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         return text;
     }
 
     /// <summary>A Load request taken back (the game it was for did not start): removed while it is still that request,
-    /// so a later ordinary start does not apply it.</summary>
-    public static void CancelRequest(string savedata, string request)
+    /// so a later ordinary start does not apply it. (Only the game's own file: WriteRequest never writes the legacy one.)</summary>
+    public static void CancelRequest(string savedata, int g, string request)
     {
-        var file = RequestFile(savedata);
-        try { if (File.Exists(file) && File.ReadAllText(file) == request) File.Delete(file); }
+        var file = RequestFile(savedata, g);
+        try { if (File.Exists(file) && ReadTextShared(file) == request) File.Delete(file); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
@@ -235,10 +272,20 @@ public static class Saves
         return to;
     }
 
+    /// <summary>A folder copied, each file flushed to the disk (its times kept): after a power cut the copy never has
+    /// zeroed files while its source is already gone.</summary>
     static void CopyDir(string from, string to)
     {
         Directory.CreateDirectory(to);
-        foreach (var f in Directory.GetFiles(from)) File.Copy(f, Path.Combine(to, Path.GetFileName(f)));
+        foreach (var f in Directory.GetFiles(from))
+        {
+            var dest = Path.Combine(to, Path.GetFileName(f));
+            File.Copy(f, dest);
+            // (FlushFileBuffers through a handle of our own: the data CopyFile wrote reaches the disk; nothing is
+            // written, so the time File.Copy kept stays)
+            using var h = new FileStream(dest, FileMode.Open, FileAccess.Write, FileShare.Read);
+            h.Flush(true);
+        }
         foreach (var d in Directory.GetDirectories(from)) CopyDir(d, Path.Combine(to, Path.GetFileName(d)));
     }
 
@@ -265,7 +312,7 @@ public static class Saves
     public static string RequestContinue(string savedata, int g, int digit)
     {
         if (!File.Exists(Path.Combine(savedata, CampaignName(g, digit), "USR-DATA"))) throw new IOException("That game is not there any more.");
-        return WriteRequest(savedata, $"u{g} continue {CampaignName(g, digit)}\n");
+        return WriteRequest(savedata, g, $"u{g} continue {CampaignName(g, digit)}\n");
     }
 
     /// <summary>Delete: the save moves to &lt;saves&gt;/savedata-deleted/1/&lt;title&gt;/&lt;dir&gt;-&lt;time&gt; (never erased);

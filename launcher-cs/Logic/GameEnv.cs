@@ -86,7 +86,8 @@ public static class GameEnv
         var cache = p.GetEnv("BB_GPU_CACHE_DIR") is { Length: > 0 } c ? c : Path.Combine(p.UserDir, "cache");
         foreach (var item in Py.Split(GameFiles.Str(s, "extra_env")))
             if (item.StartsWith("BB_GPU_CACHE_DIR=")) cache = item[(item.IndexOf('=') + 1)..];
-        return $"Port: Uncharted {build} in {p.PortDir}, starting {start}\nFolders: saves {saves}, shader cache {cache}\n{game}\n";
+        // (players post this log: the Windows user name and the home folder out, Privacy)
+        return Privacy.Clean($"Port: Uncharted {build} in {p.PortDir}, starting {start}\nFolders: saves {saves}, shader cache {cache}\n{game}\n");
     }
 
     /// <summary>str(pathlib.Path(text)) on Windows: forward slashes turned round, repeated separators and "." parts
@@ -122,12 +123,19 @@ public static class GameEnv
             var older = Path.Combine(dir, n > 1 ? $"last_run.{n - 1}.log" : "last_run.log");
             try { if (File.Exists(older)) File.Move(older, Path.Combine(dir, $"last_run.{n}.log"), true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
+        // A last_run.log that could not move (held without delete sharing: a game still shutting down, an antivirus) is
+        // kept: the new run goes on after it instead of truncating the log it was meant to keep.
+        var log = Path.Combine(dir, "last_run.log");
+        var kept = File.Exists(log);
         // (text mode in Python: "\n" written as CRLF on Windows)
-        return new StreamWriter(new FileStream(Path.Combine(dir, "last_run.log"), FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete),
-                                new UTF8Encoding(false)) { AutoFlush = true, NewLine = Environment.NewLine };
+        var w = new StreamWriter(new FileStream(log, kept ? FileMode.Append : FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete),
+                                 new UTF8Encoding(false)) { AutoFlush = true, NewLine = Environment.NewLine };
+        if (kept) WriteLogText(w, "\n---- the previous log could not be moved to last_run.1.log: a new run starts here ----\n");
+        return w;
     }
 
-    public static void WriteLogText(TextWriter w, string text) => w.Write(text.Replace("\r\n", "\n").Replace("\n", Environment.NewLine));
+    /// <summary>Text into last_run.log: line ends as Windows has them, the user name and home folder out (Privacy).</summary>
+    public static void WriteLogText(TextWriter w, string text) => w.Write(Privacy.Clean(text).Replace("\r\n", "\n").Replace("\n", Environment.NewLine));
 }
 
 public static class SystemInfo

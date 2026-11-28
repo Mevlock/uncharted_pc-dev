@@ -61,12 +61,31 @@ Swapchain::~Swapchain() {
     instance.GetInstance().destroySurfaceKHR(surface);
 }
 
-void Swapchain::Create(u32 width_, u32 height_) {
+bool Swapchain::Create(u32 width_, u32 height_) {
+    // bbport (review 2026-11-27b window C1): a window minimised between the presenter's size check and the acquire
+    // has a 0x0 surface on Windows while the window thread still reports its old size: a swapchain of that extent is
+    // invalid (the create failed, an assert). The old one is kept until the surface has pixels again (its acquires
+    // answer out of date, so nothing is shown; the size stays the old one, so a restore to another size recreates).
+    if (swapchain && SurfaceHasNoPixels()) {
+        needs_recreation = true;
+        no_pixels = true;
+        return false;
+    }
+    no_pixels = false;
     width = width_;
     height = height_;
     needs_recreation = false;
 
     Destroy();
+    // bbport (review M5): a lost surface (a display unplugged, a TV's HDMI re-handshake, a driver reset of the
+    // display) is made again for the same window before the swapchain.
+    if (surface_lost) {
+        surface_lost = false;
+        instance.GetInstance().destroySurfaceKHR(surface);
+        surface = CreateSurface(instance.GetInstance(), window);
+        std::printf("Swapchain: the window's surface was lost; made again\n");
+        std::fflush(stdout);
+    }
     // RefreshSemaphores sizes the semaphores to the new image count: a smaller count left
     // frame_index past their end (from BilalReloaded's port 0.8.0).
     image_index = frame_index = 0;
@@ -115,6 +134,20 @@ void Swapchain::Create(u32 width_, u32 height_) {
 
     SetupImages();
     RefreshSemaphores();
+    return true;
+}
+
+bool Swapchain::SurfaceHasNoPixels() {
+    const auto [result, capabilities] = instance.GetPhysicalDevice().getSurfaceCapabilitiesKHR(surface);
+    if (result == vk::Result::eErrorSurfaceLostKHR) {
+        surface_lost = true; // made again in Create
+        return false;
+    }
+    if (result != vk::Result::eSuccess) {
+        return false; // SetSurfaceProperties reports it
+    }
+    const vk::Extent2D current = capabilities.currentExtent;
+    return current.width != std::numeric_limits<u32>::max() && (current.width == 0 || current.height == 0);
 }
 
 void Swapchain::UpdateHdrMetadata() {
@@ -153,14 +186,44 @@ void Swapchain::UpdateHdrMetadata() {
 
 void Swapchain::Recreate(u32 width_, u32 height_) {
     LOG_DEBUG(Render_Vulkan, "Recreate the swapchain: width={} height={} HDR={}", width_, height_,
-              needs_hdr);
+              needs_hdr.load());
     if (PresentModeChanged() || present_modes_unknown) {
         // bbport: the Presentation chosen in the in-game menu since the swapchain was made (or
         // the modes could not be queried last time: FIFO meanwhile).
         FindPresentMode();
         std::printf("Swapchain: presentation mode %s from here\n", vk::to_string(present_mode).c_str());
     }
+    FollowHdrFormat();
     Create(width_, height_);
+}
+
+void Swapchain::FollowHdrFormat() {
+    // bbport (review 2026-11-27b window C2): the HDR10 format was chosen once, at start, and every recreate made the
+    // swapchain in it again. When the display stops offering it (Windows HDR turned off, the window moved to an SDR
+    // monitor, a display or driver leaving HDR when the window loses focus) that create is invalid: an assert, or a
+    // PQ signal shown as SDR. The formats are asked again here (only at a recreate): the swapchain is SDR while
+    // HDR10 is gone (the presenter skips its HDR10 encode and HDR overlay then: GetHDR) and HDR10 again when it
+    // comes back (Create sends the metadata again). A session that started in SDR stays SDR (its pipelines are SDR).
+    if (!hdr_session || surface_lost) {
+        return;
+    }
+    const auto [result, formats] = instance.GetPhysicalDevice().getSurfaceFormatsKHR(surface);
+    if (result != vk::Result::eSuccess) {
+        if (result == vk::Result::eErrorSurfaceLostKHR) {
+            surface_lost = true; // made again in Create; asked again at the next recreate
+        }
+        return;
+    }
+    const bool offered = std::ranges::find(formats, hdr_format) != formats.end();
+    if (offered == needs_hdr.load(std::memory_order_relaxed)) {
+        return;
+    }
+    needs_hdr.store(offered, std::memory_order_release);
+    std::printf(offered ? "HDR: the display offers HDR10 again: the swapchain is %s, %s from here\n"
+                        : "HDR: the display no longer offers %s, %s (Windows HDR off, an SDR display?): SDR output "
+                          "from here, HDR10 again once it is offered\n",
+                vk::to_string(hdr_format.format).c_str(), vk::to_string(hdr_format.colorSpace).c_str());
+    std::fflush(stdout);
 }
 
 bool Swapchain::PresentModeChanged() const {
@@ -259,8 +322,11 @@ bool Swapchain::AcquireNextImage() {
     switch (result) {
     case vk::Result::eSuccess:
         break;
-    case vk::Result::eSuboptimalKHR:
     case vk::Result::eErrorSurfaceLostKHR:
+        surface_lost = true; // Create makes the surface again
+        needs_recreation = true;
+        break;
+    case vk::Result::eSuboptimalKHR:
     case vk::Result::eErrorOutOfDateKHR:
     case vk::Result::eErrorUnknown:
         needs_recreation = true;
@@ -327,6 +393,11 @@ bool Swapchain::Present(u64 latency_id, bool released, u64 async_up_to) {
     LowLatency::PresentEnd(latency_id);
     if (result == vk::Result::eErrorOutOfDateKHR || result == vk::Result::eSuboptimalKHR) {
         needs_recreation = true;
+    } else if (result == vk::Result::eErrorSurfaceLostKHR) {
+        // bbport (review M5): as the acquire treats it: the surface and the swapchain are made again (it ended the
+        // game before).
+        surface_lost = true;
+        needs_recreation = true;
     } else {
         ASSERT_MSG(result == vk::Result::eSuccess, "Swapchain presentation failed: {}",
                    vk::to_string(result));
@@ -371,6 +442,7 @@ void Swapchain::FindPresentFormat() {
             hdr_format = *found;
             supports_hdr = true;
             needs_hdr = true; // the swapchain is HDR10 from its creation on
+            hdr_session = true;
             std::printf("HDR: swapchain %s, %s\n", vk::to_string(hdr_format.format).c_str(),
                         vk::to_string(hdr_format.colorSpace).c_str());
             BbHdr::SetOutput(true);
