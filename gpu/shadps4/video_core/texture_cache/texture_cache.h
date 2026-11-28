@@ -122,6 +122,15 @@ public:
         slot_images[image_id].tick_accessed_last = scheduler.CurrentTick();
     }
 
+    /// fix/mip-evict: a low image (top mip levels dropped under memory pressure, ShrinkImage) gets
+    /// all its levels back, exact, at once: for any use but normalized sampling (texel loads, size
+    /// queries, targets, storage, copies). Nothing for an image with all its levels.
+    void EnsureFullMips(ImageId image_id) {
+        if (slot_images[image_id].IsLow()) [[unlikely]] {
+            RestoreFullMipsNow(image_id, MipRestoreWhy::Native);
+        }
+    }
+
     TileManager& GetTileManager() noexcept {
         return tile_manager;
     }
@@ -236,7 +245,7 @@ public:
                 return;
             }
         }
-        std::scoped_lock lock{mutex};
+        CacheLock lock{*this};
         Image& image = slot_images[image_id];
         TrackImage(image_id);
         TouchImage(image);
@@ -717,6 +726,46 @@ private:
     const bool readback_linear_images;
     PageTable page_table;
     std::mutex mutex;
+    /// fix/mip-evict: how often this thread holds `mutex` (a restore from inside a Runtime image
+    /// operation runs with it held or not; it takes it only when not).
+    static thread_local u32 lock_depth;
+    struct CacheLock {
+        explicit CacheLock(TextureCache& owner) : cache{owner} {
+            cache.mutex.lock();
+            ++lock_depth;
+        }
+        ~CacheLock() {
+            --lock_depth;
+            cache.mutex.unlock();
+        }
+        CacheLock(const CacheLock&) = delete;
+        CacheLock& operator=(const CacheLock&) = delete;
+        TextureCache& cache;
+    };
+    // ---- fix/mip-evict (texture_cache.cpp, "partial eviction" section) ----
+    enum class MipRestoreWhy : u8 { Background, Dirty, Native, Operation };
+    /// The image can lose its top levels (sampled-only, CPU-uploaded, colour 2D, big enough).
+    bool CanShrink(const Image& image) const;
+    /// Drops the top levels of an image the collector picked (GPU copy of the rest into a smaller
+    /// image; the old one goes once the GPU is past it). False: not done (evict it instead).
+    bool ShrinkImage(ImageId image_id);
+    /// Puts a low image on a new backing with all levels and marks it CPU-dirty (the next refresh
+    /// uploads them from guest memory). The low backing goes once the GPU is past it.
+    void SwitchToFullMips(Image& image);
+    /// SwitchToFullMips and the upload, now (takes `mutex` unless this thread holds it).
+    void RestoreFullMipsNow(ImageId image_id, MipRestoreWhy why);
+    static void FullMipsHook(void* cache, Image* image);
+    /// A retired backing: its Vulkan image and views go once the GPU is past the current work.
+    void RetireBacking(Image& image, Image::BackingImage& retired);
+    /// Every collection: low images bound lately get their levels back while there is room, at
+    /// most BB_MIP_RESTORE_MBPS of uploads a second.
+    void RestoreWantedMips();
+    void ReportMipEvict();
+    std::vector<std::pair<ImageId, u64>> low_images; ///< (id, image_uid), guarded by `mutex`
+    u64 mip_restore_tokens = 0, mip_restore_clock_us = 0;
+    std::array<u64, 4> mip_restores{}, mip_restore_bytes{};
+    u64 mip_shrinks = 0, mip_shrink_freed = 0, mip_shrink_fails = 0, mip_low_evicted = 0;
+    std::chrono::steady_clock::time_point mip_report{};
     // bbport: FindImage results for unchanged image registrations (guarded by `mutex`).
     struct FindImageCacheEntry {
         VAddr address = 0;

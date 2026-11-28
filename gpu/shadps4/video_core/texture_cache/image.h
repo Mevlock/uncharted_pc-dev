@@ -162,6 +162,11 @@ struct Image {
         return backing->image.size_bytes;
     }
 
+    /// fix/mip-evict: the current backing leaves out the top mip levels (TextureCache::ShrinkImage).
+    bool IsLow() const {
+        return backing && backing->base_level != 0;
+    }
+
     bool IsTracked() {
         return track_addr != 0 && track_addr_end != 0;
     }
@@ -248,6 +253,9 @@ public:
         boost::container::small_vector<ImageViewId, 4> image_view_ids;
         u32 last_view = 0; ///< bbport: index of the view FindView returned last
         u32 num_samples;
+        /// fix/mip-evict: mip levels of the image this backing leaves out (0: all of them). A low
+        /// backing holds levels base_level.. of the image as its levels 0..; views are mapped.
+        u32 base_level = 0;
     };
     std::deque<BackingImage> backing_images;
     boost::container::static_vector<u64, 16> mip_hashes{};
@@ -261,6 +269,17 @@ public:
     /// found its key; the Big upload line).
     bool came_back = false;
     bool evicted = false; ///< fix/cut-thrash: freed by EvictImage (TextureCache::DeleteImage)
+    /// fix/mip-evict: backings retired by shrinks and restores (kept as empty entries, so a memo
+    /// holding a backing pointer never matches a newer backing); the collector's clock at the last
+    /// shrink and the bytes the full backing had then.
+    u16 retired_backings = 0;
+    u64 shrunk_us = 0;
+    bool comeback_counted = false; ///< bound again within 10 s of the last shrink: counted once
+    /// fix/mip-evict diagnosis (BB_TEX_TRACE): the trace's last touch of this image (ms) and the
+    /// properties it wrote last.
+    mutable u32 traced_touch_ms = 0;
+    mutable u8 traced_bits = 0xff;
+    u64 full_bytes = 0;
     u64 lru_id{};
     u64 hash{};
     /// bbport: pages of a GPU-written image the CPU faulted on since its last refresh, with

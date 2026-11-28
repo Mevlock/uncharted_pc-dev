@@ -91,6 +91,28 @@ public:
 
     void SetBackingSamples(VideoCore::Image* image, u32 num_samples, bool copy_backing = true);
 
+    /// fix/mip-evict: copies levels src_level.. of the image's current backing into levels 0.. of
+    /// `dst` (a new backing of the same image, made with levels - src_level levels) and leaves the
+    /// image on `dst` (TextureCache::ShrinkImage).
+    void CopyToLowBacking(VideoCore::Image* image, VideoCore::Image::BackingImage& dst,
+                          u32 src_level);
+
+    /// fix/mip-evict: every image operation below sees the image with all its mip levels. A low
+    /// image (its top levels dropped under memory pressure, sampled only) gets them back first,
+    /// exact, through the texture cache (SetFullMipsHook).
+    void SetFullMipsHook(void (*hook)(void*, VideoCore::Image*), void* context) {
+        full_mips_hook = hook;
+        full_mips_context = context;
+    }
+    void EnsureFullMips(VideoCore::Image* image) {
+        if (image && image->IsLow()) [[unlikely]] {
+            BeforeImageAccess();
+            if (full_mips_hook) {
+                full_mips_hook(full_mips_context, image);
+            }
+        }
+    }
+
     void AccessBuffer(const VideoCore::Buffer* handle, u64 offset, u64 size,
                       vk::PipelineStageFlags2 src_stage, vk::AccessFlags2 src_access);
 
@@ -124,6 +146,8 @@ public:
     }
 
 private:
+    void (*full_mips_hook)(void*, VideoCore::Image*) = nullptr;
+    void* full_mips_context = nullptr;
     void (*image_access_hook)(void*) = nullptr;
     void* image_access_context = nullptr;
     const Instance& instance;

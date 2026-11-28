@@ -804,7 +804,19 @@ ImageView& Image::FindView(const ImageViewInfo& view_info, bool ensure_guest_sam
         const auto view_id = backing->image_view_ids[backing->last_view];
         return (*slot_image_views)[view_id];
     }
-    const auto view_id = slot_image_views->insert(runtime->GetInstance(), view_info, *this);
+    // fix/mip-evict: a low backing holds the image's levels base_level.. as its levels 0..: the
+    // view asks for the same levels, the dropped ones read from the highest kept level (the
+    // requested view info stays the key).
+    ImageViewInfo mapped = view_info;
+    if (const u32 drop = backing->base_level; drop != 0) {
+        auto& range = mapped.range;
+        const u32 end = std::max(range.base.level + range.extent.levels, drop + 1) - drop;
+        range.base.level = range.base.level > drop ? range.base.level - drop : 0;
+        range.base.level = std::min(range.base.level, end - 1);
+        range.extent.levels = end - range.base.level;
+        mapped.min_lod = mapped.min_lod > drop * 256 ? mapped.min_lod - drop * 256 : 0;
+    }
+    const auto view_id = slot_image_views->insert(runtime->GetInstance(), mapped, *this);
     backing->image_view_infos.emplace_back(view_info);
     backing->image_view_ids.emplace_back(view_id);
     BbStats::views_created.fetch_add(1, std::memory_order_relaxed);
@@ -819,6 +831,11 @@ ImageView& Image::FindView(const ImageViewInfo& view_info, bool ensure_guest_sam
 void Image::GetBarriers(Barriers& barriers, vk::ImageLayout dst_layout, vk::AccessFlags2 dst_mask,
                         vk::PipelineStageFlags2 dst_stage,
                         std::optional<SubresourceRange> subres_range) {
+    // fix/mip-evict: a low backing's levels are not the image's: it is always moved as a whole
+    // (only sampled reads use it).
+    if (backing->base_level != 0) {
+        subres_range.reset();
+    }
     auto& last_state = backing->state;
     auto& subresource_states = backing->subresource_states;
 

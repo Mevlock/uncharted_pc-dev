@@ -259,6 +259,7 @@ Runtime::TransferMark::~TransferMark() {
 
 void Runtime::UploadImage(VideoCore::Image* dst, const VideoCore::Buffer* src,
                           std::span<const vk::BufferImageCopy> upload_copies) {
+    EnsureFullMips(dst); // fix/mip-evict
     SetBackingSamples(dst, dst->info.num_samples, false);
     scheduler.EndRendering();
     const TransferMark mark{*this, "image upload", *dst};
@@ -291,6 +292,7 @@ void Runtime::UploadImage(VideoCore::Image* dst, const VideoCore::Buffer* src,
 
 void Runtime::DownloadImage(VideoCore::Image* src, const VideoCore::Buffer* dst,
                             std::span<const vk::BufferImageCopy> download_copies) {
+    EnsureFullMips(src); // fix/mip-evict
     SetBackingSamples(src, src->info.num_samples);
     scheduler.EndRendering();
     const TransferMark mark{*this, "image download", *src};
@@ -323,6 +325,8 @@ void Runtime::DownloadImage(VideoCore::Image* src, const VideoCore::Buffer* dst,
 }
 
 void Runtime::CopyImage(VideoCore::Image* src, VideoCore::Image* dst) {
+    EnsureFullMips(src); // fix/mip-evict
+    EnsureFullMips(dst);
     const u32 num_mips = std::min(src->info.resources.levels, dst->info.resources.levels);
 
     // Format mismatch warning (safe but useful)
@@ -424,6 +428,8 @@ void Runtime::CopyImage(VideoCore::Image* src, VideoCore::Image* dst) {
 
 void Runtime::CopyImageWithBuffer(VideoCore::Image* src, VideoCore::Image* dst,
                                   const VideoCore::Buffer* buffer, u64 offset) {
+    EnsureFullMips(src); // fix/mip-evict
+    EnsureFullMips(dst);
     const u32 num_mips = std::min(src->info.resources.levels, dst->info.resources.levels);
     const u32 num_layers = std::min(src->info.resources.layers, dst->info.resources.layers);
     ASSERT(src->info.resources.layers == dst->info.resources.layers && num_mips == 1);
@@ -485,6 +491,8 @@ void Runtime::CopyImageWithBuffer(VideoCore::Image* src, VideoCore::Image* dst,
 }
 
 void Runtime::CopyMip(VideoCore::Image* src, VideoCore::Image* dst, u32 mip, u32 slice) {
+    EnsureFullMips(src); // fix/mip-evict
+    EnsureFullMips(dst);
     const auto dst_dim = dst->info.props.is_block ? 2 : 0;
     const auto mip_block_w = std::max(dst->info.size.width >> (mip + dst_dim), 1u);
     const auto mip_block_h = std::max(dst->info.size.height >> (mip + dst_dim), 1u);
@@ -544,6 +552,8 @@ void Runtime::CopyMip(VideoCore::Image* src, VideoCore::Image* dst, u32 mip, u32
 }
 
 void Runtime::CopyColorAndDepth(VideoCore::Image* src, VideoCore::Image* dst) {
+    EnsureFullMips(src); // fix/mip-evict
+    EnsureFullMips(dst);
     if (src->info.num_samples == 1 && dst->info.num_samples == 1) {
         if (instance.IsMaintenance8Supported() ||
             src->info.props.is_depth == dst->info.props.is_depth) {
@@ -579,6 +589,8 @@ void Runtime::CopyColorAndDepth(VideoCore::Image* src, VideoCore::Image* dst) {
 
 void Runtime::CopyDepthStencil(VideoCore::Image* src, VideoCore::Image* dst,
                                const VideoCore::SubresourceRange& sub_range) {
+    EnsureFullMips(src); // fix/mip-evict
+    EnsureFullMips(dst);
     scheduler.EndRendering();
 
     bool needs_flush =
@@ -623,6 +635,8 @@ void Runtime::CopyDepthStencil(VideoCore::Image* src, VideoCore::Image* dst,
 void Runtime::ResolveImage(VideoCore::Image* src, VideoCore::Image* dst,
                            const VideoCore::SubresourceRange& src_range,
                            const VideoCore::SubresourceRange& dst_range) {
+    EnsureFullMips(src); // fix/mip-evict
+    EnsureFullMips(dst);
     SetBackingSamples(dst, 1, false);
     scheduler.EndRendering();
 
@@ -693,6 +707,7 @@ void Runtime::ResolveImage(VideoCore::Image* src, VideoCore::Image* dst,
 
 void Runtime::ClearImage(VideoCore::Image* dst, const VideoCore::SubresourceRange& range,
                          const vk::ClearValue& clear_value) {
+    EnsureFullMips(dst); // fix/mip-evict
     scheduler.EndRendering();
 
     const bool needs_flush =
@@ -730,6 +745,7 @@ void Runtime::ClearImage(VideoCore::Image* dst, const VideoCore::SubresourceRang
 }
 
 void Runtime::SetBackingSamples(VideoCore::Image* image, u32 num_samples, bool copy_backing) {
+    EnsureFullMips(image); // fix/mip-evict
     BeforeImageAccess();
     auto& backing = image->backing;
     auto& backing_images = image->backing_images;
@@ -805,6 +821,61 @@ void Runtime::SetBackingSamples(VideoCore::Image* image, u32 num_samples, bool c
     }
 
     backing = new_backing;
+}
+
+void Runtime::CopyToLowBacking(VideoCore::Image* image, VideoCore::Image::BackingImage& dst,
+                               u32 src_level) {
+    BeforeImageAccess();
+    scheduler.EndRendering();
+    const TransferMark mark{*this, "mip evict copy", *image};
+    // The current backing (all states, partial ones too) to a copy source; the new one from
+    // nothing (its memory is new or freed by an image the GPU was done with) to a copy target.
+    Transit(image, vk::ImageLayout::eTransferSrcOptimal, vk::PipelineStageFlagBits2::eCopy,
+            vk::AccessFlagBits2::eTransferRead);
+    const vk::ImageAspectFlags aspect = image->aspect_mask & ~vk::ImageAspectFlagBits::eStencil;
+    const auto& ci = dst.image.image_ci;
+    image_barriers.push_back(vk::ImageMemoryBarrier2{
+        .srcStageMask = vk::PipelineStageFlagBits2::eAllCommands,
+        .srcAccessMask = vk::AccessFlagBits2::eNone,
+        .dstStageMask = vk::PipelineStageFlagBits2::eCopy,
+        .dstAccessMask = vk::AccessFlagBits2::eTransferWrite,
+        .oldLayout = vk::ImageLayout::eUndefined,
+        .newLayout = vk::ImageLayout::eTransferDstOptimal,
+        .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .image = dst.image.image,
+        .subresourceRange{
+            .aspectMask = aspect,
+            .baseMipLevel = 0,
+            .levelCount = VK_REMAINING_MIP_LEVELS,
+            .baseArrayLayer = 0,
+            .layerCount = VK_REMAINING_ARRAY_LAYERS,
+        },
+    });
+    FlushBarriers();
+    boost::container::small_vector<vk::ImageCopy, 16> regions;
+    for (u32 level = 0; level < ci.mipLevels; ++level) {
+        // The whole level (a compressed level smaller than a block ends at its edge).
+        const vk::Extent3D extent{std::max(ci.extent.width >> level, 1u),
+                                  std::max(ci.extent.height >> level, 1u),
+                                  std::max(ci.extent.depth >> level, 1u)};
+        regions.push_back(vk::ImageCopy{
+            .srcSubresource{aspect, src_level + level, 0, ci.arrayLayers},
+            .srcOffset = {0, 0, 0},
+            .dstSubresource{aspect, level, 0, ci.arrayLayers},
+            .dstOffset = {0, 0, 0},
+            .extent = extent,
+        });
+    }
+    scheduler.Record([src_image = image->GetImage(), dst_image = dst.image.image,
+                      regions](vk::CommandBuffer cmdbuf) {
+        cmdbuf.copyImage(src_image, vk::ImageLayout::eTransferSrcOptimal, dst_image,
+                         vk::ImageLayout::eTransferDstOptimal, regions);
+    });
+    dst.state.layout = vk::ImageLayout::eTransferDstOptimal;
+    dst.state.access_mask = vk::AccessFlagBits2::eTransferWrite;
+    dst.state.pl_stage = vk::PipelineStageFlagBits2::eCopy;
+    image->backing = &dst;
 }
 
 bool Runtime::IsBufferAccessed(const VideoCore::Buffer* handle, u64 offset, u64 size,
