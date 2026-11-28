@@ -3907,12 +3907,16 @@ void BufferCache::SubmitPendingArenaBinds(Vulkan::SubmitInfo& info) {
         return env && env[0] == '1';
     }();
     if (sparse_idle) {
-        // Called inside Scheduler::SubmitExecution (queue lock held), so the queue is ours.
+        // Called inside Scheduler::SubmitExecution, which holds the submit lock but takes the
+        // graphics queue's own lock only around its submit: the recording thread submits to this
+        // queue under that lock.
+        std::scoped_lock queue_lk{Vulkan::g_graphics_queue_mutex};
         (void)instance.GetGraphicsQueue().waitIdle();
     }
     vk::Result submit_result;
     {
-        std::scoped_lock queue_lk{Vulkan::g_graphics_queue_mutex};
+        // the side queue's lock when the sparse queue is the side queue (Instance)
+        std::scoped_lock queue_lk{instance.GetSparseQueueMutex()};
         submit_result = instance.GetSparseQueue().bindSparse(sparse_info);
     }
     if (submit_result == vk::Result::eErrorDeviceLost) {

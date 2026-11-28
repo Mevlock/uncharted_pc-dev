@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <string>
 #include <atomic>
 #include <bit>
 #include <chrono>
@@ -50,6 +51,31 @@ u64 sleep_value = 0; ///< swapchain_mutex
 
 std::mutex swapchain_mutex;
 VkSwapchainKHR swapchain = VK_NULL_HANDLE;
+
+/// bbport: the game's threads' waits for swapchain_mutex (sleep and markers at the frame start and
+/// the flip) while the presenter held it, for the 5 s line (ReportTimings).
+std::atomic<u64> game_lock_waits{0}, game_lock_wait_ns{0}, game_lock_wait_max_ns{0};
+
+/// How long the presenter's acquire and present calls and the game's Reflex sleep call held it.
+std::array<std::atomic<u64>, size_t(HoldSite::Count)> hold_ns{}, hold_max_ns{}, hold_count{};
+
+/// swapchain_mutex for the game's threads: a wait for it is counted.
+std::unique_lock<std::mutex> LockForGame() {
+    std::unique_lock lk{swapchain_mutex, std::try_to_lock};
+    if (!lk.owns_lock()) {
+        const auto start = std::chrono::steady_clock::now();
+        lk.lock();
+        const u64 ns = u64(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                               std::chrono::steady_clock::now() - start)
+                               .count());
+        game_lock_waits.fetch_add(1, std::memory_order_relaxed);
+        game_lock_wait_ns.fetch_add(ns, std::memory_order_relaxed);
+        u64 max = game_lock_wait_max_ns.load(std::memory_order_relaxed);
+        while (ns > max && !game_lock_wait_max_ns.compare_exchange_weak(max, ns, std::memory_order_relaxed)) {
+        }
+    }
+    return lk;
+}
 
 /// The runtime found no frame start of the game (SetFrameSource): off from then on.
 std::atomic<bool> no_source{false};
@@ -388,6 +414,11 @@ std::atomic<s64> shown_interval{0}; ///< presenter -> frame thread: smoothed pre
 std::atomic<u64> shown_id{0};       ///< presenter: the last frame whose showing is known
 std::atomic<s64> shown_at{0};       ///< and when it was shown (its release)
 std::atomic<u32> unheld_history{0}; ///< presenter: the last 16 shown frames, bit set = not held
+/// presenter: the gpu_own_epoch the four above (and gpu_bound) belong to. Stop starts a new one;
+/// until the presenter has dropped its old values for it (GpuTimes), PacedClock uses none. Only the
+/// presenter writes them: Stop zeroing them itself could be undone by a store of the presenter's
+/// that read them before (a load and a store each, not one step).
+std::atomic<u64> shown_epoch{0};
 s64 clock_last = 0, clock_last_raw = 0; ///< frame thread: the last frame's clock and target
 s64 clock_last_start = 0; ///< frame thread: the last frame's start (its lead: clock_last - this)
 std::array<std::atomic<u64>, Ring> clock_id{};
@@ -400,10 +431,13 @@ std::atomic<u64> clock_unheld{0}; ///< frames whose clock followed the present c
 s64 PacedClock(u64 id, s64 raw, s64 period, s64 jump) {
     s64 clock = raw;
     if (clock_last && std::abs(raw - clock_last_raw) < 100'000'000) {
-        const bool unheld = gpu_bound.load(std::memory_order_relaxed) ||
-                            std::popcount(unheld_history.load(std::memory_order_relaxed) & 0xffffu) > 8;
-        const s64 interval = shown_interval.load(std::memory_order_relaxed);
-        const u64 known = shown_id.load(std::memory_order_acquire);
+        // the presenter's cadence of this paced stretch only (none yet right after a Stop)
+        const bool current = shown_epoch.load(std::memory_order_acquire) ==
+                             gpu_own_epoch.load(std::memory_order_relaxed);
+        const bool unheld = current && (gpu_bound.load(std::memory_order_relaxed) ||
+                                        std::popcount(unheld_history.load(std::memory_order_relaxed) & 0xffffu) > 8);
+        const s64 interval = current ? shown_interval.load(std::memory_order_relaxed) : 0;
+        const u64 known = current ? shown_id.load(std::memory_order_acquire) : 0;
         if (unheld && interval > 0 && known && known < id && id - known <= 8) {
             const s64 expected = shown_at.load(std::memory_order_relaxed) + s64(id - known) * interval;
             const s64 next = clock_last + interval;
@@ -447,9 +481,8 @@ s64 UnpacedClock(s64 start) {
 
 void Stop() {
     last_wake = 0;
-    shown_interval.store(0, std::memory_order_relaxed);
-    shown_id.store(0, std::memory_order_relaxed);
-    unheld_history.store(0, std::memory_order_relaxed);
+    // The present cadence (shown_*, unheld_history) starts afresh: the presenter drops it when it
+    // sees the new epoch (GpuTimes), PacedClock uses none until then (shown_epoch).
     gpu_bound.store(false, std::memory_order_relaxed);
     gpu_own_epoch.fetch_add(1, std::memory_order_release);
     offset = offset_goal = 0;
@@ -854,6 +887,10 @@ void GpuTimes(u64 id, s64 ready, s64 release) {
     if (const u64 epoch = gpu_own_epoch.load(std::memory_order_acquire); epoch != gpu_own_epoch_seen) {
         gpu_own_epoch_seen = epoch; // a new paced stretch: its own history
         gpu_own_count = 0;
+        // and its own present cadence (Stop leaves these to this thread, their only writer)
+        shown_interval.store(0, std::memory_order_relaxed);
+        shown_id.store(0, std::memory_order_relaxed);
+        unheld_history.store(0, std::memory_order_relaxed);
         // Stop turned it off; within its stay it stays on (a load does not make the GPU faster)
         if (bound_local && Now() - bound_since < bound_stay) {
             gpu_bound.store(true, std::memory_order_relaxed);
@@ -861,6 +898,7 @@ void GpuTimes(u64 id, s64 ready, s64 release) {
             bound_local = false;
             bound_left = Now();
         }
+        shown_epoch.store(epoch, std::memory_order_release); // PacedClock: these are this stretch's
     }
     if (gpu_bound_check && !release_queue.load(std::memory_order_relaxed) &&
         times_id[(id - 1) % Ring] == id - 1 && flip_id[id % Ring].load(std::memory_order_acquire) == id) {
@@ -1013,11 +1051,12 @@ u32 MinimumIntervalUs() {
     return limit ? 1'000'000 / limit : 0;
 }
 
-void Marker(VkLatencyMarkerNV marker, u64 id) {
+/// `game`: from the game's threads (frame start, flip), whose waits for the lock are counted.
+void Marker(VkLatencyMarkerNV marker, u64 id, bool game = true) {
     if (!id) {
         return;
     }
-    std::scoped_lock lk{swapchain_mutex};
+    const auto lk = game ? LockForGame() : std::unique_lock{swapchain_mutex};
     if (!swapchain) {
         return;
     }
@@ -1080,10 +1119,27 @@ void ReportTimings() {
     }
     // Each frame from its own start (the game's frame start, before its input is read) to its own
     // present (the same game frame number on every marker).
+    const u64 waits = game_lock_waits.exchange(0, std::memory_order_relaxed);
+    const u64 wait_ns = game_lock_wait_ns.exchange(0, std::memory_order_relaxed);
+    const u64 wait_max = game_lock_wait_max_ns.exchange(0, std::memory_order_relaxed);
     std::printf("Low latency: Reflex %s, %u frames: frame start to present %.1f ms, frame start "
-                "to submit %.1f ms\n",
+                "to submit %.1f ms; the game waited for the swapchain lock %llu times in 5 s, "
+                "%.2f ms (longest %.2f ms)\n",
                 sleep_on ? (boost ? "on + boost" : "on") : "off (markers only)", count,
-                total / count / 1000.0, sim_total / count / 1000.0);
+                total / count / 1000.0, sim_total / count / 1000.0,
+                static_cast<unsigned long long>(waits), double(wait_ns) / 1e6, double(wait_max) / 1e6);
+    std::string held;
+    static constexpr const char* names[] = {"acquire", "present", "Reflex sleep call"};
+    for (size_t i = 0; i < size_t(HoldSite::Count); ++i) {
+        const u64 n = hold_count[i].exchange(0, std::memory_order_relaxed);
+        const u64 t = hold_ns[i].exchange(0, std::memory_order_relaxed);
+        const u64 m = hold_max_ns[i].exchange(0, std::memory_order_relaxed);
+        char part[128];
+        std::snprintf(part, sizeof(part), "%s%s %llu calls %.2f ms (longest %.2f ms)", held.empty() ? "" : ", ",
+                      names[i], static_cast<unsigned long long>(n), double(t) / 1e6, double(m) / 1e6);
+        held += part;
+    }
+    std::printf("Low latency: the swapchain lock held in 5 s by: %s\n", held.c_str());
     std::fflush(stdout);
 }
 
@@ -1648,6 +1704,15 @@ void OnSwapchainDestroy() {
     swapchain = VK_NULL_HANDLE;
 }
 
+void NoteSwapchainHold(HoldSite site, u64 ns) {
+    const size_t i = size_t(site);
+    hold_ns[i].fetch_add(ns, std::memory_order_relaxed);
+    hold_count[i].fetch_add(1, std::memory_order_relaxed);
+    u64 max = hold_max_ns[i].load(std::memory_order_relaxed);
+    while (ns > max && !hold_max_ns[i].compare_exchange_weak(max, ns, std::memory_order_relaxed)) {
+    }
+}
+
 std::unique_lock<std::mutex> LockSwapchain() {
     // Destroy and Create need none: the handle is withdrawn before the swapchain goes and given
     // out only once it is made (OnSwapchainDestroy, OnSwapchain).
@@ -1766,13 +1831,18 @@ void GameFrameStart(u64 frame, u64 kicked) {
         u64 value = 0;
         bool sleeping = false;
         {
-            std::scoped_lock lk{swapchain_mutex};
+            const auto lk = LockForGame();
             if (swapchain) {
                 value = ++sleep_value;
                 const VkLatencySleepInfoNV info{.sType = VK_STRUCTURE_TYPE_LATENCY_SLEEP_INFO_NV,
                                                 .signalSemaphore = sleep_semaphore,
                                                 .value = value};
+                const auto call = std::chrono::steady_clock::now();
                 sleeping = latency_sleep(device, swapchain, &info) == VK_SUCCESS;
+                NoteSwapchainHold(HoldSite::Sleep,
+                                  u64(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                          std::chrono::steady_clock::now() - call)
+                                          .count()));
             }
         }
         if (sleeping) {
@@ -1864,7 +1934,7 @@ void PresentStart(u64 id) {
         Trace::Stamp(id, Trace::PresentStart);
     }
     if (kind == Kind::Reflex) {
-        Marker(VK_LATENCY_MARKER_PRESENT_START_NV, id);
+        Marker(VK_LATENCY_MARKER_PRESENT_START_NV, id, false);
     } else if (kind == Kind::AntiLag) {
         AntiLag(VK_ANTI_LAG_STAGE_PRESENT_AMD, id);
     }
@@ -1874,7 +1944,7 @@ void PresentEnd(u64 id) {
     if (!id || kind != Kind::Reflex || !On()) {
         return;
     }
-    Marker(VK_LATENCY_MARKER_PRESENT_END_NV, id);
+    Marker(VK_LATENCY_MARKER_PRESENT_END_NV, id, false);
     if (Trace::on) {
         Trace::Stamp(id, Trace::PresentEnd);
     }

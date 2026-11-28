@@ -5,8 +5,11 @@
 #include <chrono>
 #include <limits>
 #include <string>
+#include <thread>
 #include <array>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include "bbport_hdr.h"
 #include "bbport_live.h"
 #include "bbport_perfmon.h"
@@ -21,6 +24,10 @@
 #include "video_core/renderer_vulkan/vk_scheduler.h"
 #include "video_core/renderer_vulkan/vk_present_release.h"
 #include "video_core/renderer_vulkan/vk_swapchain.h"
+#ifdef _WIN32
+#include <windows.h>
+#undef MemoryBarrier // winnt.h's macro, not vk::MemoryBarrier
+#endif
 
 namespace Vulkan {
 
@@ -147,8 +154,9 @@ void Swapchain::UpdateHdrMetadata() {
 void Swapchain::Recreate(u32 width_, u32 height_) {
     LOG_DEBUG(Render_Vulkan, "Recreate the swapchain: width={} height={} HDR={}", width_, height_,
               needs_hdr);
-    if (PresentModeChanged()) {
-        // bbport: the Presentation chosen in the in-game menu since the swapchain was made.
+    if (PresentModeChanged() || present_modes_unknown) {
+        // bbport: the Presentation chosen in the in-game menu since the swapchain was made (or
+        // the modes could not be queried last time: FIFO meanwhile).
         FindPresentMode();
         std::printf("Swapchain: presentation mode %s from here\n", vk::to_string(present_mode).c_str());
     }
@@ -171,14 +179,81 @@ void Swapchain::SetHDR(bool hdr) {
                                                  : surface_format.format);
 }
 
+namespace {
+/// bbport: the wait between two tries of a polled acquire (AcquireNextImage): ~0.2 ms (a
+/// high-resolution timer wakes within ~0.1-0.5 ms of its time; Windows 10 1803 on).
+void AcquirePollWait() {
+#ifdef _WIN32
+    static const HANDLE timer = [] {
+        HANDLE t = CreateWaitableTimerExW(nullptr, nullptr, 0x00000002 /* HIGH_RESOLUTION */,
+                                          TIMER_ALL_ACCESS);
+        return t ? t : CreateWaitableTimerExW(nullptr, nullptr, 0, TIMER_ALL_ACCESS);
+    }();
+    LARGE_INTEGER due;
+    due.QuadPart = -2'000; // 100 ns units, relative
+    if (timer && SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE)) {
+        WaitForSingleObject(timer, INFINITE);
+        return;
+    }
+#endif
+    std::this_thread::sleep_for(std::chrono::microseconds(200));
+}
+} // namespace
+
 bool Swapchain::AcquireNextImage() {
     vk::Device device = instance.GetDevice();
     vk::Result result;
     {
-        const auto reflex_lk = LowLatency::LockSwapchain(); // Reflex uses the swapchain too
-        result = device.acquireNextImageKHR(swapchain, std::numeric_limits<u64>::max(),
-                                            image_acquired[frame_index], VK_NULL_HANDLE,
-                                            &image_index);
+        auto reflex_lk = LowLatency::LockSwapchain(); // Reflex uses the swapchain too
+        // BB_REFLEX_ACQUIRE=block (A/B only): the blocking acquire under the lock, as before.
+        static const bool block = [] {
+            const char* env = std::getenv("BB_REFLEX_ACQUIRE");
+            return env && !std::strcmp(env, "block");
+        }();
+        if (!reflex_lk.owns_lock() || block) {
+            const auto call = std::chrono::steady_clock::now();
+            result = device.acquireNextImageKHR(swapchain, std::numeric_limits<u64>::max(),
+                                                image_acquired[frame_index], VK_NULL_HANDLE,
+                                                &image_index);
+            if (reflex_lk.owns_lock()) {
+                LowLatency::NoteSwapchainHold(LowLatency::HoldSite::Acquire,
+                                              u64(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                                      std::chrono::steady_clock::now() - call)
+                                                      .count()));
+            }
+        } else {
+            // bbport: with Reflex the swapchain lock is not held across a blocking acquire (up to a
+            // refresh with FIFO or a full swapchain): the game's frame start and flip take it for
+            // their sleep and markers, and would wait for the display. No image yet: the lock is
+            // let go and the acquire tried again (timeout 0 never blocks).
+            u32 tries = 0;
+            for (;;) {
+                const auto call = std::chrono::steady_clock::now();
+                result = device.acquireNextImageKHR(swapchain, 0, image_acquired[frame_index],
+                                                    VK_NULL_HANDLE, &image_index);
+                LowLatency::NoteSwapchainHold(LowLatency::HoldSite::Acquire,
+                                              u64(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                                      std::chrono::steady_clock::now() - call)
+                                                      .count()));
+                if (result != vk::Result::eNotReady && result != vk::Result::eTimeout) {
+                    break;
+                }
+                ++tries;
+                reflex_lk.unlock();
+                AcquirePollWait();
+                reflex_lk.lock();
+            }
+            if (tries) {
+                static bool noted = false;
+                if (!noted) {
+                    noted = true;
+                    std::printf("Swapchain: an acquire waited for an image (Reflex: tried again without "
+                                "the swapchain lock, %u tries)\n",
+                                tries);
+                    std::fflush(stdout);
+                }
+            }
+        }
     }
 
     switch (result) {
@@ -236,7 +311,13 @@ bool Swapchain::Present(u64 latency_id, bool released, u64 async_up_to) {
                                                                     : instance.GetReleaseQueue();
         {
             const auto reflex_lk = LowLatency::LockSwapchain(); // Reflex uses the swapchain too
+            const auto call = Clock::now();
             result = queue.presentKHR(present_info);
+            if (reflex_lk.owns_lock()) {
+                LowLatency::NoteSwapchainHold(
+                    LowLatency::HoldSite::Present,
+                    u64(std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - call).count()));
+            }
         }
         const auto t3 = Clock::now();
         last_async_ms = ms(t0, t1);
@@ -336,8 +417,15 @@ void Swapchain::FindPresentMode() {
         LOG_ERROR(Render, "Failed to query available present modes, falling back to Fifo as "
                           "guaranteed supported option.");
         present_mode = vk::PresentModeKHR::eFifo;
+        // bbport: the mode it was chosen for all the same (as a mode the GPU lacks): else
+        // PresentModeChanged() stayed true and every present made the swapchain again (a device
+        // wait each). The next Recreate (a resize, a mode change) asks again.
+        requested_present_mode = BbLive::Present().present_mode;
+        present_modes_unknown = true;
+        BbPerfMon::SetPresentMode("FIFO");
         return;
     }
+    present_modes_unknown = false;
 
     // bbport: the Presentation of the launcher and the in-game menu (BbLive: BB_PRESENT_MODE at start, Mailbox when
     // it is not set or not a mode). "FIFO Relaxed" from spacepepperoni's Linux port (fd92c745); a GPU without it

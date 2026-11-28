@@ -10,3 +10,8 @@ patches here to its working tree when they are not applied yet:
 - `0003-...`: FSR 3.1 frame generation tells the bridge its frame and retires it, so the
   constant buffers and descriptor sets allocated per dispatch are freed (they leaked ~2-3 MB of
   video memory a frame until the GPU ran out, in all three games).
+- `0005-...`: FSR 4 v07: the backend context destroy waits for no device (`vkDeviceWaitIdle`
+  needs every queue of the device externally synchronized, and the port's other threads submit
+  and present meanwhile: the Alt+Enter device-lost class). The port destroys a context only once
+  the GPU has run its frames (`vk_fsr4.cpp`). (No 0004: that number was the protected-memory
+  patch, taken out with 0.3.6.62.)

@@ -153,6 +153,7 @@ private:
     vk::Format view_format;
     vk::PresentModeKHR present_mode;
     int requested_present_mode = -1; ///< BbLive::PresentMode it was chosen for (a mode the GPU lacks falls back)
+    bool present_modes_unknown = false; ///< the last query of the modes failed: asked again at the next Recreate
     vk::Extent2D extent;
     vk::SurfaceTransformFlagBitsKHR transform;
     vk::CompositeAlphaFlagBitsKHR composite_alpha;

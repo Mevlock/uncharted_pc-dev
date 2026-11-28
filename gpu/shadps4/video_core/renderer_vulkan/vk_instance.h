@@ -126,6 +126,12 @@ public:
         return sparse_queue;
     }
 
+    /// bbport: the lock of the sparse queue: the side queue's when it is the same queue (a GPU
+    /// whose only sparse-binding family is the transfer family), else the graphics queue's.
+    std::mutex& GetSparseQueueMutex() const {
+        return sparse_queue == side_queue ? g_side_queue_mutex : g_graphics_queue_mutex;
+    }
+
     /// bbport: a queue beside the graphics queue for read-backs: a transfer-only family's (copy
     /// engine) or the graphics family's second; null when there is neither.
     vk::Queue GetSideQueue() const {
