@@ -4386,9 +4386,12 @@ void Render(vk::CommandBuffer cmdbuf, vk::ImageView view, vk::Extent2D extent) {
                 uploads = uploads || tex->Status != ImTextureStatus_OK;
             }
         }
-        std::scoped_lock submit_lock{Vulkan::Scheduler::submit_mutex};
-        std::unique_lock<std::mutex> queue_lock;
+        // Without uploads it only records into the presenter's command buffer (and grows its own vertex buffers):
+        // neither lock (review 2026-11-27b hotpath B3: the submit lock was held for every draw of the overlay, the FPS
+        // counter's each present, and the GPU thread's submissions waited meanwhile).
+        std::unique_lock<std::mutex> submit_lock, queue_lock;
         if (uploads) {
+            submit_lock = std::unique_lock{Vulkan::Scheduler::submit_mutex};
             queue_lock = std::unique_lock{Vulkan::g_graphics_queue_mutex};
         }
         ImGui_ImplVulkan_RenderDrawData(draw_data, cmdbuf);
