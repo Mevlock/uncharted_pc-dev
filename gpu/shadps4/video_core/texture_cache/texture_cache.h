@@ -171,7 +171,8 @@ public:
     /// Retrieves the image handle of the image with the provided attributes.
     [[nodiscard]] ImageId FindImage(ImageDesc& desc, bool exact_fmt = false);
     /// BB_PERF_DIAG: counts the images FindImage creates (texture_cache.cpp).
-    void NoteImageCreate(const ImageInfo& info, BindingType binding);
+    /// fix/similar-uploads: true when the image comes back after an eviction (NoteRecreated).
+    bool NoteImageCreate(const ImageInfo& info, BindingType binding);
 
     /// Retrieves image whose address matches provided
     [[nodiscard]] ImageId FindImageFromRange(VAddr address, size_t size, bool ensure_valid = true);
@@ -241,6 +242,12 @@ public:
         TouchImage(image);
         RefreshImage(image, cleared_depth);
     }
+
+    /// fix/similar-uploads: UpdateImage for a colour target about to be bound: when its contents
+    /// are still to be loaded and its CMASK (cmask_address, the draw's clear test) marks every
+    /// slice cleared, it is cleared to clear_value on the GPU instead.
+    void UpdateColorTarget(ImageId image_id, const ImageDesc& desc, VAddr cmask_address,
+                           const vk::ClearValue& clear_value);
 
     /// Resolves overlap between existing cache image and pending merged image
     [[nodiscard]] std::tuple<ImageId, int, int> ResolveOverlap(const ImageInfo& info,
@@ -647,7 +654,7 @@ private:
     void GarbageCollectAtLoad();
     /// The evictions' bookkeeping (counters, keys) and the eviction itself (with a write-back).
     void EvictImage(ImageId image_id, bool download);
-    void NoteRecreated(const ImageInfo& info);
+    bool NoteRecreated(const ImageInfo& info);
     /// The "VRAM:" line (every 5 s while textures move, else every 30 s) and the priorities.
     void ReportVram();
     /// BB_VRAM_PRIORITY: render targets high, textures unused for a while low (dedicated memory).

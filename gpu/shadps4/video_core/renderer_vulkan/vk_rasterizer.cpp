@@ -1632,6 +1632,9 @@ void Rasterizer::EliminateFastClear() {
     }
     VideoCore::TextureCache::ImageDesc desc(col_buf, CbExtent(0));
     const auto image_id = texture_cache.FindImage(desc);
+    // fix/similar-uploads: not loaded when the CMASK marks it cleared (the clear below follows).
+    texture_cache.UpdateColorTarget(image_id, desc, col_buf.CmaskAddress(),
+                                    LiverpoolToVK::ColorBufferClearValue(col_buf));
     const auto& image_view = texture_cache.FindRenderTarget(image_id, desc);
     if (!texture_cache.IsMetaCleared(col_buf.CmaskAddress(), col_buf.view.slice_start)) {
         return;
@@ -9474,7 +9477,12 @@ RenderState Rasterizer::BeginRenderingFull(const GraphicsPipeline* pipeline) {
             image_id = bound_images.emplace_back(texture_cache.FindImage(desc));
             image = &texture_cache.GetImage(image_id);
         }
-        texture_cache.UpdateImage(image_id);
+        // fix/similar-uploads: a CMASK-cleared target is cleared, not loaded (TextureCache).
+        if (!texture_cache.IsUpToDate(image_id)) {
+            const auto& cleared_buf = regs.color_buffers[cb];
+            texture_cache.UpdateColorTarget(image_id, desc, cleared_buf.CmaskAddress(),
+                                            LiverpoolToVK::ColorBufferClearValue(cleared_buf));
+        }
         runtime.SetBackingSamples(image, key.color_samples[cb]);
         const auto& image_view = texture_cache.FindRenderTarget(image_id, desc);
         const auto slice = image_view.info.range.base.layer;
@@ -9806,7 +9814,8 @@ void Rasterizer::FillBuffer(VAddr address, u32 num_bytes, u32 value, bool is_gds
         if (is_gds) {
             return {buffer_cache.GetGdsBuffer(), address};
         }
-        return buffer_cache.ObtainBuffer(address, num_bytes, true);
+        // fix/similar-uploads: the fill writes every byte: nothing of the range is uploaded first.
+        return buffer_cache.ObtainBufferOverwritten(address, num_bytes);
     }();
     runtime.FillBuffer(buffer, offset, num_bytes, value);
 }
@@ -9859,7 +9868,8 @@ void Rasterizer::CopyBuffer(VAddr dst, VAddr src, u32 num_bytes, bool dst_gds, b
         if (dst_gds) {
             return {gds_buffer, dst};
         }
-        return buffer_cache.ObtainBuffer(dst, num_bytes, true, true);
+        // fix/similar-uploads: the copy writes every byte: nothing of the range is uploaded first.
+        return buffer_cache.ObtainBufferOverwritten(dst, num_bytes, true);
     }();
     const vk::BufferCopy copy = {
         .srcOffset = src_offset,

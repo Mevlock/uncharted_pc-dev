@@ -160,6 +160,13 @@ public:
     /// bindings since the last one whose guest data changed meanwhile.
     void CheckStableBindings();
 
+    /// fix/similar-uploads: ObtainBuffer(device_addr, size, true) for a range the GPU overwrites in
+    /// full right after (a DMA fill or copy destination, an image tiled over its memory): its
+    /// CPU-modified pages inside the range are not uploaded first (their tracker state changes
+    /// as for an upload). BB_DISCARD_OBTAIN=0: uploaded as before.
+    [[nodiscard]] std::pair<const Buffer*, u64> ObtainBufferOverwritten(VAddr device_addr, u32 size,
+                                                                        bool is_texel_buffer = false);
+
     /// Attempts to obtain a buffer without modifying the cache contents.
     [[nodiscard]] std::pair<const Buffer*, u64> ObtainBufferForImage(VAddr device_addr, u32 size);
 

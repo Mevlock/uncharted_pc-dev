@@ -35,6 +35,8 @@
 #include "video_core/texture_cache/texture_cache.h"
 #include "video_core/texture_cache/tile_manager.h"
 
+extern "C" char __ImageBase; // fix/similar-uploads diagnosis: the executable's load address
+
 namespace VideoCore {
 
 namespace StencilClearLog {
@@ -131,6 +133,83 @@ struct RefreshStat {
     bool depth = false;
     vk::Format format{};
 };
+/// fix/similar-uploads diagnosis: BB_UPLOAD_TOP=1. Every 5 s the images RefreshImage uploaded
+/// most (bytes), with why they were dirty and the path the data took: "staging" = guest memory
+/// copied on the copy threads into host staging, "arena" = the region holds GPU data, so the
+/// buffer arena is synced (its CPU-modified pages through staging) and detiled on the GPU.
+const bool upload_top = std::getenv("BB_UPLOAD_TOP") != nullptr;
+struct UploadStat {
+    u64 count = 0, bytes = 0, arena = 0, first = 0, came_back = 0, hashed = 0, levels = 0;
+    u64 sites[4]{};
+    u32 caller = 0, width = 0, height = 0, size = 0, mips = 0, layers = 0;
+    u32 entry_flags = 0, write_pages = 0, whole_checks = 0;
+    double obtain_ms = 0;
+    bool gpu_modified = false, tiled = false;
+    u32 usage = 0;
+    vk::Format format{};
+    VAddr address = 0;
+};
+std::mutex upload_top_mutex;
+std::unordered_map<u64, UploadStat> upload_stats;
+std::chrono::steady_clock::time_point upload_window = std::chrono::steady_clock::now();
+
+void PrintUploadTop() {
+    const auto now = std::chrono::steady_clock::now();
+    if (now - upload_window < std::chrono::seconds(5)) {
+        return;
+    }
+    upload_window = now;
+    std::vector<UploadStat> top;
+    top.reserve(upload_stats.size());
+    u64 count = 0, bytes = 0, arena_bytes = 0, first_bytes = 0;
+    u64 site_bytes[4]{};
+    for (const auto& [key, stat] : upload_stats) {
+        top.push_back(stat);
+        count += stat.count;
+        bytes += stat.bytes;
+        arena_bytes += stat.arena * u64(stat.size);
+        first_bytes += stat.first * u64(stat.size);
+        for (u32 i = 0; i < 4; ++i) {
+            site_bytes[i] += stat.sites[i] * u64(stat.size);
+        }
+    }
+    upload_stats.clear();
+    std::ranges::sort(top, std::greater{}, &UploadStat::bytes);
+    std::printf("Upload top (5 s): %llu uploads, %.1f MiB over %zu images; arena path %.1f MiB, "
+                "staging %.1f MiB; first uploads %.1f MiB; dirty by: made %.1f, CPU fault %.1f, "
+                "maybe %.1f, GPU write %.1f MiB\n",
+                static_cast<unsigned long long>(count), bytes / 1048576.0, top.size(),
+                arena_bytes / 1048576.0, (bytes - std::min(bytes, arena_bytes)) / 1048576.0,
+                first_bytes / 1048576.0, site_bytes[0] / 1048576.0, site_bytes[1] / 1048576.0,
+                site_bytes[2] / 1048576.0, site_bytes[3] / 1048576.0);
+    for (size_t i = 0; i < top.size() && i < 12; ++i) {
+        const auto& t = top[i];
+        std::printf("  %#llx %ux%u %s L%u x%u %s (%.2f MiB): %llu uploads (%.1f MiB, %.1f/upload "
+                    "levels), arena %llu, first %llu, came back %llu; dirty made %llu cpu %llu "
+                    "maybe %llu gpu %llu (caller +%#x); entry%s%s%s%s, write pages %u, whole "
+                    "checks %u, hashed %.1f MiB; usage%s%s%s%s%s; obtain %.2f ms\n",
+                    static_cast<unsigned long long>(t.address), t.width, t.height,
+                    vk::to_string(t.format).c_str(), t.mips, t.layers,
+                    t.tiled ? "tiled" : "linear", t.size / 1048576.0,
+                    static_cast<unsigned long long>(t.count), t.bytes / 1048576.0,
+                    t.count ? double(t.levels) / double(t.count) : 0.0,
+                    static_cast<unsigned long long>(t.arena),
+                    static_cast<unsigned long long>(t.first),
+                    static_cast<unsigned long long>(t.came_back),
+                    static_cast<unsigned long long>(t.sites[0]),
+                    static_cast<unsigned long long>(t.sites[1]),
+                    static_cast<unsigned long long>(t.sites[2]),
+                    static_cast<unsigned long long>(t.sites[3]), t.caller,
+                    (t.entry_flags & u32(ImageFlagBits::CpuDirty)) ? " cpu" : "",
+                    (t.entry_flags & u32(ImageFlagBits::MaybeCpuDirty)) ? " maybe" : "",
+                    (t.entry_flags & u32(ImageFlagBits::GpuDirty)) ? " gpu" : "",
+                    t.gpu_modified ? " GPU-written" : "", t.write_pages, t.whole_checks,
+                    t.hashed / 1048576.0, (t.usage & 1) ? " texture" : "",
+                    (t.usage & 2) ? " storage" : "", (t.usage & 4) ? " rt" : "",
+                    (t.usage & 8) ? " depth" : "", (t.usage & 16) ? " vo" : "", t.obtain_ms);
+    }
+    std::fflush(stdout);
+}
 std::mutex refresh_mutex;
 std::unordered_map<VAddr, RefreshStat> refresh_stats;
 std::chrono::steady_clock::time_point refresh_window = std::chrono::steady_clock::now();
@@ -424,6 +503,7 @@ void TextureCache::MarkAsMaybeDirty(ImageId image_id, Image& image) {
         image.hash = XXH3_64bits(addr, image.info.guest_size);
     }
     image.flags |= ImageFlagBits::MaybeCpuDirty;
+    image.dirty_site = 2; // fix/similar-uploads diagnosis (BB_UPLOAD_TOP)
     UntrackImage(image_id);
 }
 
@@ -477,6 +557,7 @@ void TextureCache::InvalidateMemory(VAddr addr, size_t size, bool before_write) 
             // Untrack the image, so that the range is unprotected and the guest can write freely.
             NoteCpuWrite(image, addr, size, before_write);
             image.flags |= ImageFlagBits::CpuDirty;
+            image.dirty_site = 1; // fix/similar-uploads diagnosis (BB_UPLOAD_TOP)
             // bbport: only the written page stops being watched when the page check can
             // decide; untracking the whole image hid writes to its other pages, and the check
             // passed the image as unchanged (code review 2026-11-01).
@@ -518,6 +599,9 @@ void TextureCache::InvalidateMemory(VAddr addr, size_t size, bool before_write) 
 }
 
 void TextureCache::InvalidateMemoryFromGPU(VAddr address, size_t max_size, bool whole_range) {
+    // fix/similar-uploads diagnosis (BB_UPLOAD_TOP): who wrote the image's memory.
+    const u32 caller = static_cast<u32>(reinterpret_cast<uintptr_t>(__builtin_return_address(0)) -
+                                        reinterpret_cast<uintptr_t>(&__ImageBase));
     // BB_CHAIN_INVALIDATE=0: only the image at the written address, as before (shadPS4 #5599 follows images
     // stored right after it inside the written range, e.g. the chroma planes after a luma plane).
     static const bool chain = [] {
@@ -540,6 +624,8 @@ void TextureCache::InvalidateMemoryFromGPU(VAddr address, size_t max_size, bool 
         }
         // Ensure image is reuploaded when accessed again.
         image.flags |= ImageFlagBits::GpuDirty;
+        image.dirty_site = 3; // fix/similar-uploads diagnosis (BB_UPLOAD_TOP)
+        image.dirty_caller = caller;
         next_end = std::max<VAddr>(next_end, base + image.info.guest_size);
     });
     // Images are visited in page order, so the chain is followed afterwards.
@@ -548,6 +634,8 @@ void TextureCache::InvalidateMemoryFromGPU(VAddr address, size_t max_size, bool 
         for (auto& [base, image] : after) {
             if (base == next) {
                 image->flags |= ImageFlagBits::GpuDirty;
+                image->dirty_site = 3;
+                image->dirty_caller = caller;
                 next_end = std::max<VAddr>(next_end, base + image->info.guest_size);
             }
         }
@@ -1000,14 +1088,16 @@ ImageId TextureCache::ExpandImage(const ImageInfo& info, ImageId image_id) {
 // bbport diagnosis (from the God of War III port): BB_PERF_DIAG=1 reports every 5 s how many
 // images FindImage created and which ones most often. An image made again every frame (the
 // GoW3 port found one at 1100-1500 per 5 s) costs CPU time and uploads with the GPU idle.
-void TextureCache::NoteImageCreate(const ImageInfo& info, BindingType binding) {
-    NoteRecreated(info); // feature/low-vram: always (cheap: new images only)
+bool TextureCache::NoteImageCreate(const ImageInfo& info, BindingType binding) {
+    // feature/low-vram: always (cheap: new images only). fix/similar-uploads: the answer goes to
+    // the image (Image::came_back): the key is erased here, before the image's first upload.
+    const bool came_back = NoteRecreated(info);
     static const bool enabled = [] {
         const char* env = std::getenv("BB_PERF_DIAG");
         return env && env[0] == '1';
     }();
     if (!enabled) {
-        return;
+        return came_back;
     }
     struct Stat {
         VAddr address;
@@ -1031,7 +1121,7 @@ void TextureCache::NoteImageCreate(const ImageInfo& info, BindingType binding) {
     ++slot->count;
     const auto now = std::chrono::steady_clock::now();
     if (now - window < std::chrono::seconds(5)) {
-        return;
+        return came_back;
     }
     window = now;
     static constexpr const char* names[] = {"texture", "storage", "render target", "depth target",
@@ -1047,6 +1137,7 @@ void TextureCache::NoteImageCreate(const ImageInfo& info, BindingType binding) {
     }
     stats = {};
     total = 0;
+    return came_back;
 }
 
 ImageId TextureCache::FindImage(ImageDesc& desc, bool exact_fmt) {
@@ -1338,7 +1429,7 @@ ImageId TextureCache::FindImage(ImageDesc& desc, bool exact_fmt) {
             }
         }
         RegisterImage(image_id);
-        NoteImageCreate(new_info, desc.type);
+        slot_images[image_id].came_back = NoteImageCreate(new_info, desc.type);
         if (std::getenv("BB_MIP_LOG") && new_info.resources.levels == 1 && new_info.size.width >= 200) {
             static int made_logged = 0;
             ForEachImageInRegion(new_info.guest_address, new_info.guest_size, [&](ImageId id, Image& other) {
@@ -1503,6 +1594,70 @@ ImageView& TextureCache::FindTexture(ImageId image_id, const ImageDesc& desc, Vi
         return view;
     }
     return image.FindView(desc.view_info);
+}
+
+void TextureCache::UpdateColorTarget(ImageId image_id, const ImageDesc& desc, VAddr cmask_address,
+                                     const vk::ClearValue& clear_value) {
+    if (!BbToggle::Disabled(BbToggle::UpdateImageFastPath) && IsUpToDate(image_id)) {
+        return;
+    }
+    // fix/similar-uploads: the CMASK is registered before the contents are decided (FindRenderTarget
+    // registers it again: the entry stays). A new registration counts every slice as cleared.
+    if (desc.info.meta_info.cmask_addr) {
+        std::scoped_lock meta_lock{meta_mutex};
+        surface_metas.emplace(desc.info.meta_info.cmask_addr, MetaDataInfo{.type = MetaType::CMask});
+        NoteMeta(desc.info.meta_info.cmask_addr);
+        slot_images[image_id].info.meta_info.cmask_addr = desc.info.meta_info.cmask_addr;
+    }
+    std::scoped_lock lock{mutex};
+    Image& image = slot_images[image_id];
+    TrackImage(image_id);
+    TouchImage(image);
+    // fix/similar-uploads: a colour target still to be loaded whose CMASK marks every slice
+    // cleared reads as the clear colour everywhere (each slice's bind clears it: Rasterizer,
+    // IsMetaCleared; a sampled read is preceded by the game's fast-clear elimination, which
+    // clears it too): cleared on the GPU instead of loaded from guest memory, the colour twin
+    // of the HTILE-cleared depth target (78c2bded). One mip level (CMASK covers mip 0), single
+    // sample, up to 32 slices (the clear mask's bits). BB_CLEARED_COLOR_LOAD=1: loaded as before.
+    static const bool load_cleared = [] {
+        const char* env = std::getenv("BB_CLEARED_COLOR_LOAD");
+        return env && env[0] == '1';
+    }();
+    bool all_cleared = false;
+    if (!load_cleared && cmask_address && True(image.flags & ImageFlagBits::Dirty) &&
+        !image.info.props.is_depth && !image.info.props.is_block && image.info.num_samples == 1 &&
+        image.info.resources.levels == 1 && image.info.resources.layers <= 32) {
+        all_cleared = true;
+        for (u32 slice = 0; slice < image.info.resources.layers && all_cleared; ++slice) {
+            all_cleared = IsMetaCleared(cmask_address, slice);
+        }
+        // BB_HITCH_MS: the decision for colour targets of 1 MiB or more (at most 300 lines).
+        static const bool decision_log = std::getenv("BB_HITCH_MS") != nullptr;
+        if (decision_log && image.info.guest_size >= (1u << 20)) {
+            static std::atomic<u32> lines{0};
+            if (lines.fetch_add(1, std::memory_order_relaxed) < 300) {
+                std::printf("Color load: %#llx %.1f MiB %ux%u %s, %u layers, cmask %#llx: %s\n",
+                            static_cast<unsigned long long>(image.info.guest_address),
+                            image.info.guest_size / 1048576.0, image.info.size.width,
+                            image.info.size.height, vk::to_string(image.info.pixel_format).c_str(),
+                            image.info.resources.layers,
+                            static_cast<unsigned long long>(cmask_address),
+                            all_cleared ? "cleared, not loaded" : "loaded");
+            }
+        }
+    }
+    if (!all_cleared) {
+        RefreshImage(image);
+        return;
+    }
+    image.cpu_write_pages.clear();
+    image.whole_check_needed = false;
+    RestoreWatchHoles(image);
+    runtime.ClearImage(&image,
+                       SubresourceRange{.base = {0, 0},
+                                        .extent = {image.info.resources.levels,
+                                                   image.info.resources.layers}},
+                       clear_value);
 }
 
 ImageView& TextureCache::FindRenderTarget(ImageId image_id, const ImageDesc& desc) {
@@ -2243,9 +2398,49 @@ void TextureCache::RefreshImage(Image& image, const float* cleared_depth) {
     }
 
     const auto obtain_start = std::chrono::steady_clock::now(); // fix/upload-wait diagnosis
+    // fix/similar-uploads diagnosis (BB_UPLOAD_TOP): the path ObtainBufferForImage takes.
+    const bool arena_path =
+        upload_top && buffer_cache.IsRegionGpuModified(image.info.guest_address, image.info.guest_size);
     const auto [in_buffer, in_offset] =
         buffer_cache.ObtainBufferForImage(image.info.guest_address, image.info.guest_size);
     const auto [buffer, offset] = tile_manager.DetileImage(in_buffer, in_offset, image.info);
+    if (upload_top) {
+        const double obtain_ms = std::chrono::duration<double, std::milli>(
+                                     std::chrono::steady_clock::now() - obtain_start)
+                                     .count();
+        std::scoped_lock lk{upload_top_mutex};
+        const u64 key = image.info.guest_address ^ u64(image.info.guest_size) << 40 ^
+                        u64(image.info.pixel_format) << 20;
+        auto& t = upload_stats[key];
+        t.address = image.info.guest_address;
+        t.width = image.info.size.width;
+        t.height = image.info.size.height;
+        t.size = image.info.guest_size;
+        t.mips = num_mips;
+        t.layers = num_layers;
+        t.format = image.info.pixel_format;
+        t.tiled = image.info.IsTiled();
+        ++t.count;
+        t.bytes += image.info.guest_size;
+        t.arena += arena_path;
+        t.first += image.guest_uploads == 0;
+        t.came_back += image.guest_uploads == 0 && image.came_back;
+        t.hashed += hashed_bytes;
+        t.levels += image_copies.size();
+        ++t.sites[std::min<u32>(image.dirty_site, 3)];
+        if (image.dirty_site == 3) {
+            t.caller = image.dirty_caller;
+        }
+        t.entry_flags |= static_cast<u32>(entry_flags);
+        t.write_pages += static_cast<u32>(entry_write_pages);
+        t.whole_checks += entry_whole_check;
+        t.gpu_modified |= is_gpu_modified;
+        t.usage |= u32(image.usage.texture) | u32(image.usage.storage) << 1 |
+                   u32(image.usage.render_target) << 2 | u32(image.usage.depth_target) << 3 |
+                   u32(image.usage.vo_surface) << 4;
+        t.obtain_ms += obtain_ms;
+        PrintUploadTop();
+    }
     for (auto& copy : image_copies) {
         copy.bufferOffset += offset;
     }
@@ -2260,8 +2455,10 @@ void TextureCache::RefreshImage(Image& image, const float* cleared_depth) {
     if (big_log && image.info.guest_size >= (16ull << 20)) {
         static std::atomic<u32> lines{0};
         if (lines.fetch_add(1, std::memory_order_relaxed) < 300) {
-            bool was_evicted = false;
-            {
+            // fix/similar-uploads: NoteImageCreate erased the key before this first upload;
+            // the image remembers it (the line said "not among the evicted" for every comeback).
+            bool was_evicted = image.came_back;
+            if (!was_evicted) {
                 const u64 key = EvictionKey(image.info);
                 std::scoped_lock lk{evicted_keys_mutex};
                 was_evicted = evicted_keys.contains(key) || evicted_keys_old.contains(key);
@@ -3029,7 +3226,7 @@ void TextureCache::EvictImage(ImageId image_id, bool download) {
     FreeImage(image_id);
 }
 
-void TextureCache::NoteRecreated(const ImageInfo& info) {
+bool TextureCache::NoteRecreated(const ImageInfo& info) {
     const u64 key = EvictionKey(info);
     std::scoped_lock lk{evicted_keys_mutex};
     for (auto* keys : {&evicted_keys, &evicted_keys_old}) {
@@ -3046,8 +3243,9 @@ void TextureCache::NoteRecreated(const ImageInfo& info) {
             Vulkan::Vram::recreated.fetch_add(1, std::memory_order_relaxed);
             Vulkan::Vram::recreated_bytes.fetch_add(info.guest_size, std::memory_order_relaxed);
         }
-        return;
+        return true;
     }
+    return false;
 }
 
 u64 TextureCache::AllocationReclaimer::Reclaim(u64 bytes) {

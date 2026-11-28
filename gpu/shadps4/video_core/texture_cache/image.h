@@ -251,6 +251,14 @@ public:
     std::deque<BackingImage> backing_images;
     boost::container::static_vector<u64, 16> mip_hashes{};
     u32 guest_uploads = 0; ///< fix/upload-wait diagnosis: RefreshImage uploads from guest memory
+    /// fix/similar-uploads diagnosis (BB_UPLOAD_TOP): what made the image dirty last (0 made,
+    /// 1 CPU write fault, 2 maybe (page touched), 3 GPU write as memory) and, for 3, the exe offset
+    /// of InvalidateMemoryFromGPU's caller.
+    u8 dirty_site = 0;
+    u32 dirty_caller = 0;
+    /// fix/similar-uploads: made again after the collector evicted it (TextureCache::NoteRecreated
+    /// found its key; the Big upload line).
+    bool came_back = false;
     u64 lru_id{};
     u64 hash{};
     /// bbport: pages of a GPU-written image the CPU faulted on since its last refresh, with
