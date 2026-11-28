@@ -29,8 +29,9 @@ public static class GameMusic
         var wav = Path.Combine(cacheDir, "music_menu.wav"); var keyFile = Path.Combine(cacheDir, "music.key");
         try { if (File.ReadAllText(keyFile) == key && File.Exists(wav)) return wav; } catch { }
         Directory.CreateDirectory(cacheDir);
-        File.WriteAllBytes(wav, Decode(File.ReadAllBytes(src)));
-        File.WriteAllText(keyFile, key);
+        // (on the disk before the key that says it is current: after a power cut a key never stands for a zeroed WAV)
+        Store.WriteAtomic(wav, Decode(File.ReadAllBytes(src)));
+        Store.WriteAtomic(keyFile, key);
         return wav;
     }
 

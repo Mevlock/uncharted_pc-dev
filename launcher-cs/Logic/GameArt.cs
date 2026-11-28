@@ -157,9 +157,11 @@ public static class GameArt
                     rgb[o + 1] = (byte)(paperPx[pi + 1] * (1 - a) + gg * a);
                     rgb[o + 2] = (byte)(paperPx[pi + 2] * (1 - a) + b * a);
                 }
-            File.WriteAllBytes(files[g], Png(rgb, n, n));
+            // (on the disk before the key that says they are current: after a power cut a key never stands for a
+            // zeroed picture)
+            Store.WriteAtomic(files[g], Png(rgb, n, n));
         }
-        File.WriteAllText(stampFile, key);
+        Store.WriteAtomic(stampFile, key);
         return files;
     }
 

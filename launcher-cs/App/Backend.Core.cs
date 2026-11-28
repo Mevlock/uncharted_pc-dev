@@ -75,6 +75,10 @@ public sealed partial class Backend
         On("reset", m =>
         {
             if ((string?)m["id"] == "no") return;
+            // Not while a game runs: it keeps its own copy of bbport.ini's options and input.ini's controls and writes
+            // them back at its next in-game change (undoing the reset), and the controls it changed before the reset
+            // would be lost (the reset's input.ini has no game header for the exit's import).
+            if (GameBusy) { Toast("Close the game first: the game would put its settings back."); return; }
             lock (gate) { ls.Reset(); ls.SaveQuiet(); try { Controls.WriteInputIni(paths, ls.S); } catch { } }
             SendState();
             Toast("All settings are back to their defaults.", "gold");
