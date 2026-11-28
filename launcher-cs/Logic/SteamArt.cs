@@ -32,14 +32,15 @@ public sealed class Rgb
         {
             int len = BE(d, at); var kind = System.Text.Encoding.ASCII.GetString(d, at + 4, 4); int data = at + 8;
             if (len < 0 || data + len > d.Length) return null;
-            if (kind == "IHDR") { w = BE(d, data); h = BE(d, data + 4); depth = d[data + 8]; type = d[data + 9]; interlace = d[data + 12]; }
+            if (kind == "IHDR") { if (len < 13) return null; w = BE(d, data); h = BE(d, data + 4); depth = d[data + 8]; type = d[data + 9]; interlace = d[data + 12]; }
             else if (kind == "PLTE") palette = d[data..(data + len)];
             else if (kind == "IDAT") idat.Write(d, data, len);
             else if (kind == "IEND") break;
             at = data + len + 4;
         }
         int channels = type switch { 0 => 1, 2 => 3, 3 => 1, 4 => 2, 6 => 4, _ => 0 };
-        if (w <= 0 || h <= 0 || w > 16384 || h > 16384 || depth != 8 || channels == 0 || interlace != 0 || (type == 3 && palette == null)) return null;
+        // (the game's pictures are at most 1920 x 1080: 4096 keeps a broken one from taking gigabytes)
+        if (w <= 0 || h <= 0 || w > 4096 || h > 4096 || depth != 8 || channels == 0 || interlace != 0 || (type == 3 && palette == null)) return null;
         idat.Position = 0;
         using var z = new ZLibStream(idat, CompressionMode.Decompress);
         int stride = w * channels;

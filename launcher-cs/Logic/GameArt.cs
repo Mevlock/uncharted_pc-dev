@@ -36,7 +36,9 @@ public static class GameArt
         var head = new byte[32]; f.ReadExactly(head);
         uint magic = BitConverter.ToUInt32(head, 0), pageCount = BitConverter.ToUInt32(head, 16), pageTab = BitConverter.ToUInt32(head, 20);
         if (magic is not (2681 or 68217 or 2147486329)) throw new InvalidDataException("not a Naughty Dog pak");
-        var tab = new byte[12 * pageCount]; f.Seek(pageTab, SeekOrigin.Begin); f.ReadExactly(tab);
+        // (a page table that does not fit in the file is a broken pak, never a huge allocation)
+        if (pageCount == 0 || pageTab > f.Length || pageCount > (f.Length - pageTab) / 12) throw new InvalidDataException("unexpected pak layout");
+        var tab = new byte[12L * pageCount]; f.Seek(pageTab, SeekOrigin.Begin); f.ReadExactly(tab);
         long baseOff = BitConverter.ToUInt32(tab, (int)(12 * (pageCount - 1))) + BitConverter.ToUInt32(tab, (int)(12 * (pageCount - 1)) + 4);
         if (baseOff <= 0 || baseOff > 64 << 20) throw new InvalidDataException("unexpected pak layout");
         var d = new byte[baseOff]; f.Seek(0, SeekOrigin.Begin); f.ReadExactly(d);

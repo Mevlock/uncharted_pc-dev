@@ -25,11 +25,13 @@ public static class GameFiles
             if (at + 16 > data.Length) throw new InvalidDataException("short SFO");
             ushort key = BitConverter.ToUInt16(data, at), fmt = BitConverter.ToUInt16(data, at + 2);
             uint size = BitConverter.ToUInt32(data, at + 4), off = BitConverter.ToUInt32(data, at + 12);
-            int k0 = (int)(keys + key), k1 = Array.IndexOf(data, (byte)0, k0);
+            // (64-bit sums: an edited file's offsets are an InvalidDataException, never a wrap round)
+            long k0 = (long)keys + key;
+            int k1 = k0 < data.Length ? Array.IndexOf(data, (byte)0, (int)k0) : -1;
             if (k1 < 0) throw new InvalidDataException("bad SFO key");
-            var name = Encoding.UTF8.GetString(data, k0, k1 - k0);
-            int v0 = (int)(values + off);
-            var span = data.AsSpan(Math.Min(v0, data.Length), (int)Math.Max(0, Math.Min(size, data.Length - Math.Min(v0, data.Length))));
+            var name = Encoding.UTF8.GetString(data, (int)k0, k1 - (int)k0);
+            int v0 = (int)Math.Min((long)values + off, data.Length);
+            var span = data.AsSpan(v0, (int)Math.Min(size, (uint)(data.Length - v0)));
             if (fmt == 0x404)
             {
                 if (span.Length < 4) throw new InvalidDataException("short SFO value");
