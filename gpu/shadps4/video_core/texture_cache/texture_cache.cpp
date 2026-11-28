@@ -691,8 +691,20 @@ void TextureCache::PadDepthLayers(ImageInfo& info, const ImageInfo& requested) {
     const u64 slice = info.guest_size / std::max(1u, info.resources.layers);
     const u32 fits = slice ? static_cast<u32>(std::min<u64>(2 * seen.bytes / slice, 2048)) : 0;
     const u32 cap = std::max(requested.resources.layers, fits);
-    const u32 layers =
-        std::clamp(std::max(info.resources.layers, seen.layers), requested.resources.layers, cap);
+    // fix/arena-limit (shadow array growth): also as many layers as the most bytes a request at
+    // the address covered hold at this layer size. U2 binds a new shadow array's slices a few at a
+    // time (2048x2048 x2, then x3, then x4 in one frame): each step made a new image, copied, with
+    // memory of its own (a 48 and a 64 MiB allocation, 60-95 ms at 4 GB), though the address had
+    // held 128 MiB a moment before. Made at the bytes seen, the array takes that memory once
+    // (UniqueImage handoff) and the next steps fit in it. BB_DEPTH_ARRAY_FILL=0: layers only.
+    static const bool fill = [] {
+        const char* env = std::getenv("BB_DEPTH_ARRAY_FILL");
+        return !(env && env[0] == '0');
+    }();
+    const u32 fill_layers =
+        fill && slice ? static_cast<u32>(std::min<u64>(seen.bytes / slice, 2048)) : 0;
+    const u32 layers = std::clamp(std::max({info.resources.layers, seen.layers, fill_layers}),
+                                  requested.resources.layers, cap);
     if (layers != info.resources.layers) {
         info.resources.layers = layers;
         info.UpdateSize();
@@ -1402,7 +1414,10 @@ ImageId TextureCache::FindImage(ImageDesc& desc, bool exact_fmt) {
     // Create and register a new image
     if (!image_id) {
         auto new_info = info;
-        if (desc.type == BindingType::DepthTarget) {
+        // fix/arena-limit: depth images first found as textures too (a shadow array sampled before
+        // its slices are drawn was made with the sampled layers, then grown a slice at a time).
+        if (desc.type == BindingType::DepthTarget ||
+            (desc.type == BindingType::Texture && new_info.props.is_depth)) {
             PadDepthLayers(new_info, info);
         }
         {

@@ -4472,6 +4472,71 @@ void BufferCache::ReclaimArenaMemory() {
         }
         return std::max<u16>(3, age_epochs / 4);
     }();
+    // fix/arena-limit diagnosis (BB_VRAM_LOG): every 30 s, what the resident arena memory is: by
+    // how long ago its 1 MiB window was last used through an arena, and whether it holds GPU data
+    // (GPU-written ranges, the tracker's GPU-modified pages, shared landings, late read-backs).
+    static const bool census_log = Vulkan::Vram::Log();
+    if (census_log && reclaim_epoch % 15 == 0) {
+        // [age bucket][kind]: blocks. Ages: < 10 s, 10-60 s, 60 s or more / never.
+        u64 blocks[3][5]{};
+        const auto resident_blocks = [&](u64 w) {
+            const u64 first = (w << ReclaimWindowBits) >> block_shift;
+            const u64 end = ((w + 1) << ReclaimWindowBits) >> block_shift;
+            u64 n = 0;
+            for (const auto& backing : resident_ranges) {
+                const u64 a = std::max<u64>(backing.start, first), b = std::min<u64>(backing.end, end);
+                n += b > a ? b - a : 0;
+            }
+            return n;
+        };
+        u64 prev = ~u64{0};
+        for (const auto& backing : resident_ranges) {
+            const u64 first = (backing.start << block_shift) >> ReclaimWindowBits;
+            const u64 last = ((backing.end << block_shift) - 1) >> ReclaimWindowBits;
+            for (u64 w = first; w <= last; ++w) {
+                if (w == prev) {
+                    continue;
+                }
+                prev = w;
+                const u16 epoch = window_epoch[w].load(std::memory_order_relaxed);
+                const u16 age = static_cast<u16>(reclaim_epoch - epoch);
+                const int bucket = epoch && age < 5 ? 0 : epoch && age < 30 ? 1 : 2;
+                const VAddr lo = w << ReclaimWindowBits;
+                const u64 size = u64(1) << ReclaimWindowBits;
+                bool late = false;
+                for (const auto& read_back : late_read_backs) {
+                    late = late || (read_back.address < lo + size && read_back.address + read_back.size > lo);
+                }
+                const int kind = gpu_modified_ranges.Intersects(lo, size)            ? 1
+                                 : memory_tracker->IsRegionGpuModified(lo, size)    ? 2
+                                 : shared_gpu_ranges.Intersects(lo, size)           ? 3
+                                 : late                                              ? 4
+                                                                                     : 0;
+                blocks[bucket][kind] += resident_blocks(w);
+            }
+        }
+        u64 chunks = 0, carved = 0, free_blocks = 0;
+        for (const ArenaChunk& chunk : arena_chunks) {
+            if (!chunk.host) {
+                chunks += chunk.size;
+                carved += chunk.used;
+            }
+        }
+        for (const FreeRun& run : free_runs) {
+            free_blocks += run.blocks;
+        }
+        const auto mib = [&](u64 b) { return static_cast<unsigned long long>((b << block_shift) >> 20); };
+        std::printf("Arena census: chunks %llu MiB (carved %llu, free runs %llu MiB); resident %llu MiB: "
+                    "used <10 s: plain %llu, GPU-written %llu, tracker GPU %llu, shared %llu, late %llu | "
+                    "10-60 s: %llu, %llu, %llu, %llu, %llu | 60 s+/never: %llu, %llu, %llu, %llu, %llu\n",
+                    static_cast<unsigned long long>(chunks >> 20), static_cast<unsigned long long>(carved >> 20),
+                    mib(free_blocks), mib(resident_in_use_blocks), mib(blocks[0][0]), mib(blocks[0][1]),
+                    mib(blocks[0][2]), mib(blocks[0][3]), mib(blocks[0][4]), mib(blocks[1][0]),
+                    mib(blocks[1][1]), mib(blocks[1][2]), mib(blocks[1][3]), mib(blocks[1][4]),
+                    mib(blocks[2][0]), mib(blocks[2][1]), mib(blocks[2][2]), mib(blocks[2][3]),
+                    mib(blocks[2][4]));
+        std::fflush(stdout);
+    }
     const bool over = (resident_in_use_blocks << block_shift) > limit_now;
     u64 released = 0, probation_blocks = 0;
     u32 windows = 0, busy = 0, rescued = 0, watched = 0;
