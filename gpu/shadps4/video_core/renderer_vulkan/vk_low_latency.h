@@ -46,6 +46,9 @@ void OnSwapchainDestroy();
 /// lock let go between tries (Swapchain::AcquireNextImage). The present call keeps it (it holds
 /// the submit lock as well, which every submission waits for anyway).
 [[nodiscard]] std::unique_lock<std::mutex> LockSwapchain();
+/// How long a call held that lock (for the 5 s Reflex line): which one (HoldSite), its time.
+enum class HoldSite { Acquire, Present, Sleep, Count };
+void NoteSwapchainHold(HoldSite site, u64 ns);
 
 /// The runtime, once after its code patches (before the game runs): whether the game's frame
 /// start was found. Not found: the low latency mode switches itself off (no correct place for the

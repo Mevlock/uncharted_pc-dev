@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <string>
 #include <atomic>
 #include <bit>
 #include <chrono>
@@ -54,6 +55,9 @@ VkSwapchainKHR swapchain = VK_NULL_HANDLE;
 /// bbport: the game's threads' waits for swapchain_mutex (sleep and markers at the frame start and
 /// the flip) while the presenter held it, for the 5 s line (ReportTimings).
 std::atomic<u64> game_lock_waits{0}, game_lock_wait_ns{0}, game_lock_wait_max_ns{0};
+
+/// How long the presenter's acquire and present calls and the game's Reflex sleep call held it.
+std::array<std::atomic<u64>, size_t(HoldSite::Count)> hold_ns{}, hold_max_ns{}, hold_count{};
 
 /// swapchain_mutex for the game's threads: a wait for it is counted.
 std::unique_lock<std::mutex> LockForGame() {
@@ -1124,6 +1128,18 @@ void ReportTimings() {
                 sleep_on ? (boost ? "on + boost" : "on") : "off (markers only)", count,
                 total / count / 1000.0, sim_total / count / 1000.0,
                 static_cast<unsigned long long>(waits), double(wait_ns) / 1e6, double(wait_max) / 1e6);
+    std::string held;
+    static constexpr const char* names[] = {"acquire", "present", "Reflex sleep call"};
+    for (size_t i = 0; i < size_t(HoldSite::Count); ++i) {
+        const u64 n = hold_count[i].exchange(0, std::memory_order_relaxed);
+        const u64 t = hold_ns[i].exchange(0, std::memory_order_relaxed);
+        const u64 m = hold_max_ns[i].exchange(0, std::memory_order_relaxed);
+        char part[128];
+        std::snprintf(part, sizeof(part), "%s%s %llu calls %.2f ms (longest %.2f ms)", held.empty() ? "" : ", ",
+                      names[i], static_cast<unsigned long long>(n), double(t) / 1e6, double(m) / 1e6);
+        held += part;
+    }
+    std::printf("Low latency: the swapchain lock held in 5 s by: %s\n", held.c_str());
     std::fflush(stdout);
 }
 
@@ -1688,6 +1704,15 @@ void OnSwapchainDestroy() {
     swapchain = VK_NULL_HANDLE;
 }
 
+void NoteSwapchainHold(HoldSite site, u64 ns) {
+    const size_t i = size_t(site);
+    hold_ns[i].fetch_add(ns, std::memory_order_relaxed);
+    hold_count[i].fetch_add(1, std::memory_order_relaxed);
+    u64 max = hold_max_ns[i].load(std::memory_order_relaxed);
+    while (ns > max && !hold_max_ns[i].compare_exchange_weak(max, ns, std::memory_order_relaxed)) {
+    }
+}
+
 std::unique_lock<std::mutex> LockSwapchain() {
     // Destroy and Create need none: the handle is withdrawn before the swapchain goes and given
     // out only once it is made (OnSwapchainDestroy, OnSwapchain).
@@ -1812,7 +1837,12 @@ void GameFrameStart(u64 frame, u64 kicked) {
                 const VkLatencySleepInfoNV info{.sType = VK_STRUCTURE_TYPE_LATENCY_SLEEP_INFO_NV,
                                                 .signalSemaphore = sleep_semaphore,
                                                 .value = value};
+                const auto call = std::chrono::steady_clock::now();
                 sleeping = latency_sleep(device, swapchain, &info) == VK_SUCCESS;
+                NoteSwapchainHold(HoldSite::Sleep,
+                                  u64(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                          std::chrono::steady_clock::now() - call)
+                                          .count()));
             }
         }
         if (sleeping) {

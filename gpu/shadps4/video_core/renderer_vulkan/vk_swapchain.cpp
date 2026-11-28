@@ -211,9 +211,16 @@ bool Swapchain::AcquireNextImage() {
             return env && !std::strcmp(env, "block");
         }();
         if (!reflex_lk.owns_lock() || block) {
+            const auto call = std::chrono::steady_clock::now();
             result = device.acquireNextImageKHR(swapchain, std::numeric_limits<u64>::max(),
                                                 image_acquired[frame_index], VK_NULL_HANDLE,
                                                 &image_index);
+            if (reflex_lk.owns_lock()) {
+                LowLatency::NoteSwapchainHold(LowLatency::HoldSite::Acquire,
+                                              u64(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                                      std::chrono::steady_clock::now() - call)
+                                                      .count()));
+            }
         } else {
             // bbport: with Reflex the swapchain lock is not held across a blocking acquire (up to a
             // refresh with FIFO or a full swapchain): the game's frame start and flip take it for
@@ -221,8 +228,13 @@ bool Swapchain::AcquireNextImage() {
             // let go and the acquire tried again (timeout 0 never blocks).
             u32 tries = 0;
             for (;;) {
+                const auto call = std::chrono::steady_clock::now();
                 result = device.acquireNextImageKHR(swapchain, 0, image_acquired[frame_index],
                                                     VK_NULL_HANDLE, &image_index);
+                LowLatency::NoteSwapchainHold(LowLatency::HoldSite::Acquire,
+                                              u64(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                                      std::chrono::steady_clock::now() - call)
+                                                      .count()));
                 if (result != vk::Result::eNotReady && result != vk::Result::eTimeout) {
                     break;
                 }
@@ -299,7 +311,13 @@ bool Swapchain::Present(u64 latency_id, bool released, u64 async_up_to) {
                                                                     : instance.GetReleaseQueue();
         {
             const auto reflex_lk = LowLatency::LockSwapchain(); // Reflex uses the swapchain too
+            const auto call = Clock::now();
             result = queue.presentKHR(present_info);
+            if (reflex_lk.owns_lock()) {
+                LowLatency::NoteSwapchainHold(
+                    LowLatency::HoldSite::Present,
+                    u64(std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - call).count()));
+            }
         }
         const auto t3 = Clock::now();
         last_async_ms = ms(t0, t1);
