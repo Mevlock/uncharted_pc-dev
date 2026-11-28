@@ -9811,7 +9811,8 @@ void Rasterizer::FillBuffer(VAddr address, u32 num_bytes, u32 value, bool is_gds
         if (is_gds) {
             return {buffer_cache.GetGdsBuffer(), address};
         }
-        return buffer_cache.ObtainBuffer(address, num_bytes, true);
+        // fix/similar-uploads: the fill writes every byte: nothing of the range is uploaded first.
+        return buffer_cache.ObtainBufferOverwritten(address, num_bytes);
     }();
     runtime.FillBuffer(buffer, offset, num_bytes, value);
 }
@@ -9864,7 +9865,8 @@ void Rasterizer::CopyBuffer(VAddr dst, VAddr src, u32 num_bytes, bool dst_gds, b
         if (dst_gds) {
             return {gds_buffer, dst};
         }
-        return buffer_cache.ObtainBuffer(dst, num_bytes, true, true);
+        // fix/similar-uploads: the copy writes every byte: nothing of the range is uploaded first.
+        return buffer_cache.ObtainBufferOverwritten(dst, num_bytes, true);
     }();
     const vk::BufferCopy copy = {
         .srcOffset = src_offset,

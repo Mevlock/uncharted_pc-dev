@@ -15,6 +15,7 @@
 #include "bbport_copy.h"
 #include "bbport_toggles.h"
 #include "common/thread.h"
+#include "common/scope_exit.h"
 #include "video_core/landing_gate.h"
 #include "common/alignment.h"
 #include "core/memory.h"
@@ -3658,13 +3659,50 @@ void BufferCache::EnsureResident(const Buffer* arena, u64 first_block, u64 last_
     runtime.CopyBuffer(staging.buffer, bda_pagetable_buffer.get(), copies);
 }
 
+namespace {
+/// fix/similar-uploads: the range the obtain running on this thread hands to a GPU write that
+/// overwrites all of it (BufferCache::ObtainBufferOverwritten); its bytes are not uploaded.
+thread_local VAddr t_overwrite_lo = 0, t_overwrite_hi = 0;
+std::atomic<u64> g_discarded_bytes{0}, g_discard_obtains{0};
+} // namespace
+
+std::pair<const Buffer*, u64> BufferCache::ObtainBufferOverwritten(VAddr device_addr, u32 size,
+                                                                   bool is_texel_buffer) {
+    static const bool on = [] {
+        const char* env = std::getenv("BB_DISCARD_OBTAIN");
+        return !(env && env[0] == '0');
+    }();
+    if (on && size) {
+        t_overwrite_lo = device_addr;
+        t_overwrite_hi = device_addr + size;
+    }
+    SCOPE_EXIT {
+        t_overwrite_lo = t_overwrite_hi = 0;
+    };
+    // BB_UPLOAD_TOP diagnosis: the bytes not uploaded, every 5 s.
+    static const bool log = std::getenv("BB_UPLOAD_TOP") != nullptr;
+    if (log) {
+        g_discard_obtains.fetch_add(1, std::memory_order_relaxed);
+        static std::mutex log_mutex;
+        static auto window = std::chrono::steady_clock::now();
+        std::scoped_lock lk{log_mutex};
+        if (const auto now = std::chrono::steady_clock::now(); now - window >= std::chrono::seconds(5)) {
+            window = now;
+            std::printf("Overwritten obtains (5 s): %llu, %.1f MiB of CPU-modified pages not uploaded\n",
+                        static_cast<unsigned long long>(g_discard_obtains.exchange(0)),
+                        g_discarded_bytes.exchange(0) / 1048576.0);
+        }
+    }
+    return ObtainBuffer(device_addr, size, true, is_texel_buffer);
+}
+
 bool BufferCache::SynchronizeMemory(const Buffer* arena, VAddr device_addr, u32 size,
                                     bool is_written, bool is_texel_buffer) {
     boost::container::small_vector<vk::BufferCopy, 4> copies;
     size_t total_size_bytes{};
     const Buffer* src_buffer{};
     DrainSharedLandings();
-    const auto add_upload = [&](VAddr addr, u64 size) {
+    const auto add_upload_part = [&](VAddr addr, u64 size) {
         if (ClobberCheckEnabled() && gpu_modified_ranges.Intersects(addr, size)) {
             ReportClobber("upload", addr, size, device_addr, size, is_written);
         }
@@ -3701,6 +3739,25 @@ bool BufferCache::SynchronizeMemory(const Buffer* arena, VAddr device_addr, u32 
         }
         copies.emplace_back(total_size_bytes, addr, size);
         total_size_bytes += size;
+    };
+    // fix/similar-uploads: the part a GPU write overwrites next is not uploaded (its pages change
+    // state as uploaded ones do); the rest of each piece is.
+    const VAddr skip_lo = is_written ? t_overwrite_lo : 0;
+    const VAddr skip_hi = is_written ? t_overwrite_hi : 0;
+    const auto add_upload = [&](VAddr addr, u64 size) {
+        const VAddr end = addr + size;
+        if (skip_hi <= skip_lo || end <= skip_lo || addr >= skip_hi) {
+            add_upload_part(addr, size);
+            return;
+        }
+        if (addr < skip_lo) {
+            add_upload_part(addr, skip_lo - addr);
+        }
+        if (end > skip_hi) {
+            add_upload_part(skip_hi, end - skip_hi);
+        }
+        g_discarded_bytes.fetch_add(std::min(end, skip_hi) - std::max(addr, skip_lo),
+                                    std::memory_order_relaxed);
     };
     memory_tracker->ForEachUploadRange(
         device_addr, size, is_written,
@@ -3810,10 +3867,33 @@ const Buffer* BufferCache::UploadCopies(const Buffer* arena, std::span<vk::Buffe
 }
 
 bool BufferCache::SyncImageToBuffer(VAddr addr, u32 size) {
-    if (!texture_cache.FindImageFromRange(addr, size)) {
+    const ImageId image_id = texture_cache.FindImageFromRange(addr, size);
+    if (!image_id) {
         return false;
     }
-    const auto [arena, offset] = ObtainBuffer(addr, size, true);
+    // fix/similar-uploads: a tiled image is tiled over the start of the range in full right after
+    // (SynchronizeMemoryFromImage, TileManager::TileImage: guest_size bytes in whole groups of 64
+    // elements), so that part is not uploaded first; a linear image's rows leave the pitch padding
+    // as it was, so it is uploaded as before. Only when every mip lies inside the arena (otherwise
+    // the tiling stops early).
+    u64 covered = 0;
+    {
+        const auto& info = texture_cache.GetImage(image_id).info;
+        const u64 element = info.num_bits / 8;
+        if (info.guest_address == addr && info.props.is_tiled && element) {
+            const u64 tiled = info.guest_size / element / 64 * 64 * element;
+            const auto* arena = GetArena(addr >> block_shift, (addr + size - 1) >> block_shift);
+            if (addr + info.guest_size <= arena->cpu_addr + arena->size_bytes) {
+                covered = std::min<u64>(size, tiled);
+            }
+        }
+    }
+    const auto [arena, offset] = covered ? ObtainBufferOverwritten(addr, static_cast<u32>(covered))
+                                         : ObtainBuffer(addr, size, true);
+    if (covered && covered < size) {
+        // The rest of the range, uploaded as before.
+        (void)ObtainBuffer(addr + covered, static_cast<u32>(size - covered), true);
+    }
     return SynchronizeMemoryFromImage(arena, addr, size);
 }
 
