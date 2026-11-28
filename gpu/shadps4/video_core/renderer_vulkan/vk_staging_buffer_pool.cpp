@@ -38,6 +38,23 @@ constexpr u64 PREWARM_BLOCKS = 8;
 constexpr u64 LARGE_MIN_GRANULARITY = 64_KB;
 constexpr u64 BLOCK_SIZE = 16_MB;
 
+// fix/vram-hitches (on top of the e810e694 restore above: idle times in seconds, idle buffers
+// kept up to BB_STAGING_KEEP_MB): uploads over one ring block (a 52-130 MiB texture in U2's
+// museum at 4 GB) still took a new host staging buffer when no cached one was within 1.25x of
+// the request, and the first such upload of a session always did. The copy threads then wrote
+// it into memory touched for the first time at 0.3-0.6 GB/s while the draw thread waited for
+// them (the user's 11-28 play: 10 of 23 hitch frames, "uploads 2 (130.2 MiB) ... waits: upload
+// copies 207.0 ms", worst 350 ms). Host staging now takes any free buffer up to 4x the request
+// (smallest first), and two of LARGE_HOST_PREWARM are made and touched at the start, like the
+// ring's blocks. BB_STAGING_LARGE_REUSE=0: neither (the e810e694 behaviour).
+constexpr u64 LARGE_HOST_PREWARM = 96_MB;
+constexpr u64 LARGE_HOST_PREWARM_COUNT = 2;
+
+bool LargeHostReuse() {
+    static const bool on = Vram::OnUnlessZero("BB_STAGING_LARGE_REUSE");
+    return on;
+}
+
 u64 RoundAllocationSize(u64 size) {
     const u64 step = std::max(std::bit_floor(size) / 4, LARGE_MIN_GRANULARITY);
     return Common::AlignUp(size, step);
@@ -59,6 +76,23 @@ StagingBufferPool::StagingBufferPool(const Instance& instance_, Scheduler& sched
         });
         if (!block.buffer->mapped_data.empty()) {
             std::memset(block.buffer->mapped_data.data(), 0, block.buffer->mapped_data.size());
+        }
+    }
+    if (LargeHostReuse()) {
+        auto& cache = large_caches[u32(MemoryType::HostUncached)];
+        for (u64 i = 0; i < LARGE_HOST_PREWARM_COUNT; ++i) {
+            auto& entry = cache.emplace_back(LargeBuffer{
+                .buffer = std::make_unique<VideoCore::Buffer>(instance, 0, LARGE_HOST_PREWARM,
+                                                              MemoryType::HostUncached,
+                                                              "StagingBufferPool:Dedicated"),
+                .tick = 0,
+                .last_used_frame = frame,
+                .held = false,
+                .last_used = now,
+            });
+            if (!entry.buffer->mapped_data.empty()) {
+                std::memset(entry.buffer->mapped_data.data(), 0, entry.buffer->mapped_data.size());
+            }
         }
     }
 }
@@ -118,7 +152,9 @@ StagingBufferRef StagingBufferPool::RequestFromRing(Ring& ring, u64 size, u64 al
 
 StagingBufferRef StagingBufferPool::RequestLarge(u64 size, MemoryType type, bool deferred) {
     auto& cache = large_caches[u32(type)];
-    const u64 max_size = std::max(size + size / 4, RoundAllocationSize(size));
+    const bool host_reuse = type != MemoryType::DeviceLocal && LargeHostReuse();
+    const u64 max_size = host_reuse ? std::max(size * 4, RoundAllocationSize(size))
+                                    : std::max(size + size / 4, RoundAllocationSize(size));
 
     LargeBuffer* best{};
     for (LargeBuffer& entry : cache) {
@@ -141,6 +177,12 @@ StagingBufferRef StagingBufferPool::RequestLarge(u64 size, MemoryType type, bool
             .held = false,
             .last_used = now,
         });
+        if (type != MemoryType::DeviceLocal) {
+            Vram::staging_large_new.fetch_add(1, std::memory_order_relaxed);
+            Vram::staging_large_new_bytes.fetch_add(best->buffer->SizeBytes(), std::memory_order_relaxed);
+        }
+    } else if (type != MemoryType::DeviceLocal) {
+        Vram::staging_large_reused.fetch_add(1, std::memory_order_relaxed);
     }
 
     best->tick = scheduler.CurrentTick();

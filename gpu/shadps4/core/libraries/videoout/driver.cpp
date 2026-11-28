@@ -34,6 +34,7 @@
 #include "imgui/renderer/imgui_core.h"
 #include "video_core/amdgpu/liverpool.h"
 #include "video_core/renderer_vulkan/vk_presenter.h"
+#include "video_core/renderer_vulkan/vk_vram.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
 #include "shader_recompiler/specialization.h"
 #include "shader_recompiler/ir/passes/srt.h"
@@ -45,10 +46,96 @@ void BbHitchFlip(); // gpu/shim/bbport_sampler.cpp
 namespace Vulkan {
 extern std::atomic<u64> g_bb_compile_ns;
 extern std::atomic<u32> g_bb_compiles;
+extern std::atomic<u32> g_bb_compiles_total, g_bb_worker_compiles_total;
+extern std::atomic<u64> g_bb_compile_ns_total;
 extern std::atomic<u64> g_bb_translate_ns, g_bb_emit_ns, g_bb_module_ns, g_bb_cs_pipeline_ns,
     g_bb_gfx_pipeline_ns;
 extern std::atomic<u32> g_bb_translations, g_bb_cs_pipelines, g_bb_gfx_pipelines;
 } // namespace Vulkan
+
+// fix/vram-hitches (BB_HITCH_MS=<ms>): each guest frame (flip to flip) longer than <ms> prints one
+// "Hitch frame:" line with what the port's always-kept counters did in that frame: texture uploads,
+// new images, evictions and images made again, VMA's vkAllocateMemory/vkFreeMemory, vkQueueSubmit,
+// the arenas' sparse binds, the texture collector, the waits for the upload copy threads, the
+// recorder and GPU ticks, and the shader/pipeline compiles. Some 40 relaxed loads per flip.
+static void HitchFrameCounters() {
+    static const double hitch_ms = [] {
+        const char* env = std::getenv("BB_HITCH_MS");
+        return env ? std::atof(env) : 0.0;
+    }();
+    if (hitch_ms <= 0.0) {
+        return;
+    }
+    namespace V = Vulkan::Vram;
+    enum : int {
+        Uploads, UploadBytes, UploadNs, Creates, CreateNs, Evictions, EvictedBytes, Recreated,
+        Allocs, AllocNs, AllocBytes, AllocHostBytes, Frees, FreeNs, Submits, SubmitNs, Binds, BindNs, Gc, GcNs, CopyWaitNs,
+        RecorderNs, TickNs, StagingNew, StagingNewBytes, StagingReused, Compiles, CompileNs, WorkerCompiles, Draws, Dispatches, Count
+    };
+    std::array<u64, Count> now{
+        V::uploads.load(std::memory_order_relaxed), V::upload_bytes.load(std::memory_order_relaxed),
+        V::upload_ns.load(std::memory_order_relaxed), V::creates.load(std::memory_order_relaxed),
+        V::create_ns.load(std::memory_order_relaxed), V::evictions.load(std::memory_order_relaxed),
+        V::evicted_bytes.load(std::memory_order_relaxed), V::recreated.load(std::memory_order_relaxed),
+        V::mem_allocs.load(std::memory_order_relaxed), V::mem_alloc_ns.load(std::memory_order_relaxed),
+        V::mem_alloc_bytes.load(std::memory_order_relaxed),
+        V::mem_alloc_host_bytes.load(std::memory_order_relaxed), V::mem_frees.load(std::memory_order_relaxed), V::mem_free_ns.load(std::memory_order_relaxed),
+        V::queue_submits.load(std::memory_order_relaxed), V::queue_submit_ns.load(std::memory_order_relaxed),
+        V::sparse_binds.load(std::memory_order_relaxed), V::sparse_bind_ns.load(std::memory_order_relaxed),
+        V::gc_passes.load(std::memory_order_relaxed), V::gc_ns.load(std::memory_order_relaxed),
+        BbStats::host_copies_wait_ns.load(std::memory_order_relaxed) +
+            BbStats::copy_threads_wait_ns.load(std::memory_order_relaxed),
+        BbStats::sync_recording_ns.load(std::memory_order_relaxed),
+        BbStats::tick_wait_ns.load(std::memory_order_relaxed),
+        V::staging_large_new.load(std::memory_order_relaxed),
+        V::staging_large_new_bytes.load(std::memory_order_relaxed),
+        V::staging_large_reused.load(std::memory_order_relaxed),
+        Vulkan::g_bb_compiles_total.load(std::memory_order_relaxed),
+        Vulkan::g_bb_compile_ns_total.load(std::memory_order_relaxed),
+        Vulkan::g_bb_worker_compiles_total.load(std::memory_order_relaxed),
+        BbStats::draws.load(std::memory_order_relaxed), BbStats::dispatches.load(std::memory_order_relaxed)};
+    using Clock = std::chrono::steady_clock;
+    static Clock::time_point last{};
+    static std::array<u64, Count> prev{};
+    const auto t = Clock::now();
+    const double frame_ms = std::chrono::duration<double, std::milli>(t - last).count();
+    if (last != Clock::time_point{} && frame_ms > hitch_ms) {
+        // the BB_FRAME_STATS line exchanges sync_recording_ns and tick_wait_ns to 0 every 5 s
+        std::array<u64, Count> d{};
+        for (int i = 0; i < Count; ++i) {
+            d[i] = now[i] >= prev[i] ? now[i] - prev[i] : 0;
+        }
+        const auto ms = [](u64 ns) { return double(ns) / 1e6; };
+        const u64 alloc_max = V::mem_alloc_max_ns.load(std::memory_order_relaxed);
+        const u64 free_max = V::mem_free_max_ns.load(std::memory_order_relaxed);
+        const u64 submit_max = V::queue_submit_max_ns.load(std::memory_order_relaxed);
+        const u64 gc_max = V::gc_max_ns.load(std::memory_order_relaxed);
+        std::printf("Hitch frame: %.1f ms; uploads %llu (%.1f MiB, %.1f ms), new images %llu (%.1f ms), "
+                    "evicted %llu (%.1f MiB), made again %llu; vkAllocateMemory %llu (%.0f MiB, of it %.0f MiB host, %.1f ms, longest %.1f), "
+                    "vkFreeMemory %llu (%.1f ms, longest %.1f); vkQueueSubmit %llu (%.1f ms, longest %.1f), "
+                    "sparse binds %llu (%.1f ms); collector %llu (%.1f ms, longest %.1f); waits: upload copies "
+                    "%.1f ms, recorder %.1f ms, GPU ticks %.1f ms; large host staging new %llu (%.0f MiB), reused %llu; compiles %llu (%.1f ms) + %llu by workers; "
+                    "%llu draws, %llu dispatches\n",
+                    frame_ms, (unsigned long long)d[Uploads], d[UploadBytes] / 1048576.0, ms(d[UploadNs]),
+                    (unsigned long long)d[Creates], ms(d[CreateNs]), (unsigned long long)d[Evictions],
+                    d[EvictedBytes] / 1048576.0, (unsigned long long)d[Recreated],
+                    (unsigned long long)d[Allocs], d[AllocBytes] / 1048576.0, d[AllocHostBytes] / 1048576.0, ms(d[AllocNs]), ms(alloc_max), (unsigned long long)d[Frees],
+                    ms(d[FreeNs]), ms(free_max), (unsigned long long)d[Submits], ms(d[SubmitNs]),
+                    ms(submit_max), (unsigned long long)d[Binds], ms(d[BindNs]), (unsigned long long)d[Gc],
+                    ms(d[GcNs]), ms(gc_max), ms(d[CopyWaitNs]), ms(d[RecorderNs]), ms(d[TickNs]),
+                    (unsigned long long)d[StagingNew], d[StagingNewBytes] / 1048576.0,
+                    (unsigned long long)d[StagingReused],
+                    (unsigned long long)d[Compiles], ms(d[CompileNs]), (unsigned long long)d[WorkerCompiles],
+                    (unsigned long long)d[Draws], (unsigned long long)d[Dispatches]);
+    }
+    // the longest calls are per frame: reset them each flip
+    V::mem_alloc_max_ns.store(0, std::memory_order_relaxed);
+    V::mem_free_max_ns.store(0, std::memory_order_relaxed);
+    V::queue_submit_max_ns.store(0, std::memory_order_relaxed);
+    V::gc_max_ns.store(0, std::memory_order_relaxed);
+    prev = now;
+    last = t;
+}
 
 extern "C" double runtime_time_scale_now(void);
 extern "C" volatile int runtime_freeze_flag; // runtime_thread.c: the game's threads are held (preparation page/hold)
@@ -520,6 +607,7 @@ void VideoOutDriver::Flip(const Request& req) {
     Vulkan::FrameCapture::OnFlip(req.index >= 0 ? req.port->buffer_slots[req.index].address_left
                                                 : 0);
     BbHitchFlip(); // gpu/shim/bbport_sampler.cpp (BB_HITCH_MS): a long frame gets a report
+    HitchFrameCounters(); // fix/vram-hitches: and its counters line
 
     // bbport: BB_FRAME_STATS=1 prints flip rate and frame time spread every 5 seconds.
     static const bool frame_stats = EmulatorSettingsImpl::Flag("BB_FRAME_STATS", false);

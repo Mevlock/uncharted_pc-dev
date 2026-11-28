@@ -159,6 +159,38 @@ struct EventTimer {
     }
 };
 
+// fix/vram-hitches: always-kept counters for the per-frame hitch line (BB_HITCH_MS, videoout
+// driver.cpp): the kernel calls a long frame can wait in, each with its count, time and longest.
+//   mem_allocs / mem_frees:   VMA's vkAllocateMemory / vkFreeMemory (blocks and dedicated memory)
+//   queue_submits:            vkQueueSubmit on the graphics queue (the scheduler's submissions)
+//   sparse_binds:             vkQueueBindSparse (the buffer arenas)
+//   gc_passes:                the texture cache's collector (GarbageCollectImages)
+inline std::atomic<u64> mem_allocs{0}, mem_alloc_ns{0}, mem_alloc_max_ns{0}, mem_alloc_bytes{0};
+inline std::atomic<u64> mem_alloc_host_bytes{0}; ///< of mem_alloc_bytes: memory types that are not device-local
+inline std::atomic<u64> mem_frees{0}, mem_free_ns{0}, mem_free_max_ns{0};
+inline std::atomic<u64> queue_submits{0}, queue_submit_ns{0}, queue_submit_max_ns{0};
+inline std::atomic<u64> sparse_binds{0}, sparse_bind_ns{0}, sparse_bind_max_ns{0};
+inline std::atomic<u64> gc_passes{0}, gc_ns{0}, gc_max_ns{0};
+/// Staging buffers for uploads over one ring block (16 MiB): made new (memory the copy threads
+/// touch for the first time) or reused.
+inline std::atomic<u64> staging_large_new{0}, staging_large_new_bytes{0}, staging_large_reused{0};
+
+/// Times one call into the counters above (no stall count).
+struct SpanTimer {
+    std::atomic<u64>& count;
+    std::atomic<u64>& total_ns;
+    std::atomic<u64>& max_ns;
+    std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
+    ~SpanTimer() {
+        const u64 ns = u64(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                               std::chrono::steady_clock::now() - start)
+                               .count());
+        count.fetch_add(1, std::memory_order_relaxed);
+        total_ns.fetch_add(ns, std::memory_order_relaxed);
+        NoteMax(max_ns, ns);
+    }
+};
+
 /// A switch that is on unless set to 0 (feature/low-vram: every new behaviour has one).
 inline bool OnUnlessZero(const char* name) {
     const char* env = std::getenv(name);

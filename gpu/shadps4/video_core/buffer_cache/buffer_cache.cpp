@@ -3925,6 +3925,8 @@ void BufferCache::SubmitPendingArenaBinds(Vulkan::SubmitInfo& info) {
         const auto bind_start = std::chrono::steady_clock::now();
         // the side queue's lock when the sparse queue is the side queue (Instance)
         std::scoped_lock queue_lk{instance.GetSparseQueueMutex()};
+        const Vulkan::Vram::SpanTimer bind_timer{Vulkan::Vram::sparse_binds, Vulkan::Vram::sparse_bind_ns,
+                                                 Vulkan::Vram::sparse_bind_max_ns};
         submit_result = instance.GetSparseQueue().bindSparse(sparse_info);
         BbStats::sparse_bind_ns.fetch_add(
             std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() -

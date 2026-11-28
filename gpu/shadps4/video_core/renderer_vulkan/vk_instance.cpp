@@ -996,10 +996,40 @@ bool Instance::CreateDevice() {
     return true;
 }
 
+// fix/vram-hitches: VMA's device memory calls, timed for the hitch line (Vram::mem_allocs/frees).
+static PFN_vkAllocateMemory real_allocate_memory = nullptr;
+static PFN_vkFreeMemory real_free_memory = nullptr;
+static u32 host_memory_types = 0; ///< bit per memory type that is not device-local
+static VKAPI_ATTR VkResult VKAPI_CALL TimedAllocateMemory(VkDevice device, const VkMemoryAllocateInfo* info,
+                                                          const VkAllocationCallbacks* callbacks,
+                                                          VkDeviceMemory* memory) {
+    const Vram::SpanTimer timer{Vram::mem_allocs, Vram::mem_alloc_ns, Vram::mem_alloc_max_ns};
+    Vram::mem_alloc_bytes.fetch_add(info ? info->allocationSize : 0, std::memory_order_relaxed);
+    if (info && info->memoryTypeIndex < 32 && (host_memory_types >> info->memoryTypeIndex & 1)) {
+        Vram::mem_alloc_host_bytes.fetch_add(info->allocationSize, std::memory_order_relaxed);
+    }
+    return real_allocate_memory(device, info, callbacks, memory);
+}
+static VKAPI_ATTR void VKAPI_CALL TimedFreeMemory(VkDevice device, VkDeviceMemory memory,
+                                                  const VkAllocationCallbacks* callbacks) {
+    const Vram::SpanTimer timer{Vram::mem_frees, Vram::mem_free_ns, Vram::mem_free_max_ns};
+    real_free_memory(device, memory, callbacks);
+}
+
 void Instance::CreateAllocator() {
+    real_allocate_memory = VULKAN_HPP_DEFAULT_DISPATCHER.vkAllocateMemory;
+    real_free_memory = VULKAN_HPP_DEFAULT_DISPATCHER.vkFreeMemory;
+    const bool timed = real_allocate_memory && real_free_memory;
+    for (u32 t = 0; t < memory_properties.memoryTypeCount && t < 32; ++t) {
+        if (!(memory_properties.memoryTypes[t].propertyFlags & vk::MemoryPropertyFlagBits::eDeviceLocal)) {
+            host_memory_types |= 1u << t;
+        }
+    }
     const VmaVulkanFunctions functions = {
         .vkGetInstanceProcAddr = VULKAN_HPP_DEFAULT_DISPATCHER.vkGetInstanceProcAddr,
         .vkGetDeviceProcAddr = VULKAN_HPP_DEFAULT_DISPATCHER.vkGetDeviceProcAddr,
+        .vkAllocateMemory = timed ? TimedAllocateMemory : nullptr,
+        .vkFreeMemory = timed ? TimedFreeMemory : nullptr,
     };
 
     // bbport: VMA takes device memory in 256 MiB blocks on big heaps: on a card of 6 GB or less
