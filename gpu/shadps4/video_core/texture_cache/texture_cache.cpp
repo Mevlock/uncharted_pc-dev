@@ -725,9 +725,17 @@ void TextureCache::PadDepthLayers(ImageInfo& info, const ImageInfo& requested) {
         return s.width == info.size.width && s.height == info.size.height &&
                s.format == info.pixel_format;
     });
+    // fix/4gall-review: only for an array (the request or an earlier one at the address had more
+    // than one layer; the game binds the pool's slices one at a time, so the first bind of a new
+    // address asks for 1 and the second for 2), and only when no stencil plane lies between the
+    // base and the HTILE (D32S8 x4 with the stencil after the depth read as 5 layers; a pool of
+    // single-layer buffers with their HTILEs after them read as one deep array).
     const VAddr htile = info.meta_info.htile_addr;
-    if (by_htile && slice && info.resources.levels == 1 && htile > info.guest_address &&
-        (htile - info.guest_address) % slice == 0) {
+    const bool is_array = requested.resources.layers > 1 || seen.layers > 1;
+    const bool stencil_between = info.props.has_stencil && info.stencil_addr >= info.guest_address &&
+                                 info.stencil_addr < htile;
+    if (by_htile && is_array && !stencil_between && slice && info.resources.levels == 1 &&
+        htile > info.guest_address && (htile - info.guest_address) % slice == 0) {
         const u64 n = (htile - info.guest_address) / slice;
         if (n >= requested.resources.layers && n <= 64) {
             if (shape != seen.shapes.end()) {
