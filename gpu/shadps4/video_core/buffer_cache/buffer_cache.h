@@ -58,6 +58,7 @@ bool AsyncWindowOverlaps(VAddr address, u64 size);
 
 class TextureCache;
 class MemoryTracker;
+struct Image;
 class PageManager;
 
 class BufferCache {
@@ -270,6 +271,10 @@ private:
                                size_t total_size_bytes);
 
     bool SynchronizeMemoryFromImage(const Buffer* arena, VAddr device_addr, u32 size);
+    /// Tiles `image` (which starts at device_addr) into `arena` with its read-back copies (not
+    /// empty).
+    void TileImageToBuffer(const Buffer* arena, VAddr device_addr, u32 size, Image& image,
+                           std::span<vk::BufferImageCopy> buffer_copies);
 
     const Vulkan::Instance& instance;
     Vulkan::Scheduler& scheduler;

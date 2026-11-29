@@ -3929,35 +3929,84 @@ const Buffer* BufferCache::UploadCopies(const Buffer* arena, std::span<vk::Buffe
     return staging.buffer;
 }
 
+namespace {
+/// The copies that read an image back for tiling into the arena at its address: every mip up to
+/// the first one that would end past the arena.
+boost::container::small_vector<vk::BufferImageCopy, 8> TilingCopies(const Image& image,
+                                                                    u64 arena_offset,
+                                                                    u64 arena_size) {
+    boost::container::small_vector<vk::BufferImageCopy, 8> buffer_copies;
+    for (u32 mip = 0; mip < image.info.resources.levels; mip++) {
+        const auto& mip_info = image.info.mips_layout[mip];
+        const u32 width = std::max(image.info.size.width >> mip, 1u);
+        const u32 height = std::max(image.info.size.height >> mip, 1u);
+        const u32 depth = std::max(image.info.size.depth >> mip, 1u);
+        if (arena_offset + mip_info.offset + mip_info.size > arena_size) {
+            break;
+        }
+        buffer_copies.push_back(vk::BufferImageCopy{
+            .bufferOffset = mip_info.offset,
+            .bufferRowLength = mip_info.pitch,
+            .bufferImageHeight = mip_info.height,
+            .imageSubresource{
+                .aspectMask = image.aspect_mask & ~vk::ImageAspectFlagBits::eStencil,
+                .mipLevel = mip,
+                .baseArrayLayer = 0,
+                .layerCount = image.info.resources.layers,
+            },
+            .imageOffset = {0, 0, 0},
+            .imageExtent = {width, height, depth},
+        });
+    }
+    return buffer_copies;
+}
+} // namespace
+
 bool BufferCache::SyncImageToBuffer(VAddr addr, u32 size) {
     const ImageId image_id = texture_cache.FindImageFromRange(addr, size);
     if (!image_id) {
         return false;
     }
+    // An HTILE surface is filled, not tiled (SynchronizeMemoryFromImage): uploaded as before.
+    if (texture_cache.IsMeta(addr)) {
+        const auto [arena, offset] = ObtainBuffer(addr, size, true);
+        return SynchronizeMemoryFromImage(arena, addr, size);
+    }
+    // fix/4gall-review: the image found here is the one tiled below, with no second lookup and
+    // no miss memo (keyed by the registry generation only, while the lookup also filters on the
+    // image's GPU-written state, which changes without a new generation): the upload skipped
+    // below is decided only once the tiling is certain to run.
+    Image& image = texture_cache.GetImage(image_id);
+    const Buffer* arena = GetArena(addr >> block_shift, (addr + size - 1) >> block_shift);
+    auto buffer_copies = TilingCopies(image, arena->Offset(addr), arena->size_bytes);
     // fix/similar-uploads: a tiled image is tiled over the start of the range in full right after
-    // (SynchronizeMemoryFromImage, TileManager::TileImage: guest_size bytes in whole groups of 64
-    // elements), so that part is not uploaded first; a linear image's rows leave the pitch padding
-    // as it was, so it is uploaded as before. Only when every mip lies inside the arena (otherwise
-    // the tiling stops early).
+    // (TileManager::TileImage: guest_size bytes in whole groups of 64 elements), so that part is
+    // not uploaded first; a linear image's rows leave the pitch padding as it was, so it is
+    // uploaded as before. Only when every mip lies inside the arena (otherwise the tiling stops
+    // early), and only for single-sample, non-volume images (the full coverage holds for
+    // contiguous 2D mips; thick and MSAA tiling are not known to write every byte).
     u64 covered = 0;
     {
-        const auto& info = texture_cache.GetImage(image_id).info;
+        const auto& info = image.info;
         const u64 element = info.num_bits / 8;
-        if (info.guest_address == addr && info.props.is_tiled && element) {
+        if (!buffer_copies.empty() && info.guest_address == addr && info.props.is_tiled &&
+            element && info.num_samples == 1 && !info.props.is_volume &&
+            addr + info.guest_size <= arena->cpu_addr + arena->size_bytes) {
             const u64 tiled = info.guest_size / element / 64 * 64 * element;
-            const auto* arena = GetArena(addr >> block_shift, (addr + size - 1) >> block_shift);
-            if (addr + info.guest_size <= arena->cpu_addr + arena->size_bytes) {
-                covered = std::min<u64>(size, tiled);
-            }
+            covered = std::min<u64>(size, tiled);
         }
     }
-    const auto [arena, offset] = covered ? ObtainBufferOverwritten(addr, static_cast<u32>(covered))
-                                         : ObtainBuffer(addr, size, true);
+    const auto [obtained, offset] = covered ? ObtainBufferOverwritten(addr, static_cast<u32>(covered))
+                                            : ObtainBuffer(addr, size, true);
     if (covered && covered < size) {
         // The rest of the range, uploaded as before.
         (void)ObtainBuffer(addr + covered, static_cast<u32>(size - covered), true);
     }
-    return SynchronizeMemoryFromImage(arena, addr, size);
+    if (buffer_copies.empty()) {
+        return false;
+    }
+    TileImageToBuffer(obtained, addr, size, image, buffer_copies);
+    return true;
 }
 
 bool BufferCache::SynchronizeMemoryFromImage(const Buffer* arena, VAddr device_addr, u32 size) {
@@ -3982,40 +4031,24 @@ bool BufferCache::SynchronizeMemoryFromImage(const Buffer* arena, VAddr device_a
         miss = {device_addr, size, generation};
         return false;
     }
-    // bbport: the lookups above only read what the texture binding helper leaves alone; the
+    Image& image = texture_cache.GetImage(image_id);
+    auto buffer_copies = TilingCopies(image, arena->Offset(device_addr), arena->size_bytes);
+    if (buffer_copies.empty()) {
+        return false;
+    }
+    TileImageToBuffer(arena, device_addr, size, image, buffer_copies);
+    return true;
+}
+
+void BufferCache::TileImageToBuffer(const Buffer* arena, VAddr device_addr, u32 size, Image& image,
+                                    std::span<vk::BufferImageCopy> buffer_copies) {
+    // bbport: the lookups before only read what the texture binding helper leaves alone; the
     // copy below changes image state, so the helper finishes first.
     runtime.BeforeImageAccess();
-    Image& image = texture_cache.GetImage(image_id);
     ASSERT_MSG(device_addr == image.info.guest_address,
                "Texel buffer aliases image subresources {:x} : {:x}", device_addr,
                image.info.guest_address);
     const u64 arena_offset = arena->Offset(device_addr);
-    boost::container::small_vector<vk::BufferImageCopy, 8> buffer_copies;
-    for (u32 mip = 0; mip < image.info.resources.levels; mip++) {
-        const auto& mip_info = image.info.mips_layout[mip];
-        const u32 width = std::max(image.info.size.width >> mip, 1u);
-        const u32 height = std::max(image.info.size.height >> mip, 1u);
-        const u32 depth = std::max(image.info.size.depth >> mip, 1u);
-        if (arena_offset + mip_info.offset + mip_info.size > arena->size_bytes) {
-            break;
-        }
-        buffer_copies.push_back(vk::BufferImageCopy{
-            .bufferOffset = mip_info.offset,
-            .bufferRowLength = mip_info.pitch,
-            .bufferImageHeight = mip_info.height,
-            .imageSubresource{
-                .aspectMask = image.aspect_mask & ~vk::ImageAspectFlagBits::eStencil,
-                .mipLevel = mip,
-                .baseArrayLayer = 0,
-                .layerCount = image.info.resources.layers,
-            },
-            .imageOffset = {0, 0, 0},
-            .imageExtent = {width, height, depth},
-        });
-    }
-    if (buffer_copies.empty()) {
-        return false;
-    }
     // bbport: the whole image is written back (TileImage: guest_size bytes from its start), but
     // the caller made only the bound range [device_addr, device_addr + size) resident. A larger
     // image's tail could still be unbacked in the sparse arena: the tiling shader wrote there and
@@ -4052,7 +4085,6 @@ bool BufferCache::SynchronizeMemoryFromImage(const Buffer* arena, VAddr device_a
     }
     auto& tile_manager = texture_cache.GetTileManager();
     tile_manager.TileImage(image, buffer_copies, arena, arena_offset);
-    return true;
 }
 
 void BufferCache::DumpArenas() const {
