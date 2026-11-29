@@ -3186,13 +3186,8 @@ void TextureCache::GarbageCollectImages() {
     // (1430 evictions, 891 made again in a 5 min U2 museum play with 11 GB free) and 200 MiB under
     // the pressure mark at 4 GB, where the cutscenes' shots, which come back after more than 20 s,
     // were evicted and made again all the time. BB_GC_SMART=0: the rules below as before.
-    // fix/4gall-review: small cards only (Vram::SmallCard). Bigger cards keep the rules below
-    // under the pressure mark as before: held back there, an 8 GB card (collect mark 0) rose to
-    // the pressure mark and the smart pass then evicted a margin at once, reaching images used a
-    // few seconds before that the 20 s rule would have kept.
     UpdateProtectWindow();
-    if (GcSmartOn() && Vulkan::Vram::SmallCard() && !urgent_pass &&
-        total_used_memory < pressure_gc_memory) {
+    if (GcSmartOn() && !urgent_pass && total_used_memory < pressure_gc_memory) {
         return;
     }
     static const u64 idle_seconds = [] {
@@ -3751,10 +3746,8 @@ bool TextureCache::GarbageCollectSmart(bool urgent_pass) {
     // fix/cut-thrash: also critical when what the driver counts (the free space inside VMA's
     // blocks included) is within a headroom of its budget: past it, the driver moves memory to
     // the system (s1_4096 horse: 45 fps with the images 150 MiB over that).
-    // fix/4gall-review: small cards only (Vram::SmallCard); bigger cards turn critical at the
-    // critical mark as before.
     const u64 driver_headroom = std::max<u64>(gc_budget_now / 32, 128_MB);
-    const bool near_budget = Vulkan::Vram::SmallCard() && gc_budget_now != 0 &&
+    const bool near_budget = gc_budget_now != 0 &&
                              total_used_memory + gc_holes + driver_headroom >= gc_budget_now;
     const bool critical =
         urgent_pass || total_used_memory >= critical_gc_memory || near_budget;
