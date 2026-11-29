@@ -4419,6 +4419,13 @@ u64 BufferCache::ReleaseArenaBlocks(u64 first_block, u64 end_block) {
     return blocks;
 }
 
+namespace {
+/// Arena memory kept free for reuse near the budget: the pressure limit stays this far under the
+/// chunks allocated (ReclaimArenaMemory), and chunk release leaves at least this much in free runs
+/// (a range made resident again otherwise needs a new chunk: vkAllocateMemory, 10-30 ms).
+constexpr u64 ArenaReuseSlack = 128_MB;
+} // namespace
+
 void BufferCache::ReleaseFreeArenaChunks() {
     // fix/arena-limit: arena memory given back only went to the arenas' free runs; the chunks it
     // was carved from were never freed, so near the driver's budget the textures got none of it
@@ -4426,11 +4433,13 @@ void BufferCache::ReleaseFreeArenaChunks() {
     // a chunk whose carved memory is all in free runs goes back to the driver once the sparse queue
     // has done the unbinds submitted so far. Free runs are kept ordered so ranges bound again take
     // memory from the fullest chunks first and the emptiest drain. BB_ARENA_CHUNK_RELEASE=0: off.
+    // fix/4gall-review: small cards only (Vram::SmallCard; bigger cards keep their arena memory as
+    // before), and the release leaves ArenaReuseSlack in free runs.
     static const bool on = [] {
         const char* env = std::getenv("BB_ARENA_CHUNK_RELEASE");
         return !(env && env[0] == '0');
     }();
-    if (!on || Vulkan::Vram::Legacy()) {
+    if (!on || !Vulkan::Vram::SmallCard()) {
         return;
     }
     memory_semaphore.Refresh();
@@ -4449,8 +4458,10 @@ void BufferCache::ReleaseFreeArenaChunks() {
     }
     // Free blocks per chunk.
     std::unordered_map<VkDeviceMemory, u64> free_blocks;
+    u64 free_bytes = 0;
     for (const FreeRun& run : free_runs) {
         free_blocks[static_cast<VkDeviceMemory>(run.memory)] += run.blocks;
+        free_bytes += run.blocks << block_shift;
     }
     if (usage_pressure) {
         u64 released = 0;
@@ -4460,6 +4471,11 @@ void BufferCache::ReleaseFreeArenaChunks() {
                 (it->second << block_shift) < chunk.used) {
                 return false;
             }
+            const u64 chunk_free = it->second << block_shift;
+            if (free_bytes < chunk_free + ArenaReuseSlack) {
+                return false; // the reuse slack stays
+            }
+            free_bytes -= chunk_free;
             std::erase_if(free_runs, [&](const FreeRun& run) { return run.memory == chunk.memory; });
             free_blocks.erase(it);
             // The unbinds that freed it were submitted with a memory semaphore tick up to the last
@@ -4565,7 +4581,7 @@ void BufferCache::ReclaimArenaMemory() {
             const u64 off_at = budget / 100 * (usage_pct - 5);
             usage_pressure = usage > on_at || (usage_pressure && usage > off_at);
             if (usage_pressure) {
-                constexpr u64 Floor = 256_MB, Slack = 128_MB;
+                constexpr u64 Floor = 256_MB, Slack = ArenaReuseSlack;
                 const u64 in_use = resident_in_use_blocks << block_shift;
                 u64 chunks = 0;
                 for (const ArenaChunk& chunk : arena_chunks) {
@@ -4748,12 +4764,14 @@ void BufferCache::ReclaimArenaMemory() {
             // fix/arena-limit: near the driver's budget (usage_pressure) windows unused for 20 s
             // go too (BB_ARENA_PRESSURE_AGE_S; the probation and GPU-data checks are the same).
             // At 4 GB a horse ride held 86-222 MiB of arena memory last used 10-60 s before.
+            // fix/4gall-review: small cards only (Vram::SmallCard); bigger cards keep the 60 s.
             static const u16 pressure_age_epochs = [] {
                 const char* env = std::getenv("BB_ARENA_PRESSURE_AGE_S");
                 const int seconds = env && env[0] ? std::atoi(env) : 20;
                 return static_cast<u16>(std::clamp(seconds, 2, 2 * (int(ReclaimEpochRing) - 4)) / 2);
             }();
-            if (epoch && age < (usage_pressure ? std::min(age_epochs, pressure_age_epochs) : age_epochs)) {
+            const bool short_age = usage_pressure && Vulkan::Vram::SmallCard();
+            if (epoch && age < (short_age ? std::min(age_epochs, pressure_age_epochs) : age_epochs)) {
                 continue;
             }
             candidates.emplace_back(epoch ? age : u16(0xFFFF), w);
