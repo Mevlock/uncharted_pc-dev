@@ -386,7 +386,7 @@ public:
         }
         std::scoped_lock lock{meta_mutex};
         auto it = surface_metas.find(address);
-        if (it != surface_metas.end()) {
+        if (it != surface_metas.end() && !it->second.orphan) {
             return it->second.type;
         }
         return std::nullopt;
@@ -418,6 +418,11 @@ public:
         if (it != surface_metas.end()) {
             it.value().clear_mask = u32(-1);
             meta_clears.fetch_add(1, std::memory_order_relaxed);
+            if (it->second.orphan) {
+                // An evicted image's record: the clear is remembered for the image made again
+                // there, but the write is not taken for a metadata clear (see MetaDataInfo).
+                return false;
+            }
             if (HtileLogOn()) {
                 static std::unordered_set<VAddr> seen_matched;
                 if (seen_matched.insert(address).second) {
@@ -472,7 +477,7 @@ public:
             } else {
                 it.value().clear_mask &= ~(1u << slice);
             }
-            return true;
+            return !it->second.orphan;
         }
         return false;
     }
@@ -862,6 +867,12 @@ private:
         /// bbport: the depth image that last bound this HTILE surface; only it erases the record
         /// when deleted (an older image over the same memory doesn't).
         ImageId owner{};
+        /// fix/4gall-review: kept for an evicted image (DeleteImage) so the image made again there
+        /// loads its contents; no image owns the address meanwhile, so IsMeta does not answer
+        /// for it and ClearMeta/TouchMeta update the clear mask but report no metadata surface
+        /// (an ordinary buffer written there was skipped as a metadata clear). The next
+        /// registration of the address clears the flag; UnmapMemory erases orphans in its range.
+        bool orphan = false;
     };
     tsl::robin_map<VAddr, MetaDataInfo> surface_metas;
     /// bbport: guards surface_metas. Deletions run on guest threads (UnmapMemory -> FreeImage),

@@ -655,6 +655,23 @@ void TextureCache::UnmapMemory(VAddr cpu_addr, size_t size) {
         // TODO: Download image data back to host.
         FreeImage(id);
     }
+    // fix/4gall-review: metadata records kept for evicted images in the range (no image there
+    // any more to come back to them; memory reused for other data must not read as metadata).
+    {
+        std::scoped_lock meta_lock{meta_mutex};
+        bool erased = false;
+        for (auto it = surface_metas.begin(); it != surface_metas.end();) {
+            if (it->second.orphan && it->first >= cpu_addr && it->first < cpu_addr + size) {
+                it = surface_metas.erase(it);
+                erased = true;
+            } else {
+                ++it;
+            }
+        }
+        if (erased) {
+            MarkMetaFilterStale();
+        }
+    }
     // bbport: unmapped memory holds no depth array any more (PadDepthLayers).
     for (auto it = depth_array_layers.begin(); it != depth_array_layers.end();) {
         it = it->first >= cpu_addr && it->first < cpu_addr + size ? depth_array_layers.erase(it)
@@ -1662,7 +1679,9 @@ void TextureCache::UpdateColorTarget(ImageId image_id, const ImageDesc& desc, VA
     // registers it again: the entry stays). A new registration counts every slice as cleared.
     if (desc.info.meta_info.cmask_addr) {
         std::scoped_lock meta_lock{meta_mutex};
-        surface_metas.emplace(desc.info.meta_info.cmask_addr, MetaDataInfo{.type = MetaType::CMask});
+        surface_metas.emplace(desc.info.meta_info.cmask_addr, MetaDataInfo{.type = MetaType::CMask})
+            .first.value()
+            .orphan = false;
         NoteMeta(desc.info.meta_info.cmask_addr);
         slot_images[image_id].info.meta_info.cmask_addr = desc.info.meta_info.cmask_addr;
     }
@@ -1771,8 +1790,9 @@ ImageView& TextureCache::FindRenderTarget(ImageId image_id, const ImageDesc& des
         meta_lock.lock();
     }
     if (desc.info.meta_info.cmask_addr) {
-        surface_metas.emplace(desc.info.meta_info.cmask_addr,
-                              MetaDataInfo{.type = MetaType::CMask});
+        surface_metas.emplace(desc.info.meta_info.cmask_addr, MetaDataInfo{.type = MetaType::CMask})
+            .first.value()
+            .orphan = false;
         NoteMeta(desc.info.meta_info.cmask_addr);
         image.info.meta_info.cmask_addr = desc.info.meta_info.cmask_addr;
     }
@@ -1803,6 +1823,7 @@ ImageView& TextureCache::FindDepthTarget(ImageId image_id, const ImageDesc& desc
             desc.info.meta_info.htile_addr,
             MetaDataInfo{.type = MetaType::HTile, .clear_mask = image.info.meta_info.htile_clear_mask});
         meta.value().owner = image_id;
+        meta.value().orphan = false;
         NoteMeta(desc.info.meta_info.htile_addr);
         if (added && image.info.resources.layers > 1) {
             HtileLog("htile %#llx registered for %#llx %ux%u layers %u, clear mask %#x\n",
@@ -3382,6 +3403,7 @@ void TextureCache::DeleteImage(ImageId image_id) {
         if (image.evicted) {
             it.value().clear_mask = 0;
             it.value().owner = {};
+            it.value().orphan = true; // fix/4gall-review: see MetaDataInfo::orphan
         } else {
             surface_metas.erase(it);
         }
