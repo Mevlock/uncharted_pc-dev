@@ -564,6 +564,7 @@ private:
     bool bda_sparse{};
     u64 bda_slice_bytes{};
     std::bitset<MAX_ARENA_PAGES> bda_backed{};
+    std::vector<vk::DeviceMemory> bda_slice_memory; ///< the backed slices' memory (freed at exit)
     /// Backs (and zeroes) the page table's slices for the arena pages `arena` covers.
     void BackPageTable(const Buffer* arena);
 

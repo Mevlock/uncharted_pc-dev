@@ -1703,12 +1703,16 @@ void TextureCache::UpdateColorTarget(ImageId image_id, const ImageDesc& desc, VA
     // clears it too): cleared on the GPU instead of loaded from guest memory, the colour twin
     // of the HTILE-cleared depth target (78c2bded). One mip level (CMASK covers mip 0), single
     // sample, up to 32 slices (the clear mask's bits). BB_CLEARED_COLOR_LOAD=1: loaded as before.
+    // fix/4gall-review: only when the image has the bound target's format: the clear value is
+    // made for the target's number type, and vkCmdClearColorImage reads it in the image's format
+    // (a UINT image bound through a UNORM view would get another colour); else loaded as before.
     static const bool load_cleared = [] {
         const char* env = std::getenv("BB_CLEARED_COLOR_LOAD");
         return env && env[0] == '1';
     }();
     bool all_cleared = false;
     if (!load_cleared && cmask_address && True(image.flags & ImageFlagBits::Dirty) &&
+        desc.info.pixel_format == image.info.pixel_format &&
         !image.info.props.is_depth && !image.info.props.is_block && image.info.num_samples == 1 &&
         image.info.resources.levels == 1 && image.info.resources.layers <= 32) {
         all_cleared = true;
@@ -4121,6 +4125,8 @@ bool TextureCache::ShrinkImage(ImageId image_id) {
     if (!CanShrink(image)) {
         return false;
     }
+    // The texture binding helper finishes first: its views of the image change below.
+    runtime.BeforeImageAccess();
     // One level a step (an image already low loses its top kept level).
     const bool was_low = image.IsLow();
     Image::BackingImage& full = *image.backing;
@@ -4190,6 +4196,8 @@ void TextureCache::SwitchToFullMips(Image& image) {
     if (!image.IsLow()) {
         return;
     }
+    // The texture binding helper finishes first: its views of the image change below.
+    runtime.BeforeImageAccess();
     Image::BackingImage& low = *image.backing;
     vk::ImageCreateInfo image_ci = low.image.image_ci;
     image_ci.extent.width = image.info.size.width;

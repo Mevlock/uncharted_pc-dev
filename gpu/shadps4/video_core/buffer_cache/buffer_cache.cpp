@@ -2022,6 +2022,16 @@ void BufferCache::LandingWorker() {
 
 BufferCache::~BufferCache() {
     StopLanding();
+    // fix/4gall-review: the sparse page table's slices, once the GPU is done with the table.
+    if (!bda_slice_memory.empty() &&
+        Vulkan::Scheduler::WaitDeviceIdle(instance.GetDevice()) == vk::Result::eSuccess) {
+        bda_pagetable_buffer.reset();
+        for (const vk::DeviceMemory memory : bda_slice_memory) {
+            instance.GetDevice().freeMemory(memory);
+            Vulkan::Vram::buffer_bytes.fetch_sub(bda_slice_bytes, std::memory_order_relaxed);
+        }
+        bda_slice_memory.clear();
+    }
 }
 
 void BufferCache::StopLanding() {
@@ -3459,6 +3469,7 @@ void BufferCache::BackPageTable(const Buffer* arena) {
         ASSERT_MSG(result == vk::Result::eSuccess, "BDA page table memory: {}",
                    vk::to_string(result));
         bda_backed[page] = true;
+        bda_slice_memory.push_back(memory);
         Vulkan::Vram::buffer_bytes.fetch_add(bda_slice_bytes, std::memory_order_relaxed);
         // Bound before the next submission (SubmitPendingArenaBinds), which runs the fill.
         BindsForArena(bda_pagetable_buffer.get())
@@ -4225,9 +4236,22 @@ void BufferCache::SubmitPendingArenaBinds(Vulkan::SubmitInfo& info) {
 
     pending_binds.clear();
     // bbport (ReclaimArenaMemory): memory whose unbinds are now submitted may be bound elsewhere.
+    // fix/4gall-review: not when the bind failed: those unbinds did not happen, so the memory may
+    // still be bound where it was. It is never reused then (nor its chunk released: the chunk's
+    // carved bytes are no longer all in free runs).
     if (has_pending_unbinds) {
         has_pending_unbinds = false;
-        free_runs.insert(free_runs.end(), quarantined_runs.begin(), quarantined_runs.end());
+        if (submit_result == vk::Result::eSuccess) {
+            free_runs.insert(free_runs.end(), quarantined_runs.begin(), quarantined_runs.end());
+        } else {
+            u64 kept = 0;
+            for (const FreeRun& run : quarantined_runs) {
+                kept += run.blocks << block_shift;
+            }
+            std::printf("Arena: %llu KiB given back stays out of use (its unbind failed)\n",
+                        static_cast<unsigned long long>(kept >> 10));
+            std::fflush(stdout);
+        }
         quarantined_runs.clear();
     }
 }
