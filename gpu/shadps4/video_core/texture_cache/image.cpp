@@ -308,12 +308,15 @@ thread_local std::optional<UniqueImage::MemoryHandoff>* adopt_handoff = nullptr;
 /// fix/upload-wait: depth images of 16 MiB or more get memory another image can be bound to later
 /// (VMA's CAN_ALIAS: a dedicated allocation without the dedicated-image info, which would tie the
 /// memory to this one image). BB_DEPTH_MEMORY_HANDOFF=0: off (memory of their own, as before).
+/// fix/4gall-review: small cards only (Vram::SmallCard): it saves memory near a small card's
+/// budget, while bigger cards keep the dedicated allocations the driver prefers for depth
+/// targets, exactly as before.
 bool HandoffEnabled() {
     static const bool on = [] {
         const char* env = std::getenv("BB_DEPTH_MEMORY_HANDOFF");
         return !(env && env[0] == '0');
     }();
-    return on;
+    return on && Vulkan::Vram::SmallCard();
 }
 constexpr vk::DeviceSize MinHandoffBytes = 16ull << 20;
 } // namespace
