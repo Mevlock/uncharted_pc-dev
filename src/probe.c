@@ -686,6 +686,32 @@ static uint64_t patch_tcb_loads(const Segment *segments, uint64_t count) {
 /* gregs index of each register in x86 order (rax, rcx, rdx, rbx, rsp, rbp, rsi, rdi, r8-r15). */
 static const int x86_gregs[16]={REG_RAX,REG_RCX,REG_RDX,REG_RBX,REG_RSP,REG_RBP,REG_RSI,REG_RDI,
                                 REG_R8,REG_R9,REG_R10,REG_R11,REG_R12,REG_R13,REG_R14,REG_R15};
+/* A read of this process's memory that cannot fault (process_vm_readv): the crash report's. */
+static int linux_read(uintptr_t at, void *out, size_t size) {
+    struct iovec local = {out, size}, remote = {(void *)at, size};
+    return process_vm_readv(getpid(), &local, 1, &remote, 1, 0) == (ssize_t)size;
+}
+/* An address for the crash report, as describe_address on Windows: the hooks' thunk pool, a guest offset, the port's
+ * code past the image, a host module + offset (and its symbol), or the plain address. */
+static void linux_describe(char *out, size_t size, uintptr_t address) {
+    Dl_info module;
+    if (runtime_near_image_owns(address)) {
+        snprintf(out, size, "port thunk (hooks' pool) near the image, image+0x%" PRIxPTR, address - (uintptr_t)image); return;
+    }
+    if (image && guest_image_size && address - (uintptr_t)image < guest_image_size) {
+        snprintf(out, size, "guest offset 0x%" PRIxPTR, address - (uintptr_t)image); return;
+    }
+    if (image && address - (uintptr_t)image < 0x20000000) {
+        snprintf(out, size, "port code past the guest image, image+0x%" PRIxPTR, address - (uintptr_t)image); return;
+    }
+    if (address > 0x10000 && dladdr((void *)address, &module) && module.dli_fname) {
+        const char *base = strrchr(module.dli_fname, '/');
+        snprintf(out, size, "%s+0x%" PRIxPTR " (%s)", base ? base + 1 : module.dli_fname,
+                 address - (uintptr_t)module.dli_fbase, module.dli_sname ? module.dli_sname : "?");
+        return;
+    }
+    snprintf(out, size, "%p", (void *)address);
+}
 static void fault(int sig, siginfo_t *info, void *context) {
     greg_t *gregs = ((ucontext_t *)context)->uc_mcontext.gregs;
     /* BB_TIME_SCALE: the game's rdtsc made ud2 (patch_rdtsc) reads the scaled TSC. */
@@ -719,32 +745,79 @@ static void fault(int sig, siginfo_t *info, void *context) {
         pthread_sigmask(SIG_UNBLOCK, &unblock, NULL);
         siglongjmp(*recover, 1);
     }
-    /* The process is terminating: dladdr/snprintf are acceptable here. */
+    /* The process is terminating: dladdr/fprintf are acceptable here. The report as on Windows (fatal_exception):
+     * where, what access, which guest thread and fiber, the game frame, the registers, the code around rip, the stack
+     * words that point into code and the rbp chain. Memory is read with process_vm_readv: a bad pointer cannot fault. */
+    static int reporting;
+    if (__atomic_exchange_n(&reporting, 1, __ATOMIC_ACQ_REL)) { for (;;) pause(); } /* another thread is reporting */
     ucontext_t *uc = context;
-    uintptr_t rip = (uintptr_t)uc->uc_mcontext.gregs[REG_RIP];
-    char line[512];
-    Dl_info where;
-    if (rip - (uintptr_t)image < 0x10000000)
-        snprintf(line, sizeof(line), "Guest fault (signal %d) at guest offset 0x%lx, address %p\n",
-                 sig, (unsigned long)(rip - (uintptr_t)image), info->si_addr);
-    else if (dladdr((void *)rip, &where) && where.dli_fname)
-        snprintf(line, sizeof(line), "Host fault (signal %d) in %s+0x%lx (%s), address %p\n", sig, where.dli_fname,
-                 (unsigned long)(rip - (uintptr_t)where.dli_fbase), where.dli_sname ? where.dli_sname : "?", info->si_addr);
-    else
-        snprintf(line, sizeof(line), "Fault (signal %d) at RIP %p, address %p\n", sig, (void *)rip, info->si_addr);
-    { ssize_t written_=write(2, line, strlen(line)); (void)written_; }
-    if (gpu_enabled) bbgpu_dump_guest_writes(context);
-    /* Host call chain (frames with unwind info; guest frames end it). */
-    void *frames[32];
-    int depth = backtrace(frames, 32);
-    for (int i = 2; i < depth; ++i) {
-        if (dladdr(frames[i], &where) && where.dli_fname)
-            snprintf(line, sizeof(line), "  #%d %s+0x%lx (%s)\n", i, where.dli_fname,
-                     (unsigned long)((uintptr_t)frames[i] - (uintptr_t)where.dli_fbase), where.dli_sname ? where.dli_sname : "?");
-        else
-            snprintf(line, sizeof(line), "  #%d %p\n", i, frames[i]);
-        ssize_t written_=write(2, line, strlen(line)); (void)written_;
+    const uintptr_t rip = (uintptr_t)gregs[REG_RIP];
+    char where[640];
+    linux_describe(where, sizeof(where), rip);
+    char thread[96];
+    const char *guest = runtime_thread_name_here(), *fiber = runtime_fiber_name_here();
+    if (fiber) snprintf(thread, sizeof(thread), "thread %ld '%s', fiber '%s'", (long)gettid(), guest ? guest : "?", fiber);
+    else if (guest) snprintf(thread, sizeof(thread), "thread %ld '%s'", (long)gettid(), guest);
+    else snprintf(thread, sizeof(thread), "thread %ld, host", (long)gettid());
+    char game_frame[96]; /* the last game frame started, submitted and presented (loads only) */
+    bbgpu_game_frame_text(game_frame, sizeof(game_frame), 1);
+    fflush(stdout);
+    if (sig == SIGSEGV || sig == SIGBUS) {
+        /* x86 page fault error code: bit 1 write, bit 4 instruction fetch */
+        const unsigned long err = (unsigned long)gregs[REG_ERR];
+        fprintf(stderr, "Fault: %s access to %p at %s (signal %d; %s; %s)\n",
+                (err & 16) ? "execute" : (err & 2) ? "write" : "read", info->si_addr, where, sig, thread, game_frame);
+    } else {
+        fprintf(stderr, "Fault: signal %d (code %d) at %s (%s; %s)\n", sig, info->si_code, where, thread, game_frame);
     }
+    fprintf(stderr, "  rax=%016llx rbx=%016llx rcx=%016llx rdx=%016llx\n  rsi=%016llx rdi=%016llx rbp=%016llx rsp=%016llx\n"
+            "  r8=%016llx  r9=%016llx  r10=%016llx r11=%016llx\n  r12=%016llx r13=%016llx r14=%016llx r15=%016llx\n",
+            (unsigned long long)gregs[REG_RAX], (unsigned long long)gregs[REG_RBX], (unsigned long long)gregs[REG_RCX],
+            (unsigned long long)gregs[REG_RDX], (unsigned long long)gregs[REG_RSI], (unsigned long long)gregs[REG_RDI],
+            (unsigned long long)gregs[REG_RBP], (unsigned long long)gregs[REG_RSP], (unsigned long long)gregs[REG_R8],
+            (unsigned long long)gregs[REG_R9], (unsigned long long)gregs[REG_R10], (unsigned long long)gregs[REG_R11],
+            (unsigned long long)gregs[REG_R12], (unsigned long long)gregs[REG_R13], (unsigned long long)gregs[REG_R14],
+            (unsigned long long)gregs[REG_R15]);
+    if (gpu_enabled) bbgpu_dump_guest_writes(context);
+    {   /* the code bytes around rip: a jump into the middle of an instruction or a stub shows */
+        unsigned char code[64];
+        if (linux_read(rip - 48, code, sizeof(code))) {
+            fprintf(stderr, "  code at rip-48:");
+            for (int i = 0; i < 64; ++i) fprintf(stderr, "%s%02x", i == 48 ? " |" : " ", code[i]);
+            fprintf(stderr, "\n");
+        }
+    }
+    {   /* stack words at rsp that point into code (guest, or a host module dladdr knows): return address candidates */
+        const uintptr_t sp = (uintptr_t)gregs[REG_RSP] & ~(uintptr_t)7;
+        uint64_t last = 0;
+        int shown = 0;
+        for (uintptr_t at = sp; at < sp + 32768 && shown < 24; at += 8) {
+            uint64_t word = 0;
+            if (!linux_read(at, &word, 8)) break;
+            if (word == last) continue;
+            Dl_info module;
+            const int guest = image && word - (uint64_t)(uintptr_t)image < 0x4000000;
+            if (!guest && !(word > 0x10000 && dladdr((void *)(uintptr_t)word, &module) && module.dli_fname)) continue;
+            linux_describe(where, sizeof(where), (uintptr_t)word);
+            fprintf(stderr, "  [rsp+%#llx] %s\n", (unsigned long long)(at - (uintptr_t)gregs[REG_RSP]), where);
+            last = word;
+            ++shown;
+        }
+    }
+    {   /* rbp chain (guest and host code keep frame pointers) */
+        uintptr_t rbp = (uintptr_t)gregs[REG_RBP];
+        for (int depth = 0; depth < 24 && rbp; ++depth) {
+            uintptr_t frame[2];
+            if (!linux_read(rbp, frame, sizeof(frame)) || frame[0] <= rbp) break;
+            linux_describe(where, sizeof(where), frame[1]);
+            fprintf(stderr, "  #%d %s\n", depth, where);
+            rbp = frame[0];
+        }
+    }
+    (void)uc;
+    fflush(NULL);
+    if (gpu_enabled) bbgpu_release_presents(); /* even presents: else a zombie process */
+    runtime_output_flush();
     _exit(128 + sig);
 }
 #endif
