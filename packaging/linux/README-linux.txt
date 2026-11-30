@@ -9,13 +9,13 @@ This is an early build: FSR (no DLSS, no Reflex), tested so far only on software
 Vulkan (lavapipe) in a virtual machine.
 
 Packages (Arch, CachyOS, EndeavourOS)
-    sudo pacman -S --needed python sdl3 ffmpeg vulkan-icd-loader fmt protobuf miniupnpc xxhash zydis zstd
+    sudo pacman -S --needed python sdl3 ffmpeg vulkan-icd-loader fmt protobuf miniupnpc xxhash zydis zstd webkit2gtk-4.1
 plus the Vulkan driver of your card (vulkan-radeon, nvidia-utils, vulkan-intel).
 
 Starting
-    ./uncharted-launcher       the launcher (needs webkit2gtk-4.1): choose the game folder, then PLAY
-or without it:
     tar -xf uncharted-linux.tar.zst && cd uncharted-linux
+    ./uncharted-launcher       the launcher: choose the game folder on the Game page, then PLAY
+or without it:
     BB_GAME_DIR="/path/to/CUSA02343" ./play.sh u3      (the first time; the folder is remembered)
     ./play.sh u1 | u2 | u3
 The run's output goes to user/last_run.log; saves to user/savedata.
