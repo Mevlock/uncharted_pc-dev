@@ -1122,7 +1122,13 @@ void runtime_patch_resolution(uint8_t *code, uint64_t size, uint64_t image_end) 
         const double need = (a + b) * (ratio - 1.0) + (double)sun_extra;
         /* Staying may borrow from the GPU context's free entry, but not below 128 MiB: Uncharted 1
          * at 3840x1600 fitted with 63 MiB left and an allocation failed later (assert pData). */
-        const double fits = (double)(cap > gpu ? cap - gpu : 0) + (double)free_now - 128.0 * 1048576.0;
+        double fits = (double)(cap > gpu ? cap - gpu : 0) + (double)free_now - 128.0 * 1048576.0;
+        /* Sun shadows "High" never borrow: the free entry is what the game's general GPU allocator
+         * works from, and Uncharted 3 uses more than 159 MiB of its 209 at start (2026-11-30: with
+         * 50 MiB borrowed at 3440x1440 the first frame's allocations failed, assert pData, "GPU Mem
+         * F:0"). The heaps and the extra fit in the room under 4 GiB (4 MiB kept for the sizes'
+         * rounding), or heap 0x85 moves. */
+        if (sun_extra) fits = (double)(cap > gpu ? cap - gpu : 0) - 4.0 * 1048576.0;
         if (need > fits) {
             /* Both areas keep their size modulo 64 MiB (an area that didn't crashed right after
              * the CPU area was mapped, as BilalReloaded found): heap 0x85 grows in whole 64 MiB,
@@ -1171,21 +1177,26 @@ void runtime_patch_resolution(uint8_t *code, uint64_t size, uint64_t image_end) 
         double margin = 1.1;
         if (need * margin > (double)room) margin = need > 0 ? (double)room / need : 1.0;
         if (margin < 1.0) margin = 1.0;
-        /* Sun shadows "High": heap 0x85 gets the extra on top of its growth with the pixel count.
-         * Where the room is short the extra comes out of that heap's own margin first (the heap
-         * also holds the shadow arrays, 98 MiB that do not grow with the render size, so growing it
-         * with the pixel count alone leaves room), then out of heap 0x84's if the context's free
-         * entry would drop below 128 MiB (the limit the move above is judged by). */
+        /* Sun shadows "High": heap 0x85 gets the extra on top of its growth with the pixel count,
+         * out of the room under 4 GiB only, never out of the free entry (see the move above; 4 MiB
+         * kept for the rounding). Where the room is short the heaps' margins shrink for it, heap
+         * 0x85's first (it also holds the shadow arrays, 98 MiB that do not grow with the render
+         * size, so growing it with the pixel count alone leaves room). If the heaps at their plain
+         * sizes and the extra don't fit, the sun shadows keep their size. */
         double margins[2] = {margin, margin};
-        if (sun_extra && margin > 1.0) {
+        int sun_fits = 0;
+        if (sun_extra) {
             const double scaled[2] = {heaps[0] * (ratio - 1.0), heaps[1] * (ratio - 1.0)};
-            const double left = (double)room - scaled[0] * margin - (double)sun_extra;
-            margins[1] = scaled[1] > 0 ? left / scaled[1] : 1.0;
-            if (margins[1] > margin) margins[1] = margin;
-            if (margins[1] < 1.0) {
-                margins[1] = 1.0;
-                const double over = scaled[0] * margin + scaled[1] + (double)sun_extra - (double)room;
-                if (over + 128.0 * 1048576.0 > (double)free_size) margins[0] = 1.0;
+            const double usable = (double)room - (double)sun_extra - 4.0 * 1048576.0;
+            if (scaled[0] + scaled[1] <= usable) {
+                sun_fits = 1;
+                if (scaled[0] * margin + scaled[1] * margin > usable) {
+                    margins[1] = scaled[1] > 0 ? (usable - scaled[0] * margin) / scaled[1] : 1.0;
+                    if (margins[1] < 1.0) {
+                        margins[1] = 1.0;
+                        margins[0] = scaled[0] > 0 ? (usable - scaled[1]) / scaled[0] : 1.0;
+                    }
+                }
             }
         }
         uint64_t grow[2];
@@ -1193,9 +1204,6 @@ void runtime_patch_resolution(uint8_t *code, uint64_t size, uint64_t image_end) 
             grow[e] = ((uint64_t)(heaps[e] * (ratio - 1.0) * margins[e]) + mib2) & ~mib2;
             grown += grow[e];
         }
-        /* (not where it would take the free entry below 128 MiB: the sun shadows keep their size) */
-        const uint64_t sun_over = grown + sun_extra > room ? grown + sun_extra - room : 0;
-        const int sun_fits = sun_extra && sun_over + (128ull << 20) <= free_size;
         if (sun_fits) {
             grow[1] += sun_extra;
             grown += sun_extra;
