@@ -243,6 +243,32 @@ static bool BootVblankBoost(bool port_open, bool movie_playing) {
     return !paused;
 }
 
+// A start straight into play (bbport_start.h): its load, from the jump or the Continue until the level shows, runs at the
+// boot boost's rate too. The games advance a level load a step per frame (U2 Continue 12.4 s at 60 Hz, 7.0 s at 480;
+// a player's 60 Hz laptop took 14.3 s from the jump to the level, 2026-11-30), and nothing of it is seen: the start's
+// black cover is up. Not before the jump: at 480 Hz the boot's save reads stalled (runs s7, s9 above), so the Waiting
+// phase keeps the configured rate; not while a movie plays (movies are timed by the vblank) or the game is frozen.
+// BB_START_LOAD_BOOST=0: off.
+static bool StartLoadBoost(bool movie_playing) {
+    static const bool enabled = [] {
+        const char* env = std::getenv("BB_START_LOAD_BOOST");
+        return !(env && env[0] == '0') && BootVblankHz() != 0;
+    }();
+    if (!enabled) {
+        return false;
+    }
+    const bool on = BbStart::Current() == BbStart::Phase::Loading && BbStart::Covering() && !movie_playing &&
+                    runtime_freeze_flag == 0;
+    static bool was = false;
+    if (on != was) {
+        was = on;
+        std::printf("VideoOut: start load %s\n", on ? "at the boot rate behind the cover (BB_START_LOAD_BOOST)"
+                                                     : "boost over: the configured rate");
+        std::fflush(stdout);
+    }
+    return on;
+}
+
 namespace Vulkan {
 extern std::atomic<u64> g_flips;
 }
@@ -1372,8 +1398,8 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
         // bbport: this thread's boundary for the options that change while the game runs (bbport_live.h).
         BbLive::TakePresent();
         take_frame_limit();
-        const bool boot_boost =
-            BootVblankBoost(main_port.is_open, MovieActive(std::chrono::steady_clock::now()));
+        const bool movie_now = MovieActive(std::chrono::steady_clock::now());
+        const bool boot_boost = BootVblankBoost(main_port.is_open, movie_now) || StartLoadBoost(movie_now);
         Common::AccurateTimer& timer = boot_boost ? boot_timer : vblank_timer;
         timer.Start();
         const auto tick_deadline = std::chrono::steady_clock::now() + (boot_boost ? boot_period : vblank_period);
