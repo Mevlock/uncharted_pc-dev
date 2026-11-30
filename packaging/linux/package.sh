@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Linux package (first test builds): dist/uncharted-linux/ and dist/uncharted-linux.tar.zst from a build.sh build.
+# bin/bb-probe and bin/gpu/libbbgpu.so (bb-probe finds it by its rpath $ORIGIN/gpu), run.py with the preparation
+# scripts, the shaders, and play.sh to start a game. The system libraries come from the distribution
+# (README-linux.txt lists the Arch / CachyOS packages). No launcher yet: the settings are bbport.ini next to run.py.
+set -euo pipefail
+cd -- "$(dirname -- "$0")/../.."
+[[ -x out/bb-probe && -f out/gpu/libbbgpu.so ]] || { echo 'Build first: bash build.sh' >&2; exit 1; }
+dest=dist/uncharted-linux
+rm -rf "$dest"
+mkdir -p "$dest/bin/gpu" "$dest/scripts"
+cp out/bb-probe "$dest/bin/"
+[[ -x out/bb-gpu-capabilities ]] && cp out/bb-gpu-capabilities "$dest/bin/"
+cp out/gpu/libbbgpu.so "$dest/bin/gpu/"
+# (the in-game menu's Journal paper: bb-probe reads it from its own folder)
+cp gpu/shim/assets/journal_paper.png "$dest/bin/"
+cp scripts/*.py "$dest/scripts/"
+cp run.py LICENSE "$dest/"
+cp -r shaders "$dest/"
+cp packaging/linux/play.sh "$dest/"
+cp packaging/linux/README-linux.txt "$dest/README.txt"
+chmod +x "$dest/play.sh" "$dest/bin/bb-probe"
+# (BB_PACKAGE_COMMIT="<branch> <commit>": a build from a copy of the sources made elsewhere)
+commit=$(git rev-parse --short HEAD 2>/dev/null || echo unknown)
+branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)
+if [[ -n ${BB_PACKAGE_COMMIT:-} ]]; then read -r branch commit <<< "$BB_PACKAGE_COMMIT"; fi
+printf '%s %s\n' "$branch" "$commit" > "$dest/commit.txt"
+find "$dest" -name __pycache__ -prune -exec rm -r {} +
+tar -C dist -cf - uncharted-linux | zstd -q -T0 -19 -o dist/uncharted-linux.tar.zst -f
+echo "Package: $PWD/dist/uncharted-linux.tar.zst ($(du -h dist/uncharted-linux.tar.zst | cut -f1), $branch $commit)"
