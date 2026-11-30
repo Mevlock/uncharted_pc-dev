@@ -29,6 +29,8 @@ function fromHost(s) {
 if (HOST === 'win') window.chrome.webview.addEventListener('message', e => fromHost(e.data));
 else if (HOST === 'linux') window.external.receiveMessage(fromHost);
 if (HOST) document.documentElement.classList.add('host-' + HOST);
+// (the home page's line under the title names the system the port runs on; translated as the page's other texts)
+if (HOST === 'linux' && document.getElementById('subtitle')) document.getElementById('subtitle').textContent = 'Native on Linux';
 window.addEventListener('error', e => send({ t: 'log', s: 'page error: ' + e.message + ' @' + e.lineno }));
 
 /* ---------------- state ---------------- */

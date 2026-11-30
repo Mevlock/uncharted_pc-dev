@@ -18,6 +18,7 @@ TEXTS = {
     'yesterday {}': L('ayer {}', 'ontem {}', 'hier {}', 'вчера {}', 'gestern {}', 'ieri {}', '昨日 {}'),
     'practice': L('práctica', 'treino', 'entraînement', 'тренировка', 'Übung', 'allenamento', '練習'),
     'Native on Windows': L('Nativo en Windows', 'Nativo no Windows', 'Natif sous Windows', 'Нативно в Windows', 'Nativ unter Windows', 'Nativo su Windows', 'Windows ネイティブ'),
+    'Native on Linux': L('Nativo en Linux', 'Nativo no Linux', 'Natif sous Linux', 'Нативно в Linux', 'Nativ unter Linux', 'Nativo su Linux', 'Linux ネイティブ'),
     'Minimize': L('Minimizar', 'Minimizar', 'Réduire', 'Свернуть', 'Minimieren', 'Riduci a icona', '最小化'),
     'Close': L('Cerrar', 'Fechar', 'Fermer', 'Закрыть', 'Schließen', 'Chiudi', '閉じる'),
     'Show labels': L('Mostrar nombres', 'Mostrar nomes', 'Afficher les noms', 'Показать подписи', 'Beschriftung zeigen', 'Mostra le etichette', 'ラベルを表示'),

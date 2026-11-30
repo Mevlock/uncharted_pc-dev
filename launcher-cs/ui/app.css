@@ -140,6 +140,12 @@ h1{font:400 46px/1 Georgia,'Times New Roman',serif;letter-spacing:.12em;margin:6
 select,.inp{background:#16120d;border:1px solid var(--brass-d);color:var(--ink);border-radius:3px;padding:7px 10px;font:14px 'Segoe UI';width:100%;outline:none}
 select:focus,.inp:focus{border-color:var(--brass)}
 select option{background:#16120d;color:var(--ink)}
+/* Linux (WebKitGTK): a native <select> is drawn as the GTK theme's light box, which ignores the background above but
+   keeps the light text (light on white). Drawn by the page instead, its arrow a brass chevron; color-scheme dark for
+   the open list where WebKitGTK follows it. (Windows' WebView2 draws the rules above as they are.) */
+html.host-linux{color-scheme:dark}
+html.host-linux select{-webkit-appearance:none;appearance:none;padding-right:30px;
+  background:#16120d url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23c9a86a' stroke-width='1.6'/%3E%3C/svg%3E") no-repeat right 11px center}
 .inp.mono{font:12.5px Consolas,monospace}
 .tog{width:42px;height:22px;border-radius:11px;background:#3a2f22;position:relative;display:inline-block;cursor:pointer;outline:none;vertical-align:middle}
 .tog.on{background:#7a5a30}.tog::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#e8dcc6;transition:transform .15s}

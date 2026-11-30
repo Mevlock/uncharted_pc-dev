@@ -104,6 +104,10 @@ static class Program
             WindowUp = handover != 0 ? () => Instances.SignalReady("window", installation, handover) : null,
         };
 #else
+        // The page is dark; GTK draws the open dropdown lists (and the file chooser) in its theme: the dark variant,
+        // unless the player set a GTK theme of their own. Before GTK starts.
+        // (libc's setenv: .NET's SetEnvironmentVariable changes only its own copy, which GTK does not read)
+        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("GTK_THEME"))) NativeSetenv("GTK_THEME", "Adwaita:dark", 1);
         foreach (var lib in new[] { "libgtk-3.so.0", "libwebkit2gtk-4.1.so.0" })
             if (!System.Runtime.InteropServices.NativeLibrary.TryLoad(lib, out _))
             {
@@ -167,4 +171,7 @@ static class Program
         File.WriteAllText(args[1], o.ToJsonString());
         return 0;
     }
+
+    [System.Runtime.InteropServices.DllImport("libc", EntryPoint = "setenv")]
+    static extern int NativeSetenv(string name, string value, int overwrite);
 }
