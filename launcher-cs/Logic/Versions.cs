@@ -39,15 +39,22 @@ public static class Versions
     /// <summary>Tests: StageRelease copies as for a download on another drive.</summary>
     public static bool ForceStageCopy;
 
-    /// <summary>The download URL of a GitHub release's zip (null without one).</summary>
+    /// <summary>The download URL of a GitHub release's zip (null without one). The zip is the Windows package: on Linux
+    /// none (a Windows release must never be offered for installing over a Linux one; Linux releases: HasLinuxAsset).</summary>
     public static string? ReleaseZip(JsonObject release)
     {
+        if (!OperatingSystem.IsWindows()) return null;
         if (release["assets"] is not JsonArray assets) return null;
         foreach (var a in assets)
             if (a is JsonObject o && (Str(o["name"]) ?? "").ToLowerInvariant().EndsWith(".zip"))
                 return Str(o["browser_download_url"]);
         return null;
     }
+
+    /// <summary>A release with a Linux package (an asset named for Linux: uncharted-linux.tar.zst, an AppImage).</summary>
+    public static bool HasLinuxAsset(JsonObject release) =>
+        release["assets"] is JsonArray assets &&
+        assets.Any(a => a is JsonObject o && (Str(o["name"]) ?? "").Contains("linux", StringComparison.OrdinalIgnoreCase));
 
     static string? Str(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
     static bool Truthy(JsonNode? n) => n is JsonValue v && (v.TryGetValue<bool>(out var b) ? b : v.TryGetValue<string>(out var s) ? s.Length > 0 : v.TryGetValue<double>(out var d) && d != 0);

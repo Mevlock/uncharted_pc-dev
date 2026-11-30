@@ -224,7 +224,9 @@ public sealed partial class Backend
                     ?? throw new IOException("unexpected answer from GitHub");
             var tag = (string?)r["tag_name"] ?? "";
             var v = string.Join('.', Py.VersionTuple(tag));
-            if (Py.CompareTuples(Py.VersionTuple(v), Py.VersionTuple(version)) > 0)
+            // (Linux: only a release that has a Linux package; the newest release may be Windows only)
+            var forThisSystem = OperatingSystem.IsWindows() || Versions.HasLinuxAsset(r);
+            if (forThisSystem && Py.CompareTuples(Py.VersionTuple(v), Py.VersionTuple(version)) > 0)
             {
                 updateOffer = (v, Versions.ReleaseZip(r), (string?)r["html_url"] ?? (string)Tables.Launcher["releases_page"]!, (string?)r["body"] ?? "");
                 Send(new JsonObject { ["t"] = "update", ["version"] = v });
