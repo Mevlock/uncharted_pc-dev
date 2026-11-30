@@ -90,10 +90,10 @@ def launcher_tables():
         'ui_languages': [list(x) for x in uncharted_i18n.LANGUAGES],
         'version': L.VERSION,
         'checkpoints': checkpoints(),
-        # Naughty Dog's test entries and a bookkeeping step the overlay's Checkpoints page leaves out
-        # (bbport_saves.cpp HiddenTask)
+        # Naughty Dog's test entries, a bookkeeping step and the demo kiosks' entries the overlay's Checkpoints
+        # page leaves out (bbport_saves.cpp HiddenTask)
         'hidden_tasks': [[1, 0x626acf3c], [1, 0x6f29e9e5], [2, 0x5d5e2861], [2, 0xcdfaf8f7], [2, 0x74d7c0f9],
-                         [3, 0x490efeff]],
+                         [2, 0x621ec08b], [2, 0x3cde7852], [3, 0x490efeff], [3, 0x621ec08b]],
     }
 
 
