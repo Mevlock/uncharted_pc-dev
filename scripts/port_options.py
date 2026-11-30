@@ -168,6 +168,8 @@ ULTRAWIDE = [('auto', 'Fill wide screens (wider view)'),
 FIELDS_OF_VIEW = [('100', "100% (the games' own)"), ('110', '110%'), ('120', '120%'), ('130', '130%')]
 SCALERS = [('fsr1', 'FSR 1 (AMD FidelityFX, sharp)'), ('bilinear', 'Smooth (bilinear)')]
 DEPTH_OF_FIELD = [('1', "On (the games' own)"), ('aim', 'Off only while aiming'), ('0', 'Off everywhere')]
+# Sun shadows (runtime_sunshadow.c): the games' own four 2048 x 2048 cascades, or 4096 x 4096.
+SUN_SHADOWS = [('ps4', "PS4 (the game's own)"), ('high', 'High')]
 ANISOTROPY = [('0', "Off (the game's own)"), ('4', '4x'), ('8', '8x'), ('16', '16x')]
 SHARPENING = [('off', 'Off'), ('1000', 'Low'), ('500', 'Medium'), ('250', 'High'), ('0', 'Maximum')]
 HDR_TONE_MODES = [('2', 'SDR + highlights'), ('1', 'Game curve extended'), ('0', 'RenoDX tone mapping')]
@@ -372,6 +374,12 @@ def _options():
           'Uncharted 2 and 3: a bigger shadow map for lamps and the flashlight, sharper shadow '
           'edges (the developers’ debug switch).',
           env='BB_HIRES_SHADOWS', games=('u2', 'u3')),
+        o('sun_shadows', CHOICE, 'ps4', RESTART, 'graphics', 'Quality', 'Sun shadows',
+          'High draws the sun’s shadows at twice the resolution in each direction (four maps of '
+          '4096 x 4096 instead of 2048 x 2048): finer shadow edges, most visible at 1440p and above. '
+          'Uses about 100 MB more video memory and some graphics card time; stays off on cards with '
+          'little video memory.',
+          values=SUN_SHADOWS, env='BB_SUN_SHADOWS'),
         o('bloom', TOGGLE, '1', LIVE, 'graphics', 'Effects', 'Bloom',
           'The soft glow around bright lights and glints (all three games share the effect); '
           'turn it off for a crisper, flatter picture.', env='BB_BLOOM'),
@@ -974,6 +982,12 @@ def derived(values, port_dir, vram_mib=None):
         # The upscaling hooks (BB_OUTPUT_RES) work in all three games; they are also what runs the
         # anti-aliasing at native (without BB_OUTPUT_RES the older path only works at 1920x1080).
         env['BB_RENDER_RES'], env['BB_OUTPUT_RES'] = sizes
+    # Sun shadows "High": 96 MiB more video memory, not on a small card (as Automatic render resolution judges it).
+    if v['sun_shadows'] == 'high':
+        if small_card():
+            print('Sun shadows: High needs more video memory than this card has to spare; the game keeps its own')
+        else:
+            env['BB_SUN_SHADOWS'] = 'high'
     if not on('bloom'):
         env['BB_BLOOM'] = '0'
     # HDR10 output (the renderer falls back to SDR, and logs why, without an HDR10 display).

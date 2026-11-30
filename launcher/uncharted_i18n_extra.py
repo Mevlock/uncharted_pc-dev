@@ -3235,6 +3235,12 @@ _ADDED = {
             'Texturas a resolución completa',
         'Hi-res lamp and flashlight shadows':
             'Sombras de alta resolución de lámparas y linterna',
+        'Sun shadows':
+            'Sombras del sol',
+        "PS4 (the game's own)":
+            'PS4 (original del juego)',
+        'High draws the sun’s shadows at twice the resolution in each direction (four maps of 4096 x 4096 instead of 2048 x 2048): finer shadow edges, most visible at 1440p and above. Uses about 100 MB more video memory and some graphics card time; stays off on cards with little video memory.':
+            'Alta dibuja las sombras del sol con el doble de resolución en cada dirección (cuatro mapas de 4096 x 4096 en lugar de 2048 x 2048): bordes de sombra más finos, sobre todo a 1440p o más. Usa unos 100 MB más de memoria de vídeo y algo de tiempo de la tarjeta gráfica; queda desactivada en tarjetas con poca memoria de vídeo.',
         'Xbox button style':
             'Estilo de los botones de Xbox',
         'Hand-drawn (coloured halos)':
@@ -3281,6 +3287,12 @@ _ADDED = {
             'Texturas em resolução total',
         'Hi-res lamp and flashlight shadows':
             'Sombras em alta resolução de lâmpadas e lanterna',
+        'Sun shadows':
+            'Sombras do sol',
+        "PS4 (the game's own)":
+            'PS4 (original do jogo)',
+        'High draws the sun’s shadows at twice the resolution in each direction (four maps of 4096 x 4096 instead of 2048 x 2048): finer shadow edges, most visible at 1440p and above. Uses about 100 MB more video memory and some graphics card time; stays off on cards with little video memory.':
+            'Alta desenha as sombras do sol com o dobro da resolução em cada direção (quatro mapas de 4096 x 4096 em vez de 2048 x 2048): bordas de sombra mais finas, sobretudo a 1440p ou mais. Usa cerca de 100 MB a mais de memória de vídeo e algum tempo da placa de vídeo; fica desligada em placas com pouca memória de vídeo.',
         'Xbox button style':
             'Estilo dos botões do Xbox',
         'Hand-drawn (coloured halos)':
@@ -3327,6 +3339,12 @@ _ADDED = {
             'Textures en pleine résolution',
         'Hi-res lamp and flashlight shadows':
             'Ombres haute résolution des lampes et de la lampe torche',
+        'Sun shadows':
+            'Ombres du soleil',
+        "PS4 (the game's own)":
+            'PS4 (d’origine)',
+        'High draws the sun’s shadows at twice the resolution in each direction (four maps of 4096 x 4096 instead of 2048 x 2048): finer shadow edges, most visible at 1440p and above. Uses about 100 MB more video memory and some graphics card time; stays off on cards with little video memory.':
+            'Élevée dessine les ombres du soleil avec une résolution doublée dans chaque direction (quatre cartes de 4096 x 4096 au lieu de 2048 x 2048) : des bords d’ombre plus fins, surtout en 1440p et au-delà. Utilise environ 100 Mo de mémoire vidéo en plus et un peu de temps de la carte graphique ; reste désactivée sur les cartes avec peu de mémoire vidéo.',
         'Xbox button style':
             'Style des boutons Xbox',
         'Hand-drawn (coloured halos)':
@@ -3373,6 +3391,12 @@ _ADDED = {
             'Texturen in voller Auflösung',
         'Hi-res lamp and flashlight shadows':
             'Hochauflösende Schatten von Lampen und Taschenlampe',
+        'Sun shadows':
+            'Sonnenschatten',
+        "PS4 (the game's own)":
+            'PS4 (Original des Spiels)',
+        'High draws the sun’s shadows at twice the resolution in each direction (four maps of 4096 x 4096 instead of 2048 x 2048): finer shadow edges, most visible at 1440p and above. Uses about 100 MB more video memory and some graphics card time; stays off on cards with little video memory.':
+            'Hoch zeichnet die Schatten der Sonne mit doppelter Auflösung in jeder Richtung (vier Karten mit 4096 x 4096 statt 2048 x 2048): feinere Schattenkanten, am deutlichsten ab 1440p. Braucht etwa 100 MB mehr Grafikspeicher und etwas Zeit der Grafikkarte; bleibt auf Karten mit wenig Grafikspeicher aus.',
         'Xbox button style':
             'Stil der Xbox-Tasten',
         'Hand-drawn (coloured halos)':
@@ -3419,6 +3443,12 @@ _ADDED = {
             'Texture a piena risoluzione',
         'Hi-res lamp and flashlight shadows':
             'Ombre ad alta risoluzione di lampade e torcia',
+        'Sun shadows':
+            'Ombre del sole',
+        "PS4 (the game's own)":
+            'PS4 (originale del gioco)',
+        'High draws the sun’s shadows at twice the resolution in each direction (four maps of 4096 x 4096 instead of 2048 x 2048): finer shadow edges, most visible at 1440p and above. Uses about 100 MB more video memory and some graphics card time; stays off on cards with little video memory.':
+            'Alta disegna le ombre del sole con risoluzione doppia in ogni direzione (quattro mappe da 4096 x 4096 invece di 2048 x 2048): bordi delle ombre più fini, soprattutto a 1440p e oltre. Usa circa 100 MB di memoria video in più e un po’ di tempo della scheda grafica; resta disattivata sulle schede con poca memoria video.',
         'Xbox button style':
             'Stile dei pulsanti Xbox',
         'Hand-drawn (coloured halos)':
@@ -3465,6 +3495,12 @@ _ADDED = {
             'フル解像度テクスチャ',
         'Hi-res lamp and flashlight shadows':
             '高解像度のランプとライトの影',
+        'Sun shadows':
+            '日光の影',
+        "PS4 (the game's own)":
+            'PS4（ゲーム本来）',
+        'High draws the sun’s shadows at twice the resolution in each direction (four maps of 4096 x 4096 instead of 2048 x 2048): finer shadow edges, most visible at 1440p and above. Uses about 100 MB more video memory and some graphics card time; stays off on cards with little video memory.':
+            '「高」は日光の影を縦横それぞれ2倍の解像度で描画します（2048 x 2048 の代わりに 4096 x 4096 のマップを4枚）。影の輪郭が細かくなり、1440p 以上で特に効果があります。ビデオメモリを約 100 MB 多く使い、グラフィックカードの負荷も少し増えます。ビデオメモリの少ないカードではオフのままです。',
         'Xbox button style':
             'Xbox ボタンのスタイル',
         'Hand-drawn (coloured halos)':
@@ -3511,6 +3547,12 @@ _ADDED = {
             'Текстуры в полном разрешении',
         'Hi-res lamp and flashlight shadows':
             'Тени ламп и фонаря в высоком разрешении',
+        'Sun shadows':
+            'Тени от солнца',
+        "PS4 (the game's own)":
+            'PS4 (как в игре)',
+        'High draws the sun’s shadows at twice the resolution in each direction (four maps of 4096 x 4096 instead of 2048 x 2048): finer shadow edges, most visible at 1440p and above. Uses about 100 MB more video memory and some graphics card time; stays off on cards with little video memory.':
+            '«Высокое» рисует тени от солнца с удвоенным разрешением по каждой оси (четыре карты 4096 x 4096 вместо 2048 x 2048): более тонкие края теней, заметнее всего на 1440p и выше. Требует примерно на 100 МБ больше видеопамяти и немного времени видеокарты; на картах с малым объёмом видеопамяти остаётся выключенным.',
         'Xbox button style':
             'Стиль кнопок Xbox',
         'Hand-drawn (coloured halos)':

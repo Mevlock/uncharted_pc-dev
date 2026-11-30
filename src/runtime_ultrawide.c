@@ -87,6 +87,10 @@ void *runtime_near_image_alloc(size_t size); /* runtime_memory.c */
 int runtime_scenesize_pair2(unsigned *width, unsigned *height);
 extern int runtime_scene_own_size; /* runtime_scenesize.c: the scene at its own size was set up */
 void runtime_scenesize_patch(uint8_t *code, uint64_t size);
+/* Sun shadows "High" (runtime_sunshadow.c): the memory its larger depth array needs from the render
+ * target heap 0x85 (0: off), and whether the heap sizing below included it. */
+uint64_t runtime_sunshadow_extra(const uint8_t *code, uint64_t size);
+void runtime_sunshadow_heap(int grown);
 static float *alloc_near(uint8_t *code, uint64_t size) {
     (void)code;
     (void)size;
@@ -1096,6 +1100,8 @@ void runtime_patch_resolution(uint8_t *code, uint64_t size, uint64_t image_end) 
     uint64_t grown = 0, heaps[2] = {0, 0}, total = 0, direct_total = 0, free_size = 0, cpu_size = 0;
     int moved = 0;
     const double ratio = (double)width * height / (1920.0 * 1080.0);
+    /* Sun shadows "High": heap 0x85 holds a depth array 104 MiB larger, whatever the render size. */
+    const uint64_t sun_extra = runtime_sunshadow_extra(code, size);
     /* Above about 3440x1440 the render target heaps don't fit under the GPU context's 4 GiB: heap
      * 0x85, the larger one, moves to the CPU context, whose area has the room (as BilalReloaded's
      * Uncharted port does; on a PC both are the same memory). The CPU context's area is mapped a
@@ -1113,7 +1119,7 @@ void runtime_patch_resolution(uint8_t *code, uint64_t size, uint64_t image_end) 
         memcpy(&gpu, entries[2] + 8, 8);
         memcpy(&free_now, entries[3] + 8, 8);
         memcpy(&cpu_size, cpu_entry + 8, 8);
-        const double need = (a + b) * (ratio - 1.0);
+        const double need = (a + b) * (ratio - 1.0) + (double)sun_extra;
         /* Staying may borrow from the GPU context's free entry, but not below 128 MiB: Uncharted 1
          * at 3840x1600 fitted with 63 MiB left and an allocation failed later (assert pData). */
         const double fits = (double)(cap > gpu ? cap - gpu : 0) + (double)free_now - 128.0 * 1048576.0;
@@ -1128,7 +1134,7 @@ void runtime_patch_resolution(uint8_t *code, uint64_t size, uint64_t image_end) 
             const uint64_t gpu_new = (uint64_t)((int64_t)gpu + change);
             uint64_t b_new = 0;
             for (double margin = 1.1; margin >= 0.999; margin -= 0.025) {
-                b_new = ((uint64_t)(b * (1.0 + (ratio - 1.0) * margin)) + (uint64_t)mib64 - 1) &
+                b_new = ((uint64_t)(b * (1.0 + (ratio - 1.0) * margin)) + sun_extra + (uint64_t)mib64 - 1) &
                         ~((uint64_t)mib64 - 1);
                 if (cpu_size + b_new <= cpu_cap) break;
             }
@@ -1147,6 +1153,7 @@ void runtime_patch_resolution(uint8_t *code, uint64_t size, uint64_t image_end) 
                 total = gpu_new;
                 free_size = free_now;
                 moved = 1;
+                if (sun_extra) runtime_sunshadow_heap(1);
             }
         }
     }
@@ -1164,10 +1171,34 @@ void runtime_patch_resolution(uint8_t *code, uint64_t size, uint64_t image_end) 
         double margin = 1.1;
         if (need * margin > (double)room) margin = need > 0 ? (double)room / need : 1.0;
         if (margin < 1.0) margin = 1.0;
+        /* Sun shadows "High": heap 0x85 gets the extra on top of its growth with the pixel count.
+         * Where the room is short the extra comes out of that heap's own margin first (the heap
+         * also holds the shadow arrays, 98 MiB that do not grow with the render size, so growing it
+         * with the pixel count alone leaves room), then out of heap 0x84's if the context's free
+         * entry would drop below 128 MiB (the limit the move above is judged by). */
+        double margins[2] = {margin, margin};
+        if (sun_extra && margin > 1.0) {
+            const double scaled[2] = {heaps[0] * (ratio - 1.0), heaps[1] * (ratio - 1.0)};
+            const double left = (double)room - scaled[0] * margin - (double)sun_extra;
+            margins[1] = scaled[1] > 0 ? left / scaled[1] : 1.0;
+            if (margins[1] > margin) margins[1] = margin;
+            if (margins[1] < 1.0) {
+                margins[1] = 1.0;
+                const double over = scaled[0] * margin + scaled[1] + (double)sun_extra - (double)room;
+                if (over + 128.0 * 1048576.0 > (double)free_size) margins[0] = 1.0;
+            }
+        }
         uint64_t grow[2];
         for (int e = 0; e < 2; ++e) {
-            grow[e] = ((uint64_t)(heaps[e] * (ratio - 1.0) * margin) + mib2) & ~mib2;
+            grow[e] = ((uint64_t)(heaps[e] * (ratio - 1.0) * margins[e]) + mib2) & ~mib2;
             grown += grow[e];
+        }
+        /* (not where it would take the free entry below 128 MiB: the sun shadows keep their size) */
+        const uint64_t sun_over = grown + sun_extra > room ? grown + sun_extra - room : 0;
+        const int sun_fits = sun_extra && sun_over + (128ull << 20) <= free_size;
+        if (sun_fits) {
+            grow[1] += sun_extra;
+            grown += sun_extra;
         }
         uint64_t borrowed = 0;
         if (grown > room) {
@@ -1191,6 +1222,7 @@ void runtime_patch_resolution(uint8_t *code, uint64_t size, uint64_t image_end) 
             heaps[e] += grow[e];
             memcpy(entries[e] + 8, &heaps[e], 8);
         }
+        if (sun_extra) runtime_sunshadow_heap(sun_fits);
         grown -= borrowed; /* the part that enlarges the context */
         total += grown;
         memcpy(entries[2] + 8, &total, 8);
