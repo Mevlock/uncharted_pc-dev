@@ -2827,6 +2827,30 @@ void PipelineCache::WarmUpThread() {
                 next += static_cast<u32>(info.buffers.size() + info.images.size() + info.samplers.size());
                 next_own += counts[stage];
             }
+            // BB_PRELOAD_BINDINGS_LOG=1 (diagnosis): each graphics key's stages as the check sees them.
+            static const bool bindings_log = [] {
+                const char* env = std::getenv("BB_PRELOAD_BINDINGS_LOG");
+                return env && env[0] == '1';
+            }();
+            if (bindings_log) {
+                char line[512];
+                int n = std::snprintf(line, sizeof(line), "Preload bindings: key %zu%s%s:", i, fits ? "" : " !fits",
+                                      own ? "" : " !own");
+                for (u32 stage = 0; stage < MaxShaderStages && n > 0 && n < int(sizeof(line)); ++stage) {
+                    if (!infos[stage]) {
+                        continue;
+                    }
+                    const auto& t = *infos[stage];
+                    const auto it = by_hash.find(entry.gkey.stage_hashes[stage]);
+                    const auto& sp = it->second->spec;
+                    n += std::snprintf(line + n, sizeof(line) - n,
+                                       " [%u %x/%zu start %u template %zu stored %u spec %zu]", stage,
+                                       static_cast<unsigned>(t.pgm_hash), it->second->perm_idx, starts[stage],
+                                       t.buffers.size() + t.images.size() + t.samplers.size(), counts[stage],
+                                       sp.buffers.size() + sp.images.size() + sp.samplers.size());
+                }
+                std::printf("%s\n", line);
+            }
             if (!fits) {
                 ++stale_bindings;
                 if (!own) {

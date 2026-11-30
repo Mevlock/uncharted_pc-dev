@@ -679,13 +679,27 @@ void ReportCheckpoints() {
     const u64 latest = checkpoint_seq.load();
     std::printf("GPU crash: %u checkpoints reached; the latest recorded is #%llu\n", count,
                 static_cast<unsigned long long>(latest));
+    u64 lowest = ~u64{0};
+    u64 highest = 0;
     for (u32 i = 0; i < count; ++i) {
         const u64 seq = reinterpret_cast<uintptr_t>(data[i].pCheckpointMarker);
-        std::printf("GPU crash: stage 0x%x reached #%llu:\n", data[i].stage,
+        std::printf("GPU crash: stage 0x%x reached #%llu\n", data[i].stage,
                     static_cast<unsigned long long>(seq));
-        for (u64 s = seq; s && s <= seq + 3 && s <= latest; ++s) {
-            PrintCheckpoint(s);
+        if (seq) {
+            lowest = std::min(lowest, seq);
+            highest = std::max(highest, seq);
         }
+    }
+    if (!highest) {
+        return;
+    }
+    // Every command between the earliest and the latest stage's checkpoint was in flight (one
+    // of them faulted or hung), plus the 3 after the latest; at most 96.
+    const u64 last = std::min({highest + 3, latest, lowest + 95});
+    std::printf("GPU crash: in flight #%llu-#%llu:\n", static_cast<unsigned long long>(lowest),
+                static_cast<unsigned long long>(last));
+    for (u64 s = lowest; s <= last; ++s) {
+        PrintCheckpoint(s);
     }
 }
 } // namespace
