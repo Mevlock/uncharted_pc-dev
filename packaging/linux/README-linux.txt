@@ -22,7 +22,7 @@ The run's output goes to user/last_run.log; saves to user/savedata.
 
 Settings: bbport.ini next to play.sh, one "name = value" per line, for example
     fullscreen = 1
-    window_size = 3440x1440     (in fullscreen this build uses the window size: set it to your screen's)
+    window_size = 3440x1440     (the window's size; fullscreen is at the screen's own size)
     frame_rate = 120
     fps_limit = 0
     upscaler = fsr3
