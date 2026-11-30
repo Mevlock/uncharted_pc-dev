@@ -387,6 +387,13 @@ extern "C" void bbport_start_game_frame(int game, int code, uint64_t image) {
         // A fresh profile (a new install): the game's first-start language list comes before anything else; it is
         // answered when it shows, the game's own way (runtime_start.c), and the start waits for that (the profile
         // it saves then). A jump made before it reached play with a black picture (run fr1).
+        // The list comes with the title, and the start holds the title back (the title task does not ask for its
+        // title level until the start ends, probe.c): on a fresh profile the title route from the beginning, else the
+        // start waited for a list it was itself keeping away - a black picture until the 300 s limit (a player's
+        // first U3 checkpoint start, 2026-11-30: every U3 checkpoint, U1 and U2 fine).
+        if (!s.title_route) {
+            ToTitleRoute("a fresh profile: the game's first-start language list comes with the title");
+        }
         if (!runtime_title_shown) {
             if (s.prep_ns && Seconds(now - s.prep_ns) > WaitMax) {
                 Fail("the game's first-start screen did not come within 300 s", now);
