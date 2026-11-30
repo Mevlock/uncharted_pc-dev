@@ -3716,6 +3716,15 @@ int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "--controller-info")) return runtime_pad_tool(0,100);
     if (argc == 3 && !strcmp(argv[1], "--controller-test"))
         return runtime_pad_tool(1,atoi(argv[2]));
+#ifndef _WIN32
+    if (argc == 2 && !strcmp(argv[1], "--display-mode")) {   /* port_options.py: the primary display (Windows asks user32) */
+        int runtime_desktop_size(unsigned *w, unsigned *h, unsigned *hz); /* runtime_ultrawide.c */
+        unsigned w = 0, h = 0, hz = 0;
+        if (!runtime_desktop_size(&w, &h, &hz)) return 1;
+        printf("%ux%u@%u\n", w, h, hz);
+        return 0;
+    }
+#endif
     char isa_names[64];
     isa_sets=check_cpu(isa_names,sizeof(isa_names));
     if (argc == 2 && !strcmp(argv[1], "--cpu-features")) {   /* run.py: does the game need the rewrite table? */

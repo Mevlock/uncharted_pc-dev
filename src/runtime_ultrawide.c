@@ -23,9 +23,30 @@
 #ifdef _WIN32
 #include <windows.h>
 #else
+#include <SDL3/SDL.h>
 #include <pthread.h>
 #include <sys/mman.h>
 #include <unistd.h>
+#endif
+
+#ifndef _WIN32
+/* Linux: the primary display's desktop mode in pixels (SDL3; the game's window opens on the primary display, as
+ * window.cpp reports it), as EnumDisplaySettings(NULL) gives it on Windows. A scaled desktop (Wayland) has its
+ * mode in points: times the pixel density. 0 when SDL has no display. Also bb-probe --display-mode (port_options.py). */
+int runtime_desktop_size(unsigned *w, unsigned *h, unsigned *hz) {
+    if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) return 0;
+    const SDL_DisplayMode *mode = SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay());
+    int found = 0;
+    if (mode && mode->w > 0 && mode->h > 0) {
+        const float density = mode->pixel_density > 0.0f ? mode->pixel_density : 1.0f;
+        *w = (unsigned)(mode->w * density + 0.5f);
+        *h = (unsigned)(mode->h * density + 0.5f);
+        if (hz) *hz = (unsigned)(mode->refresh_rate + 0.5f);
+        found = 1;
+    }
+    SDL_QuitSubSystem(SDL_INIT_VIDEO);
+    return found;
+}
 #endif
 
 /* Read by the presenter: stretch the frame over the whole window instead of letterboxing it. */
@@ -218,6 +239,12 @@ static int output_size(unsigned *w, unsigned *h) {
         dm.dmSize = sizeof(dm);
         if (EnumDisplaySettingsW(NULL, ENUM_CURRENT_SETTINGS, &dm) && dm.dmPelsWidth && dm.dmPelsHeight) {
             bb_fullscreen_size(dm.dmPelsWidth, dm.dmPelsHeight, w, h);
+            return 1;
+        }
+#else
+        unsigned dw = 0, dh = 0;
+        if (runtime_desktop_size(&dw, &dh, NULL)) {
+            bb_fullscreen_size(dw, dh, w, h);
             return 1;
         }
 #endif

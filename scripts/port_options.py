@@ -697,6 +697,22 @@ def migrate(path, settings):
 
 def display_mode():
     """(width, height, refresh rate in Hz) of the main display, or None."""
+    if os.name != 'nt':
+        # Linux: bb-probe asks SDL for the primary display's desktop mode in pixels (runtime_ultrawide.c), the size its
+        # fullscreen patches use too.
+        port = Path(__file__).resolve().parent.parent
+        for probe in (port / 'bin' / 'bb-probe', port / 'out' / 'bb-probe'):
+            if not probe.is_file():
+                continue
+            try:
+                text = subprocess.run([str(probe), '--display-mode'], capture_output=True, text=True, timeout=10,
+                                      stdin=subprocess.DEVNULL).stdout.strip().splitlines()
+                size, _, hz = (text[-1] if text else '').partition('@')
+                width, height = (int(v) for v in size.split('x'))
+                return width, height, int(hz or 0)
+            except (OSError, ValueError, subprocess.SubprocessError):
+                return None
+        return None
     try:
         class DevMode(ctypes.Structure):
             _fields_ = [('name', ctypes.c_wchar * 32), ('spec', ctypes.c_ushort), ('driver', ctypes.c_ushort),
