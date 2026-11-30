@@ -3438,24 +3438,27 @@ static ABI int job_lock_wait(uint64_t counter, uint64_t a, uint32_t b) {
     const Try try_value=(Try)(uintptr_t)job_lock_try;
     const volatile uint64_t *value=(const volatile uint64_t *)(uintptr_t)(counter+0x20);
 #define try_lock(c,x,y) try_value(*value,(x),(y))
-#ifdef _WIN32
     /* Without a render context open the job may move: suspend at once, as the game does (waiting
-     * in place for every taken lock starved the job system: 3.6 fps loading with 4 cores). */
+     * in place for every taken lock starved the job system: 3.6 fps loading with 4 cores; on Linux,
+     * where this check was missing until 2026-11-30, ~3 fps in play on 8 cores: every worker slept
+     * in place while the main thread polled for their counters). */
     if (!runtime_ndgi_open) return 0;
     for (unsigned i=0;i<16;++i) {
         if (try_lock(counter,a,b)&0xff) return 1;
+#ifdef _WIN32
         SwitchToThread();
+#else
+        sched_yield();
+#endif
     }
     for (unsigned ms=0;ms<job_lock_wait_ms;++ms) {
         if (try_lock(counter,a,b)&0xff) return 1;
+#ifdef _WIN32
         Sleep(1);
-    }
 #else
-    for (unsigned i=0;i<job_lock_wait_ms*10;++i) {
-        if (try_lock(counter,a,b)&0xff) return 1;
-        usleep(100);
-    }
+        { struct timespec nap={0,1000000}; nanosleep(&nap,NULL); }
 #endif
+    }
     if (try_lock(counter,a,b)&0xff) return 1;
     const long n=__atomic_add_fetch(&job_lock_fallbacks,1,__ATOMIC_RELAXED);
     if (n<=20) printf("Job wait: a worker with a render context open waited %u ms in vain, its job suspends (%ld)\n",
