@@ -156,7 +156,7 @@ public static class SystemInfo
     /// <summary>(width, height, refresh Hz) of the main display, or null.</summary>
     public static (int W, int H, int Hz)? DisplayMode()
     {
-        if (!OperatingSystem.IsWindows()) return null;
+        if (!OperatingSystem.IsWindows()) return LinuxDisplayMode();
         try
         {
             var dm = new DEVMODE { dmSize = (ushort)Marshal.SizeOf<DEVMODE>() };
@@ -164,6 +164,32 @@ public static class SystemInfo
         }
         catch { }
         return null;
+    }
+
+    // Linux: bb-probe --display-mode (SDL's desktop mode of the primary display in pixels, the size the game's fullscreen
+    // takes: runtime_ultrawide.c, port_options.display_mode), kept for 10 s (the page asks for it often).
+    static (int W, int H, int Hz)? linuxMode;
+    static DateTime linuxModeAt;
+    static (int W, int H, int Hz)? LinuxDisplayMode()
+    {
+        if (DateTime.UtcNow - linuxModeAt < TimeSpan.FromSeconds(10)) return linuxMode;
+        linuxModeAt = DateTime.UtcNow;
+        linuxMode = null;
+        var port = Environment.GetEnvironmentVariable("UNCHARTED_PORT_DIR") is { Length: > 0 } d ? d : AppContext.BaseDirectory;
+        var probe = new[] { Path.Combine(port, "bin", "bb-probe"), Path.Combine(port, "out", "bb-probe") }.FirstOrDefault(File.Exists);
+        if (probe == null) return null;
+        try
+        {
+            using var proc = Process.Start(new ProcessStartInfo(probe, "--display-mode")
+            { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false })!;
+            var outTask = proc.StandardOutput.ReadToEndAsync(); _ = proc.StandardError.ReadToEndAsync();
+            if (!proc.WaitForExit(10000)) { try { proc.Kill(true); } catch { } return null; }
+            var m = Regex.Match(outTask.Result, @"(\d+)x(\d+)@(\d+)\s*$");
+            if (proc.ExitCode == 0 && m.Success)
+                linuxMode = (int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value), int.Parse(m.Groups[3].Value));
+        }
+        catch { }
+        return linuxMode;
     }
 
     /// <summary>The sizes the main display has modes for (24 bits or more), [] when not known (display_modes).</summary>

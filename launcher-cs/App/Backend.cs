@@ -207,7 +207,11 @@ public sealed partial class Backend
 
     static void OpenFolder(string path, string? select = null)
     {
-        if (select != null && File.Exists(select)) { Process.Start("explorer.exe", $"/select,\"{Path.GetFullPath(select)}\""); return; }
+        if (select != null && File.Exists(select))
+        {
+            if (OperatingSystem.IsWindows()) { Process.Start("explorer.exe", $"/select,\"{Path.GetFullPath(select)}\""); return; }
+            path = Path.GetDirectoryName(Path.GetFullPath(select)) ?? path; // (Linux: the file's folder, xdg-open below)
+        }
         Directory.CreateDirectory(path);
         Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
     }
