@@ -44,4 +44,9 @@ public sealed class Paths
     /// <summary>A packaged port: Uncharted.exe (the frozen Python launcher, which runs run.py with --run).</summary>
     public string FrozenLauncher => Path.Combine(PortDir, "Uncharted.exe");
     public bool Frozen => File.Exists(FrozenLauncher);
+
+    /// <summary>A program's file name on this system: "bb-probe" -> bb-probe.exe on Windows, bb-probe elsewhere.</summary>
+    public static string Exe(string name) => OperatingSystem.IsWindows() ? name + ".exe" : name;
+    /// <summary>The Python the scripts run with when there is no frozen launcher (UNCHARTED_PYTHON overrides).</summary>
+    public string Python => GetEnv("UNCHARTED_PYTHON") is { Length: > 0 } py ? py : OperatingSystem.IsWindows() ? "python" : "python3";
 }

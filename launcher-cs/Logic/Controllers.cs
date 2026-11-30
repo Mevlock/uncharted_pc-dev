@@ -10,18 +10,18 @@ public sealed record ControllerInfo(bool Connected, string Name, string Status, 
 public static class Controllers
 {
     public static string? ProbePath(Paths p) =>
-        new[] { p.GetEnv("BB_PROBE"), Path.Combine(p.PortDir, "bin", "bb-probe.exe"), Path.Combine(p.PortDir, "out", "bb-probe.exe") }
+        new[] { p.GetEnv("BB_PROBE"), Path.Combine(p.PortDir, "bin", Paths.Exe("bb-probe")), Path.Combine(p.PortDir, "out", Paths.Exe("bb-probe")) }
             .FirstOrDefault(x => !string.IsNullOrEmpty(x) && File.Exists(x));
 
     public static ControllerInfo Probe(Paths p, bool test, int strength)
     {
         var probe = ProbePath(p);
-        if (probe == null) return new(false, "Not available", "bb-probe.exe was not found.", false);
+        if (probe == null) return new(false, "Not available", $"{Paths.Exe("bb-probe")} was not found.", false);
         try
         {
             var psi = new ProcessStartInfo(probe, test ? $"--controller-test {strength}" : "--controller-info")
             { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
-            if (!File.Exists(Path.Combine(Path.GetDirectoryName(probe)!, "SDL3.dll")))
+            if (OperatingSystem.IsWindows() && !File.Exists(Path.Combine(Path.GetDirectoryName(probe)!, "SDL3.dll")))
             {
                 var clang = Path.Combine(p.GetEnv("MSYS2_ROOT") ?? @"C:\msys64", "clang64", "bin");
                 if (Directory.Exists(clang)) psi.Environment["PATH"] = clang + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH");

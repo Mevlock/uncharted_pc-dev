@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
@@ -9,17 +10,21 @@ namespace Uncharted.Logic;
 /// <summary>CreateProcess with stdout and stderr on ONE handle (a pipe, or a file), stdin empty, no console window, in a
 /// new job: what the Python launcher's subprocess.Popen(stdout=PIPE, stderr=STDOUT, stdin=DEVNULL,
 /// creationflags=CREATE_NO_WINDOW) + GameJob did. .NET's Process can only give two separate pipes, which would change
-/// the order of the lines in the log.</summary>
+/// the order of the lines in the log.
+/// Linux: setsid sh -c 'exec ... 2>&amp;1 &lt;/dev/null' (the same one stream, stdin empty); the process group of its own
+/// (setsid) is what the job is on Windows: Terminate ends everything the game started.</summary>
 public sealed class WinProcess : IDisposable
 {
     public int Pid { get; private set; }
     public SafeWaitHandle? ProcessHandle { get; private set; }
     public IntPtr Job { get; private set; }
     /// <summary>The reading end of the output pipe (null when the output went to a file).</summary>
-    public FileStream? Output { get; private set; }
+    public Stream? Output { get; private set; }
+    Process? unix;
 
     public static WinProcess Start(string file, string args, string cwd, IDictionary<string, string> env, string? outputFile)
     {
+        if (!OperatingSystem.IsWindows()) return StartUnix(file, args, cwd, env, outputFile);
         var sa = new SECURITY_ATTRIBUTES { nLength = Marshal.SizeOf<SECURITY_ATTRIBUTES>(), bInheritHandle = true };
         IntPtr readEnd = IntPtr.Zero, writeEnd, nul;
         if (outputFile == null)
@@ -62,11 +67,30 @@ public sealed class WinProcess : IDisposable
         return w;
     }
 
-    public static string Quote(string a) =>
-        a.Length > 0 && !a.Any(c => c is ' ' or '\t' or '"') ? a : "\"" + a.Replace("\"", "\\\"") + "\"";
+    static WinProcess StartUnix(string file, string args, string cwd, IDictionary<string, string> env, string? outputFile)
+    {
+        var psi = new ProcessStartInfo("setsid") { UseShellExecute = false, WorkingDirectory = cwd, RedirectStandardOutput = outputFile == null };
+        psi.ArgumentList.Add("sh");
+        psi.ArgumentList.Add("-c");
+        psi.ArgumentList.Add("exec " + Quote(file) + (args.Length > 0 ? " " + args : "") +
+                             (outputFile != null ? " >>" + Quote(outputFile) : "") + " 2>&1 </dev/null");
+        psi.Environment.Clear();
+        foreach (var (k, v) in env) psi.Environment[k] = v;
+        var proc = Process.Start(psi) ?? throw new Win32Exception("setsid could not be started");
+        var w = new WinProcess { Pid = proc.Id, unix = proc };
+        if (outputFile == null) w.Output = proc.StandardOutput.BaseStream;
+        return w;
+    }
+
+    /// <summary>One argument for the command line: Windows' CreateProcess quoting, sh's on Linux.</summary>
+    public static string Quote(string a) => OperatingSystem.IsWindows()
+        ? (a.Length > 0 && !a.Any(c => c is ' ' or '\t' or '"') ? a : "\"" + a.Replace("\"", "\\\"") + "\"")
+        : (a.Length > 0 && a.All(c => char.IsAsciiLetterOrDigit(c) || c is '/' or '.' or '_' or '-' or '=' or ':' or ',' or '+')
+            ? a : "'" + a.Replace("'", "'\\''") + "'");
 
     public int WaitForExit()
     {
+        if (unix != null) { unix.WaitForExit(); return unix.ExitCode; }
         WaitForSingleObject(ProcessHandle!.DangerousGetHandle(), 0xFFFFFFFF);
         GetExitCodeProcess(ProcessHandle.DangerousGetHandle(), out var code);
         return unchecked((int)code);
@@ -74,6 +98,11 @@ public sealed class WinProcess : IDisposable
 
     public void Terminate()
     {
+        if (unix != null)
+        {
+            if (kill(-Pid, 9 /*SIGKILL*/) != 0) { try { unix.Kill(true); } catch (InvalidOperationException) { } }
+            return;
+        }
         if (Job != IntPtr.Zero) TerminateJobObject(Job, 1);
         else if (ProcessHandle != null) TerminateProcess(ProcessHandle.DangerousGetHandle(), 1);
     }
@@ -83,7 +112,10 @@ public sealed class WinProcess : IDisposable
         if (Job != IntPtr.Zero) { CloseHandle(Job); Job = IntPtr.Zero; }
         ProcessHandle?.Dispose();
         Output?.Dispose();
+        unix?.Dispose();
     }
+
+    [DllImport("libc", SetLastError = true)] static extern int kill(int pid, int sig);
 
     [StructLayout(LayoutKind.Sequential)] struct SECURITY_ATTRIBUTES { public int nLength; public IntPtr lpSecurityDescriptor; public bool bInheritHandle; }
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]

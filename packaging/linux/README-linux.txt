@@ -5,7 +5,7 @@ A native port: the original PS4 game code runs directly on Linux. No game files 
 your own decrypted dump of the collection (CUSA02343, CUSA02320, ...; the folder with eboot.bin,
 big2-ps4_Shipping.elf, big3-ps4_Shipping.elf, sce_sys, u1data, u2data, u3data).
 
-This is an early build: no launcher yet, FSR (no DLSS, no Reflex), tested so far only on software
+This is an early build: FSR (no DLSS, no Reflex), tested so far only on software
 Vulkan (lavapipe) in a virtual machine.
 
 Packages (Arch, CachyOS, EndeavourOS)
@@ -13,6 +13,8 @@ Packages (Arch, CachyOS, EndeavourOS)
 plus the Vulkan driver of your card (vulkan-radeon, nvidia-utils, vulkan-intel).
 
 Starting
+    ./uncharted-launcher       the launcher (needs webkit2gtk-4.1): choose the game folder, then PLAY
+or without it:
     tar -xf uncharted-linux.tar.zst && cd uncharted-linux
     BB_GAME_DIR="/path/to/CUSA02343" ./play.sh u3      (the first time; the folder is remembered)
     ./play.sh u1 | u2 | u3

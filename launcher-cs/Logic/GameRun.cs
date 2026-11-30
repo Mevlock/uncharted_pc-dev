@@ -25,8 +25,7 @@ public sealed class GameRun : IDisposable
     public static (string File, string Args) Command(Paths p)
     {
         if (p.Frozen) return (p.FrozenLauncher, "--run");
-        var python = p.GetEnv("UNCHARTED_PYTHON") is { Length: > 0 } py ? py : "python";
-        return (python, WinProcess.Quote(Path.Combine(p.PortDir, "run.py")));
+        return (p.Python, WinProcess.Quote(Path.Combine(p.PortDir, "run.py")));
     }
 
     /// <summary>Starts the game. logFile: the output goes straight into this file (close-on-play) and no lines are read.

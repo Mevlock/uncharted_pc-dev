@@ -186,8 +186,8 @@ public static class SystemInfo
     /// <summary>The largest device-local heap of the card the game uses, in MiB (0: unknown or integrated).</summary>
     public static int DetectVram(Paths p)
     {
-        var exe = Path.Combine(p.PortDir, "bin", "bb-gpu-capabilities.exe");
-        if (!File.Exists(exe)) exe = Path.Combine(p.PortDir, "out", "bb-gpu-capabilities.exe");
+        var exe = Path.Combine(p.PortDir, "bin", Paths.Exe("bb-gpu-capabilities"));
+        if (!File.Exists(exe)) exe = Path.Combine(p.PortDir, "out", Paths.Exe("bb-gpu-capabilities"));
         try
         {
             using var proc = Process.Start(new ProcessStartInfo(exe, "--live-resolution")

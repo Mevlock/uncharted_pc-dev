@@ -18,6 +18,8 @@ cp scripts/*.py "$dest/scripts/"
 cp run.py LICENSE "$dest/"
 cp -r shaders "$dest/"
 cp packaging/linux/play.sh "$dest/"
+# The new launcher (launcher-cs, linux-x64, built on Windows by launcher-cs/build.ps1 -Rid linux-x64) when it is there.
+if [[ -f launcher-cs/out/uncharted-launcher ]]; then cp launcher-cs/out/uncharted-launcher "$dest/"; chmod +x "$dest/uncharted-launcher"; fi
 cp packaging/linux/README-linux.txt "$dest/README.txt"
 chmod +x "$dest/play.sh" "$dest/bin/bb-probe"
 # (BB_PACKAGE_COMMIT="<branch> <commit>": a build from a copy of the sources made elsewhere)

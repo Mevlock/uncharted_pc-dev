@@ -71,7 +71,7 @@ public static class Upscalers
         if (!File.Exists(script)) script = Path.Combine(p.PortDir, "launcher", "fsr4_opt.py");
         var tail = $"--launcher {WinProcess.Quote(p.Fsr4Dir)} {WinProcess.Quote(tools)}";
         if (p.Frozen) { file = p.FrozenLauncher; args = $"--script {WinProcess.Quote(script)} {tail}"; }
-        else { file = p.GetEnv("UNCHARTED_PYTHON") is { Length: > 0 } py ? py : "python"; args = $"{WinProcess.Quote(script)} {tail}"; }
+        else { file = p.Python; args = $"{WinProcess.Quote(script)} {tail}"; }
         var env = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (System.Collections.DictionaryEntry e in Environment.GetEnvironmentVariables()) env[(string)e.Key] = (string?)e.Value ?? "";
         env["PYTHONUNBUFFERED"] = "1"; env["PYTHONUTF8"] = "1";
