@@ -139,10 +139,23 @@ public static class Steam
         return result;
     }
 
-    /// <summary>Steam's folder from the registry, or null.</summary>
+    /// <summary>The Linux Steam folders, the native ones first, then the Flatpak's.</summary>
+    static readonly string[] LinuxFolders = { ".steam/steam", ".local/share/Steam", ".var/app/com.valvesoftware.Steam/.local/share/Steam" };
+    const string FlatpakFolder = ".var/app/com.valvesoftware.Steam/.local/share/Steam";
+
+    /// <summary>Steam's folder from the registry (Linux: the first of its usual folders that has userdata), or null.</summary>
     public static string? Folder()
     {
-        if (!OperatingSystem.IsWindows()) return null;
+        if (!OperatingSystem.IsWindows())
+        {
+            var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            foreach (var f in LinuxFolders)
+            {
+                var path = Path.Combine(home, f);
+                if (Directory.Exists(Path.Combine(path, "userdata"))) return Path.GetFullPath(path);
+            }
+            return null;
+        }
         try
         {
             using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam");
@@ -162,4 +175,14 @@ public static class Steam
     }
 
     public static bool Running() => Process.GetProcessesByName("steam").Length > 0;
+
+    /// <summary>The command that asks Steam to close (steam.exe -shutdown; Linux: steam, or the Flatpak's).</summary>
+    public static ProcessStartInfo Shutdown(string steam)
+    {
+        if (OperatingSystem.IsWindows())
+            return new ProcessStartInfo(Path.Combine(steam, "steam.exe"), "-shutdown") { UseShellExecute = false, CreateNoWindow = true };
+        var flatpak = steam.EndsWith(FlatpakFolder.Replace('/', Path.DirectorySeparatorChar), StringComparison.Ordinal);
+        return flatpak ? new ProcessStartInfo("flatpak", "run com.valvesoftware.Steam -shutdown") { UseShellExecute = false }
+                       : new ProcessStartInfo("steam", "-shutdown") { UseShellExecute = false };
+    }
 }

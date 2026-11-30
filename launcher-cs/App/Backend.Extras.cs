@@ -28,7 +28,7 @@ public sealed partial class Backend
                         new[] { ("yes", "Close Steam", true), ("no", "Cancel", false) });
                     return;
                 }
-                Process.Start(new ProcessStartInfo(Path.Combine(steam, "steam.exe"), "-shutdown") { UseShellExecute = false, CreateNoWindow = true });
+                Process.Start(Steam.Shutdown(steam));
                 var until = DateTime.UtcNow.AddSeconds(30);
                 while (Steam.Running() && DateTime.UtcNow < until) Thread.Sleep(500);
                 if (Steam.Running()) { Toast("Steam did not close. Close it yourself and try again.", "error"); return; }
