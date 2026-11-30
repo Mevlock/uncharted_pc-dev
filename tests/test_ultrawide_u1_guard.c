@@ -1,4 +1,5 @@
-/* U1 ultrawide camera guard, using synthetic cameras and native executable stubs.
+/* Ultrawide camera guard (U1: in each stub; U2/U3: one shared check each stub calls), using synthetic
+ * cameras and native executable stubs.
  * Windows x64 with AVX; skips elsewhere. No game files or GPU initialization.
  * Build and run from the repository in the MSYS2 CLANG64 shell:
  *   clang -std=c11 -O2 -Wall -Wextra -Werror tests/test_ultrawide_u1_guard.c -o out/ultrawide-u1-test.exe
@@ -135,26 +136,39 @@ __asm__(".intel_syntax noprefix\n"
         "    ret\n"
         ".att_syntax prefix\n");
 
-static unsigned tested, largest;
+static unsigned tested, largest, largest_call;
 static uint8_t *memory;
+/* The camera's inverse-aspect field: 0x290 (U1, inline guard) or 0x250 (U2/U3, shared check). */
+static uint32_t field = 0x290;
+static int shared;
 static void basis(uint8_t *camera, const float r[3], const float u[3], const float f[3], float aspect) {
     memset(camera, 0, 0x300);
-    memcpy(camera + 0x250, r, 12);
-    memcpy(camera + 0x260, u, 12);
-    memcpy(camera + 0x270, f, 12);
-    memcpy(camera + 0x290, &aspect, 4);
+    memcpy(camera + field - 0x40, r, 12);
+    memcpy(camera + field - 0x30, u, 12);
+    memcpy(camera + field - 0x20, f, 12);
+    memcpy(camera + field, &aspect, 4);
     /* A non-90-degree light: zoom deliberately differs from 1. */
     const float zoom = 2.3f;
-    memcpy(camera + 0x294, &zoom, 4);
+    memcpy(camera + field + 4, &zoom, 4);
 }
 
 static void check(const char *name, uint8_t *camera, unsigned base, unsigned dest, int widen) {
     memset(memory, 0xcc, 4096);
-    uint8_t *end = emit_u1_camera_guard(memory, memory + 0x300, (uint8_t)base,
-                                       0x290, 0x3f7eb852, 0x3f80a3d7);
-    unsigned used = (unsigned)(end - memory);
-    if (used > largest) largest = used;
-    assert(used + 10 + 13 <= 0x1c0); /* longest original instruction plus vmulss/jmp */
+    uint8_t *end;
+    if (shared) {
+        uint8_t *check_end = emit_shared_camera_guard(memory + 0x800, field, 0x3f7eb852, 0x3f80a3d7);
+        assert(check_end <= memory + 0xa00);
+        if ((unsigned)(check_end - (memory + 0x800)) > largest) largest = (unsigned)(check_end - (memory + 0x800));
+        end = emit_camera_guard_call(memory, memory + 0x300, (uint8_t)base, memory + 0x800);
+        unsigned used = (unsigned)(end - memory);
+        if (used > largest_call) largest_call = used;
+        assert(used + 10 + 13 <= 0x50); /* the U2/U3 stub stride */
+    } else {
+        end = emit_u1_camera_guard(memory, memory + 0x300, (uint8_t)base, field, 0x3f7eb852, 0x3f80a3d7);
+        unsigned used = (unsigned)(end - memory);
+        if (used > largest) largest = used;
+        assert(used + 10 + 13 <= 0x1c0); /* longest original instruction plus vmulss/jmp */
+    }
     /* A legacy scalar multiply lets this harness also verify all YMM upper bits. */
     *end++ = 0xf3;
     if (dest >= 8) *end++ = 0x44;
@@ -185,8 +199,8 @@ static void check(const char *name, uint8_t *camera, unsigned base, unsigned des
         state.flags_before != state.flags_after || state.mxcsr_before != state.mxcsr_after ||
         memcmp(expected, state.ymm_after, sizeof(expected)) ||
         memcmp(state.redzone_before, state.redzone_after, 128)) {
-        fprintf(stderr, "FAIL %s base=%u dest=%u widen=%d gpr=%d flags=%llx/%llx mxcsr=%x/%x ymm=%d redzone=%d\n",
-                name, base, dest, widen, memcmp(state.before, state.after, sizeof(state.before)),
+        fprintf(stderr, "FAIL %s shared=%d base=%u dest=%u widen=%d gpr=%d flags=%llx/%llx mxcsr=%x/%x ymm=%d redzone=%d\n",
+                name, shared, base, dest, widen, memcmp(state.before, state.after, sizeof(state.before)),
                 (unsigned long long)state.flags_before, (unsigned long long)state.flags_after,
                 state.mxcsr_before, state.mxcsr_after,
                 memcmp(expected, state.ymm_after, sizeof(expected)),
@@ -197,7 +211,7 @@ static void check(const char *name, uint8_t *camera, unsigned base, unsigned des
 }
 
 static void check_all(const char *name, uint8_t *camera, int widen) {
-    const unsigned bases[] = {3, 7, 12}; /* RBX, RDI, and the R12 SIB encoding */
+    const unsigned bases[] = {3, 7, 12, 15}; /* RBX, RDI, the R12 SIB encoding, R15 (REX) */
     const unsigned destinations[] = {0, 1, 2, 8}; /* scratch overlaps and a high XMM register */
     for (unsigned b = 0; b < sizeof(bases) / sizeof(bases[0]); ++b)
         for (unsigned d = 0; d < sizeof(destinations) / sizeof(destinations[0]); ++d)
@@ -213,47 +227,51 @@ int main(void) {
     if ((a & 6) != 6) { puts("SKIP (OS has not enabled AVX state)"); return 0; }
     memory = VirtualAlloc(NULL, 4096, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE);
     assert(memory);
-    uint8_t camera[0x300];
-    const float r[3] = {1, 0, 0}, u[3] = {0, 1, 0}, f[3] = {0, 0, 1};
-    basis(camera, r, u, f, 1.0f); check_all("square light", camera, 0);
-    basis(camera, r, u, f, 0.995f); check_all("inclusive low", camera, 0);
-    basis(camera, r, u, f, 1.005f); check_all("inclusive high", camera, 0);
-    basis(camera, r, u, f, nextafterf(0.995f, 0)); check_all("outside low", camera, 1);
-    basis(camera, r, u, f, nextafterf(1.005f, 2)); check_all("outside high", camera, 1);
-    basis(camera, r, u, f, 0.5625f); check_all("main camera", camera, 1);
-    basis(camera, r, u, f, NAN); check_all("invalid aspect", camera, 1);
-    const float bad[][3] = {{0,0,0}, {-1,0,0}, {NAN,0,0}, {INFINITY,0,0}, {-INFINITY,0,0}};
-    for (unsigned i = 0; i < sizeof(bad)/sizeof(bad[0]); ++i) {
-        basis(camera, bad[i], u, f, 1.0f); check_all("invalid or mirrored", camera, 1);
-        const float cube_zoom = 1.0f;
-        memcpy(camera + 0x294, &cube_zoom, 4);
-        check_all("cube unknown preserved, finite reflection widened", camera, i == 1);
-    }
-    const float zero[3] = {0,0,0};
-    const float zooms[] = {0.995f, 1.005f, 0.99f, 1.01f, NAN, INFINITY};
-    for (unsigned i = 0; i < sizeof(zooms)/sizeof(zooms[0]); ++i) {
-        basis(camera, zero, u, f, 1.0f);
-        memcpy(camera + 0x294, &zooms[i], 4);
-        check_all("unknown zoom guard boundaries", camera, i >= 2);
-    }
-    /* A non-axis-aligned proper rotation and its Householder reflection. */
-    {
-        const float a = 0.371f, b = 0.229f;
-        float ca = cosf(a), sa = sinf(a), cb = cosf(b), sb = sinf(b);
-        float rr[3] = {ca*cb, sa*cb, -sb};
-        float uu[3] = {-sa, ca, 0};
-        float ff[3] = {ca*sb, sa*sb, cb};
-        basis(camera, rr, uu, ff, 1.0f); check_all("rotated light", camera, 0);
-        float normal[3] = {cosf(a*0.73f)*sinf(b*0.61f), sinf(a*0.73f)*sinf(b*0.61f), cosf(b*0.61f)};
-        float *vectors[] = {rr, uu, ff};
-        for (int v = 0; v < 3; ++v) {
-            float dot = 0;
-            for (int axis = 0; axis < 3; ++axis) dot += vectors[v][axis]*normal[axis];
-            for (int axis = 0; axis < 3; ++axis) vectors[v][axis] -= 2*dot*normal[axis];
+    /* U1 (inline guard, F = 0x290), then U2/U3 (shared check, F = 0x250). */
+    for (shared = 0; shared < 2; ++shared) {
+        field = shared ? 0x250 : 0x290;
+        uint8_t camera[0x300];
+        const float r[3] = {1, 0, 0}, u[3] = {0, 1, 0}, f[3] = {0, 0, 1};
+        basis(camera, r, u, f, 1.0f); check_all("square light", camera, 0);
+        basis(camera, r, u, f, 0.995f); check_all("inclusive low", camera, 0);
+        basis(camera, r, u, f, 1.005f); check_all("inclusive high", camera, 0);
+        basis(camera, r, u, f, nextafterf(0.995f, 0)); check_all("outside low", camera, 1);
+        basis(camera, r, u, f, nextafterf(1.005f, 2)); check_all("outside high", camera, 1);
+        basis(camera, r, u, f, 0.5625f); check_all("main camera", camera, 1);
+        basis(camera, r, u, f, NAN); check_all("invalid aspect", camera, 1);
+        const float bad[][3] = {{0,0,0}, {-1,0,0}, {NAN,0,0}, {INFINITY,0,0}, {-INFINITY,0,0}};
+        for (unsigned i = 0; i < sizeof(bad)/sizeof(bad[0]); ++i) {
+            basis(camera, bad[i], u, f, 1.0f); check_all("invalid or mirrored", camera, 1);
+            const float cube_zoom = 1.0f;
+            memcpy(camera + field + 4, &cube_zoom, 4);
+            check_all("cube unknown preserved, finite reflection widened", camera, i == 1);
         }
-        basis(camera, rr, uu, ff, 1.0f); check_all("reflected view", camera, 1);
+        const float zero[3] = {0,0,0};
+        const float zooms[] = {0.995f, 1.005f, 0.99f, 1.01f, NAN, INFINITY};
+        for (unsigned i = 0; i < sizeof(zooms)/sizeof(zooms[0]); ++i) {
+            basis(camera, zero, u, f, 1.0f);
+            memcpy(camera + field + 4, &zooms[i], 4);
+            check_all("unknown zoom guard boundaries", camera, i >= 2);
+        }
+        /* A non-axis-aligned proper rotation and its Householder reflection. */
+        {
+            const float a = 0.371f, b = 0.229f;
+            float ca = cosf(a), sa = sinf(a), cb = cosf(b), sb = sinf(b);
+            float rr[3] = {ca*cb, sa*cb, -sb};
+            float uu[3] = {-sa, ca, 0};
+            float ff[3] = {ca*sb, sa*sb, cb};
+            basis(camera, rr, uu, ff, 1.0f); check_all("rotated light", camera, 0);
+            float normal[3] = {cosf(a*0.73f)*sinf(b*0.61f), sinf(a*0.73f)*sinf(b*0.61f), cosf(b*0.61f)};
+            float *vectors[] = {rr, uu, ff};
+            for (int v = 0; v < 3; ++v) {
+                float dot = 0;
+                for (int axis = 0; axis < 3; ++axis) dot += vectors[v][axis]*normal[axis];
+                for (int axis = 0; axis < 3; ++axis) vectors[v][axis] -= 2*dot*normal[axis];
+            }
+            basis(camera, rr, uu, ff, 1.0f); check_all("reflected view", camera, 1);
+        }
     }
-    printf("PASS: %u executable guard cases; largest guard %u bytes; all 16 GPRs, XMM/YMM registers, flags, MXCSR and 128-byte red zone preserved.\n", tested, largest);
+    printf("PASS: %u executable guard cases; largest guard %u bytes, largest shared-check call %u bytes; all 16 GPRs, XMM/YMM registers, flags, MXCSR and 128-byte red zone preserved.\n", tested, largest, largest_call);
     VirtualFree(memory, 0, MEM_RELEASE);
     return 0;
 }
