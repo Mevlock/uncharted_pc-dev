@@ -366,10 +366,7 @@ void OnDevice(vk::Device dev) {
 }
 
 vk::SwapchainCreateFlagsKHR SwapchainFlags(vk::PhysicalDevice physical, vk::SurfaceKHR surface) {
-    if (!device_on || LowLatency::UsesPresentId()) {
-        if (device_on) {
-            std::printf("Present log: off for this swapchain (Reflex's present ids are in use)\n");
-        }
+    if (!device_on) {
         return {};
     }
     VkPresentTimingSurfaceCapabilitiesEXT timing{.sType = VK_STRUCTURE_TYPE_PRESENT_TIMING_SURFACE_CAPABILITIES_EXT};
@@ -433,7 +430,7 @@ void OnSwapchainDestroy() {
     }
 }
 
-const void* PresentNext(const void* next) {
+const void* PresentNext(const void* next, u64 reflex_id) {
     if (!active) {
         return next;
     }
@@ -452,7 +449,9 @@ const void* PresentNext(const void* next) {
         window.call_ms.push_back(float(between_calls));
     }
     last_call_ns = now;
-    present_id_value = ++next_id;
+    // with Reflex, its id (it goes up, as present ids must); else our own count
+    present_id_value = reflex_id != 0 ? reflex_id : ++next_id;
+    next_id = present_id_value;
     const bool report = outstanding + 2 < QueueSize;
     timing_info.flags = 0;
     timing_info.targetTime = 0; // no target: shown as without the log
@@ -498,7 +497,7 @@ vk::SwapchainCreateFlagsKHR SwapchainFlags(vk::PhysicalDevice, vk::SurfaceKHR) {
 }
 void OnSwapchain(vk::SwapchainKHR, bool) {}
 void OnSwapchainDestroy() {}
-const void* PresentNext(const void* next) {
+const void* PresentNext(const void* next, u64) {
     return next;
 }
 void Presented(vk::Result) {}

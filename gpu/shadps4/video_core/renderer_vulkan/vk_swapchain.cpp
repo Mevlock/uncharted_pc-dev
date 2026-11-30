@@ -354,7 +354,8 @@ bool Swapchain::Present(u64 latency_id, bool released, u64 async_up_to) {
     };
     const vk::PresentInfoKHR present_info = {
         // bbport: the present log's report request (BB_PRESENT_LOG; never with Reflex's present ids)
-        .pNext = LowLatency::UsesPresentId() ? static_cast<const void*>(&present_id) : PresentLog::PresentNext(nullptr),
+        .pNext = PresentLog::PresentNext(LowLatency::UsesPresentId() ? &present_id : nullptr,
+                                         LowLatency::UsesPresentId() ? latency_id : 0),
         .waitSemaphoreCount = 1,
         .pWaitSemaphores = released && use_release ? &present_release[image_index] : &present_ready[image_index],
         .swapchainCount = 1,

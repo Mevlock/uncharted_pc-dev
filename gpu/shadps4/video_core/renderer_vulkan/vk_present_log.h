@@ -8,10 +8,12 @@
 // steady clock from the first present; "shown" 0: replaced or not shown), and the intervals PresentMon reports
 // (MsBetweenPresents, MsBetweenDisplayChange). Every 5 s a summary line goes to the log: the shown intervals' mean,
 // standard deviation, percentiles and the count longer than 1.5 refresh periods, and the same for the present calls.
-// Stands aside where the device, the window or Reflex's present ids (VK_KHR_present_id) leave no room for it.
+// With Reflex (VK_NV_low_latency2 and VK_KHR_present_id), each present's report goes by Reflex's own present id.
+// Stands aside where the device or the window leave no room for it.
 #pragma once
 #include <string>
 #include <vector>
+#include "common/types.h"
 #include "video_core/renderer_vulkan/vk_common.h"
 
 namespace Vulkan::PresentLog {
@@ -31,8 +33,9 @@ void OnSwapchain(vk::SwapchainKHR swapchain, bool flagged);
 /// Before the swapchain goes.
 void OnSwapchainDestroy();
 /// Swapchain::Present, right before the present call: the structures to chain in front of `next` (`next` itself when
-/// not logging). Reads the reports that came back first.
-const void* PresentNext(const void* next);
+/// not logging). `reflex_id`: the present's id when Reflex's VkPresentIdKHR is chained in `next` (0: none); the
+/// report then goes by that id, given to VkPresentId2KHR too. Reads the reports that came back first.
+const void* PresentNext(const void* next, u64 reflex_id = 0);
 /// After that present call, with its result.
 void Presented(vk::Result result);
 } // namespace Vulkan::PresentLog
