@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/time.h>
+#include <time.h>
 void runtime_guest_realtime(struct timespec *t);
 typedef struct { int64_t seconds, microseconds; } GuestTimeval;
 typedef struct { int32_t minuteswest, dsttime; } GuestTimezone;
@@ -19,7 +20,15 @@ static ABI int guest_gettimeofday(GuestTimeval *value,GuestTimezone *zone) {
         /* Guest errno/TLS failure path is not implemented yet. */
         perror("STOP: host gettimeofday failed"); runtime_quit(21);
     }
-    if (zone) { zone->minuteswest=z.tz_minuteswest; zone->dsttime=z.tz_dsttime; }
+    (void)z;
+    /* Linux (2026-11-30): the local offset, as on Windows and in the other clocks (tm_gmtoff); the kernel's
+     * timezone (gettimeofday's second argument) is UTC on nearly every system. */
+    if (zone) {
+        struct tm local;
+        const time_t now=(time_t)t.tv_sec;
+        zone->minuteswest=localtime_r(&now,&local) ? (int32_t)(-local.tm_gmtoff/60) : 0;
+        zone->dsttime=0;
+    }
 #endif
     if (value) {
         struct timespec s={t.tv_sec,(long)t.tv_usec*1000};

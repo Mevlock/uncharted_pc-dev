@@ -3729,11 +3729,13 @@ void runtime_restart(void) {
     runtime_output_flush();
     TerminateProcess(GetCurrentProcess(),RUNTIME_RESTART_EXIT);
 #else
-    puts("Runtime: restarting through run.sh");
-    syscall(SYS_close_range, 3u, ~0u, 0u);
-    execlp("bash", "bash", "run.sh", (char *)NULL);
-    perror("runtime_restart: exec");
-    _exit(1);
+    /* Linux (2026-11-30): as on Windows. It used to exec "bash run.sh", which the Linux package does not ship
+     * (play.sh starts run.py): "Apply and restart" and loading another save from the menu ended the game. */
+    puts("Runtime: restarting through run.py");
+    fflush(NULL);
+    if (gpu_enabled) bbgpu_release_presents(); /* even presents: else the process never ends */
+    runtime_output_flush();
+    _exit(RUNTIME_RESTART_EXIT);
 #endif
 }
 

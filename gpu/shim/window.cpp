@@ -557,6 +557,11 @@ bool WindowSDL::PollEvents() {
                             (foreground && GetAncestor(foreground, GA_ROOTOWNER) == hwnd) ||
                             SDL_GetKeyboardFocus() == window;
     }
+#else
+    // Linux (2026-11-30): the window has the input focus (Wayland and X11 give it to the window in front). It
+    // stayed true before, so the controller drove the game from the background too.
+    window_foreground = (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) != 0 ||
+                        SDL_GetKeyboardFocus() == window;
 #endif
     // Mouse look holds the cursor in the window (relative mode) while the game has the focus;
     // the settings menu, text entry and a held Left Alt give it back.

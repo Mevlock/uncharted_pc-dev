@@ -25,6 +25,10 @@ extern float runtime_ultrawide_scale;   /* runtime_ultrawide.c: the UI squeeze (
 #include <string.h>
 #include <time.h>
 #include <SDL3/SDL.h>
+#ifndef _WIN32
+#include <sys/uio.h>
+#include <unistd.h>
+#endif
 #ifdef _WIN32
 #include <windows.h>
 #endif
@@ -48,7 +52,9 @@ static int safe_read(void *dst, uint64_t src, size_t size) {
     SIZE_T got=0;
     return ReadProcessMemory(GetCurrentProcess(),(LPCVOID)(uintptr_t)src,dst,size,&got) && got==size;
 #else
-    memcpy(dst,(const void *)(uintptr_t)src,size); return 1;
+    /* Linux (2026-11-30): a read that cannot fault, as ReadProcessMemory (a stale game pointer crashed before). */
+    struct iovec local={dst,size}, remote={(void *)(uintptr_t)src,size};
+    return process_vm_readv(getpid(),&local,1,&remote,1,0)==(ssize_t)size;
 #endif
 }
 static int safe_write(uint64_t dst, const void *src, size_t size) {
@@ -57,7 +63,9 @@ static int safe_write(uint64_t dst, const void *src, size_t size) {
     SIZE_T put=0;
     return WriteProcessMemory(GetCurrentProcess(),(LPVOID)(uintptr_t)dst,src,size,&put) && put==size;
 #else
-    memcpy((void *)(uintptr_t)dst,src,size); return 1;
+    /* Linux: a write that cannot fault, as WriteProcessMemory (it does not write through read-only pages either). */
+    struct iovec local={(void *)src,size}, remote={(void *)(uintptr_t)dst,size};
+    return process_vm_writev(getpid(),&local,1,&remote,1,0)==(ssize_t)size;
 #endif
 }
 
