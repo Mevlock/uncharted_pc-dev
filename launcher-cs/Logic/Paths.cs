@@ -12,7 +12,7 @@ public sealed class Paths
     public string AppDataConfigFile { get; }
     public string PortableFile => Path.Combine(DataDir, "launcher_settings.json");
     /// <summary>The launcher's settings: launcher_settings.json next to the launcher when it is there (portable), else
-    /// %APPDATA%/uncharted-launcher/settings.json.</summary>
+    /// %APPDATA%/uncharted-launcher/settings.json (Linux: ~/.config/uncharted-launcher/settings.json).</summary>
     public string ConfigFile { get; set; }
     public bool Portable => string.Equals(ConfigFile, PortableFile, StringComparison.OrdinalIgnoreCase);
 
@@ -22,7 +22,11 @@ public sealed class Paths
         PortDir = Path.GetFullPath(portDir ?? Env("UNCHARTED_PORT_DIR") ?? AppContext.BaseDirectory.TrimEnd('\\', '/'));
         DataDir = Env("BB_DATA_DIR") is { Length: > 0 } d ? d : PortDir;
         // (expanduser, not the profile folder: started without APPDATA the launcher still opens)
-        var appData = Env("APPDATA") is { Length: > 0 } a ? a : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        // Linux: the XDG config folder ($XDG_CONFIG_HOME, else ~/.config), not the home folder itself.
+        var appData = Env("APPDATA") is { Length: > 0 } a ? a
+            : !OperatingSystem.IsWindows() ? (Env("XDG_CONFIG_HOME") is { Length: > 0 } x ? x
+                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config"))
+            : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         AppDataConfigFile = Path.Combine(appData, "uncharted-launcher", "settings.json");
         ConfigFile = File.Exists(PortableFile) ? PortableFile : AppDataConfigFile;
         Environment_ = env;

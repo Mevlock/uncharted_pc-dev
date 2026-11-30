@@ -920,6 +920,12 @@ def ui_language(value):
     """The menu language's code: the chosen one, or (Automatic) the Windows display language."""
     if value:
         return value
+    if os.name != 'nt':
+        # Linux: the locale's language (LC_ALL, LC_MESSAGES, LANG: "de_DE.UTF-8")
+        locale = next((v for v in (os.environ.get(n, '') for n in ('LC_ALL', 'LC_MESSAGES', 'LANG'))
+                       if v and v not in ('C', 'POSIX')), '')
+        code = locale[:2].lower()
+        return code if code in WINDOWS_UI_LANGUAGES.values() else 'en'
     try:
         return WINDOWS_UI_LANGUAGES.get(ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0x3ff, 'en')
     except (AttributeError, OSError):

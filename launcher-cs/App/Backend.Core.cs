@@ -349,6 +349,14 @@ public sealed partial class Backend
     static string UiLanguage(string chosen)
     {
         if (chosen.Length > 0) return chosen;
+        if (!OperatingSystem.IsWindows())
+        {
+            // Linux: the locale's language (LC_ALL, LC_MESSAGES, LANG: "de_DE.UTF-8"), as port_options.ui_language.
+            var locale = new[] { "LC_ALL", "LC_MESSAGES", "LANG" }.Select(Environment.GetEnvironmentVariable)
+                             .FirstOrDefault(v => !string.IsNullOrEmpty(v) && v != "C" && v != "POSIX") ?? "";
+            var code = locale.Length >= 2 ? locale[..2].ToLowerInvariant() : "";
+            return code is "es" or "pt" or "fr" or "ru" or "de" or "it" or "ja" ? code : "en";
+        }
         try
         {
             var primary = GetUserDefaultUILanguage() & 0x3ff;
