@@ -44,6 +44,8 @@ uint64_t runtime_guest_tsc(void);
 #include <execinfo.h>
 #include <sys/syscall.h>
 #include <sys/uio.h>
+/* (the MSVCRT call the Windows code uses to set a variable for this process and the GPU library) */
+#define _putenv_s(name, value) setenv((name), (value), 1)
 #endif
 
 typedef struct { uint64_t address, size, flags; } Segment;
@@ -510,11 +512,11 @@ static LONG fatal_exception(EXCEPTION_POINTERS *info) {
     TerminateProcess(GetCurrentProcess(),3);
     return EXCEPTION_CONTINUE_SEARCH;
 }
+#endif
 /* AMD FX (Piledriver) has everything the PS4's code needs except MOVBE (byte-swapped loads and
  * stores, a few hundred places in each game). There it raises an illegal instruction: the load
  * or store is done here and the guest goes on after it (issue #251). Register operand forms do
  * not exist; segment and address-size prefixes are left to the fault report. */
-static volatile LONG64 movbe_emulated;
 /* Decodes a MOVBE with a memory operand at p (regs: Rax, Rcx, Rdx, Rbx, Rsp, Rbp, Rsi, Rdi,
  * R8-R15, as in CONTEXT): its length, or 0 when it is not one. */
 static int movbe_decode(const unsigned char *p, const uint64_t *regs, uint64_t rip, uint64_t *address,
@@ -549,6 +551,31 @@ static int movbe_decode(const unsigned char *p, const uint64_t *regs, uint64_t r
     *width=(rex&8) ? 8 : size16 ? 2 : 4;
     return n;
 }
+#ifndef _WIN32
+/* The load or store of a decoded MOVBE on the registers (x86 order); returns its length or 0 (the Linux fault handler). */
+static int movbe_run(const unsigned char *p, uint64_t *regs, uint64_t rip) {
+    uint64_t address;
+    int reg, width, store;
+    const int n=movbe_decode(p,regs,rip,&address,&reg,&width,&store);
+    if (!n) return 0;
+    void *memory=(void *)(uintptr_t)address;
+    if (store) {
+        const uint64_t v=regs[reg];
+        if (width==8) { uint64_t s=__builtin_bswap64(v); memcpy(memory,&s,8); }
+        else if (width==4) { uint32_t s=__builtin_bswap32((uint32_t)v); memcpy(memory,&s,4); }
+        else { uint16_t s=__builtin_bswap16((uint16_t)v); memcpy(memory,&s,2); }
+    } else if (width==8) {
+        uint64_t v; memcpy(&v,memory,8); regs[reg]=__builtin_bswap64(v);
+    } else if (width==4) {
+        uint32_t v; memcpy(&v,memory,4); regs[reg]=__builtin_bswap32(v);
+    } else {
+        uint16_t v; memcpy(&v,memory,2); regs[reg]=(regs[reg]&~(uint64_t)0xffff)|__builtin_bswap16(v);
+    }
+    return n;
+}
+#endif
+#ifdef _WIN32
+static volatile LONG64 movbe_emulated;
 static int emulate_movbe(CONTEXT *c) {
     DWORD64 *regs=&c->Rax;
     uint64_t address;
@@ -658,7 +685,30 @@ static uint64_t patch_tcb_loads(const Segment *segments, uint64_t count) {
 }
 #endif
 #ifndef _WIN32
+/* gregs index of each register in x86 order (rax, rcx, rdx, rbx, rsp, rbp, rsi, rdi, r8-r15). */
+static const int x86_gregs[16]={REG_RAX,REG_RCX,REG_RDX,REG_RBX,REG_RSP,REG_RBP,REG_RSI,REG_RDI,
+                                REG_R8,REG_R9,REG_R10,REG_R11,REG_R12,REG_R13,REG_R14,REG_R15};
 static void fault(int sig, siginfo_t *info, void *context) {
+    greg_t *gregs = ((ucontext_t *)context)->uc_mcontext.gregs;
+    /* BB_TIME_SCALE: the game's rdtsc made ud2 (patch_rdtsc) reads the scaled TSC. */
+    if (sig == SIGILL && is_patched_rdtsc((uintptr_t)gregs[REG_RIP])) {
+        const uint64_t tsc = runtime_guest_tsc();
+        gregs[REG_RAX] = (greg_t)(uint32_t)tsc;
+        gregs[REG_RDX] = (greg_t)(tsc >> 32);
+        gregs[REG_RIP] += 2;
+        return;
+    }
+    /* No MOVBE (AMD FX): the guest's MOVBE is done here (movbe_run). */
+    if (sig == SIGILL && image && (uintptr_t)gregs[REG_RIP] - (uintptr_t)image < 0x20000000) {
+        uint64_t regs[16];
+        for (int i = 0; i < 16; ++i) regs[i] = (uint64_t)gregs[x86_gregs[i]];
+        const int n = movbe_run((const unsigned char *)(uintptr_t)gregs[REG_RIP], regs, (uint64_t)gregs[REG_RIP]);
+        if (n) {
+            for (int i = 0; i < 16; ++i) gregs[x86_gregs[i]] = (greg_t)regs[i];
+            gregs[REG_RIP] += n;
+            return;
+        }
+    }
     /* GPU page tracking (write-protected guest pages) is resolved first. */
     if (gpu_enabled && sig == SIGSEGV && bbgpu_handle_fault(context, info->si_addr)) return;
     /* A speculative guest memory read (runtime_memory.c) failed: resume its recovery point. */
@@ -1369,10 +1419,6 @@ void runtime_patch_resolution(unsigned char *code, uint64_t size, uint64_t image
 void runtime_patch_projection_jitter(unsigned char *code, uint64_t size);
 void runtime_reserve_projection_jitter(unsigned char *image, uint64_t size);
 static void patch_rdtsc(uint64_t image_size) {
-#ifndef _WIN32
-    (void)image_size;
-    return; /* the ud2 handler is in the Windows exception handler only */
-#endif
     if (!runtime_time_scaled()) return;
     static const struct { const uint32_t *sites; size_t count; } lists[]={
         {u3_rdtsc_sites,sizeof(u3_rdtsc_sites)/sizeof(u3_rdtsc_sites[0])},
@@ -3912,12 +3958,12 @@ int main(int argc, char **argv) {
     image = runtime_image_map(round_page(size) + isa_area, PROT_READ | PROT_WRITE);
     if (!image) image = allocate(round_page(size) + isa_area);
 #ifdef _WIN32
-    red_zone_reserve(image, size);
+    red_zone_reserve(image, size); /* (Linux delivers signals below the red zone) */
+#endif
     /* The hooks' thunk pool, before the GPU starts (the Radeon driver takes the space near the image). */
     runtime_near_image_reserve(image, round_page(size) + isa_area);
     /* The projection jitter's stub page, near the image and below 2 GiB, also before the GPU starts. */
     runtime_reserve_projection_jitter(image, size);
-#endif
     if (fread(image, 1, size, f) != size || fgetc(f) != EOF) fail("incorrect memory image size");
     fclose(f);
     boot_file_reading = NULL;

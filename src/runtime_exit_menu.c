@@ -12,6 +12,7 @@
  * the overlay's Controls page (the keyboard and mouse bindings). U1: added by the same AddToPage hook, between the Controller
  * Layout row and Reset to Defaults; U2, U3: a copy of the Controller Layout record in the menu data, going to the menu handler.
  * Its label: runtime_menumouse.c (runtime_kbm_label). BB_KBM_ROW=0: no row. */
+#define _GNU_SOURCE
 #include "runtime.h"
 #include <inttypes.h>
 #include <stdio.h>

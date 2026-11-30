@@ -446,7 +446,12 @@ static void apply_affinity(GuestThread *t,int current_thread) {
     printf("Runtime: thread '%s' on PS4 cores 0x%llx (host mask 0x%llx)%s\n",t->name,
            (unsigned long long)t->attr.affinity,(unsigned long long)host,previous ? "" : " failed");
 #else
-    (void)t; (void)current_thread;
+    if (!affinity_enabled()) return;
+    cpu_set_t host; CPU_ZERO(&host);
+    for (int i=0;i<7;++i) if (t->attr.affinity>>i&1) CPU_SET(2*i,&host);
+    if (!CPU_COUNT(&host)) return;
+    const int failed=pthread_setaffinity_np(current_thread ? pthread_self() : t->host,sizeof(host),&host);
+    printf("Runtime: thread '%s' on PS4 cores 0x%llx%s\n",t->name,(unsigned long long)t->attr.affinity,failed ? " failed" : "");
 #endif
 }
 static ABI int32_t thread_set_affinity(GuestThread *t,uint64_t mask) {

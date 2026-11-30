@@ -14,6 +14,7 @@
  *
  * BB_ULTRAWIDE: auto (default: the window, or the screen in fullscreen), 0 (off), or WIDTHxHEIGHT.
  * BB_FOV: percent of the game's field of view, 100 (default) to 150. */
+#define _GNU_SOURCE
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -21,6 +22,10 @@
 #include "gpu/shim/bbport_sizes.h"
 #ifdef _WIN32
 #include <windows.h>
+#else
+#include <pthread.h>
+#include <sys/mman.h>
+#include <unistd.h>
 #endif
 
 /* Read by the presenter: stretch the frame over the whole window instead of letterboxing it. */
@@ -711,7 +716,6 @@ static int match_entry(const uint8_t *p, const uint8_t *want) {
  * game's own area object. The area is mapped whole at boot and everything else in it is handed
  * out from the start, so the tail stays the heap's and the level heaps keep their place. */
 static int u1_tail_heap(uint8_t *code, uint64_t size, uint64_t heap_bytes) {
-#ifdef _WIN32
     static const uint8_t site[13] = {0xbf, 0x85, 0, 0, 0, 0x31, 0xd2, 0x4c, 0x89, 0xe6, 0x4c, 0x89, 0xe1};
     uint8_t *call = NULL;
     int sites = 0;
@@ -797,19 +801,17 @@ static int u1_tail_heap(uint8_t *code, uint64_t size, uint64_t heap_bytes) {
     memcpy(w, &heap_bytes, 8); w += 8;
     *w++ = 0x48; *w++ = 0x29; *w++ = 0xd0;
     *w++ = 0xc3;
+#ifdef _WIN32
     DWORD old;
     VirtualProtect(stub, 4096, PAGE_EXECUTE_READ, &old);
+#else
+    mprotect(stub, 4096, PROT_READ | PROT_EXEC);
+#endif
     const int32_t rel = (int32_t)((intptr_t)stub - (intptr_t)(call + 5));
     memcpy(call + 1, &rel, 4);
     printf("Render resolution: Uncharted 1's render target heap (%.0f MiB) takes the tail of the CPU area\n",
            heap_bytes / 1048576.0);
     return 1;
-#else
-    (void)code;
-    (void)size;
-    (void)heap_bytes;
-    return 0;
-#endif
 }
 
 /* The size BB_RENDER_RES asks for, when the loaded game is one the patch knows (U3: every piece it
@@ -883,6 +885,18 @@ static DWORD WINAPI res_shadow_thread(LPVOID unused) {
     }
     return 0;
 }
+#else
+static void *res_shadow_thread(void *unused) {
+    (void)unused;
+    for (;;) {
+        memcpy(res_shadow_copy, (const void *)res_shadow_from, 0x100);
+        const uint32_t w = 1920, h = 1080;
+        memcpy(res_shadow_copy + 8, &w, 4);
+        memcpy(res_shadow_copy + 12, &h, 4);
+        usleep(5000);
+    }
+    return NULL;
+}
 #endif
 static void res_shadow(uint8_t *code, uint64_t size, const uint8_t *init_block) {
     const char *env = getenv("BB_RES_SHADOW");
@@ -920,6 +934,9 @@ static void res_shadow(uint8_t *code, uint64_t size, const uint8_t *init_block) 
     }
 #ifdef _WIN32
     if (patched) CreateThread(NULL, 0, res_shadow_thread, NULL, 0, NULL);
+#else
+    pthread_t thread;
+    if (patched && !pthread_create(&thread, NULL, res_shadow_thread, NULL)) pthread_detach(thread);
 #endif
     printf("Render resolution: BB_RES_SHADOW=%s: %d of %d readers use a 1920x1080 copy (object %#llx)\n", env, patched,
            index, (unsigned long long)(object - code));
@@ -1367,7 +1384,6 @@ static const ProjectionJitterGame projection_jitter_games[] = {
      0x80af1b, {0xc5, 0xf8, 0x28, 0x43, 0x50, 0xc4, 0xe3, 0x79, 0x04, 0xc8}, 0x268, 0x250, 5, -0x110, 0, 0x3b2cca},
 };
 
-#ifdef _WIN32
 /* The stub's test: jumps to the skip label (its two rel8 bytes are returned for fixing up) unless the camera is a
  * perspective one whose aspect is not 1. */
 static uint8_t *pj_emit_test(uint8_t *c, const ProjectionJitterGame *g, uint8_t **skip1, uint8_t **skip2) {
@@ -1412,6 +1428,7 @@ static uint8_t *pj_page;
 static char pj_page_why[160];
 #define PJ_PAGE 8192u
 #define PJ_LIMIT UINT64_C(0x7fff0000) /* the page's end stays below 2 GiB */
+#ifdef _WIN32
 
 /* Free / reserved / committed address space between the image's end and the 2 GiB limit (why no page was found). */
 static void pj_describe(uintptr_t from, char *out, size_t out_size) {
@@ -1462,7 +1479,16 @@ void runtime_reserve_projection_jitter(unsigned char *image, uint64_t size) {
     if (!pj_page) pj_describe(from, pj_page_why, sizeof(pj_page_why));
     if (take && !strcmp(take, "after")) pj_take_near_image(from);
 #else
-    (void)image; (void)size;
+    /* Linux: MAP_FIXED_NOREPLACE fails wherever anything is mapped. */
+    const char *env = getenv("BB_PROJECTION_JITTER");
+    if (env && env[0] == '0') return;
+    const uintptr_t start = (uintptr_t)image, from = (start + size + 0xffff) & ~(uintptr_t)0xffff;
+    for (uintptr_t at = from; at + PJ_PAGE <= PJ_LIMIT && at + PJ_PAGE - start < UINT64_C(0x7ff00000) && !pj_page; at += 1u << 16) {
+        void *p = mmap((void *)at, PJ_PAGE, PROT_READ | PROT_WRITE | PROT_EXEC,
+                       MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+        if (p != MAP_FAILED) pj_page = p;
+    }
+    if (!pj_page) snprintf(pj_page_why, sizeof(pj_page_why), "from %#llx to 2 GiB: no free 8 KiB", (unsigned long long)from);
 #endif
 }
 
@@ -1470,7 +1496,6 @@ void runtime_patch_projection_jitter(uint8_t *code, uint64_t size) {
     /* On by default for a recognised game program, with every GPU (NVIDIA; from 0.3.6.57 AMD and Intel too, where the
      * vertex shaders keep their jitter code and are given no offset while the projection carries the jitter).
      * BB_PROJECTION_JITTER=0: off. Whenever it is not installed the upscaler jitters as before, with its fixes. */
-#ifdef _WIN32
     for (unsigned i = 0; i < sizeof(projection_jitter_games) / sizeof(projection_jitter_games[0]); ++i) {
         const ProjectionJitterGame *t = &projection_jitter_games[i];
         if (size >= t->join + 0x400 && !memcmp(code + t->start, t->start_bytes, sizeof(t->start_bytes)) &&
@@ -1484,13 +1509,11 @@ void runtime_patch_projection_jitter(uint8_t *code, uint64_t size) {
             }
         }
     }
-#endif
     const char *env = getenv("BB_PROJECTION_JITTER");
     if (env && env[0] == '0') {
         printf("Projection jitter: off (BB_PROJECTION_JITTER=0): the upscaler jitter and its fixes as in 0.3.6.57\n");
         return;
     }
-#ifdef _WIN32
     const ProjectionJitterGame *g = NULL;
     for (unsigned i = 0; i < sizeof(projection_jitter_games) / sizeof(projection_jitter_games[0]) && !g; ++i) {
         const ProjectionJitterGame *t = &projection_jitter_games[i];
@@ -1619,8 +1642,4 @@ void runtime_patch_projection_jitter(uint8_t *code, uint64_t size) {
            game_on ? "follows the game's frame number (its draw script's frame check)"
                    : frame ? "is one value per shown frame (BB_PROJECTION_JITTER_GAME=0)"
                            : "is one value per shown frame (the game's frame check was not found)");
-#else
-    (void)code;
-    (void)size;
-#endif
 }
