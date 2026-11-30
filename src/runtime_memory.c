@@ -1125,7 +1125,30 @@ void runtime_near_image_reserve(const unsigned char *image, uint64_t size) {
         fprintf(stderr,"WARNING: no memory free within 2 GiB of the game's code: the port's hooks are left out\n");
     }
 #else
-    (void)image; (void)size;
+    /* Linux: the same places, taken with MAP_FIXED_NOREPLACE (it fails where anything is mapped): the first free
+     * 64 KiB-aligned block from 32 MiB above the image, else the nearest one below it. */
+    if (near_pool) return;
+    const uintptr_t start=(uintptr_t)image, end=start+size;
+    for (uintptr_t at=(end+(UINT64_C(32)<<20)+0xffff)&~(uintptr_t)0xffff;
+         !near_pool && at+NEAR_POOL_SIZE-start<=NEAR_REACH; at+=0x10000) {
+        void *p=mmap((void *)at,NEAR_POOL_SIZE,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED_NOREPLACE,-1,0);
+        if (p!=MAP_FAILED) near_pool=p;
+    }
+    const uintptr_t low=end>NEAR_REACH+0x10000 ? ((end-NEAR_REACH+0xffff)&~(uintptr_t)0xffff) : 0x10000;
+    for (uintptr_t at=start>=NEAR_POOL_SIZE ? ((start-NEAR_POOL_SIZE)&~(uintptr_t)0xffff) : 0;
+         !near_pool && at>=low; at-=0x10000) {
+        void *p=mmap((void *)at,NEAR_POOL_SIZE,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED_NOREPLACE,-1,0);
+        if (p!=MAP_FAILED) near_pool=p;
+    }
+    if (near_pool) {
+        const int64_t offset=(int64_t)((uintptr_t)near_pool-start);
+        printf("Thunk memory: %zu KiB %s the image (%s%" PRId64 " MiB), reserved before the GPU started\n",
+               NEAR_POOL_SIZE>>10,offset<0 ? "below" : "above",offset<0 ? "-" : "+",(offset<0 ? -offset : offset)>>20);
+    } else {
+        printf("WARNING: no memory free within 2 GiB of the game's code: the port's hooks into the game (mouse look, "
+               "job wait, shader bindings, movies and more) are left out\n");
+        fprintf(stderr,"WARNING: no memory free within 2 GiB of the game's code: the port's hooks are left out\n");
+    }
 #endif
 }
 /* The hooks' thunk pool holds `address` (for the reports: probe.c describe_address). */
