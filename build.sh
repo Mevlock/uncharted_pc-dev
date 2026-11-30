@@ -151,8 +151,10 @@ if ! ninja -C out/gpu bbgpu > out/gpu-build.log 2>&1; then
     grep -v '^\[' out/gpu-build.log | tail -40 >&2
     echo 'GPU library build failed (full log: out/gpu-build.log)' >&2; exit 1
 fi
-# $ORIGIN/gpu: packaged copies keep the library next to the binary without patching it.
-gpu=(-Lout/gpu -lbbgpu -Wl,-rpath,'$ORIGIN/gpu' -Wl,-rpath,"$PWD/out/gpu" -rdynamic)
+# $ORIGIN/gpu: packaged copies keep the library next to the binary without patching it. $ORIGIN/lib: the libraries
+# an AppImage bundles (packaging/linux/appimage.sh); an RPATH (--disable-new-dtags), not a RUNPATH, so it is also
+# searched for the libraries' own dependencies, without LD_LIBRARY_PATH (which the launcher's WebKitGTK would see).
+gpu=(-Lout/gpu -lbbgpu -Wl,--disable-new-dtags -Wl,-rpath,'$ORIGIN/gpu' -Wl,-rpath,'$ORIGIN/lib' -Wl,-rpath,"$PWD/out/gpu" -rdynamic)
 runtime=(src/runtime*.c)
 # Third-party decoders: compiled once, without this project's -Werror policy.
 atrac9=(third_party/LibAtrac9/C/src/*.c)

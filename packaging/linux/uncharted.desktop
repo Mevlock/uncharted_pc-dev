@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Uncharted: The Nathan Drake Collection
+Comment=The PS4 collection on Linux (your own game files)
+Exec=AppRun
+Icon=uncharted
+Categories=Game;
+Terminal=false

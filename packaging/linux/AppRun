@@ -1,0 +1,54 @@
+#!/bin/bash
+# AppRun of the Uncharted AppImage: the launcher (or, with --play [u1|u2|u3], the game with the launcher's saved
+# settings, no window). The program is read-only inside the AppImage; everything written (prepared files, saves,
+# shader caches, logs, bbport.ini, the launcher's settings) goes to the data folder:
+#   next to the .AppImage in "<name>.data" when that folder is writable (portable: move both together),
+#   else ~/.local/share/uncharted ($XDG_DATA_HOME). BB_DATA_DIR set by the caller wins.
+# The game's own libraries are inside (usr/share/uncharted/bin/lib, reached by bb-probe's RPATH, never through
+# LD_LIBRARY_PATH, so the launcher's WebKitGTK keeps the system's). From the system: glibc, the Vulkan loader and
+# the GPU driver, X11/Wayland, PipeWire/PulseAudio, Python 3 (the preparation scripts) and webkit2gtk-4.1 (the launcher).
+set -euo pipefail
+
+# Steam and other hosts inject libraries and Python settings that must not leak into the game or its scripts.
+unset LD_PRELOAD LD_AUDIT PYTHONHOME PYTHONPATH 2>/dev/null || true
+
+self=$(readlink -f -- "${APPIMAGE:-$0}")
+here=$(dirname -- "$self")
+appdir=${APPDIR:-$(dirname -- "$(readlink -f -- "$0")")}
+port=$appdir/usr/share/uncharted
+
+if [[ -z ${BB_DATA_DIR:-} ]]; then
+    base=$(basename -- "$self")
+    if [[ -n ${APPIMAGE:-} && -w $here ]]; then
+        BB_DATA_DIR=$here/${base%.*}.data
+    else
+        BB_DATA_DIR=${XDG_DATA_HOME:-$HOME/.local/share}/uncharted
+    fi
+fi
+export BB_DATA_DIR
+mkdir -p -- "$BB_DATA_DIR"
+# (the scripts' bytecode cannot be written into the read-only program folder)
+export PYTHONDONTWRITEBYTECODE=1
+
+# BB_APPIMAGE_SELFTEST=1: the paths, without starting anything (packaging check).
+if [[ ${BB_APPIMAGE_SELFTEST:-0} == 1 ]]; then
+    printf 'APPIMAGE=%s\nAPPDIR=%s\nPORT=%s\nBB_DATA_DIR=%s\n' "${APPIMAGE:-}" "$appdir" "$port" "$BB_DATA_DIR"
+    exit 0
+fi
+
+# --script-play u1|u2|u3: the game through play.sh (no .NET launcher; BB_GAME_DIR as play.sh takes it).
+if [[ ${1:-} == --script-play ]]; then
+    shift
+    cd -- "$BB_DATA_DIR"
+    [[ -n ${BB_GAME_DIR:-} ]] && printf '%s\n' "$BB_GAME_DIR" > game_dir.txt
+    [[ -f game_dir.txt ]] || { echo 'First start: BB_GAME_DIR="/path/to/the game folder" '"$self"' --script-play u3' >&2; exit 1; }
+    BB_GAME_DIR=$(cat game_dir.txt)
+    export BB_GAME_DIR BB_EXE=${1:-u1}
+    [[ $# -gt 0 ]] && shift
+    mkdir -p user
+    python3 -u "$port/run.py" "$@" 2>&1 | tee user/last_run.log
+    exit "${PIPESTATUS[0]}"
+fi
+
+# (the launcher finds the port as its own folder: bin/, run.py, scripts/)
+exec "$port/uncharted-launcher" "$@"
