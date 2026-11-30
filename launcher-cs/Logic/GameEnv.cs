@@ -31,6 +31,9 @@ public static class GameEnv
             if (GameFiles.Str(s, "game_dir_" + key).Trim().Length > 0)
                 env["BB_GAME_DIR_" + key.ToUpperInvariant()] = GameFiles.GameFolder(s, key);
         env["BB_EXE"] = start;
+        // Linux: the FSR 4 files are in the data folder (Paths.Fsr4Dir; the game's default is fsr4_shaders beside it,
+        // the AppImage's read-only image). Windows keeps the game's default.
+        if (!OperatingSystem.IsWindows()) env["BB_FSR4_DIR"] = p.Fsr4Dir;
         if (start == "u1") env["BB_SKIP_COLLECTION_MENU"] = "1";
         var userDir = GameFiles.Str(s, "user_dir");
         if (userDir.Length > 0) env["BB_USER_DIR"] = userDir;

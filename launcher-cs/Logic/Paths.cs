@@ -43,7 +43,9 @@ public sealed class Paths
     public string UserDir => Path.Combine(DataDir, "user");
     public string VersionsDir => Path.Combine(PortDir, "versions");
     public string UpdateDir => Path.Combine(Path.GetTempPath(), "uncharted-update");
-    public string Fsr4Dir => Path.Combine(PortDir, "fsr4_shaders");
+    /// <summary>The FSR 4 files (the launcher's download, the game's BB_FSR4_DIR). Windows: beside the port, as before;
+    /// Linux: in the data folder (the AppImage's port folder is its read-only image; DataDir is writable).</summary>
+    public string Fsr4Dir => Path.Combine(OperatingSystem.IsWindows() ? PortDir : DataDir, "fsr4_shaders");
 
     /// <summary>A packaged port: Uncharted.exe (the frozen Python launcher, which runs run.py with --run).</summary>
     public string FrozenLauncher => Path.Combine(PortDir, "Uncharted.exe");

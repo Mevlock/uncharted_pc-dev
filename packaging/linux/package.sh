@@ -23,6 +23,12 @@ fi
 # (the in-game menu's Journal paper: bb-probe reads it from its own folder)
 cp gpu/shim/assets/journal_paper.png "$dest/bin/"
 cp scripts/*.py "$dest/scripts/"
+# The FSR 4 download and build (the launcher's button: scripts/fsr4_opt.py) and the two tools it builds the faster
+# passes with, from the system (spirv-cross, glslang packages); appimage.sh bundles their libraries.
+cp launcher/fsr4_opt.py "$dest/scripts/"
+for tool in spirv-cross glslangValidator; do
+    if command -v "$tool" >/dev/null; then cp "$(command -v "$tool")" "$dest/bin/"; else echo "FSR 4: $tool not found (not packaged)"; fi
+done
 cp run.py LICENSE "$dest/"
 cp -r shaders "$dest/"
 cp packaging/linux/play.sh "$dest/"

@@ -52,6 +52,17 @@ public static class Upscalers
     /// MSYS2's), or null. A package never runs them from anywhere else: C:\msys64 can be made by any account of the PC.</summary>
     public static string? Fsr4Tools(Paths p)
     {
+        if (!OperatingSystem.IsWindows())
+        {
+            // Linux: the package's bin (packaging/linux/package.sh bundles them); outside a frozen package also the
+            // system's own (root-owned /usr/bin, /usr/local/bin: spirv-cross and glslang packages), never other PATH
+            // folders, which the user's account can write (as Windows never takes C:\msys64 in a package).
+            var linux = new List<string> { Path.Combine(p.PortDir, "bin") };
+            if (!p.Frozen) linux.AddRange(new[] { "/usr/bin", "/usr/local/bin" });
+            foreach (var f in linux)
+                if (File.Exists(Path.Combine(f, "spirv-cross")) && File.Exists(Path.Combine(f, "glslangValidator"))) return f;
+            return null;
+        }
         var folders = p.Frozen ? new[] { Path.Combine(p.PortDir, "bin") } : new[] { Path.Combine(p.PortDir, "bin"), @"C:\msys64\clang64\bin" };
         foreach (var f in folders)
             if (File.Exists(Path.Combine(f, "spirv-cross.exe")) && File.Exists(Path.Combine(f, "glslangValidator.exe"))) return f;
@@ -65,7 +76,8 @@ public static class Upscalers
     public static string? Fsr4Download(Paths p, Action<string> progress, string? toolsOverride = null)
     {
         var tools = toolsOverride ?? Fsr4Tools(p);
-        if (tools == null) return "spirv-cross.exe and glslangValidator.exe are missing from the bin folder";
+        if (tools == null) return OperatingSystem.IsWindows() ? "spirv-cross.exe and glslangValidator.exe are missing from the bin folder"
+                                                              : "spirv-cross and glslangValidator are missing (bin folder or system)";
         string file, args;
         var script = Path.Combine(p.PortDir, "scripts", "fsr4_opt.py");
         if (!File.Exists(script)) script = Path.Combine(p.PortDir, "launcher", "fsr4_opt.py");

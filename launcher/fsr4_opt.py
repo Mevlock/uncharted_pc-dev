@@ -9,6 +9,7 @@ tools/fsr4_optimize.sh, which the Perl scripts in tools/ do for developers):
 vk_fsr4.cpp prefers the files in opt/ and uses the originals for anything missing there.
 """
 import hashlib
+import os
 import re
 import subprocess
 import tempfile
@@ -177,8 +178,16 @@ def build_opt(folder, tools, progress=None):
     opt.mkdir(parents=True, exist_ok=True)
     todo = opt_missing(folder)
 
+    # Linux: the tools bundled in the package's bin find their libraries in bin/lib (the AppImage bundles them there);
+    # the system's tools need nothing.
+    env = None
+    if os.name != 'nt' and (tools / 'lib').is_dir():
+        env = dict(os.environ)
+        env['LD_LIBRARY_PATH'] = str(tools / 'lib') + (':' + env['LD_LIBRARY_PATH'] if env.get('LD_LIBRARY_PATH') else '')
+
     def run(command):
-        result = subprocess.run(command, capture_output=True, text=True, errors='replace', creationflags=NO_WINDOW)
+        result = subprocess.run(command, capture_output=True, text=True, errors='replace', creationflags=NO_WINDOW,
+                                env=env)
         if result.returncode:
             raise OSError(f'{Path(command[0]).name} failed on {name}: '
                           f'{(result.stderr or result.stdout).strip()[:300]}')
@@ -187,12 +196,12 @@ def build_opt(folder, tools, progress=None):
     with tempfile.TemporaryDirectory(dir=folder) as tmp:
         tmp = Path(tmp)
         for done, (name, rewrite, entry) in enumerate(todo, 1):
-            run([str(tools / 'spirv-cross.exe'), str(folder / name), '--vulkan-semantics', '--entry', entry,
+            run([str(tools / ('spirv-cross.exe' if os.name == 'nt' else 'spirv-cross')), str(folder / name), '--vulkan-semantics', '--entry', entry,
                  '--output', str(tmp / 'in.comp')])
             # Windows builds of spirv-cross write CRLF; the rewrites match LF lines.
             text = (tmp / 'in.comp').read_bytes().decode('utf-8').replace('\r', '')
             (tmp / 'out.comp').write_bytes(rewrite(text).encode('utf-8'))
-            run([str(tools / 'glslangValidator.exe'), '-V', '--target-env', 'vulkan1.3', '-S', 'comp', '-e', entry,
+            run([str(tools / ('glslangValidator.exe' if os.name == 'nt' else 'glslangValidator')), '-V', '--target-env', 'vulkan1.3', '-S', 'comp', '-e', entry,
                  '--source-entrypoint', 'main', str(tmp / 'out.comp'), '-o', str(tmp / 'out.spv')])
             (tmp / 'out.spv').replace(opt / name)
             if progress:

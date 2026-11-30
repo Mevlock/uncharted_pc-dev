@@ -38,7 +38,8 @@ while read -r soname path; do
     [[ -e $lib/$soname ]] && continue
     cp -L "$path" "$lib/$soname"
     count=$((count + 1))
-done < <(for elf in "$port/bin/bb-probe" "$port/bin/gpu/libbbgpu.so" "$port/bin/bb-gpu-capabilities"; do
+done < <(for elf in "$port/bin/bb-probe" "$port/bin/gpu/libbbgpu.so" "$port/bin/bb-gpu-capabilities" \
+                    "$port/bin/spirv-cross" "$port/bin/glslangValidator"; do
              [[ -f $elf ]] && ldd "$elf"
          done | awk '$2 == "=>" && $3 ~ /^\// {print $1, $3}' | grep -v 'libbbgpu\.so' | sort -u)
 echo "Bundled $count libraries ($(du -sh "$lib" | cut -f1))"
