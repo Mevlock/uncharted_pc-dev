@@ -25,7 +25,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <sys/mman.h>
+#endif
 
 /* Instructions per region, bytes a region's thunk may take, thunk memory per allocation. */
 enum { REGION_ITEMS=6, REGION_MAX=256, CHUNK=1<<20, RESERVE=16<<20 };
@@ -187,6 +191,7 @@ static Function *find_functions(size_t *count) {
  * bbport: a player's log had 616-2461 of ~3300 accesses left unprotected, a different number on
  * each start: the GPU driver, started before this pass, had taken the address space just above
  * the image, so the chunks landed far away or nowhere. */
+#ifdef _WIN32
 static unsigned char *near_image(size_t size, DWORD type) {
     const uint64_t base=(uint64_t)(uintptr_t)image, end=base+image_size;
     const DWORD protect=(type&MEM_COMMIT) ? PAGE_EXECUTE_READWRITE : PAGE_NOACCESS;
@@ -221,6 +226,50 @@ void red_zone_reserve(unsigned char *base, uint64_t size) {
     image=base; image_size=size;
     reserved=near_image(RESERVE,MEM_RESERVE);
 }
+#else
+/* Linux: the same places, mapped with MAP_FIXED_NOREPLACE (fails where anything is mapped); reserved = PROT_NONE.
+ * (Linux delivers signals below the red zone, so probe.c runs no red-zone patch there: the function table below is
+ * what the other code patches use.) */
+static unsigned char *near_try(uint64_t at, size_t size, int commit) {
+    void *p=mmap((void *)(uintptr_t)at,size,commit ? PROT_READ|PROT_WRITE|PROT_EXEC : PROT_NONE,
+                 MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED_NOREPLACE,-1,0);
+    return p==MAP_FAILED ? NULL : p;
+}
+static unsigned char *near_image(size_t size, int commit) {
+    const uint64_t base=(uint64_t)(uintptr_t)image, end=base+image_size;
+    for (uint64_t at=(end+(64u<<20)+0xffff)&~(uint64_t)0xffff; at+size-base<UINT64_C(0x7ff00000); at+=1u<<16) {
+        unsigned char *p=near_try(at,size,commit);
+        if (p) return p;
+    }
+    if (base<size+(16u<<20)) return NULL;
+    for (uint64_t at=(base-size-(16u<<20))&~(uint64_t)0xffff; end-at<UINT64_C(0x7ff00000); at-=1u<<16) {
+        unsigned char *p=near_try(at,size,commit);
+        if (p) return p;
+        if (at<(1u<<16)) break;
+    }
+    return NULL;
+}
+static unsigned char *thunk_reserve(void) {
+    if (chunk_used+REGION_MAX>CHUNK) {
+        unsigned char *next=NULL;
+        if (reserved && reserved_used+CHUNK<=RESERVE &&
+            !mprotect(reserved+reserved_used,CHUNK,PROT_READ|PROT_WRITE|PROT_EXEC))
+            next=reserved+reserved_used;
+        if (next) reserved_used+=CHUNK;
+        else next=near_image(CHUNK,1);
+        if (!next) return NULL;
+        chunk=next; chunk_used=0;
+    }
+    return chunk+chunk_used;
+}
+
+void red_zone_reserve(unsigned char *base, uint64_t size) {
+    const char *mode=getenv("BB_RED_ZONE");
+    if (mode && !strcmp(mode,"0")) return;
+    image=base; image_size=size;
+    reserved=near_image(RESERVE,0);
+}
+#endif
 
 static int is_rsp(ZydisRegister r) {
     return r!=ZYDIS_REGISTER_NONE && ZydisRegisterGetLargestEnclosing(ZYDIS_MACHINE_MODE_LONG_64,r)==ZYDIS_REGISTER_RSP;

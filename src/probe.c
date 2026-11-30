@@ -17,9 +17,7 @@
 /* BB_TIME_SCALE: rdtsc instructions of the game patched to ud2 (patch_rdtsc). */
 static int is_patched_rdtsc(uintptr_t rip);
 uint64_t runtime_guest_tsc(void);
-#ifdef _WIN32
 #include "red_zone.h"
-#endif
 #include "cpu_check.h"
 #include "runtime_mouselook.h"
 #include "runtime_menumouse.h"
@@ -1176,7 +1174,6 @@ static void install_game_callbacks(Segment *segments, uint64_t ns, uint64_t imag
  * job worker has a context open (runtime_ndgi_open, cleared too when a fiber leaves the thread,
  * runtime_fiber.c), used by the job wait patch below. A context records its worker at Begin
  * (+0xe810) and asserts the same one at End ("m_workerThreadIndex == GetCurrentWorkerThreadIndex()"). */
-#ifdef _WIN32
 extern _Thread_local int runtime_ndgi_open; /* runtime_fiber.c */
 static void __attribute__((ms_abi)) ndgi_end(uint64_t rdi, uint64_t rsi, uint64_t base, uint64_t r14) {
     (void)rdi; (void)rsi; (void)base; (void)r14;
@@ -1225,7 +1222,6 @@ static void install_ndgi_hooks(uint64_t image_size) {
     if (callback_thunk(image+found,7,(const void *)ndgi_end))
         printf("Render contexts: end hooked at %#" PRIx64 "\n",(uint64_t)found);
 }
-#endif
 /* Naughty Dog's job system: a worker with no job checks the queues again after a pause and only
  * sleeps (scePthreadCondTimedwait) when a flag of the scheduler allows it, which it does not here:
  * U2's museum, standing, 4-5 workers at 75-93 % CPU spun there on Umar's 4-core/8-thread PC
@@ -1268,7 +1264,11 @@ static int kernel_va_shadow_on(void) {
     /* SystemKernelVaShadowInformation (196): bit 0 = KvaShadowEnabled */
     return query && query(196,&flags,sizeof(flags),NULL)>=0 && (flags&1);
 #else
-    return 0;
+    /* Linux's: page table isolation ("Mitigation: PTI") */
+    char text[128]="";
+    FILE *f=fopen("/sys/devices/system/cpu/vulnerabilities/meltdown","r");
+    if (f) { if (!fgets(text,sizeof(text),f)) text[0]=0; fclose(f); }
+    return strstr(text,"PTI")!=NULL;
 #endif
 }
 static void install_job_idle_yield(uint64_t image_size) {
@@ -2933,7 +2933,6 @@ static int cf_has(const unsigned char *p, size_t n) {
 }
 static int install_counter_free_checked(uint64_t image_size, const Segment *segments, uint64_t ns);
 static void install_counter_free(uint64_t image_size, const Segment *segments, uint64_t ns) {
-#ifdef _WIN32
     /* The call sites below are found by their bytes: each must be an instruction of the game's code. */
     RedZoneSegment *loaded=calloc(ns ? ns : 1,sizeof(*loaded));
     if (!loaded) { printf("Job counters: freed at once (out of memory)\n"); return; }
@@ -2941,24 +2940,17 @@ static void install_counter_free(uint64_t image_size, const Segment *segments, u
     const int table=red_zone_code_open(image,image_size,loaded,ns);
     free(loaded);
     if (!table) { red_zone_code_close(); printf("Job counters: freed at once (no function table to check the call sites)\n"); return; }
-#endif
     install_counter_free_checked(image_size,segments,ns);
-#ifdef _WIN32
     red_zone_code_close();
-#endif
 }
-/* A call site found by its bytes: in an executable segment, and (Windows) an instruction start of a listed function.
+/* A call site found by its bytes: in an executable segment, and an instruction start of a listed function.
  * -1: not code at all (skipped), 0: in code but not an instruction start (the deferral is refused), 1: a call. */
 static int cf_site_kind(uint64_t at, const Segment *segments, uint64_t ns) {
     int code=0;
     for (uint64_t s=0;s<ns;++s)
         if ((segments[s].flags&1) && at-segments[s].address<segments[s].size && segments[s].size-(at-segments[s].address)>=5) code=1;
     if (!code) return -1;
-#ifdef _WIN32
     return red_zone_code_start(at);
-#else
-    return 1;
-#endif
 }
 static int install_counter_free_checked(uint64_t image_size, const Segment *segments, uint64_t ns) {
     if (!cf_want) { printf("Job counters: freed at once (BB_COUNTER_FREE=0)\n"); return 0; }
@@ -3687,7 +3679,6 @@ int main(int argc, char **argv) {
     mallopt(M_ARENA_MAX,1);
     mallopt(M_MMAP_THRESHOLD,32*1024*1024);
 #endif
-#ifdef _WIN32
     /* DLSS rework 12 (bb_scaled_before_post, gpu/shim/bbport_upscaler_order.h): Quality .. Performance upscale
      * before the game's
      * post-processing. The game is then patched to the OUTPUT size like Native (its post effects, HUD and display
@@ -3721,7 +3712,6 @@ int main(int argc, char **argv) {
                    upscaler ? upscaler : "unset", on && on[0] ? on : "unset");
         }
     }
-#endif
     if (argc == 2 && !strcmp(argv[1], "--vulkan-only")) return vulkan_smoke();
     if (argc == 2 && !strcmp(argv[1], "--controller-info")) return runtime_pad_tool(0,100);
     if (argc == 3 && !strcmp(argv[1], "--controller-test"))
@@ -4064,9 +4054,7 @@ int main(int argc, char **argv) {
         install_game_callbacks(segments, ns, image_end);
         install_game_frame_start(image_end);
         runtime_mouselook_install_patches(near_image_memory);
-#ifdef _WIN32
         install_ndgi_hooks(image_end);
-#endif
         install_job_idle_yield(image_end);
         patch_eop_tick_wait(image_end);
         patch_collection_skip(image_end);
@@ -4113,7 +4101,6 @@ int main(int argc, char **argv) {
 #endif
     /* The cheats' code sites get their stubs (runtime_cheats.c): after every pass above, which read the game's code
      * by its bytes, and only where a site still holds the instructions the table has. */
-#ifdef _WIN32
     {
         RedZoneSegment *loaded=calloc(ns ? ns : 1,sizeof(*loaded));
         if (!loaded) fail("allocation failed");
@@ -4123,9 +4110,6 @@ int main(int argc, char **argv) {
         runtime_cheats_install(table ? red_zone_code_keeps_red : NULL);
         red_zone_code_close();
     }
-#else
-    runtime_cheats_install(NULL);
-#endif
 #ifdef _WIN32
     /* Last code patch: Windows exception frames and the red zone of leaf functions (red_zone.c). It keeps an
      * instruction boundary where the cheats' stubs jump back into the code. */

@@ -160,7 +160,9 @@ if [[ ! -f out/libatrac9.a || -n $(find third_party/LibAtrac9/C/src -newer out/l
 fi
 # The ISA emulator runs inside guest code and must not touch XMM/YMM registers.
 "$CC" -std=c11 -O2 -g -Wall -Wextra -Werror -mgeneral-regs-only -Isrc -c src/isa_emulate.c -o out/isa_emulate.o
-"$CC" -std=c11 -O2 -g -Wall -Wextra -Werror -pthread -no-pie "${includes[@]}" -I. -Isrc src/probe.c "${runtime[@]}" src/vulkan_smoke.c src/cpu_check.c src/isa_rewrite.c out/isa_emulate.o out/libatrac9.a -lm "${gpu[@]}" "${libraries[@]}" -o out/bb-probe
+# Zydis: the game code's function table (red_zone.c), which the code patches check their sites against.
+if pkg-config --exists zydis; then zydis=($(pkg-config --libs zydis)); else zydis=(-lZydis -lZycore); fi
+"$CC" -std=c11 -O2 -g -Wall -Wextra -Werror -pthread -no-pie "${includes[@]}" -I. -Isrc src/probe.c src/red_zone.c "${runtime[@]}" src/vulkan_smoke.c src/cpu_check.c src/isa_rewrite.c out/isa_emulate.o out/libatrac9.a -lm "${gpu[@]}" "${libraries[@]}" "${zydis[@]}" -o out/bb-probe
 cp gpu/shim/assets/journal_paper.png out/ # (the in-game menu's Journal paper, read from bb-probe's folder)
 echo "Built $PWD/out/bb-probe"
 # GPU check for run.sh (live_resolution=auto): links only the Vulkan loader.
