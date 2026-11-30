@@ -851,12 +851,19 @@ static inline bool PushPtr(Xbyak::CodeGenerator& c, PassInfo& pass_info, const I
     }
     c.mov(r10, 0xFFFFFFFFFFFFULL);
     c.and_(rdi, r10);
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__linux__)
     // bbport: the table and the bytes read there into the thread's SrtReadLog, if one is set.
     Xbyak::Label no_log, full;
+#ifdef _WIN32
     for (const u8 byte : {0x65, 0x4C, 0x8B, 0x14, 0x25, 0x28, 0x00, 0x00, 0x00}) {
         c.db(byte); // mov r10, gs:[0x28]
     }
+#else
+    static_assert(SrtReadLogLinuxFsSlot == 0x70);
+    for (const u8 byte : {0x64, 0x4C, 0x8B, 0x14, 0x25, 0x70, 0x00, 0x00, 0x00}) {
+        c.db(byte); // mov r10, fs:[0x70] (srt.h, SwapSrtReadLog)
+    }
+#endif
     c.test(r10, r10);
     c.jz(no_log);
     c.push(rax);

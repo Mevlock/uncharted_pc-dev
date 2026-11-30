@@ -95,10 +95,22 @@ inline void (*g_srt_walk_begin)() = nullptr;
 /// (Info::ReadUdRegDirect: vertex attribute V#s and other GetSharp reads), with the guest address and size.
 inline void (*g_ud_table_read)(u64 address, u64 size) = nullptr;
 
+/// Linux (2026-11-30): the same per-thread pointer in glibc's x86-64 thread control block, fs:[0x70]
+/// (tcbhead_t::__private_ss, reserved for GCC's split stacks, which nothing in the process uses: zero on every
+/// thread). Guest code runs on gs here (the port patches its fs accesses), so fs is always the host thread's. A fixed
+/// slot like Windows' because the walker code that reads it is saved in the shader cache. Before this the Linux walker
+/// logged nothing and the check never ran: U3 ch14's ship flickered red (the depth pass a frame behind the colour pass).
+inline constexpr u32 SrtReadLogLinuxFsSlot = 0x70;
+
 inline SrtReadLog* SwapSrtReadLog(SrtReadLog* log) {
 #ifdef _WIN32
     auto* previous = reinterpret_cast<SrtReadLog*>(__readgsqword(0x28));
     __writegsqword(0x28, reinterpret_cast<unsigned long long>(log));
+    return previous;
+#elif defined(__linux__) && defined(__x86_64__)
+    SrtReadLog* previous;
+    asm volatile("movq %%fs:0x70, %0" : "=r"(previous));
+    asm volatile("movq %0, %%fs:0x70" : : "r"(log) : "memory");
     return previous;
 #else
     return nullptr;
