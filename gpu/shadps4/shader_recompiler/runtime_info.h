@@ -4,6 +4,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cstddef>
 #include <span>
 #include "common/types.h"
 #include "shader_recompiler/frontend/tessellation.h"
@@ -249,10 +250,19 @@ struct PsColorBuffer {
     // pattern min/max(src*src, dst*dst) the shader squares its color output instead, keeping
     // the attachment in the squared domain end to end.
     u32 blend_self_scale : 1;
+    // bbport (Linux, 2026-11-30): the bitfields fill their u32. Without this, the SysV ABI put
+    // `swizzle` at byte 3 (straight after bit 17) and MinGW's MS layout at byte 4. The shipped
+    // variant and key lists hold this struct as bytes recorded on Windows (cb=), so on Linux every
+    // colour buffer's swizzle read one byte early: (0,R,G,B) for (R,G,B,A). Pixel shaders lost an
+    // export component and the code feeding it, their prepared variants bound fewer resources than
+    // the game's, and a vertex stage numbered on from them overlapped it (U1 ch1: NVIDIA Xid 13).
+    u32 : 14;
     AmdGpu::CompMapping swizzle;
 
     bool operator==(const PsColorBuffer& other) const = default;
 };
+// The same layout on every ABI (the variant/key lists and the caches hold it as bytes).
+static_assert(offsetof(PsColorBuffer, swizzle) == 4 && sizeof(PsColorBuffer) == 8);
 
 struct HwFragmentRuntimeInfo {
     struct PsInput {
