@@ -31,3 +31,5 @@ launcher/art/
 
 # AppImage runtime download (packaging/linux/appimage.sh)
 packaging/.cache/
+pgo-linux/*
+!pgo-linux/merged.profdata

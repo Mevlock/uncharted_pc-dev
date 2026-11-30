@@ -126,11 +126,14 @@ read -r -a libraries <<< "$(pkg-config --libs vulkan sdl3 libavcodec libavutil)"
 # GPU library (shadPS4 video core + drivers), built by CMake into out/gpu/libbbgpu.so.
 # BB_PGO: generate (instrumented build that writes pgo/ while the game runs), use, off.
 # Default: use the profile in pgo/ when there is one. BB_LTO=OFF disables link-time optimization.
+# BB_PGO_DIR: the profile's folder (default pgo/; the Linux profile is pgo-linux/, recorded on Linux: the Windows one
+# in pgo/ names Windows-only code and misses Linux-only code).
+pgo_dir=${BB_PGO_DIR:-$PWD/pgo}
 pgo=${BB_PGO:-}
 if [[ -z $pgo ]]; then
-    if [[ -n $(find pgo -name '*.gcda' -print -quit 2>/dev/null) ]]; then pgo=use; else pgo=off; fi
+    if [[ -n $(find "$pgo_dir" -name '*.gcda' -print -quit 2>/dev/null) ]]; then pgo=use; else pgo=off; fi
 fi
-mkdir -p pgo
+mkdir -p "$pgo_dir"
 # Submodules (git clone --recursive, or: git submodule update --init) and this port's changes
 # to FSR-Vulkan (gpu/patches/fsr-vulkan), applied to its working tree once.
 if [[ ! -f gpu/third_party/fsr-vulkan/CMakeLists.txt || ! -f gpu/third_party/imgui/imgui.h ]]; then
@@ -144,7 +147,7 @@ done
 # clang as on Windows (the same compiler for both builds) when it is installed; CXX overrides.
 cxx=${CXX:-$(command -v clang++ || command -v c++ || true)}
 cmake -S gpu -B out/gpu -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBB_PGO="$pgo" \
-    -DBB_LTO="${BB_LTO:-ON}" -DBB_PGO_DIR="$PWD/pgo" -DCMAKE_C_COMPILER="$CC" -DCMAKE_CXX_COMPILER="$cxx" >/dev/null
+    -DBB_LTO="${BB_LTO:-ON}" -DBB_PGO_DIR="$pgo_dir" -DCMAKE_C_COMPILER="$CC" -DCMAKE_CXX_COMPILER="$cxx" >/dev/null
 echo "GPU library: PGO $pgo, LTO ${BB_LTO:-ON}"
 # A failed GPU build must stop here: an older libbbgpu.so would otherwise be used silently.
 if ! ninja -C out/gpu bbgpu > out/gpu-build.log 2>&1; then
