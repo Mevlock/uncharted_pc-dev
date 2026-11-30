@@ -35,6 +35,9 @@ extern "C" int runtime_thread_is_guest(void); // runtime_thread.c
 #endif
 
 #ifdef __linux__
+#include <dlfcn.h>
+#include <pthread.h>
+#include <ucontext.h>
 #include <thread>
 #include <fcntl.h>
 #include <linux/userfaultfd.h>
@@ -158,8 +161,13 @@ struct PageManager::Impl {
             return name;
         }();
 #else
-        const VAddr caller = 0;
-        static thread_local std::string thread_name = "?";
+        const VAddr caller = *reinterpret_cast<const VAddr*>(
+            static_cast<const ucontext_t*>(context)->uc_mcontext.gregs[REG_RSP]);
+        static thread_local std::string thread_name = [] {
+            char buffer[64] = "?";
+            pthread_getname_np(pthread_self(), buffer, sizeof(buffer));
+            return std::string(buffer);
+        }();
 #endif
         static std::mutex mutex;
         static std::unordered_map<VAddr, u32> pages, code;
@@ -203,8 +211,8 @@ struct PageManager::Impl {
                   [](auto& a, auto& b) { return a.second > b.second; });
         for (size_t i = 0; i < std::min<size_t>(by_caller.size(), 12); ++i) {
             const auto& [key, n] = by_caller[i];
-            char module[MAX_PATH] = "?";
 #ifdef _WIN32
+            char module[MAX_PATH] = "?";
             HMODULE handle{};
             if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
                                        GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
@@ -212,6 +220,12 @@ struct PageManager::Impl {
                 GetModuleFileNameA(handle, module, sizeof(module));
             } else {
                 std::snprintf(module, sizeof(module), "guest or JIT");
+            }
+#else
+            char module[512] = "guest or JIT";
+            Dl_info where{};
+            if (dladdr(reinterpret_cast<const void*>(key.second), &where) && where.dli_fname) {
+                std::snprintf(module, sizeof(module), "%s", where.dli_fname);
             }
 #endif
             std::printf("Read probe:   caller %#llx [%s] thread '%s': %u\n",

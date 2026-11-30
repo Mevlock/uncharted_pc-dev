@@ -926,11 +926,27 @@ static std::filesystem::path ShaderLocationsPath(const std::filesystem::path& ap
            ("shader_locations_" + app0.filename().string() + ".txt");
 }
 
+/// The game files and the location list by path: wide on Windows (any folder name), bytes elsewhere.
+static std::FILE* OpenPath(const std::filesystem::path& path, bool write) {
+#ifdef _WIN32
+    return _wfopen(path.c_str(), write ? L"wb" : L"rb");
+#else
+    return std::fopen(path.c_str(), write ? "wb" : "rb");
+#endif
+}
+static int Seek64(std::FILE* f, s64 at) {
+#ifdef _WIN32
+    return _fseeki64(f, at, SEEK_SET);
+#else
+    return fseeko(f, off_t(at), SEEK_SET);
+#endif
+}
+
 /// Text: "F <path>" lines number the files from 0, then "<hash hex> <file> <offset> <length>" per shader: the copy
 /// read for its code first, then its copies under other top folders (older readers keep a hash's first line).
 static ShaderLocations LoadShaderLocations(const std::filesystem::path& path) {
     ShaderLocations locations;
-    std::FILE* f = _wfopen(path.c_str(), L"rb");
+    std::FILE* f = OpenPath(path, false);
     if (!f) {
         return locations;
     }
@@ -960,7 +976,7 @@ static ShaderLocations LoadShaderLocations(const std::filesystem::path& path) {
 
 static void SaveShaderLocations(const std::filesystem::path& path, const ShaderLocations& locations) {
     const auto temp = std::filesystem::path{path}.concat(".tmp");
-    std::FILE* f = _wfopen(temp.c_str(), L"wb");
+    std::FILE* f = OpenPath(temp, true);
     if (!f) {
         return;
     }
@@ -1006,7 +1022,7 @@ static std::optional<std::vector<u32>> ReadShaderCodeAt(std::FILE* f, u64 at, u6
     }
     const u64 window = std::min<u64>(at, u64(length) + 0x10000);
     std::vector<u8> bytes(window + 28);
-    if (_fseeki64(f, s64(at - window), SEEK_SET) != 0 ||
+    if (Seek64(f, s64(at - window)) != 0 ||
         std::fread(bytes.data(), 1, bytes.size(), f) != bytes.size()) {
         return std::nullopt;
     }
@@ -1085,7 +1101,7 @@ static ShaderLocations ScanShaderLocations(const std::filesystem::path& app0, u6
         if (!it->is_regular_file(ec) || it->file_size(ec) < 64) {
             continue;
         }
-        std::FILE* f = _wfopen(it->path().c_str(), L"rb");
+        std::FILE* f = OpenPath(it->path(), false);
         if (!f) {
             continue;
         }
@@ -1183,7 +1199,7 @@ static std::unordered_map<u64, std::vector<u32>> ReadGameShaderCode(
             }
         }
         for (auto& [file, shaders] : by_file) {
-            std::FILE* f = _wfopen((app0 / locations.files[file]).c_str(), L"rb");
+            std::FILE* f = OpenPath(app0 / locations.files[file], false);
             if (!f) {
                 stale += u32(shaders.size());
                 continue;
@@ -1220,7 +1236,7 @@ static std::unordered_map<u64, std::vector<u32>> ReadGameShaderCode(
                     continue;
                 }
             }
-            std::FILE* f = _wfopen((app0 / locations.files[loc.file]).c_str(), L"rb");
+            std::FILE* f = OpenPath(app0 / locations.files[loc.file], false);
             if (!f) {
                 continue;
             }
@@ -1510,7 +1526,7 @@ Shader::RuntimeInfo PipelineCache::RuntimeInfoFromRegisters(Shader::HwStage hw_s
     };
     const auto settings = [&](auto& program) {
         if (r.size() >= 2) {
-            std::memcpy(&program.settings, r.data(), std::min(sizeof(program.settings), 8ull));
+            std::memcpy(&program.settings, r.data(), std::min<size_t>(sizeof(program.settings), 8));
         }
     };
     switch (hw_stage) {

@@ -37,7 +37,7 @@
 #include "video_core/texture_cache/texture_cache.h"
 #include "video_core/texture_cache/tile_manager.h"
 
-extern "C" char __ImageBase; // fix/similar-uploads diagnosis: the executable's load address
+#include "bbport_stack.h" // BbModuleBase: the load address of the module holding this code
 
 namespace VideoCore {
 
@@ -604,7 +604,7 @@ void TextureCache::InvalidateMemory(VAddr addr, size_t size, bool before_write) 
 void TextureCache::InvalidateMemoryFromGPU(VAddr address, size_t max_size, bool whole_range) {
     // fix/similar-uploads diagnosis (BB_UPLOAD_TOP): who wrote the image's memory.
     const u32 caller = static_cast<u32>(reinterpret_cast<uintptr_t>(__builtin_return_address(0)) -
-                                        reinterpret_cast<uintptr_t>(&__ImageBase));
+                                        uintptr_t(BbModuleBase()));
     // BB_CHAIN_INVALIDATE=0: only the image at the written address, as before (shadPS4 #5599 follows images
     // stored right after it inside the written range, e.g. the chroma planes after a luma plane).
     static const bool chain = [] {

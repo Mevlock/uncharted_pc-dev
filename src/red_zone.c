@@ -19,6 +19,7 @@
  * exception tables are left alone. Runs after every other code patch: a jump out of the image
  * there (a hook, a rewritten instruction) is not moved, and its thunk may come back to the
  * instruction after its padding. */
+#define _GNU_SOURCE
 #include "red_zone.h"
 #include <Zydis/Zydis.h>
 #include <inttypes.h>

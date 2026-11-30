@@ -200,6 +200,39 @@ void runtime_file_configure(const char *app0,const char *user) {
         runtime_file_mount(guest,path);
     }
 }
+#ifndef _WIN32
+/* PS4 (and Windows) paths ignore case, Linux's do not: the game asks for cubemap/train-wreck-a/Train_Wreck_a_07.dds,
+ * the dump has train_wreck_a_07.dds. Only when the exact path is missing, each missing component below the mount
+ * (path+root) is matched without case against its directory. ASCII case folding keeps the length, so the name is
+ * fixed in place. (gelibeanz, Pepin208/uncharted_pc_linux 4d437cae.) */
+static void fix_case(char *path,size_t root) {
+    struct stat s;
+    if (!stat(path,&s)) return;
+    char *p=path+root;
+    while (*p=='/') ++p;
+    while (*p) {
+        char *end=strchr(p,'/');
+        if (end) *end=0;
+        if (stat(path,&s)) {
+            const char saved=p[-1];
+            p[-1]=0;
+            DIR *d=opendir(p-1==path ? "/" : path);
+            p[-1]=saved;
+            int found=0;
+            if (d) {
+                struct dirent *e;
+                while ((e=readdir(d))) if (!strcasecmp(e->d_name,p) && strlen(e->d_name)==strlen(p)) {
+                    memcpy(p,e->d_name,strlen(p)); found=1; break;
+                }
+                closedir(d);
+            }
+            if (!found) { if (end) *end='/'; return; }
+        }
+        if (!end) return;
+        *end='/'; p=end+1;
+    }
+}
+#endif
 /* Resolve a guest path to a host path; returns 0 or a host errno. */
 static int translate(const char *guest,char *out,size_t size) {
     if (!guest || !*guest) return ENOENT;
@@ -217,7 +250,13 @@ static int translate(const char *guest,char *out,size_t size) {
     int result=0;
     if (!m) result=ENOENT;
     else if ((size_t)snprintf(out,size,"%s%s",m->host,buffer+best)>=size) result=ENAMETOOLONG;
+#ifndef _WIN32
+    const size_t root=m ? strlen(m->host) : 0;
+#endif
     pthread_mutex_unlock(&lock);
+#ifndef _WIN32
+    if (!result) fix_case(out,root);
+#endif
     if (result==ENOENT) fprintf(stderr,"Runtime: no mount for guest path %s\n",guest);
     return result;
 }
@@ -651,6 +690,7 @@ static ssize_t host_write(int h,const void *buffer,uint64_t size) { return write
 /* Pages of the destination may be write-protected for GPU tracking: the kernel's copy then
  * fails with EFAULT instead of faulting to our handler. A user-mode write to each page first
  * goes through the handler, which unprotects it (and records the upcoming write). */
+#ifdef _WIN32
 static void touch_for_write(void *buffer,uint64_t size) {
     if (!size) return;
     uintptr_t p=(uintptr_t)buffer & ~(uintptr_t)4095, end=(uintptr_t)buffer+size;
@@ -659,6 +699,7 @@ static void touch_for_write(void *buffer,uint64_t size) {
         *b=*b;
     }
 }
+#endif
 /* The GPU side can write-protect a destination page again between touch_for_write and the read;
  * the host then stops short (Windows: no error, fewer bytes) and a short read the guest takes as
  * complete loses data (U2's script module: 16384 of 392775 bytes, issue #101; streamed level
@@ -668,6 +709,30 @@ static void touch_for_write(void *buffer,uint64_t size) {
  * quick tries for any carve on the page to end and 1 ms, for up to about 2 s, then ends with what it has and says so
  * (a short count the guest takes as complete is the data loss of #101; review 2026-11-27 hle_core C1). A failure that
  * lasts that long is a bad guest buffer. */
+#ifndef _WIN32
+/* Linux: the kernel never raises the guest-page fault for a read() into a protected page, it returns EFAULT or stops
+ * short, so retries could still end with part of the data (U2's iSubMesh < m_numSubMeshInstances on the train-wreck
+ * level). The file is read into a per-thread host buffer and copied in user space: a protected guest page faults in
+ * memcpy like any guest write and the handler unprotects it. (gelibeanz, Pepin208/uncharted_pc_linux c30d6119.) */
+#define BOUNCE_SIZE (4u<<20)
+static ssize_t read_full(int h,void *buffer,uint64_t size,int64_t offset) {
+    static __thread unsigned char *bounce;
+    if (!bounce && !(bounce=malloc(BOUNCE_SIZE))) return -1;
+    unsigned char *at=buffer;
+    uint64_t done=0;
+    while (done<size) {
+        const size_t want=size-done>BOUNCE_SIZE ? BOUNCE_SIZE : (size_t)(size-done);
+        const ssize_t n=offset<0 ? host_read(h,bounce,want) : pread(h,bounce,want,offset+(int64_t)done);
+        if (n<0 && errno==EINTR) continue;
+        if (n<0) { if (done) break; return -1; }
+        if (n==0) break;
+        memcpy(at+done,bounce,(size_t)n);
+        done+=(uint64_t)n;
+        if (h<3) break;
+    }
+    return (ssize_t)done;
+}
+#else
 static ssize_t read_full(int h,void *buffer,uint64_t size,int64_t offset) {
     unsigned char *at=buffer;
     uint64_t done=0;
@@ -688,14 +753,11 @@ static ssize_t read_full(int h,void *buffer,uint64_t size,int64_t offset) {
             return -1;
         }
         runtime_memory_wait_carve((uintptr_t)(at+done));
-#ifdef _WIN32
         Sleep(1);
-#else
-        { struct timespec pause={0,1000000}; nanosleep(&pause,NULL); }
-#endif
     }
     return (ssize_t)done;
 }
+#endif
 static int64_t do_read(int fd,void *buffer,uint64_t size) {
     int h=host_fd(fd);
     if (h<0) return -EBADF;

@@ -104,7 +104,7 @@ MINGW*|MSYS*)
     ;;
 esac
 if [[ -z ${CC:-} ]]; then
-    CC=$(command -v cc || command -v gcc || true)
+    CC=$(command -v clang || command -v cc || command -v gcc || true)
     if [[ -z $CC ]]; then
         for candidate in /nix/store/*-gcc-wrapper-*/bin/gcc; do
             if [[ -x $candidate ]]; then CC=$candidate; break; fi
@@ -120,8 +120,9 @@ if ! { command -v pkg-config >/dev/null && pkg-config --exists vulkan sdl3 && co
     fi
     echo 'Need pkg-config with vulkan and sdl3, cmake and ninja (see shell.nix).' >&2; exit 1
 fi
-read -r -a includes <<< "$(pkg-config --cflags vulkan sdl3)"
-read -r -a libraries <<< "$(pkg-config --libs vulkan sdl3)"
+# (FFmpeg's decoder: runtime_ajm.c calls it itself, not only through the GPU library)
+read -r -a includes <<< "$(pkg-config --cflags vulkan sdl3 libavcodec libavutil)"
+read -r -a libraries <<< "$(pkg-config --libs vulkan sdl3 libavcodec libavutil)"
 # GPU library (shadPS4 video core + drivers), built by CMake into out/gpu/libbbgpu.so.
 # BB_PGO: generate (instrumented build that writes pgo/ while the game runs), use, off.
 # Default: use the profile in pgo/ when there is one. BB_LTO=OFF disables link-time optimization.
@@ -140,8 +141,10 @@ for patch in gpu/patches/fsr-vulkan/*.patch; do
         git -C gpu/third_party/fsr-vulkan apply "$PWD/$patch"
     fi
 done
+# clang as on Windows (the same compiler for both builds) when it is installed; CXX overrides.
+cxx=${CXX:-$(command -v clang++ || command -v c++ || true)}
 cmake -S gpu -B out/gpu -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBB_PGO="$pgo" \
-    -DBB_LTO="${BB_LTO:-ON}" -DBB_PGO_DIR="$PWD/pgo" >/dev/null
+    -DBB_LTO="${BB_LTO:-ON}" -DBB_PGO_DIR="$PWD/pgo" -DCMAKE_C_COMPILER="$CC" -DCMAKE_CXX_COMPILER="$cxx" >/dev/null
 echo "GPU library: PGO $pgo, LTO ${BB_LTO:-ON}"
 # A failed GPU build must stop here: an older libbbgpu.so would otherwise be used silently.
 if ! ninja -C out/gpu bbgpu > out/gpu-build.log 2>&1; then

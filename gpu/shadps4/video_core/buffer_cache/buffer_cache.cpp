@@ -46,7 +46,7 @@ namespace Vulkan {
 extern void (*g_gpu_crash_context)();
 }
 
-extern "C" char __ImageBase; // the executable's load address (PE linkers define it)
+#include "bbport_stack.h" // BbModuleBase: the load address of the module holding this code
 
 namespace Vulkan {
 extern void (*g_drain_draw_pipe)(); // vk_scheduler.cpp
@@ -3253,7 +3253,7 @@ std::pair<const Buffer*, u64> BufferCache::ObtainBuffer(VAddr device_addr, u32 s
         static std::atomic<u32> watch_prints{0};
         if (watch && device_addr < watch + 0x10000 && watch < device_addr + size &&
             watch_prints.fetch_add(1, std::memory_order_relaxed) < 40) {
-            const auto base = reinterpret_cast<uintptr_t>(&__ImageBase);
+            const auto base = uintptr_t(BbModuleBase());
             std::printf("GPU write watch: %#llx+%#x written; callers %#llx %#llx\n",
                         static_cast<unsigned long long>(device_addr), size,
                         static_cast<unsigned long long>(

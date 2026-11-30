@@ -4,6 +4,7 @@
 #include "bbport_perfhud.h"
 #include "bbport_benchmark.h"
 
+#include <cmath>
 #include <algorithm>
 #include <cctype>
 #include <cstdarg>

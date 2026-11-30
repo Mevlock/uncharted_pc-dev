@@ -49,6 +49,7 @@
 #include "video_core/texture_cache/button_prompts.h"
 #include "video_core/texture_cache/image_view.h"
 #include "video_core/texture_cache/texture_cache.h"
+#include "bbport_stack.h"
 #include <vk_mem_alloc.h>
 
 // bbport: the render size BB_RENDER_RES patched in (runtime_ultrawide.c), 0 without it.
@@ -2161,8 +2162,13 @@ void Rasterizer::FlushDrawBatchHook(void* self) {
         static std::map<std::array<u64, 4>, u64> callers;
         static auto window = std::chrono::steady_clock::now();
         void* frames[8]{};
+#ifdef _WIN32
         const u16 count = CaptureStackBackTrace(1, 8, frames, nullptr);
         const auto base = reinterpret_cast<u64>(GetModuleHandleA(nullptr));
+#else
+        const u16 count = u16(BbStackCapture(1, 8, frames));
+        const auto base = u64(BbStackBase());
+#endif
         std::array<u64, 4> key{};
         for (u16 i = 0; i < count && i < 4; ++i) {
             key[i] = reinterpret_cast<u64>(frames[i]) - base;
@@ -2597,8 +2603,13 @@ extern "C" void BbHleReadCheck(u64 address, u64 size, const char* what) {
         return;
     }
     void* frames[10]{};
+#ifdef _WIN32
     const u16 n = CaptureStackBackTrace(1, 10, frames, nullptr);
     const auto base = reinterpret_cast<u64>(GetModuleHandleA(nullptr));
+#else
+    const u16 n = u16(BbStackCapture(1, 10, frames));
+    const auto base = u64(BbStackBase());
+#endif
     std::string stack;
     for (u16 i = 0; i < n; ++i) {
         stack += fmt::format(" {:x}", reinterpret_cast<u64>(frames[i]) - base);
@@ -2750,10 +2761,10 @@ static const std::pair<u64, u64> range = [] {
     if (const char* env = std::getenv("BB_LATE_WRITE_RANGE")) {
         char* end;
         const u64 lo = std::strtoull(env, &end, 16);
-        const u64 hi = *end == '-' ? std::strtoull(end + 1, nullptr, 16) : ~0ull;
-        return std::pair{lo, hi};
+        const u64 hi = *end == '-' ? std::strtoull(end + 1, nullptr, 16) : ~u64{0};
+        return std::pair<u64, u64>{lo, hi};
     }
-    return std::pair{0ull, ~0ull};
+    return std::pair<u64, u64>{0, ~u64{0}};
 }();
 constexpr u64 Size = 1u << 22;
 static std::vector<Entry> entries;
@@ -3638,7 +3649,6 @@ struct TaskSlot {
     std::atomic<u64> fn{0}, count{0}, cycles{0};
 };
 static std::array<TaskSlot, 12> g_task_slots{};
-extern "C" char __ImageBase;
 
 void Rasterizer::RunDrawPacket(void* context, const u8* data, u32 size) {
     const u32 kind = std::min<u32>(u32(*reinterpret_cast<const PacketKind*>(data)), 5);
@@ -3663,7 +3673,7 @@ void Rasterizer::RunDrawPacket(void* context, const u8* data, u32 size) {
                     kind == u32(PacketKind::Task)
                         ? kind | (reinterpret_cast<u64>(
                                       reinterpret_cast<const TaskPacket*>(data)->task) -
-                                  reinterpret_cast<u64>(&__ImageBase))
+                                  u64(BbModuleBase()))
                                      << 8
                         : kind);
     struct KindTimer {
@@ -4076,7 +4086,7 @@ void Rasterizer::PrintPipeStats() {
             if (fn && n) {
                 std::printf(" %#llx %.0f/s %.1f%%",
                             static_cast<unsigned long long>(
-                                fn - reinterpret_cast<u64>(&__ImageBase)),
+                                fn - u64(BbModuleBase())),
                             n / seconds, 100.0 * c / cycles);
             }
         }

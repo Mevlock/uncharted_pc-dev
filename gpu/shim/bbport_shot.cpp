@@ -248,7 +248,11 @@ bool Take(std::string& path) {
         char stamp[32];
         const std::time_t t = std::time(nullptr);
         std::tm tm{};
+#ifdef _WIN32
         localtime_s(&tm, &t);
+#else
+        localtime_r(&t, &tm);
+#endif
         std::strftime(stamp, sizeof(stamp), "%Y-%m-%d_%H%M%S", &tm);
         static int count = 0;
         path = HotkeyDir() + "/shot_" + stamp + "_" + std::to_string(++count) + ".png";
