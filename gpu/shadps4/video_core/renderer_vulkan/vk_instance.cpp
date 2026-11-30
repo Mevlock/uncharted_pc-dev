@@ -15,6 +15,7 @@
 #include "bbport_hdr.h"
 #include "imgui/renderer/imgui_core.h"
 #include "sdl_window.h"
+#include "video_core/renderer_vulkan/vk_present_log.h"
 #include "video_core/renderer_vulkan/liverpool_to_vk.h"
 #include "video_core/renderer_vulkan/vk_dlss.h"
 #include "video_core/renderer_vulkan/vk_xess.h"
@@ -657,6 +658,17 @@ bool Instance::CreateDevice() {
             enabled_extensions.push_back(name);
         }
     }
+    // bbport: the present log (BB_PRESENT_LOG, vk_present_log.h; diagnosis).
+    std::vector<const char*> present_log_extensions;
+    void* present_log_features =
+        PresentLog::PrepareDevice(physical_device, available_extensions, present_log_extensions);
+    for (const char* name : present_log_extensions) {
+        if (std::none_of(enabled_extensions.begin(), enabled_extensions.end(),
+                         [&](const char* e) { return std::string_view{e} == name; }) &&
+            enabled_extensions.size() < enabled_extensions.capacity()) {
+            enabled_extensions.push_back(name);
+        }
+    }
     vk::StructureChain device_chain = {
         vk::DeviceCreateInfo{
             .queueCreateInfoCount = static_cast<u32>(queue_infos.size()),
@@ -911,6 +923,14 @@ bool Instance::CreateDevice() {
         }
         tail->pNext = static_cast<VkBaseOutStructure*>(latency_features);
     }
+    if (present_log_features) {
+        auto* tail = reinterpret_cast<VkBaseOutStructure*>(
+            &device_chain.get<vk::PhysicalDeviceFeatures2>());
+        while (tail->pNext) {
+            tail = tail->pNext;
+        }
+        tail->pNext = static_cast<VkBaseOutStructure*>(present_log_features);
+    }
     // bbport: XeSS enables its features in the chain (and may append structures to its end).
     if (Xess* xess = Xess::Get()) {
         xess->PatchDeviceFeatures(*instance, physical_device,
@@ -925,6 +945,7 @@ bool Instance::CreateDevice() {
 
     VULKAN_HPP_DEFAULT_DISPATCHER.init(*device);
     LowLatency::OnDevice(*device);
+    PresentLog::OnDevice(*device);
     if (Dlss* dlss = Dlss::Get()) {
         dlss->Initialize(*instance, physical_device, *device);
     }

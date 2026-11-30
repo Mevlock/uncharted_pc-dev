@@ -24,6 +24,7 @@
 #include "common/path_util.h"
 #include "core/emulator_settings.h"
 #include "sdl_window.h"
+#include "video_core/renderer_vulkan/vk_present_log.h"
 #include "video_core/renderer_vulkan/vk_platform.h"
 #include "video_core/renderer_vulkan/vk_dlss.h"
 #include "video_core/renderer_vulkan/vk_xess.h"
@@ -300,6 +301,8 @@ vk::UniqueInstance CreateInstance(Frontend::WindowSystemType window_type, bool e
     if (Xess* xess = Xess::Get()) {
         xess->AppendInstanceExtensions(extensions);
     }
+    // bbport: the present log (BB_PRESENT_LOG, vk_present_log.h).
+    PresentLog::AppendInstanceExtensions(extensions);
 
     const vk::ApplicationInfo application_info = {
         .pApplicationName = "shadPS4",

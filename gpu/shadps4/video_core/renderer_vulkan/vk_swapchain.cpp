@@ -19,6 +19,7 @@
 #include "core/emulator_settings.h"
 #include "imgui/renderer/imgui_core.h"
 #include "sdl_window.h"
+#include "video_core/renderer_vulkan/vk_present_log.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_low_latency.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
@@ -104,8 +105,10 @@ bool Swapchain::Create(u32 width_, u32 height_) {
     const vk::SharingMode sharing_mode =
         exclusive ? vk::SharingMode::eExclusive : vk::SharingMode::eConcurrent;
     const auto format = needs_hdr ? hdr_format : surface_format;
+    const vk::SwapchainCreateFlagsKHR log_flags = PresentLog::SwapchainFlags(instance.GetPhysicalDevice(), surface);
     const vk::SwapchainCreateInfoKHR swapchain_info = {
         .pNext = LowLatency::SwapchainNext(),
+        .flags = log_flags,
         .surface = surface,
         .minImageCount = image_count,
         .imageFormat = format.format,
@@ -129,6 +132,7 @@ bool Swapchain::Create(u32 width_, u32 height_) {
                vk::to_string(swapchain_result));
     swapchain = chain;
     LowLatency::OnSwapchain(swapchain);
+    PresentLog::OnSwapchain(swapchain, bool(log_flags));
     metadata_peak = 0.0f; // a new swapchain has no metadata yet
     UpdateHdrMetadata();
 
@@ -349,7 +353,8 @@ bool Swapchain::Present(u64 latency_id, bool released, u64 async_up_to) {
         .pPresentIds = &latency_id,
     };
     const vk::PresentInfoKHR present_info = {
-        .pNext = LowLatency::UsesPresentId() ? &present_id : nullptr,
+        // bbport: the present log's report request (BB_PRESENT_LOG; never with Reflex's present ids)
+        .pNext = LowLatency::UsesPresentId() ? static_cast<const void*>(&present_id) : PresentLog::PresentNext(nullptr),
         .waitSemaphoreCount = 1,
         .pWaitSemaphores = released && use_release ? &present_release[image_index] : &present_ready[image_index],
         .swapchainCount = 1,
@@ -391,6 +396,7 @@ bool Swapchain::Present(u64 latency_id, bool released, u64 async_up_to) {
         last_present_call_ms = ms(t2, t3);
     }
     LowLatency::PresentEnd(latency_id);
+    PresentLog::Presented(result);
     if (result == vk::Result::eErrorOutOfDateKHR || result == vk::Result::eSuboptimalKHR) {
         needs_recreation = true;
     } else if (result == vk::Result::eErrorSurfaceLostKHR) {
@@ -579,6 +585,7 @@ void Swapchain::Destroy() {
     images_view.clear();
 
     if (swapchain) {
+        PresentLog::OnSwapchainDestroy();
         device.destroySwapchainKHR(swapchain);
     }
 
