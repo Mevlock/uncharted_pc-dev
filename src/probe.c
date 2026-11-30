@@ -3885,10 +3885,11 @@ int main(int argc, char **argv) {
         else puts("CPU: complete");
         return 0;
     }
-#ifdef _WIN32
-    /* The PS4 user range must stay free of host allocations (GPU driver, heaps), and the guest
-     * TCB needs one of the 64 TEB TLS slots before DLLs (Vulkan drivers) take them. */
+    /* The PS4 user range must stay free of host allocations (GPU driver, heaps): reserved before anything else
+     * loads, on Linux too (runtime_memory.c). Windows: the guest TCB needs one of the 64 TEB TLS slots before DLLs
+     * (Vulkan drivers) take them. */
     runtime_memory_reserve();
+#ifdef _WIN32
     runtime_thread_tcb_offset();
 #endif
     int cpu_only = 0, strict_imports = 0, list_missing = 0;

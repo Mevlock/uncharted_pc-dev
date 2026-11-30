@@ -444,7 +444,36 @@ static int pool(void) {
     backing_base=view;
     return 0;
 }
-void runtime_memory_reserve(void) {}
+/* Linux (2026-11-30): the PS4 user range is reserved as on Windows (runtime_memory_reserve above), before the GPU
+ * driver and the other libraries load (probe.c): inaccessible address space, nothing committed. Guest mappings
+ * replace parts of it with MAP_FIXED and guest unmaps put the reservation back, so no host allocation can land in
+ * the range: before this the range was only "usually free" and a guest MAP_FIXED would silently have replaced any
+ * host mapping there (the driver's, CUDA's, a heap's). A range already taken is reported and left as before. */
+static int user_range_reserved;
+static void describe_user_range_owner(void) {
+    FILE *maps=fopen("/proc/self/maps","r");
+    if (!maps) return;
+    char line[512];
+    unsigned shown=0;
+    while (fgets(line,sizeof(line),maps) && shown<8) {
+        unsigned long long from=0, to=0;
+        if (sscanf(line,"%llx-%llx",&from,&to)!=2 || to<=USER_MIN || from>=USER_MAX) continue;
+        fprintf(stderr,"Runtime:   taken in the PS4 range: %s",line);
+        ++shown;
+    }
+    fclose(maps);
+}
+void runtime_memory_reserve(void) {
+    if (user_range_reserved) return;
+    void *p=mmap((void *)USER_MIN,USER_MAX-USER_MIN,PROT_NONE,
+                 MAP_PRIVATE|MAP_ANONYMOUS|MAP_NORESERVE|MAP_FIXED_NOREPLACE,-1,0);
+    if (p==(void *)USER_MIN) { user_range_reserved=1; return; }
+    if (p!=MAP_FAILED) munmap(p,USER_MAX-USER_MIN); /* a kernel without MAP_FIXED_NOREPLACE placed it elsewhere */
+    fprintf(stderr,"Runtime: the PS4 address range %#llx-%#llx could not be reserved (%s): guest memory is mapped "
+            "over whatever is free there, as before\n",(unsigned long long)USER_MIN,(unsigned long long)USER_MAX,
+            p==MAP_FAILED ? strerror(errno) : "placed elsewhere");
+    describe_user_range_owner();
+}
 int runtime_memory_wait_carve(uintptr_t address) { (void)address; return 0; } /* mmap replaces in place */
 static int host_commit(uint64_t phys, uint64_t size) { (void)phys; (void)size; return 0; }
 static int host_map(uintptr_t address, uint64_t size, int prot, int reserved, uint64_t phys) {
@@ -453,7 +482,12 @@ static int host_map(uintptr_t address, uint64_t size, int prot, int reserved, ui
         : mmap((void *)address,size,PROT_NONE,MAP_PRIVATE|MAP_ANONYMOUS|MAP_NORESERVE|MAP_FIXED,-1,0);
     return mapped==MAP_FAILED ? -1 : 0;
 }
-static int host_unmap(uintptr_t address, uint64_t size) { return munmap((void *)address,size); }
+static int host_unmap(uintptr_t address, uint64_t size) {
+    if (!user_range_reserved) return munmap((void *)address,size);
+    /* back to the reservation (runtime_memory_reserve), not a hole a host allocation could take */
+    void *p=mmap((void *)address,size,PROT_NONE,MAP_PRIVATE|MAP_ANONYMOUS|MAP_NORESERVE|MAP_FIXED,-1,0);
+    return p==MAP_FAILED ? -1 : 0;
+}
 static int host_protect(uintptr_t address, uint64_t size, int prot) { return mprotect((void *)address,size,prot); }
 static void host_discard(uint64_t phys, uint64_t size) {
     fallocate(pool_fd,FALLOC_FL_PUNCH_HOLE|FALLOC_FL_KEEP_SIZE,(off_t)phys,(off_t)size);
