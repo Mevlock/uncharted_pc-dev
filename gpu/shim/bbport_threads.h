@@ -17,6 +17,7 @@
 #include <vector>
 #include <windows.h>
 #else
+#include <cerrno>
 #include <sched.h>
 #include <sys/resource.h>
 #include <unistd.h>
@@ -221,17 +222,33 @@ inline unsigned Available() {
     return std::max(1u, std::thread::hardware_concurrency());
 }
 
-/// The calling thread only runs on otherwise idle cores (falls back to the lowest nice level).
+/// Linux (2026-11-30): the helper threads' nice level. SCHED_IDLE (weight 3 against a normal thread's 1024) starved
+/// them under load: with every core busy the draw preparation workers made 40,062 of 689,152 U1 pipelines (823,096 of
+/// 829,440 idle), the GPU thread prepared the rest itself and waited for submissions 32% of the time instead of 11%,
+/// and frames reached 394 ms. Nice 10 (weight 110) still yields to the game's threads without starving. Windows'
+/// idle priority has the system's starvation boost and ScopedNormalPriority behind it.
+constexpr int BackgroundNice = 10;
+/// The calling thread yields to the game's threads (nice 10; it was SCHED_IDLE, see BackgroundNice).
 inline void MakeBackground() {
     background_thread = true;
-    sched_param param{};
-    if (sched_setscheduler(0, SCHED_IDLE, &param) != 0) {
-        setpriority(PRIO_PROCESS, static_cast<id_t>(gettid()), 19);
-    }
+    setpriority(PRIO_PROCESS, static_cast<id_t>(gettid()), BackgroundNice);
 }
 
 /// Windows only (see above).
-inline void MakeRenderThread() {}
+/// Linux (2026-11-30): the GPU command and Vulkan recording threads one step above the game's (nice -5; Windows:
+/// THREAD_PRIORITY_ABOVE_NORMAL), BB_GPU_THREAD_PRIORITY=0: off. Needs RLIMIT_NICE >= 25 (gaming setups such as
+/// CachyOS have it; without it the call fails and the threads stay at nice 0, as before). With every core busy U1's
+/// GPU thread otherwise waited for submissions 39% of the time. No performance-core placement: Linux's scheduler
+/// places threads on hybrid CPUs itself.
+inline void MakeRenderThread() {
+    static const bool raise = [] {
+        const char* env = std::getenv("BB_GPU_THREAD_PRIORITY");
+        return !(env && env[0] == '0');
+    }();
+    if (raise) {
+        setpriority(PRIO_PROCESS, static_cast<id_t>(gettid()), -5);
+    }
+}
 inline void PreferPerformanceCores() {}
 enum CoreRole : int { CoreGpuCommand, CoreDrawRecording, CoreVulkanRecording, CorePresent, CoreRoles };
 inline void SampleCore(CoreRole) {}
@@ -242,12 +259,35 @@ inline void MakeBelowNormal() {
     setpriority(PRIO_PROCESS, static_cast<id_t>(gettid()), 5);
 }
 
-/// Does nothing here: a thread that went to SCHED_IDLE or nice 19 cannot raise itself again
-/// without privileges, so a helper holding a claim is only slowed while every core is busy.
-/// (The empty constructor keeps -Wunused-variable quiet at the call sites.)
+/// While the GPU thread may wait for this helper (a claim it holds): back to nice 0, as Windows lifts it to normal
+/// priority. Lowering the nice value needs RLIMIT_NICE >= 20 (gaming setups such as CachyOS have it; stock
+/// distributions have 0): without it this does nothing and the helper stays at its nice level, which no longer starves
+/// (BackgroundNice). Only threads above nice 0 are raised; the previous level comes back at the end.
 struct ScopedNormalPriority {
-    ScopedNormalPriority() {}
-    ~ScopedNormalPriority() {}
+    ScopedNormalPriority() {
+        static const bool allowed = [] {
+            rlimit limit{};
+            return getrlimit(RLIMIT_NICE, &limit) == 0 && limit.rlim_cur >= 20;
+        }();
+        if (!allowed) {
+            return;
+        }
+        errno = 0;
+        const int current = getpriority(PRIO_PROCESS, static_cast<id_t>(gettid()));
+        if (errno == 0 && current > 0 && setpriority(PRIO_PROCESS, static_cast<id_t>(gettid()), 0) == 0) {
+            previous = current;
+        }
+    }
+    ~ScopedNormalPriority() {
+        if (previous > 0) {
+            setpriority(PRIO_PROCESS, static_cast<id_t>(gettid()), previous);
+        }
+    }
+    ScopedNormalPriority(const ScopedNormalPriority&) = delete;
+    ScopedNormalPriority& operator=(const ScopedNormalPriority&) = delete;
+
+private:
+    int previous = 0;
 };
 #endif
 
