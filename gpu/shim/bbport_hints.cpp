@@ -11,6 +11,11 @@
 
 #ifdef _WIN32
 #include <windows.h> // NOMINMAX and WIN32_LEAN_AND_MEAN come from the build
+#elif defined(__linux__)
+#include <sys/resource.h>
+#include <sys/uio.h>
+#include <unistd.h>
+#include <fstream>
 #endif
 
 #include <algorithm>
@@ -26,7 +31,7 @@
 
 namespace BbKeyIcons {
 
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__linux__)
 
 namespace {
 
@@ -123,6 +128,68 @@ std::vector<Prepared> Prepare(bool forward) {
 constexpr uintptr_t ScanFrom = 0x1000000000ull;
 constexpr uintptr_t ScanTo = 0x1400000000ull;
 
+// The memory the search walks, and fault-free reads and writes of it. Windows: VirtualQuery (committed, writable)
+// and Read/WriteProcessMemory. Linux (2026-11-30; the hints were Windows only before): /proc/self/maps (writable
+// mappings: the guest's memory is a shared one) and process_vm_readv/writev on the process itself. Pages the GPU
+// tracking write-protected are not writable at the moment and are skipped on both, as before.
+struct Region {
+    uintptr_t base, size;
+};
+std::vector<Region> WritableRegions() {
+    std::vector<Region> regions;
+#ifdef _WIN32
+    uintptr_t addr = ScanFrom;
+    while (addr < ScanTo) {
+        MEMORY_BASIC_INFORMATION mbi;
+        if (!VirtualQuery(reinterpret_cast<void*>(addr), &mbi, sizeof(mbi))) {
+            break;
+        }
+        const uintptr_t base = uintptr_t(mbi.BaseAddress), size = mbi.RegionSize;
+        addr = base + size;
+        const DWORD prot = mbi.Protect;
+        const bool readable = mbi.State == MEM_COMMIT && !(prot & (PAGE_GUARD | PAGE_NOACCESS)) &&
+                              (prot & (PAGE_READWRITE | PAGE_EXECUTE_READWRITE));
+        if (readable) {
+            regions.push_back({base, size});
+        }
+    }
+#else
+    std::ifstream maps{"/proc/self/maps"};
+    std::string line;
+    while (std::getline(maps, line)) {
+        unsigned long long from = 0, to = 0;
+        char perms[8] = {};
+        if (std::sscanf(line.c_str(), "%llx-%llx %7s", &from, &to, perms) != 3 || perms[0] != 'r' ||
+            perms[1] != 'w' || to <= ScanFrom || from >= ScanTo) {
+            continue;
+        }
+        const uintptr_t base = std::max<uintptr_t>(uintptr_t(from), ScanFrom);
+        regions.push_back({base, std::min<uintptr_t>(uintptr_t(to), ScanTo) - base});
+    }
+#endif
+    return regions;
+}
+/// Bytes read from `addr` (0 where nothing can be read).
+size_t ReadMemory(uintptr_t addr, void* out, size_t n) {
+#ifdef _WIN32
+    SIZE_T got = 0;
+    return ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<void*>(addr), out, n, &got) ? size_t(got) : 0;
+#else
+    iovec local{out, n}, remote{reinterpret_cast<void*>(addr), n};
+    const ssize_t got = process_vm_readv(getpid(), &local, 1, &remote, 1, 0);
+    return got > 0 ? size_t(got) : 0;
+#endif
+}
+bool WriteMemory(uintptr_t addr, const void* data, size_t n) {
+#ifdef _WIN32
+    SIZE_T written = 0;
+    return WriteProcessMemory(GetCurrentProcess(), reinterpret_cast<void*>(addr), data, n, &written) && written == n;
+#else
+    iovec local{const_cast<void*>(data), n}, remote{reinterpret_cast<void*>(addr), n};
+    return process_vm_writev(getpid(), &local, 1, &remote, 1, 0) == ssize_t(n);
+#endif
+}
+
 std::atomic<int64_t> g_request{0}; // steady-clock milliseconds of the last request
 std::atomic<bool> g_keyboard{true}; // the reworded hints are wanted (keyboard and mouse), not the game's texts (controller)
 std::atomic<bool> g_xbox{false};    // an Xbox controller: the shoulder names of the Controls menu are LB / RB and LT / RT
@@ -139,27 +206,13 @@ int PatchAll(const std::vector<Prepared>& texts) {
     for (const Prepared& p : texts) {
         max_len = std::max(max_len, p.original.size());
     }
-    const HANDLE self = GetCurrentProcess();
     std::vector<char> buf(4u << 20);
     int patched = 0;
-    uintptr_t addr = ScanFrom;
-    while (addr < ScanTo) {
-        MEMORY_BASIC_INFORMATION mbi;
-        if (!VirtualQuery(reinterpret_cast<void*>(addr), &mbi, sizeof(mbi))) {
-            break;
-        }
-        const uintptr_t base = uintptr_t(mbi.BaseAddress), size = mbi.RegionSize;
-        addr = base + size;
-        const DWORD prot = mbi.Protect;
-        const bool readable = mbi.State == MEM_COMMIT && !(prot & (PAGE_GUARD | PAGE_NOACCESS)) &&
-                              (prot & (PAGE_READWRITE | PAGE_EXECUTE_READWRITE));
-        if (!readable) {
-            continue;
-        }
+    for (const auto [base, size] : WritableRegions()) {
         for (uintptr_t off = 0; off < size;) {
             const size_t n = std::min<size_t>(buf.size(), size - off);
-            SIZE_T got = 0;
-            if (!ReadProcessMemory(self, reinterpret_cast<void*>(base + off), buf.data(), n, &got) || got == 0) {
+            const size_t got = ReadMemory(base + off, buf.data(), n);
+            if (got == 0) {
                 break;
             }
             for (size_t i = 0; i < got;) {
@@ -179,10 +232,7 @@ int PatchAll(const std::vector<Prepared>& texts) {
                         continue; // the same sentence with a full stop (another Spanish bank) has its own entry
                     }
                     const uintptr_t where = base + off + at - p.bar;
-                    SIZE_T written = 0;
-                    if (!WriteProcessMemory(self, reinterpret_cast<void*>(where), p.replacement.data(), p.replacement.size(),
-                                            &written) ||
-                        written != p.replacement.size()) {
+                    if (!WriteMemory(where, p.replacement.data(), p.replacement.size())) {
                         continue;
                     }
                     ++patched;
@@ -215,14 +265,10 @@ std::vector<NameSpot> g_spots;
 /// Whether a spot is still a button name (the memory may have been given to something else since): L, a digit or a letter, ..., R, the
 /// same digit or letter, the end of the string.
 bool SpotIsValid(const NameSpot& spot, char& current) {
-    const HANDLE self = GetCurrentProcess();
     char before_l = 0, at_l = 0, before_r = 0, at_r = 0, after_r = 1;
-    SIZE_T got = 0;
-    if (!ReadProcessMemory(self, reinterpret_cast<void*>(spot.l - 1), &before_l, 1, &got) || got != 1 ||
-        !ReadProcessMemory(self, reinterpret_cast<void*>(spot.l), &at_l, 1, &got) || got != 1 ||
-        !ReadProcessMemory(self, reinterpret_cast<void*>(spot.r - 1), &before_r, 1, &got) || got != 1 ||
-        !ReadProcessMemory(self, reinterpret_cast<void*>(spot.r), &at_r, 1, &got) || got != 1 ||
-        !ReadProcessMemory(self, reinterpret_cast<void*>(spot.r + 1), &after_r, 1, &got) || got != 1) {
+    if (ReadMemory(spot.l - 1, &before_l, 1) != 1 || ReadMemory(spot.l, &at_l, 1) != 1 ||
+        ReadMemory(spot.r - 1, &before_r, 1) != 1 || ReadMemory(spot.r, &at_r, 1) != 1 ||
+        ReadMemory(spot.r + 1, &after_r, 1) != 1) {
         return false;
     }
     current = at_l;
@@ -232,7 +278,6 @@ bool SpotIsValid(const NameSpot& spot, char& current) {
 /// Writes the names of every known spot for the device: L1 / R1 and L2 / R2 (PlayStation pad, keyboard), LB / RB and LT / RT (Xbox).
 int ApplyNameSpots(bool xbox) {
     std::lock_guard<std::mutex> lock(g_spots_lock);
-    const HANDLE self = GetCurrentProcess();
     int written_count = 0;
     for (size_t i = 0; i < g_spots.size();) {
         char current = 0;
@@ -242,9 +287,7 @@ int ApplyNameSpots(bool xbox) {
         }
         const char target = xbox ? (current == '1' || current == 'B' ? 'B' : 'T') : (current == 'B' || current == '1' ? '1' : '2');
         if (target != current) {
-            SIZE_T written = 0;
-            if (WriteProcessMemory(self, reinterpret_cast<void*>(g_spots[i].l), &target, 1, &written) && written == 1 &&
-                WriteProcessMemory(self, reinterpret_cast<void*>(g_spots[i].r), &target, 1, &written) && written == 1) {
+            if (WriteMemory(g_spots[i].l, &target, 1) && WriteMemory(g_spots[i].r, &target, 1)) {
                 ++written_count;
             }
         }
@@ -262,28 +305,14 @@ int PatchButtonNames(bool xbox) {
     static const struct {
         char number, letter;
     } pairs[] = {{'1', 'B'}, {'2', 'T'}};
-    const HANDLE self = GetCurrentProcess();
     constexpr size_t Overlap = 24;
     std::vector<char> buf(4u << 20);
     int patched = 0;
-    uintptr_t addr = ScanFrom;
-    while (addr < ScanTo) {
-        MEMORY_BASIC_INFORMATION mbi;
-        if (!VirtualQuery(reinterpret_cast<void*>(addr), &mbi, sizeof(mbi))) {
-            break;
-        }
-        const uintptr_t base = uintptr_t(mbi.BaseAddress), size = mbi.RegionSize;
-        addr = base + size;
-        const DWORD prot = mbi.Protect;
-        const bool readable = mbi.State == MEM_COMMIT && !(prot & (PAGE_GUARD | PAGE_NOACCESS)) &&
-                              (prot & (PAGE_READWRITE | PAGE_EXECUTE_READWRITE));
-        if (!readable) {
-            continue;
-        }
+    for (const auto [base, size] : WritableRegions()) {
         for (uintptr_t off = 0; off < size;) {
             const size_t n = std::min<size_t>(buf.size(), size - off);
-            SIZE_T got = 0;
-            if (!ReadProcessMemory(self, reinterpret_cast<void*>(base + off), buf.data(), n, &got) || got == 0) {
+            const size_t got = ReadMemory(base + off, buf.data(), n);
+            if (got == 0) {
                 break;
             }
             for (size_t i = 0; i + 8 < got; ++i) {
@@ -311,9 +340,7 @@ int PatchButtonNames(bool xbox) {
                                 }
                             }
                             if (current != target) {
-                                SIZE_T written = 0;
-                                if (WriteProcessMemory(self, reinterpret_cast<void*>(where_l), &target, 1, &written) && written == 1 &&
-                                    WriteProcessMemory(self, reinterpret_cast<void*>(where_r), &target, 1, &written) && written == 1) {
+                                if (WriteMemory(where_l, &target, 1) && WriteMemory(where_r, &target, 1)) {
                                     ++patched;
                                 }
                             }
@@ -334,7 +361,11 @@ int PatchButtonNames(bool xbox) {
 /// After each request (the icon atlas was just uploaded: the game is loading), looks for the texts 2 s
 /// and 10 s later, since the text bank may come before or after.
 void Worker() {
+#ifdef _WIN32
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+#else
+    setpriority(PRIO_PROCESS, static_cast<id_t>(gettid()), 5); // below normal (this thread only)
+#endif
     const std::vector<Prepared> reworded = Prepare(true), restored = Prepare(false);
     int64_t handled = 0;
     for (;;) {
