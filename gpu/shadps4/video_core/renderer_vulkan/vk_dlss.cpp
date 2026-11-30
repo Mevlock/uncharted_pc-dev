@@ -18,6 +18,10 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#elif defined(__linux__)
+#include <dlfcn.h>
+#endif
+#if defined(_WIN32) || defined(__linux__)
 #include "../../../dlss_bridge/bbport_dlss_bridge.h"
 #endif
 
@@ -28,11 +32,13 @@ int Dlss::QualityForScale(float scale) {
     return scale >= 2.9f ? 4 : scale >= 1.95f ? 3 : scale >= 1.65f ? 2 : scale > 1.01f ? 1 : 0;
 }
 
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__linux__)
 
 namespace {
+#ifdef _WIN32
 constexpr wchar_t BridgeName[] = L"bbport_dlss.dll";
 constexpr wchar_t NgxName[] = L"nvngx_dlss.dll";
+using Module = HMODULE;
 
 std::filesystem::path ExecutableDirectory() {
     std::wstring path(MAX_PATH, L'\0');
@@ -40,6 +46,55 @@ std::filesystem::path ExecutableDirectory() {
     path.resize(length);
     return std::filesystem::path{path}.parent_path();
 }
+
+Module OpenModule(const std::filesystem::path& path) {
+    return LoadLibraryW(path.c_str());
+}
+
+void* ModuleSymbol(Module module, const char* name) {
+    return reinterpret_cast<void*>(GetProcAddress(module, name));
+}
+
+bool NgxPresent(const std::filesystem::path& directory) {
+    return std::filesystem::is_regular_file(directory / NgxName);
+}
+#else
+// bbport (Linux, 2026-11-30): the same bridge built as a shared object (packaging/linux/build_dlss.sh), beside
+// bb-probe with NVIDIA's DLSS snippet libnvidia-ngx-dlss.so.<version> (and libnvidia-ngx-dlssg.so.<version> for
+// Frame Generation); the driver's libnvidia-ngx.so.1 loads the snippet from the directory Configure names.
+constexpr char BridgeName[] = "libbbport_dlss.so";
+constexpr std::string_view NgxPrefix = "libnvidia-ngx-dlss.so.";
+using Module = void*;
+
+std::filesystem::path ExecutableDirectory() {
+    std::error_code error;
+    const auto exe = std::filesystem::read_symlink("/proc/self/exe", error);
+    return error ? std::filesystem::current_path() : exe.parent_path();
+}
+
+Module OpenModule(const std::filesystem::path& path) {
+    Module module = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
+    if (!module) {
+        const char* error = dlerror();
+        std::printf("DLSS: %s not loaded (%s)\n", path.c_str(), error ? error : "?");
+    }
+    return module;
+}
+
+void* ModuleSymbol(Module module, const char* name) {
+    return dlsym(module, name);
+}
+
+bool NgxPresent(const std::filesystem::path& directory) {
+    std::error_code error;
+    for (const auto& entry : std::filesystem::directory_iterator(directory, error)) {
+        if (entry.path().filename().string().starts_with(NgxPrefix) && entry.is_regular_file(error)) {
+            return true;
+        }
+    }
+    return false;
+}
+#endif
 
 void BridgeLog(int warning, const char* message) {
     std::printf("DLSS: %s%s\n", warning ? "warning: " : "", message);
@@ -71,7 +126,7 @@ bool CollectExtensions(const VkExtensionProperties* required, u32 count,
 } // namespace
 
 struct Dlss::Impl {
-    HMODULE module{};
+    Module module{};
     const BbDlssApi* api{};
     BbDlssgEvaluateCameraFn evaluate_camera{}; ///< optional bridge export (DLSS rework 9)
     std::vector<std::string> instance_extensions, device_extensions;
@@ -103,8 +158,7 @@ Dlss* Dlss::Get() {
             return nullptr;
         }
         const auto directory = ExecutableDirectory();
-        if (!std::filesystem::is_regular_file(directory / BridgeName) ||
-            !std::filesystem::is_regular_file(directory / NgxName)) {
+        if (!std::filesystem::is_regular_file(directory / BridgeName) || !NgxPresent(directory)) {
             return nullptr;
         }
         auto* created = new Dlss;
@@ -121,14 +175,14 @@ Dlss* Dlss::Get() {
 
 Dlss::Dlss() : impl{std::make_unique<Impl>()} {
     const auto directory = ExecutableDirectory();
-    impl->module = LoadLibraryW((directory / BridgeName).c_str());
+    impl->module = OpenModule(directory / BridgeName);
     const auto get_api =
-        impl->module ? reinterpret_cast<BbDlssGetApiFn>(GetProcAddress(impl->module, "BbDlssGetApi"))
+        impl->module ? reinterpret_cast<BbDlssGetApiFn>(ModuleSymbol(impl->module, "BbDlssGetApi"))
                      : nullptr;
     impl->api = get_api ? get_api() : nullptr;
     impl->evaluate_camera =
         impl->module ? reinterpret_cast<BbDlssgEvaluateCameraFn>(
-                           GetProcAddress(impl->module, "BbDlssgEvaluateCamera"))
+                           ModuleSymbol(impl->module, "BbDlssgEvaluateCamera"))
                      : nullptr;
     // ABI 1 bridges (DLSS only) still work; Frame Generation needs ABI 2.
     if (!impl->api || impl->api->abi < 1 || impl->api->abi > BBPORT_DLSS_BRIDGE_ABI) {
@@ -142,7 +196,8 @@ Dlss::Dlss() : impl{std::make_unique<Impl>()} {
     }
     std::error_code error;
     std::filesystem::create_directories(data, error);
-    if (!impl->api->Configure(directory.c_str(), data.c_str(), BridgeLog)) {
+    // (wide paths on every platform: NGX takes wchar_t paths on Linux too)
+    if (!impl->api->Configure(directory.wstring().c_str(), data.wstring().c_str(), BridgeLog)) {
         impl->Disable("bridge configuration failed");
     }
 }
@@ -405,11 +460,11 @@ void Dlss::Shutdown() {
 
 void* DlssBridgeExport(const char* name) {
     // The same module as Dlss's when both load it (reference counted); never freed.
-    static const HMODULE module = [] {
+    static const Module module = [] {
         const auto path = ExecutableDirectory() / BridgeName;
-        return std::filesystem::is_regular_file(path) ? LoadLibraryW(path.c_str()) : nullptr;
+        return std::filesystem::is_regular_file(path) ? OpenModule(path) : Module{};
     }();
-    return module ? reinterpret_cast<void*>(GetProcAddress(module, name)) : nullptr;
+    return module ? ModuleSymbol(module, name) : nullptr;
 }
 
 #else

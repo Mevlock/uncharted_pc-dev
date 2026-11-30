@@ -24,7 +24,14 @@
 namespace {
 
 constexpr char ProjectId[] = "42359704-c9f3-4806-9fb5-d469000fdb8a";
+#ifdef _WIN32
 constexpr char EngineVersion[] = "bbport-windows";
+#define BB_DLSS_EXPORT extern "C" __declspec(dllexport)
+#else
+// Linux (2026-11-30): libbbport_dlss.so with the SDK's libnvsdk_ngx.a (packaging/linux/build_dlss.sh).
+constexpr char EngineVersion[] = "bbport-linux";
+#define BB_DLSS_EXPORT extern "C" __attribute__((visibility("default")))
+#endif
 
 struct State {
     BbDlssLogFn log{};
@@ -469,11 +476,11 @@ const BbDlssApi api{BBPORT_DLSS_BRIDGE_ABI, Configure,        InstanceExtensions
 
 } // namespace
 
-extern "C" __declspec(dllexport) const BbDlssApi* BbDlssGetApi() {
+BB_DLSS_EXPORT const BbDlssApi* BbDlssGetApi() {
     return &api;
 }
 
-extern "C" __declspec(dllexport) int32_t BbDlssgEvaluateCamera(VkCommandBuffer command,
+BB_DLSS_EXPORT int32_t BbDlssgEvaluateCamera(VkCommandBuffer command,
                                                                const BbDlssgEvaluate* evaluate,
                                                                const BbDlssgCamera* camera) {
     return FrameGenEvaluateWith(command, evaluate, camera);

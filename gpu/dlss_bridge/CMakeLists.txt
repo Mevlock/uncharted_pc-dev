@@ -12,8 +12,8 @@ project(bbport_dlss LANGUAGES CXX)
 set(DLSS_SDK_ROOT "" CACHE PATH "NVIDIA DLSS SDK root (contains include/ and lib/)")
 set(VULKAN_INCLUDE "" CACHE PATH "Vulkan-Headers include directory")
 
-if (NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
-    message(FATAL_ERROR "The DLSS bridge is Windows x64 only")
+if (NOT CMAKE_SIZEOF_VOID_P EQUAL 8 OR NOT (WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux"))
+    message(FATAL_ERROR "The DLSS bridge is Windows x64 or Linux x86-64 only")
 endif()
 if (NOT EXISTS "${DLSS_SDK_ROOT}/include/nvsdk_ngx_vk.h")
     message(FATAL_ERROR "Set DLSS_SDK_ROOT to the NVIDIA DLSS SDK (github.com/NVIDIA/DLSS)")
@@ -26,8 +26,15 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded")
 
 add_library(bbport_dlss SHARED bbport_dlss_bridge.cpp bbport_dlss_bridge.h)
 target_include_directories(bbport_dlss PRIVATE "${DLSS_SDK_ROOT}/include" "${VULKAN_INCLUDE}")
-target_link_libraries(bbport_dlss PRIVATE "${DLSS_SDK_ROOT}/lib/Windows_x86_64/x64/nvsdk_ngx_s.lib")
-target_compile_definitions(bbport_dlss PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+if (WIN32)
+    target_link_libraries(bbport_dlss PRIVATE "${DLSS_SDK_ROOT}/lib/Windows_x86_64/x64/nvsdk_ngx_s.lib")
+    target_compile_definitions(bbport_dlss PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+else()
+    # Linux: libbbport_dlss.so (packaging/linux/build_dlss.sh); only its two entry points are exported.
+    set_target_properties(bbport_dlss PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+    target_link_libraries(bbport_dlss PRIVATE "${DLSS_SDK_ROOT}/lib/Linux_x86_64/libnvsdk_ngx.a" ${CMAKE_DL_LIBS})
+    target_link_options(bbport_dlss PRIVATE -Wl,--exclude-libs,ALL -Wl,-z,defs)
+endif()
 
 # NVIDIA Reflex PC Latency Stats (optional): REFLEX_SDK_ROOT = a checkout of github.com/NVIDIA-RTX/REFLEX
 # (Reflex_Stats/pclstats.h). Without it the bridge has no PCLStats exports and the port sends no PCLStats markers.

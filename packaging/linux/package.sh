@@ -12,6 +12,14 @@ mkdir -p "$dest/bin/gpu" "$dest/scripts"
 cp out/bb-probe "$dest/bin/"
 [[ -x out/bb-gpu-capabilities ]] && cp out/bb-gpu-capabilities "$dest/bin/"
 cp out/gpu/libbbgpu.so "$dest/bin/gpu/"
+# DLSS (packaging/linux/build_dlss.sh): the bridge and NVIDIA's snippets beside bb-probe, where vk_dlss.cpp looks.
+if [[ -f out/libbbport_dlss.so ]] && compgen -G 'out/libnvidia-ngx-dlss.so.*' >/dev/null; then
+    cp out/libbbport_dlss.so out/libnvidia-ngx-dlss*.so.* "$dest/bin/"
+    [[ -f out/NVIDIA-DLSS-LICENSE.txt ]] && cp out/NVIDIA-DLSS-LICENSE.txt "$dest/"
+    echo "DLSS: bridge and $(cd out && ls libnvidia-ngx-dlss*.so.* | tr '\n' ' ')packaged"
+else
+    echo "DLSS: not packaged (no out/libbbport_dlss.so: packaging/linux/build_dlss.sh)"
+fi
 # (the in-game menu's Journal paper: bb-probe reads it from its own folder)
 cp gpu/shim/assets/journal_paper.png "$dest/bin/"
 cp scripts/*.py "$dest/scripts/"
