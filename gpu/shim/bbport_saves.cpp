@@ -707,14 +707,17 @@ bool DeleteUndo(std::string& message) {
 }
 
 // Entries the game's task list marks playable that are no place to start from: Naughty Dog's test entries
-// (U1 ricks-test-1/2, U2 playtest, destructible-test-1, treasure-test-1) and a bookkeeping step (U3
-// ldn-buddy-remove-combat-skills, between London and the Chateau). Left out of the Checkpoints page; their
-// numbers stay, so the list keeps the game's numbering.
+// (U1 ricks-test-1/2, U2 playtest, destructible-test-1, treasure-test-1), a bookkeeping step (U3
+// ldn-buddy-remove-combat-skills, between London and the Chateau) and the demo kiosks' entries (U2 and U3
+// #1 kiosk-trailer, U2 #70 kiosk-warzone-load-screen: the kiosk trailer is a movie the retail game doesn't
+// ship, and a jump there stopped the game at its assert "m_currentMovieInfo.m_movieSize > 0"). Left out of
+// the Checkpoints page and the launcher's (tools/export_options.py), and BB_START_CHECKPOINT refuses them;
+// their numbers stay, so the list keeps the game's numbering.
 static bool HiddenTask(int game, uint32_t task) {
     static const struct { int game; uint32_t task; } hidden[] = {
         {1, 0x626acf3c}, {1, 0x6f29e9e5},
-        {2, 0x5d5e2861}, {2, 0xcdfaf8f7}, {2, 0x74d7c0f9},
-        {3, 0x490efeff},
+        {2, 0x5d5e2861}, {2, 0xcdfaf8f7}, {2, 0x74d7c0f9}, {2, 0x621ec08b}, {2, 0x3cde7852},
+        {3, 0x490efeff}, {3, 0x621ec08b},
     };
     for (const auto& h : hidden) {
         if (h.game == game && h.task == task) {
