@@ -42,6 +42,7 @@ uint64_t runtime_guest_tsc(void);
 #include <execinfo.h>
 #include <sys/syscall.h>
 #include <sys/uio.h>
+#include <dirent.h>
 /* (the MSVCRT call the Windows code uses to set a variable for this process and the GPU library) */
 #define _putenv_s(name, value) setenv((name), (value), 1)
 #endif
@@ -847,7 +848,77 @@ static void dump_frames(ucontext_t *uc) {
         rbp=frame[0]; rip=frame[1];
     }
 }
-static void thread_dump(int sig, siginfo_t *info, void *context) { (void)sig; (void)info; dump_frames(context); }
+/* Every thread's stack into the log, once a session (the GPU stall report calls it, as on Windows): each thread is
+ * signalled (SIGUSR2) and records its own frames into one slot (the interrupted rip, then the guest's frame-pointer
+ * chain in guest code or the host unwinder in host code); the caller waits for it, then names and prints them. */
+enum { LDUMP_THREADS=192, LDUMP_FRAMES=40 };
+typedef struct { pid_t tid; char name[32]; int frames, answered; uintptr_t pc[LDUMP_FRAMES]; } LinuxThreadStack;
+static LinuxThreadStack ldump_slot;
+static volatile int ldump_collect, ldump_ready;
+static void ldump_record(ucontext_t *uc) {
+    LinuxThreadStack *t=&ldump_slot;
+    t->frames=0;
+    uintptr_t rip=(uintptr_t)uc->uc_mcontext.gregs[REG_RIP], rbp=(uintptr_t)uc->uc_mcontext.gregs[REG_RBP];
+    t->pc[t->frames++]=rip;
+    if (image && rip-(uintptr_t)image<0x20000000) {
+        while (t->frames<LDUMP_FRAMES && rbp) {        /* guest code: its frame pointers */
+            uintptr_t frame[2];
+            if (!linux_read(rbp,frame,sizeof(frame)) || frame[0]<=rbp) break;
+            t->pc[t->frames++]=frame[1];
+            rbp=frame[0];
+        }
+    } else {
+        void *frames[LDUMP_FRAMES+2];                  /* host code: the unwinder, through the signal frame */
+        const int n=backtrace(frames,LDUMP_FRAMES+2);
+        for (int i=2;i<n && t->frames<LDUMP_FRAMES;++i)   /* (its first frame is the interrupted rip again) */
+            if (t->frames>1 || (uintptr_t)frames[i]!=rip) t->pc[t->frames++]=(uintptr_t)frames[i];
+    }
+}
+static void thread_dump(int sig, siginfo_t *info, void *context) {
+    (void)sig; (void)info;
+    if (ldump_collect) { ldump_record(context); __atomic_store_n(&ldump_ready,1,__ATOMIC_RELEASE); return; }
+    dump_frames(context);
+}
+void runtime_dump_thread_stacks(const char *reason) {
+    static int done;
+    if (__atomic_exchange_n(&done,1,__ATOMIC_ACQ_REL)) return;
+    static LinuxThreadStack stacks[LDUMP_THREADS];
+    int count=0;
+    { void *warm[2]; backtrace(warm,2); }              /* (loads the unwinder before any thread is signalled) */
+    const pid_t self=gettid();
+    ldump_collect=1;
+    DIR *dir=opendir("/proc/self/task");
+    for (struct dirent *e; dir && (e=readdir(dir)) && count<LDUMP_THREADS;) {
+        const pid_t tid=(pid_t)strtol(e->d_name,NULL,10);
+        if (tid<=0) continue;
+        LinuxThreadStack *t=&stacks[count];
+        t->tid=tid; t->frames=0; t->answered=0; snprintf(t->name,sizeof(t->name),"?");
+        char path[64];
+        snprintf(path,sizeof(path),"/proc/self/task/%d/comm",(int)tid);
+        FILE *f=fopen(path,"r");
+        if (f) { if (fgets(t->name,sizeof(t->name),f)) t->name[strcspn(t->name,"\n")]=0; fclose(f); }
+        if (tid==self) { snprintf(t->name,sizeof(t->name),"(reporting thread)"); t->answered=1; ++count; continue; }
+        __atomic_store_n(&ldump_ready,0,__ATOMIC_RELEASE);
+        if (syscall(SYS_tgkill,getpid(),tid,SIGUSR2)) continue;
+        for (int w=0; w<200 && !__atomic_load_n(&ldump_ready,__ATOMIC_ACQUIRE); ++w) usleep(1000);
+        if (__atomic_load_n(&ldump_ready,__ATOMIC_ACQUIRE)) { ldump_slot.tid=tid; memcpy(t->pc,ldump_slot.pc,sizeof(t->pc)); t->frames=ldump_slot.frames; t->answered=1; }
+        ++count;
+    }
+    if (dir) closedir(dir);
+    ldump_collect=0;
+    printf("Thread stacks (%s): %d threads\n",reason,count);
+    for (int i=0;i<count;++i) {
+        const LinuxThreadStack *t=&stacks[i];
+        printf("  thread %d '%s':%s",(int)t->tid,t->name,t->answered ? "" : " (no answer: signals blocked)");
+        for (int f=0;f<t->frames;++f) {
+            char where[640];
+            linux_describe(where,sizeof(where),t->pc[f]);
+            printf(" %s%s",where,f+1<t->frames ? " <" : "");
+        }
+        printf("\n");
+    }
+    fflush(stdout);
+}
 static void watchdog(int sig, siginfo_t *info, void *context) {
     (void)info;
     const char head[]="STOP: watchdog timeout; thread stacks:\n";
@@ -866,6 +937,12 @@ static void watchdog(int sig, siginfo_t *info, void *context) {
         }
     usleep(100000);
     _exit(128 + sig);
+}
+static void *stack_dump_after(void *unused) {
+    (void)unused;
+    sleep((unsigned)strtoul(getenv("BB_STACK_DUMP_AFTER"),NULL,10));
+    runtime_dump_thread_stacks("BB_STACK_DUMP_AFTER");
+    return NULL;
 }
 #endif
 /* param.sfo lookup: string or integer value of key, 0 when absent. */
@@ -4093,6 +4170,10 @@ int main(int argc, char **argv) {
         }
         /* BB_STACK_DUMP_AFTER=<seconds> (diagnosis): the thread stacks once, that long after start. */
         if (getenv("BB_STACK_DUMP_AFTER")) CloseHandle(CreateThread(NULL,0,stack_dump_after,NULL,0,NULL));
+#else
+        bbgpu_thread_stack_dump=runtime_dump_thread_stacks;
+        /* BB_STACK_DUMP_AFTER=<seconds> (diagnosis): the thread stacks once, that long after start. */
+        if (getenv("BB_STACK_DUMP_AFTER")) { pthread_t dump_thread; if (!pthread_create(&dump_thread,NULL,stack_dump_after,NULL)) pthread_detach(dump_thread); }
 #endif
         if (bbgpu_init(&gpu)) fail("GPU initialization failed");
         printf("GPU: window and Vulkan presenter ready; SDK 0x%08x, %u HLE symbols\n",(unsigned)sdk,bbgpu_symbol_count());
