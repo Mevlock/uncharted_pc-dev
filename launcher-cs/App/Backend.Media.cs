@@ -47,6 +47,13 @@ public sealed partial class Backend
                 Dictionary<string, string>? made = null;
                 try { lock (artMake) made = GameArt.CoversFromIcons(own, artCache); }
                 catch (Exception e) { Log.Write("covers from the games' own box art: " + e.Message); }
+                // (a game that is not set shows the set game's box art too, so the three tiles match; once a folder with
+                // the menu.pak is set, all three become the front end's covers. A player's own cover, art_<game>, wins.)
+                if (made is { Count: > 0 })
+                {
+                    var first = made[Tables.GameKeys.First(made.ContainsKey)];
+                    foreach (var g in Tables.GameKeys) made.TryAdd(g, first);
+                }
                 lock (artGate)
                 {
                     if (gameArtFolder != sig) return;
