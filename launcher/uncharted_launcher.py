@@ -2137,15 +2137,9 @@ class Launcher:
                    _('Uncharted 2 and 3: a bigger shadow map for lamps and the flashlight, sharper shadow '
                      'edges (the developers’ debug switch).'))
         self.row(f, _('Sun shadows'), self.choice(f, 'sun_shadows', SUN_SHADOWS, 34),
-                 _('High draws the sun’s shadows at twice the resolution in each direction (four maps of '
-                   '4096 x 4096 instead of 2048 x 2048): finer shadow edges, most visible at 1440p and above. '
-                   'Uses about 100 MB more video memory and some graphics card time; stays off on cards with '
-                   'little video memory.'))
+                 _('High draws the sun’s shadows at twice the resolution in each direction (four maps of 4096 x 4096 instead of 2048 x 2048) and puts more of that detail close to the camera: finer, steadier shadows nearby, most visible at 1440p and above. Uses about 100 MB more video memory and some graphics card time; stays off on cards with little video memory.'))
         self.row(f, _('Sun shadow edges'), self.choice(f, 'sun_shadow_edges', SUN_SHADOW_EDGES, 34),
-                 _('How wide the soft edge of the sun’s shadows is. Sharp is the games’ own filter; with Sun shadows '
-                   'on High its edges are half as wide as on the PS4. Normal brings them back to about the PS4’s '
-                   'width with High (and changes nothing without it). Soft makes them wider still. Wider edges '
-                   'cost a little graphics card time. Game version 1.02 only.'))
+                 _('Soft gives the sun’s shadows wider, softer edges, like sunlight through leaves; Sharp is the games’ own. Soft costs a little graphics card time. Game version 1.02 only.'))
         self.check(f, 'bloom', _('Bloom'),
                    _('The soft glow around bright lights and glints (all three games share the effect); '
                      'turn it off for a crisper, flatter picture.'))

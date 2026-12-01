@@ -171,7 +171,7 @@ DEPTH_OF_FIELD = [('1', "On (the games' own)"), ('aim', 'Off only while aiming')
 # Sun shadows (runtime_sunshadow.c): the games' own four 2048 x 2048 cascades, or 4096 x 4096.
 SUN_SHADOWS = [('ps4', "PS4 (the game's own)"), ('high', 'High')]
 # Sun shadow edges (gpu: sun_shadow_edges_pass.cpp): the sun shadow filter over 3 x 3 (the games'), 5 x 5 or 7 x 7.
-SUN_SHADOW_EDGES = [('sharp', "Sharp (the game's own)"), ('normal', 'Normal'), ('soft', 'Soft')]
+SUN_SHADOW_EDGES = [('sharp', "Sharp (the game's own)"), ('soft', 'Soft')]
 ANISOTROPY = [('0', "Off (the game's own)"), ('4', '4x'), ('8', '8x'), ('16', '16x')]
 SHARPENING = [('off', 'Off'), ('1000', 'Low'), ('500', 'Medium'), ('250', 'High'), ('0', 'Maximum')]
 HDR_TONE_MODES = [('2', 'SDR + highlights'), ('1', 'Game curve extended'), ('0', 'RenoDX tone mapping')]
@@ -377,16 +377,10 @@ def _options():
           'edges (the developers’ debug switch).',
           env='BB_HIRES_SHADOWS', games=('u2', 'u3')),
         o('sun_shadows', CHOICE, 'ps4', RESTART, 'graphics', 'Quality', 'Sun shadows',
-          'High draws the sun’s shadows at twice the resolution in each direction (four maps of '
-          '4096 x 4096 instead of 2048 x 2048): finer shadow edges, most visible at 1440p and above. '
-          'Uses about 100 MB more video memory and some graphics card time; stays off on cards with '
-          'little video memory.',
+          'High draws the sun’s shadows at twice the resolution in each direction (four maps of 4096 x 4096 instead of 2048 x 2048) and puts more of that detail close to the camera: finer, steadier shadows nearby, most visible at 1440p and above. Uses about 100 MB more video memory and some graphics card time; stays off on cards with little video memory.',
           values=SUN_SHADOWS, env='BB_SUN_SHADOWS'),
         o('sun_shadow_edges', CHOICE, 'sharp', RESTART, 'graphics', 'Quality', 'Sun shadow edges',
-          'How wide the soft edge of the sun’s shadows is. Sharp is the games’ own filter; with Sun shadows on High '
-          'its edges are half as wide as on the PS4. Normal brings them back to about the PS4’s width with High '
-          '(and changes nothing without it). Soft makes them wider still. Wider edges cost a little graphics card '
-          'time. Game version 1.02 only.',
+          'Soft gives the sun’s shadows wider, softer edges, like sunlight through leaves; Sharp is the games’ own. Soft costs a little graphics card time. Game version 1.02 only.',
           values=SUN_SHADOW_EDGES, env='BB_SUN_SHADOW_EDGES'),
         o('bloom', TOGGLE, '1', LIVE, 'graphics', 'Effects', 'Bloom',
           'The soft glow around bright lights and glints (all three games share the effect); '
@@ -997,8 +991,9 @@ def derived(values, port_dir, vram_mib=None):
         else:
             env['BB_SUN_SHADOWS'] = 'high'
     # Sun shadow edges: the sun shadow filter's width (the games' own needs no variable).
+    # (a store from a test build may still say normal: dropped as too close to sharp, it counts as soft)
     if v['sun_shadow_edges'] in ('normal', 'soft'):
-        env['BB_SUN_SHADOW_EDGES'] = v['sun_shadow_edges']
+        env['BB_SUN_SHADOW_EDGES'] = 'soft'
     if not on('bloom'):
         env['BB_BLOOM'] = '0'
     # HDR10 output (the renderer falls back to SDR, and logs why, without an HDR10 display).

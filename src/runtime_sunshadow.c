@@ -19,8 +19,8 @@
  *
  * The code is recognised by its bytes, once; anything else is left as it is (logged).
  *
- * The cascades' distances (BB_SUN_SHADOW_CASCADES=four, tight or three fractions; BB_SUN_SHADOWS=high+ is
- * "high" with "tight"; off by default). The cascades are fitted every frame: they end at fixed
+ * The cascades' distances (BB_SUN_SHADOW_CASCADES=game, four, tight or three fractions; BB_SUN_SHADOWS=high
+ * comes with "tight", the game's own otherwise). The cascades are fitted every frame: they end at fixed
  * fractions of the level's sun shadow distance (the level's value, at most the camera's far
  * distance): 2/16, 4/16, 9/16 and 16/16, the numbers 2, 4, 9, 16 being constants in the code (in
  * Uncharted 3 the first ends at 9 m at most). A cascade's texels are as large as its far end is
@@ -67,7 +67,9 @@ static int cascade_mode(float f[3]) {
     const char *env = getenv("BB_SUN_SHADOW_CASCADES");
     if (!env || !*env) {
         const char *preset = getenv("BB_SUN_SHADOWS");
-        env = preset && !strcmp(preset, "high+") ? "tight" : "game";
+        /* (High comes with the tight cascades: its detail where the shadows are seen; a test can still ask for
+         * BB_SUN_SHADOW_CASCADES=game) */
+        env = preset && (!strcmp(preset, "high") || !strcmp(preset, "4096") || !strcmp(preset, "high+")) ? "tight" : "game";
     }
     if (!strcmp(env, "game")) return CASCADES_GAME;
     if (!strcmp(env, "four")) return CASCADES_FOUR;
