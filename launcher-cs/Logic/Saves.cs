@@ -272,6 +272,81 @@ public static class Saves
         return to;
     }
 
+    /// <summary>Other releases' save folders beside this one (savedata/1/&lt;title id&gt;: the collection and the games sold
+    /// on their own keep their saves apart, in the same format) that have games of this title: {title id: their count}.
+    /// Saves already copied here (the same USR-DATA) are not counted.</summary>
+    public static Dictionary<string, int> ImportSources(string savedata, int g)
+    {
+        var found = new Dictionary<string, int>();
+        var parent = Path.GetDirectoryName(savedata);
+        if (parent == null || !Directory.Exists(parent)) return found;
+        var own = Path.GetFileName(savedata);
+        var have = Fingerprints(savedata, g);
+        foreach (var dir in Directory.GetDirectories(parent).OrderBy(x => x, StringComparer.Ordinal))
+        {
+            var title = Path.GetFileName(dir);
+            if (title == own || !GameFiles.IsTitleId(title)) continue;
+            int n = ImportCandidates(dir, g, have).Count;
+            if (n > 0) found[title] = n;
+        }
+        return found;
+    }
+
+    static string? Fingerprint(string usrData)
+    {
+        try { return File.Exists(usrData) ? Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(ReadAllShared(usrData))) : null; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    static HashSet<string> Fingerprints(string savedata, int g) =>
+        Enumerable.Range(0, 10).Select(d => Fingerprint(Path.Combine(savedata, CampaignName(g, d), "USR-DATA"))).OfType<string>().ToHashSet();
+
+    static List<int> ImportCandidates(string from, int g, HashSet<string> have) =>
+        Enumerable.Range(0, 10).Where(d => Fingerprint(Path.Combine(from, CampaignName(g, d), "USR-DATA")) is { } f && !have.Contains(f)).ToList();
+
+    /// <summary>The games of this title from another release's save folder COPIED in (the source stays as it is), each
+    /// to the next free number, as KeepPractice: beside the saves first, then renamed into place. A save already here
+    /// is skipped. Returns (copied, left out for want of room).</summary>
+    public static (int Copied, int NoRoom) Import(string savedata, string fromTitle, int g)
+    {
+        var parent = Path.GetDirectoryName(savedata) ?? throw new IOException("No saves folder.");
+        if (!GameFiles.IsTitleId(fromTitle)) throw new IOException("Not a release's save folder: " + fromTitle);
+        var from = Path.Combine(parent, fromTitle);
+        if (Path.GetFullPath(from) == Path.GetFullPath(savedata)) throw new IOException("That is this release's own folder.");
+        Directory.CreateDirectory(savedata);
+        int copied = 0, noRoom = 0;
+        foreach (var d in ImportCandidates(from, g, Fingerprints(savedata, g)))
+        {
+            int to = Enumerable.Range(0, 10).Where(x => !Directory.Exists(Path.Combine(savedata, CampaignName(g, x))) &&
+                                                        !Directory.Exists(Path.Combine(savedata, CampaignName(g, x) + ".sce_sys"))).DefaultIfEmpty(-1).First();
+            if (to < 0) { noRoom++; continue; }
+            var made = new List<string>();
+            try
+            {
+                foreach (var suffix in new[] { "", ".sce_sys" })
+                {
+                    var src = Path.Combine(from, CampaignName(g, d) + suffix);
+                    if (!Directory.Exists(src)) continue;
+                    var temp = Path.Combine(savedata, CampaignName(g, to) + suffix + ".bbimport");
+                    if (Directory.Exists(temp)) Directory.Delete(temp, true);
+                    CopyDir(src, temp); made.Add(temp);
+                }
+                for (int i = 0; i < made.Count; i++)
+                {
+                    var dest = made[i][..^".bbimport".Length];
+                    Directory.Move(made[i], dest); made[i] = dest;
+                }
+            }
+            catch
+            {
+                foreach (var x in made) try { Directory.Delete(x, true); } catch { }
+                throw;
+            }
+            copied++;
+        }
+        return (copied, noRoom);
+    }
+
     /// <summary>A folder copied, each file flushed to the disk (its times kept): after a power cut the copy never has
     /// zeroed files while its source is already gone.</summary>
     static void CopyDir(string from, string to)

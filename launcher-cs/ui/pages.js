@@ -75,7 +75,16 @@ handlers.saves = m => {
     const ugrid = el('div', 'slots'); u.append(ugrid);
     card(ugrid, m.undo, 'undo', `Game ${m.undo.digit + 1} · before it was replaced`, 'Puts this save back and starts the game there.', false);
   }
-  const r = el('div', 'btnrow'); const o = el('button', 'btn sm ghost', 'Open the saves folder'); o.dataset.key = 'open'; o.onclick = () => cmd('saves.open', { game: m.game }); r.append(o); s.append(r);
+  const r = el('div', 'btnrow');
+  // (the collection and the games sold on their own keep their saves apart: their games of this title copied in)
+  for (const i of m.import || []) {
+    const what = i.collection ? 'the collection' : `${i.title}, sold on its own`;
+    const imp = el('button', 'btn sm', i.count === 1 ? `Copy 1 save from ${what}` : `Copy ${i.count} saves from ${what}`);
+    imp.title = 'Copies them in as new games (the next free numbers). The originals stay where they are.';
+    imp.dataset.key = 'import:' + i.title; imp.disabled = ST.running;
+    imp.onclick = () => cmd('saves.import', { game: m.game, from: i.title }); r.append(imp);
+  }
+  const o = el('button', 'btn sm ghost', 'Open the saves folder'); o.dataset.key = 'open'; o.onclick = () => cmd('saves.open', { game: m.game }); r.append(o); s.append(r);
   if (pg) pg.scrollTop = top;
   if (focused) { const f = b.querySelector(`[data-key="${focused}"]`); if (f) f.focus(); }
 };

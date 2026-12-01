@@ -1247,6 +1247,25 @@ static partial class T
         if (picture) File.WriteAllBytes(Path.Combine(folder, name + ".sce_sys", "thumb.png"), new byte[] { 2 });
     }
 
+    static void TestSavesCopiedFromAnotherRelease()
+    {
+        var coll = P("saveimport", "savedata", "1", "CUSA02343");
+        var own = P("saveimport", "savedata", "1", "CUSA03282");
+        MakeSave(coll, "SAVEDATA030", 1); MakeSave(coll, "SAVEDATA032", 2); MakeSave(coll, "SAVEDATA010", 5);   // (a U1 save: not U3's)
+        MakeSave(own, "SAVEDATA030", 7);
+        Directory.CreateDirectory(P("saveimport", "savedata", "1", "CUSA02343.backups"));
+        var src = Saves.ImportSources(own, 3);
+        True(src.Count == 1 && src["CUSA02343"] == 2, "the collection's two U3 games: " + string.Join(",", src));
+        var (copied, noRoom) = Saves.Import(own, "CUSA02343", 3);
+        True(copied == 2 && noRoom == 0, $"two copied ({copied}, {noRoom})");
+        True(File.ReadAllBytes(Path.Combine(own, "SAVEDATA031", "USR-DATA"))[0] == 1 && File.ReadAllBytes(Path.Combine(own, "SAVEDATA032", "USR-DATA"))[0] == 2, "to the next free numbers");
+        True(File.ReadAllBytes(Path.Combine(own, "SAVEDATA030", "USR-DATA"))[0] == 7, "the game already there untouched");
+        True(File.Exists(Path.Combine(coll, "SAVEDATA030", "USR-DATA")) && File.Exists(Path.Combine(coll, "SAVEDATA032", "USR-DATA")), "the originals stay");
+        True(Saves.ImportSources(own, 3).Count == 0 && Saves.Import(own, "CUSA02343", 3).Copied == 0, "copied once only");
+        True(!Directory.GetDirectories(own).Any(d => d.EndsWith(".bbimport")), "no temporary folders left");
+        Throws<IOException>(() => Saves.Import(own, "..", 3), "only a release's folder");
+    }
+
     static void TestPracticeSavesAndTheUndoCopy()
     {
         var sd = P("savestest", "savedata", "1", "CUSA02343");
