@@ -1011,6 +1011,18 @@ static partial class T
         True(filled.W == 100 && filled.H == 20, "fill size");
     }
 
+    static void TestShortcutBoxArtFromWhicheverGameIsSet()
+    {
+        var u3 = P("boxart", "u3"); Directory.CreateDirectory(Path.Combine(u3, "sce_sys"));
+        var u1 = P("boxart", "u1"); Directory.CreateDirectory(Path.Combine(u1, "sce_sys"));
+        Eq(GameFiles.BoxArtFolder(new JsonObject { ["game_dir"] = "", ["game_dir_u3"] = u3 }), "", "no icon0.png: none");
+        File.WriteAllBytes(Path.Combine(u3, "sce_sys", "icon0.png"), Gradient(64, 64).ToPng());
+        Eq(GameFiles.BoxArtFolder(new JsonObject { ["game_dir"] = "", ["game_dir_u3"] = u3 }), u3, "Uncharted 3 alone: its box art");
+        File.WriteAllBytes(Path.Combine(u1, "sce_sys", "icon0.png"), Gradient(64, 64).ToPng());
+        Eq(GameFiles.BoxArtFolder(new JsonObject { ["game_dir"] = "", ["game_dir_u1"] = u1, ["game_dir_u3"] = u3 }), u1, "Uncharted 1 first");
+        Eq(GameFiles.BoxArtFolder(new JsonObject { ["game_dir"] = "" }), "", "nothing set");
+    }
+
     static void TestSteamPicturesFromTheBoxArt()
     {
         var game = P("steamart", "game"); Directory.CreateDirectory(Path.Combine(game, "sce_sys"));

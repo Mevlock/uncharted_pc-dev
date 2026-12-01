@@ -313,7 +313,7 @@ public sealed partial class Backend
             var icon = exe;
             try
             {
-                string art; lock (gate) art = GameFiles.GameFolder(ls.S, "u1") is { Length: > 0 } u1 && Directory.Exists(u1) ? u1 : GameFiles.GameFolder(ls.S, "u2");
+                string art; lock (gate) art = GameFiles.BoxArtFolder(ls.S);
                 var ico = Path.Combine(paths.UserDir, "Uncharted.ico");
                 Directory.CreateDirectory(paths.UserDir);
                 if (!string.IsNullOrEmpty(art) && ShortcutIcon.Write(art, ico)) icon = ico;

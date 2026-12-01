@@ -44,6 +44,11 @@ public static class GameFiles
 
     static string? SfoString(Dictionary<string, object> v, string key) => v.TryGetValue(key, out var o) ? o as string ?? o.ToString() : null;
 
+    /// <summary>The folder whose box art (sce_sys/icon0.png) the shortcuts take: the first set game that has it, in
+    /// order U1, U2, U3 (the collection's folder for any of them; a game sold on its own, U3 alone included), or "".</summary>
+    public static string BoxArtFolder(JsonObject s) =>
+        Tables.GameKeys.Select(k => GameFolder(s, k)).FirstOrDefault(f => f.Length > 0 && File.Exists(Path.Combine(f, "sce_sys", "icon0.png"))) ?? "";
+
     /// <summary>The collection's own folder (its eboot.bin is Uncharted 1), not a game dumped on its own.</summary>
     public static bool CollectionFolder(string folder)
     {
