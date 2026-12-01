@@ -30,6 +30,10 @@ Nothing here has been **compiled on MinGW** yet. That is what to check.
 | 7 | `WinProcess.cs` (06171d30): `Output` is now `Stream?` (still a FileStream on Windows). A libc `kill` import is used only on Unix. | low | The launcher builds, Play shows live log lines, Stop ends the game. |
 | 8 | Launcher page: `index.html` inline `html,body{background:#0f0d0a}` (app.css sets the same colour later). `music.js` (c04ea081): on Windows `held` is false; the only difference is no duplicate `cmd('music')` while the track is loading. | none to low | The launcher opens with no flash. Music on/off; start a game and quit: music stops and resumes. |
 
+Added after the review (078836c4): `gpu/third_party/sirit/src/stream.h` gains `#include <cstdlib>` (libc++ 23 no
+longer brings in `std::abort`), and `build.sh`'s Linux branch prints a failed GPU build's error lines first. Neither
+changes the Windows build.
+
 No Windows effect (details in the review): `src/probe.c` (after unifdef, one declaration moved and comments),
 `src/runtime_*.c`, `red_zone.c`, `build.sh` (the MINGW branch exits before any changed line), `dlss_bridge/*`,
 `bbport_threads.h`, `bbport_perfmon.cpp`, `bbport_settings.cpp`, `bbport_stack.h` (`BbModuleBase()` is `&__ImageBase`
