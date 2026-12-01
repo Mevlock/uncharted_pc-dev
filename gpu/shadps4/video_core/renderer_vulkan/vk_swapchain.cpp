@@ -187,6 +187,13 @@ void Swapchain::UpdateHdrMetadata() {
 void Swapchain::Recreate(u32 width_, u32 height_) {
     LOG_DEBUG(Render_Vulkan, "Recreate the swapchain: width={} height={} HDR={}", width_, height_,
               needs_hdr.load());
+    // bbport: each remake in the log (the first 20, then every 100th): a remake during play is
+    // when queue-wide waits run, so a crash report can be matched against them.
+    static u32 remakes = 0;
+    if (++remakes <= 20 || remakes % 100 == 0) {
+        std::printf("Swapchain: remade (%u so far), %ux%u%s\n", remakes, width_, height_,
+                    needs_hdr.load() ? ", HDR" : "");
+    }
     if (PresentModeChanged() || present_modes_unknown) {
         // bbport: the Presentation chosen in the in-game menu since the swapchain was made (or
         // the modes could not be queried last time: FIFO meanwhile).
