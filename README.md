@@ -6,8 +6,8 @@ code runs directly on your PC and the graphics are translated to Vulkan.
 **[⬇ Download 0.3.6.68](https://github.com/Mevlock/uncharted_pc-dev/releases/latest)** ·
 [What's new](docs/releases/v0.3.6.68.md) · [How much faster](docs/PERFORMANCE.md) · [Known issues](#known-issues) · [How the shader preparation works](docs/SHADER_PREPARATION.md)
 
-> 🧪 **Test build available: [0.3.6.69-test2](https://github.com/Mevlock/uncharted_pc-dev/releases/tag/v0.3.6.69-test2)**: far fewer hitches on 4 and 6 GB
-> graphics cards, a new launcher, the in-game menu, and faster, fixed starts from a checkpoint. Please test it and report back; the stable release stays 0.3.6.68.
+> 🧪 **Test build available: [0.3.6.69-test3](https://github.com/Mevlock/uncharted_pc-dev/releases/tag/v0.3.6.69-test3)**: far fewer hitches on 4 and 6 GB
+> graphics cards, a new launcher, the in-game menu, faster checkpoint starts, and better crash reports (if the game crashes, send the report zip from the launcher's Help page). Please test it and report back; the stable release stays 0.3.6.68.
 
 > **No game files are included.** You need your own decrypted dump of the collection, version 1.02:
 > EU/UK (CUSA02343), US (CUSA02320), EU/Russian (CUSA02344) or Spanish (CUSA02826). The folder holds eboot.bin,
