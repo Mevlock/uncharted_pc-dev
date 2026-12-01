@@ -187,12 +187,12 @@ static void patch_filter(uint8_t *code, uint64_t size) {
  * and the table above without effect.
  *
  * "four" (and "tight"): a level that asks for fewer than four gets four. The level's own borders
- * stay where its makers put them (with their depth offsets); the spare cascades go in front of
- * the first one, where a shadow texel covers the most pixels: its range is split at equal ratios
- * between 2 m (about the nearest ground the camera sees) and its end (9 m: 4.2 and 9). The new
- * cascades take the first one's depth offset. A level on the game's fractions just gets the count.
- * "tight" also pulls a level's own first three ends in to those of an even split between 2 m and
- * the far end (each end the same factor after the one before), never out.
+ * stay where its makers put them; a spare cascade splits the range that needs it most, the one
+ * whose far end is the most times its near end (the first range counted from 2 m, about the nearest
+ * ground the camera sees), and takes that range's depth offset. A level on the game's fractions
+ * just gets the count. "tight" also pulls a level's own first three ends in to those of an even
+ * split between 2 m and the far end (each end the same factor after the one before), never out.
+ * Uncharted 3 ends a level's last cascade at the sun shadow distance whatever the level says.
  *
  * What is written is remembered: values that differ from it are the level's new ones. */
 #define NEAREST 2.0f
@@ -204,38 +204,9 @@ static int resplit;        /* 1: four, 2: tight */
 static int log_distances;  /* BB_SUN_SHADOW_LOG */
 static int level_in_rcx;   /* 1.02: the fourth argument */
 static uint32_t level_field;
+static int last_is_distance; /* Uncharted 3: the sun shadow distance in place of a level's own last end */
 
 static int sane(float v) { return v > 0.0f && v < 100000.0f; }
-
-static LevelCascades remake(const LevelCascades *given, float far_end) {
-    LevelCascades used = *given;
-    if (given->count < 1 || given->count > 8) return used;
-    const uint32_t count = given->count < 4 ? given->count : 4;
-    if (!given->own) {
-        used.count = 4 > given->count ? 4 : given->count;
-        return used;
-    }
-    for (uint32_t i = 0; i + 1 < count; ++i)
-        if (!sane(given->ends[i]) || (i && given->ends[i] <= given->ends[i - 1])) return used;
-    const uint32_t spare = 4 - count;
-    const float first = count > 1 || sane(given->ends[0]) ? given->ends[0] : far_end;
-    if (spare && sane(first) && first > 1.2f * NEAREST) {
-        for (uint32_t j = 0; j < spare; ++j)
-            used.ends[j] = NEAREST * powf(first / NEAREST, (float)(j + 1) / (float)(spare + 1));
-        for (uint32_t i = 0; i < count; ++i) used.ends[spare + i] = given->ends[i];
-        for (uint32_t i = 0; i < 4; ++i) used.offsets[i] = given->offsets[i < spare ? 0 : i - spare];
-        used.count = 4;
-    }
-    if (resplit == 2 && used.count >= 4) {
-        const float last = sane(far_end) && far_end > used.ends[2] ? far_end : used.ends[3];
-        if (sane(last) && last > used.ends[2])
-            for (int i = 0; i < 3; ++i) {
-                const float even = NEAREST * powf(last / NEAREST, (float)(i + 1) / 4.0f);
-                if (even < used.ends[i]) used.ends[i] = even;
-            }
-    }
-    return used;
-}
 
 static int list(char *text, size_t size, const float *v, uint32_t count) {
     int used = 0;
@@ -244,8 +215,77 @@ static int list(char *text, size_t size, const float *v, uint32_t count) {
     return used;
 }
 
+/* What the fit is to read instead of the level's `given` values; `far_end`: where the last cascade
+ * ended in the frame before (the sun shadow distance). Values that are not a level's (a count out
+ * of range, a flag that is not 0 or 1, distances that do not rise, offsets that are no numbers)
+ * are left exactly as they are. */
+static LevelCascades remake(const LevelCascades *given, float far_end) {
+    LevelCascades used = *given;
+    if (given->count < 1 || given->count > 8 || given->own > 1) return used;
+    const uint32_t count = given->count < 4 ? given->count : 4;
+    for (int i = 0; i < 4; ++i)
+        if (!(fabsf(given->offsets[i]) < 1000.0f)) return used;
+    if (!given->own) {
+        used.count = 4 > given->count ? 4 : given->count;
+        return used;
+    }
+    /* The ends as the game takes them. Uncharted 3 puts the sun shadow distance in place of the
+     * level's last one (which can be anything: the title's level has 4, 80, 16 for three cascades
+     * and ends them at 4, 80 and 120 m); until that distance is known the last range is left out. */
+    float ends[4];
+    uint32_t from[4]; /* the level's cascade a range was part of: its depth offset */
+    for (uint32_t i = 0; i < count; ++i) ends[i] = given->ends[i], from[i] = i;
+    int last_known = 1;
+    if (last_is_distance) {
+        last_known = sane(far_end) && (count < 2 || far_end > ends[count - 2]);
+        if (last_known) ends[count - 1] = far_end;
+    }
+    for (uint32_t i = 0; i < count - (last_known ? 0 : 1); ++i)
+        if (!sane(ends[i]) || (i && ends[i] <= ends[i - 1])) return used;
+    /* A spare cascade splits the range whose far end is the most times its near end (the first
+     * range starts at 2 m), at the point with the same ratio to both ends; ranges under 1.44 stay. */
+    uint32_t n = count;
+    while (n < 4) {
+        int best = -1;
+        float best_ratio = 1.44f;
+        for (uint32_t i = 0; i < n - (last_known ? 0 : 1); ++i) {
+            const float ratio = ends[i] / (i ? ends[i - 1] : NEAREST);
+            if (ratio > best_ratio) best = (int)i, best_ratio = ratio;
+        }
+        if (best < 0) break;
+        for (int i = (int)n; i > best; --i) ends[i] = ends[i - 1], from[i] = from[i - 1];
+        ends[best] = sqrtf((best ? ends[best - 1] : NEAREST) * ends[best + 1]);
+        ++n;
+    }
+    /* "tight": the first three ends no further out than an even split between 2 m and the far end. */
+    if (resplit == 2 && n == 4 && last_known)
+        for (int i = 0; i < 3; ++i) {
+            const float even = NEAREST * powf(ends[3] / NEAREST, (float)(i + 1) / 4.0f);
+            if (even < ends[i]) ends[i] = even;
+        }
+    used.count = n > given->count ? n : given->count;
+    for (uint32_t i = 0; i < n; ++i) {
+        used.ends[i] = ends[i];
+        used.offsets[i] = given->offsets[from[i]];
+    }
+    if (last_is_distance) used.ends[n - 1] = given->ends[count - 1]; /* the game replaces it, as before */
+    return used;
+}
+
+/* The distances of `count` cascades as text; Uncharted 3's last one is the sun shadow distance. */
+static void list_own(char *text, size_t size, const float *v, uint32_t count) {
+    if (count > 4) count = 4;
+    if (!last_is_distance) {
+        const int used = list(text, size, v, count);
+        snprintf(text + used, size - (size_t)used, " m");
+        return;
+    }
+    const int used = list(text, size, v, count - 1);
+    snprintf(text + used, size - (size_t)used, "%sthe sun shadow distance", count > 1 ? " m and " : "");
+}
+
 static void level_cascades(uint64_t cascades, uint64_t argument) {
-    static LevelCascades given, written, said;
+    static LevelCascades given, written, said, said_used;
     static int have, lines;
     if (!argument) return;
     uint64_t level;
@@ -258,26 +298,27 @@ static void level_cascades(uint64_t cascades, uint64_t argument) {
         given.count = now.count, given.own = now.own;
         memcpy(given.ends, now.ends, sizeof(given.ends));
     }
-    if (!have || memcmp(now.offsets, written.offsets, sizeof(now.offsets)))
-        memcpy(given.offsets, now.offsets, sizeof(given.offsets));
+    /* The depth offsets one by one (the level's loader also writes single ones): a slot that no longer
+     * holds what was written holds the level's value for the cascade of that number. */
+    for (int i = 0; i < 4; ++i)
+        if (!have || memcmp(&now.offsets[i], &written.offsets[i], 4)) given.offsets[i] = now.offsets[i];
     have = 1;
     float far_end;
     memcpy(&far_end, (const void *)(uintptr_t)(cascades + 0x120), 4);
     const LevelCascades used = remake(&given, far_end);
     if (memcmp(&used, &now, sizeof(used))) memcpy(fields, &used, sizeof(used));
     written = used;
-    if (lines < 100 && (given.count != said.count || given.own != said.own || memcmp(given.ends, said.ends, sizeof(said.ends)))) {
-        said = given;
+    if (lines < 100 && (memcmp(&given, &said, 0x18) || memcmp(&used, &said_used, 0x18))) {
+        said = given, said_used = used;
         ++lines;
-        char asked[64] = "the game's fractions of the sun shadow distance", made[64] = "the same";
-        if (given.own) list(asked, sizeof(asked), given.ends, given.count);
-        if (used.own && (used.count != given.count || memcmp(used.ends, given.ends, sizeof(used.ends))))
-            list(made, sizeof(made), used.ends, used.count);
+        char asked[96] = "the game's fractions of the sun shadow distance", made[96] = "the same";
+        if (given.own == 1) list_own(asked, sizeof(asked), given.ends, given.count);
+        if (used.own == 1 && (used.count != given.count || memcmp(used.ends, given.ends, sizeof(used.ends))))
+            list_own(made, sizeof(made), used.ends, used.count);
         else if (used.count != given.count)
             snprintf(made, sizeof(made), "the fractions");
-        printf("Sun shadows: the level asks for %u cascades ending at %s%s: using %u ending at %s%s\n", given.count, asked,
-               given.own ? " m" : "", used.count, made,
-               used.own && strcmp(made, "the same") ? " m" : "");
+        printf("Sun shadows: the level asks for %u cascade(s) ending at %s: using %u ending at %s\n", given.count, asked,
+               used.count, made);
         fflush(stdout);
     }
 }
@@ -353,6 +394,7 @@ void runtime_sunshadow_prepare(unsigned char *code, uint64_t size) {
                 if (q[c] == 0x83 && (q[c + 1] & 0xf8) == 0xf8 && q[c + 2] == 5) compared = 1;
             if (!compared) continue;
             level_field = field;
+            last_is_distance = field == fields[0];
             ++reads;
         }
     }

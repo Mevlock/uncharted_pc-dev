@@ -73,5 +73,7 @@ bool EffectLoopClamp(u64 pgm_hash);
 /// gives the block size a shader gets (5 or 7; 0: untouched), also for its cache name.
 void SunShadowEdgesPass(IR::Program& program);
 u32 SunShadowEdges(u64 pgm_hash);
+/// Part of the cache name of the shaders the pass changes: one more with every change to what it emits.
+inline constexpr u32 SunShadowEdgesVersion = 2;
 
 } // namespace Shader::Optimization
