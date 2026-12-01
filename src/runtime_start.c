@@ -15,6 +15,7 @@
  * pass (lea rdi of it at 1.02 image+0x76da2b, checked); Uncharted 2's host is the menu builder's (runtime_menumouse.c
  * keeps it from the menu data hook, runtime_exit_menu.c). Every address is checked against the game's bytes first. */
 #include "runtime.h"
+#include "runtime_start_language.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -508,34 +509,80 @@ int runtime_start_slot_status(int game, int code, uint64_t image, int i) {
     return (int)*(const volatile uint32_t *)(mgr+0x40+i*0x70);
 }
 
-/* A fresh profile: Uncharted 3 asks for the game's language first (its first-start language list, menu item
- * 0xfdef355a; run frlang). Answered the game's own way, as picking a row does: the handler with that item and the row
- * whose language is the console language the port reports (BB_LANGUAGE, the launcher's language; 1 English) - the
- * case sets the language (0xf31ce0 / 1.00 0x5d2fc0) and saves the new profile. The rows: the item's table (1.02
- * image+0x1acd198, 1.00 +0x193a160): row i's language record index at +0x4a4+4i, the record's language code at
- * +8 + 0x38*index. 1 answered, 0 not this release or no such row. */
+/* Uncharted 3's first-start language list (a new install; run frlang): whether it is what the title shows now.
+ * The game's own choice, in its menu host's title entry (1.02 0x64c3a3 / 1.00 0x1e497d): the list's page 0xaf74f029
+ * when the loaded collection profile (SAVEDATA0CC) has no language chosen yet (none loaded, or its byte +0xd8 is 0) AND
+ * this copy has Greek or Czech text (the European releases; the others never ask: the game takes the console's
+ * language itself); else the title's page 0x37656388. So the port does not predict it from the save files: it reads
+ * which page the host has up (its page stack +0x8b0, the index +0xdb0, a page's id +0x10; the same in 1.00 and 1.02).
+ * 1 the language list, 0 the title's own page (no list this time), -1 neither yet, -2 not this release. */
+#define U3_LANGUAGE_PAGE 0xaf74f029u
+#define U3_TITLE_PAGE 0x37656388u
+int runtime_start_language_list(int game, int code, uint64_t image) {
+    const ContinueBuild *b=find_build(game,code);
+    if (!b || game!=3 || !b->host) return -2;
+    static const unsigned char pick_page[5]={0xb9,0x29,0xf0,0x74,0xaf}; /* mov ecx, 0xaf74f029 */
+    if (!code_at(image,code==102 ? 0x64c3d6 : 0x1e49b3,pick_page,5)) return -2;
+    const uint8_t *host=(const uint8_t *)(uintptr_t)(image+b->host);
+    /* the choice is made at the title task's first entry into the host (its entry count, host+0x2690) */
+    if (b->entered && !*(const volatile uint32_t *)(host+b->entered)) return -1;
+    const uint32_t index=*(const volatile uint32_t *)(host+0xdb0);
+    const uint64_t page=index<0x80 ? *(const volatile uint64_t *)(host+0x8b0+8*(uint64_t)index) : 0;
+    if (page<0x10000) return -1;
+    const uint32_t id=*(const volatile uint32_t *)(uintptr_t)(page+0x10);
+    return id==U3_LANGUAGE_PAGE ? 1 : id==U3_TITLE_PAGE ? 0 : -1;
+}
+
+/* The first-start language list is up (above): answered the game's own way, as picking a row does: the handler with
+ * the list's item 0xfdef355a and the row - its case sets the language (0xf31ce0 / 1.00 0x5d2fc0), saves the profile
+ * and goes on to the title's page. Which row: the game's language for the console's system language (the launcher's
+ * Language, BB_LANGUAGE) by the game's own rule, looked up in the rows this copy's list has - both read from the
+ * game's language manager (runtime_start_language.c; the handler's case reads the same table: 1.02 image+0x1acd198,
+ * 1.00 +0x193a160, checked against its lea). Until 0.3.6.69-test3 the row was the one whose game language id equalled
+ * the PS4 language id (two different numberings): English (1) gave the game's language 1, French.
+ * 1 answered; 0 not: this release is not known, the manager does not look as expected, or this copy's list has no row
+ * for the system language - the list stays up for the player to pick. */
 int runtime_start_answer_language(int game, int code, uint64_t image) {
     const ContinueBuild *b=find_build(game,code);
     if (!b || game!=3 || !b->host) return 0;
     const uint64_t table=code==102 ? 0x1acd198 : 0x193a160;
     static const unsigned char cmp_102[7]={0x41,0x81,0xff,0x5a,0x35,0xef,0xfd};
     const uint64_t cmp_at=code==102 ? 0x650889 : 0x1e7c09;
-    if (!code_at(image,cmp_at,cmp_102,7) || lea_target(image,cmp_at+20)!=table) return 0;
-    const char *v=getenv("BB_LANGUAGE");
-    const int want=v ? atoi(v) : 1;
-    const uint8_t *t=(const uint8_t *)(uintptr_t)(image+table);
-    for (int i=0;i<32;++i) {
-        const uint32_t rec=*(const volatile uint32_t *)(t+0x4a4+4*i);
-        if (rec>64) break;
-        const int lang=*(const volatile int32_t *)(t+8+0x38*(uint64_t)rec);
-        if (lang==want) {
-            printf("Start: %s: the first-start language list answered with row %d (language %d, as the console reports)\n",
-                   b->name,i,want);
-            fflush(stdout);
-            ((MenuHandler)(uintptr_t)(image+b->handler))((void *)(uintptr_t)(image+b->host),0xfdef355au,i);
-            return 1;
-        }
+    if (!code_at(image,cmp_at,cmp_102,7) || lea_target(image,cmp_at+20)!=table) {
+        printf("Start: %s: the first-start language list's code is not as the port knows it: not answered\n",b->name);
+        return 0;
     }
-    printf("Start: %s: no row of the first-start language list has language %d\n",b->name,want);
-    return 0;
+    StartLanguageList list;
+    const char *why=runtime_start_language_read((const uint8_t *)(uintptr_t)(image+table),(uintptr_t)image,
+                                                (uintptr_t)image+runtime_image_size(),&list);
+    const char *v=getenv("BB_LANGUAGE");
+    const int reported=v ? atoi(v) : 1;
+    if (!why && list.system!=reported) why="the game's system language is not the one the port reported";
+    if (why) {
+        printf("Start: %s: the first-start language list is not answered: %s\n",b->name,why);
+        fflush(stdout);
+        return 0;
+    }
+    char rows[START_LANGUAGE_RECORDS*56];
+    size_t n=0;
+    rows[0]=0;
+    for (int r=0;r<list.rows && n<sizeof(rows)-56;++r)
+        n+=(size_t)snprintf(rows+n,sizeof(rows)-n,"%s%d %s (game %d, PS4 %d)",r ? ", " : "",r,
+                            list.row[r].name[0] ? list.row[r].name : "?",list.row[r].record,list.row[r].system);
+    printf("Start: %s: the first-start language list has %d rows: %s\n",b->name,list.rows,rows);
+    if (list.pick<0) {
+        if (list.id<0) printf("Start: %s: the game has no language for the system language %d (the launcher's Language): "
+                              "the list is not answered, pick the language in it\n",b->name,list.system);
+        else printf("Start: %s: this copy's list has no row for the system language %d (the game's language %d; the "
+                    "launcher's Language): the list is not answered, pick the language in it\n",b->name,list.system,list.id);
+        fflush(stdout);
+        return 0;
+    }
+    const StartLanguageRow *row=&list.row[list.pick];
+    printf("Start: %s: the first-start language list answered with row %d: %s (the game's language %d for the system "
+           "language %d, the launcher's Language)\n",b->name,list.pick,row->name[0] ? row->name : "?",row->record,
+           list.system);
+    fflush(stdout);
+    ((MenuHandler)(uintptr_t)(image+b->handler))((void *)(uintptr_t)(image+b->host),0xfdef355au,list.pick);
+    return 1;
 }

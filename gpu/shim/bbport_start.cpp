@@ -23,6 +23,8 @@ volatile extern int runtime_title_shown; // runtime_menumouse.c: a game menu sho
 int runtime_savedata_mounted(void);      // runtime_savedata.c
 int runtime_savedata_has_campaign(int game); // runtime_savedata.c: a campaign save of this game exists
 int runtime_savedata_has_profile(int game);  // runtime_savedata.c: the game's profile save exists
+int runtime_savedata_has_collection_profile(void); // runtime_savedata.c: the collection's profile save exists
+int runtime_start_language_list(int game, int code, uint64_t image); // runtime_start.c: the first-start list is up
 int runtime_start_answer_language(int game, int code, uint64_t image); // runtime_start.c: a fresh profile's language
 int runtime_checkpoint_practice(void);   // runtime_checkpoint.c
 /// runtime_start.c: the game's own Continue, at the title, on the game's thread: 1 made, 0 not yet (the title is
@@ -55,6 +57,7 @@ namespace {
 using BbI18n::T;
 
 constexpr double TitleWait = 1.0;     ///< the title up (and the shaders ready) this long, then the start
+constexpr double FirstPageMax = 30.0; ///< a new profile: for the game's first page once a menu showed
 constexpr double WaitMax = 300.0;     ///< for the title, from the shaders ready (a cold driver cache rebuilds first)
 constexpr double BootMax = 20.0;      ///< the boot's save reads, from the shaders ready (they end within a second)
 constexpr double LoadMax = 120.0;     ///< the jump or Continue to play, while the load stands still
@@ -102,6 +105,7 @@ struct Start {
     bool cover_off_logged = false;
     int fresh_profile = -1;   ///< no profile save at the first frame hook: the game asks for its language first
     bool language_answered = false;
+    s64 first_page_ns = 0;    ///< the title showed and the game's first page (language list or title) is awaited
 };
 Start s;
 
@@ -381,18 +385,22 @@ extern "C" void bbport_start_game_frame(int game, int code, uint64_t image) {
         return;
     }
     if (phase == Phase::Waiting && s.fresh_profile < 0) {
-        s.fresh_profile = runtime_savedata_has_profile(game) ? 0 : 1;
+        // Either profile save missing: the game's own profile (SAVEDATA03P) or the collection's (SAVEDATA0CC, which
+        // holds the language picked in the first-start list: with only 03P moved aside the game did not ask again).
+        s.fresh_profile = runtime_savedata_has_profile(game) && runtime_savedata_has_collection_profile() ? 0 : 1;
     }
     if (phase == Phase::Waiting && game == 3 && s.fresh_profile == 1 && !s.language_answered) {
-        // A fresh profile (a new install): the game's first-start language list comes before anything else; it is
-        // answered when it shows, the game's own way (runtime_start.c), and the start waits for that (the profile
-        // it saves then). A jump made before it reached play with a black picture (run fr1).
+        // A new profile (a new install): the game may ask for its language before anything else, its first-start
+        // language list (the European releases; whether it asks is the game's own decision, read from its menu host
+        // once the title is up: runtime_start.c). It is answered when it shows, the game's own way, with the row this
+        // copy's list has for the launcher's Language, and the start waits for that (the profile it saves then). A
+        // jump made before it reached play with a black picture (run fr1).
         // The list comes with the title, and the start holds the title back (the title task does not ask for its
-        // title level until the start ends, probe.c): on a fresh profile the title route from the beginning, else the
+        // title level until the start ends, probe.c): on a new profile the title route from the beginning, else the
         // start waited for a list it was itself keeping away - a black picture until the 300 s limit (a player's
         // first U3 checkpoint start, 2026-11-30: every U3 checkpoint, U1 and U2 fine).
         if (!s.title_route) {
-            ToTitleRoute("a fresh profile: the game's first-start language list comes with the title");
+            ToTitleRoute("a new profile: the game may ask for its language first, with the title");
         }
         if (!runtime_title_shown) {
             if (s.prep_ns && Seconds(now - s.prep_ns) > WaitMax) {
@@ -400,9 +408,27 @@ extern "C" void bbport_start_game_frame(int game, int code, uint64_t image) {
             }
             return;
         }
+        const int list = runtime_start_language_list(game, code, image);
+        if (list == -1) {
+            // neither the language list nor the title's own page yet
+            if (!s.first_page_ns) {
+                s.first_page_ns = now;
+            }
+            if (Seconds(now - s.first_page_ns) > FirstPageMax) {
+                Fail("a new profile: neither the game's language list nor its title page came within 30 s", now);
+            }
+            return;
+        }
         s.language_answered = true;
-        if (!runtime_start_answer_language(game, code, image)) {
-            Fail("a fresh profile: the game's first-start language list could not be answered", now);
+        if (list == 0) {
+            std::printf("Start: a new profile: the game does not ask for its language (no first-start list in this "
+                        "copy, or the collection's profile has a language): the start goes on\n");
+            std::fflush(stdout);
+            return;
+        }
+        if (list < 0 || !runtime_start_answer_language(game, code, image)) {
+            // not answered (the reason is in the log): the game's list stays up for the player to pick from
+            Fail("a new profile: the game's first-start language list is not answered, pick the language in it", now);
         }
         return;
     }

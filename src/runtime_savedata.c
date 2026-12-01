@@ -439,6 +439,16 @@ int runtime_savedata_has_profile(int game) {
     snprintf(path,sizeof(path),"%s/SAVEDATA0%dP/USR-DATA",base,game);
     return !stat(path,&st);
 }
+/* Whether the collection's profile save is there (SAVEDATA0CC, shared by the three games): Uncharted 3 keeps the language
+ * picked in its first-start language list in it (2026-12-01: with it kept and SAVEDATA03P moved aside the game did not
+ * ask again; with both aside it did). */
+int runtime_savedata_has_collection_profile(void) {
+    char base[600], path[700];
+    struct stat st;
+    root(last_user,NULL,base,sizeof(base));
+    snprintf(path,sizeof(path),"%s/SAVEDATA0CC/USR-DATA",base);
+    return !stat(path,&st);
+}
 int runtime_savedata_has_campaign(int game) {
     char base[600], path[700];
     struct stat st;

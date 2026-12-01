@@ -127,9 +127,18 @@ the same in all three games:
   levels+0x5bf9, is 1 for as long as it lives), so the title never stays black. A later title task (back to the main
   menu) asks for it as always, and a normal start is unchanged.
 - A release with a boot route waits for that route, not for the title (the start item's page counts as the title).
-- A fresh profile (no profile save): Uncharted 3's first-start language list is answered the game's own way (its item
-  0xfdef355a with the row of the console language the port reports, BB_LANGUAGE / the launcher's language), then the
-  start; without it a jump reached play with a black picture (run fr1). A Continue with no save fails at once.
+- A new profile (no profile save of the game, SAVEDATA03P, or none of the collection, SAVEDATA0CC, which keeps the
+  picked language): the start goes by the title, where Uncharted 3 may show its first-start language list. Whether it
+  does is the game's own decision (only the European releases have the list, and only while the collection's profile
+  has no language): the port reads which page the game's menu host put up. The list is answered the game's own way
+  (its item 0xfdef355a) with the row of the launcher's Language: the PS4 system language (BB_LANGUAGE) mapped to the
+  game's language by the game's own rule and looked up in the rows this copy's list has, both read from the game's
+  language manager (src/runtime_start_language.c; the log lists the rows and the pick). A copy without a row for that
+  language, or a language manager that does not look as expected: no answer, the list stays up to pick from and the
+  start ends there. Then the start; without the answer a jump reached play with a black picture (run fr1). A Continue
+  with no save fails at once.
+- `python scripts/game_languages.py <game folder>` lists a copy's languages from its files (the rows of that list in
+  order, the game's language ids, the PS4 system languages, the speech folders) without starting the game.
 - The cover goes with the level's first frame after the load's gap (the game's own fade-in shows); the controls stay
   held until play is counted as begun (2 s of gameplay frames). The performance display is drawn over the cover.
 

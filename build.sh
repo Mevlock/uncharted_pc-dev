@@ -177,6 +177,10 @@ if [[ ${1:-} == --test ]]; then
     out/file-commit-test out/file-commit-scratch
     "$CC" -std=c11 -O2 -g -Wall -Wextra -Werror -pthread -I. -Isrc tests/test_sema.c "${runtime[@]}" out/libatrac9.a -lm "${gpu[@]}" "${libraries[@]}" -o out/sema-test
     out/sema-test
+    # Uncharted 3's first-start language list: the row for the system language, from the game's language manager.
+    "$CC" -std=c11 -O1 -g -Wall -Wextra -Werror -I. -Isrc tests/test_start_language.c -o out/start-language-test
+    out/start-language-test
+    python3 -m unittest tests/test_game_languages.py
     "$CC" -std=c11 -D_GNU_SOURCE -O2 -g -Wall -Wextra -Werror -I. -Isrc tests/test_content.c src/runtime_content.c -o out/content-test
     out/content-test
     # The patched size rule and the scaled / native decision bb-probe, the scene size and the upscaler share.
