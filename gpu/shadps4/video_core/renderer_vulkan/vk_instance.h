@@ -472,6 +472,18 @@ public:
         return properties.deviceType == vk::PhysicalDeviceType::eIntegratedGpu;
     }
 
+    /// bbport: this PC has an integrated GPU beside this device (hybrid graphics, or a desktop
+    /// whose processor graphics are on).
+    bool HasIntegratedSibling() const {
+        for (const vk::PhysicalDevice& other : physical_devices) {
+            if (other != physical_device &&
+                other.getProperties().deviceType == vk::PhysicalDeviceType::eIntegratedGpu) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /// Returns the pipeline cache unique identifier
     const auto GetPipelineCacheUUID() const {
         return properties.pipelineCacheUUID;
