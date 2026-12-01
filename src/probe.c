@@ -1074,12 +1074,18 @@ static void install_game_callbacks(Segment *segments, uint64_t ns, uint64_t imag
     size_t scene_count=0;
     runtime_scenesize_prepare(image,image_size);
     const RuntimeGuestCallback *scene=runtime_scenesize_callbacks(&scene_count);
+    /* The sun shadow cascades' distances in the log (runtime_sunshadow.c, BB_SUN_SHADOW_LOG=1): the fit's start. */
+    size_t sun_count=0;
+    runtime_sunshadow_prepare(image,image_size);
+    const RuntimeGuestCallback *sun=runtime_sunshadow_callbacks(&sun_count);
     /* A patch in two parts (a stub in a dead path, ", stub)", then the jump or call to it, ", jump)" or ", call)",
      * the next entry): the jump goes in only after its stub did. */
     int stub_in=0;
-    for (size_t i=0;i<count+look_count+menu_count+scene_count;++i) {
+    for (size_t i=0;i<count+look_count+menu_count+scene_count+sun_count;++i) {
         const RuntimeGuestCallback *c=i<count ? &callbacks[i] : i<count+look_count ? &look[i-count] :
-                                      i<count+look_count+menu_count ? &menu[i-count-look_count] : &scene[i-count-look_count-menu_count];
+                                      i<count+look_count+menu_count ? &menu[i-count-look_count] :
+                                      i<count+look_count+menu_count+scene_count ? &scene[i-count-look_count-menu_count] :
+                                      &sun[i-count-look_count-menu_count-scene_count];
         const int is_stub=strstr(c->name,", stub)")!=NULL;
         const int needs_stub=strstr(c->name,", jump)")!=NULL || strstr(c->name,", call)")!=NULL;
         if (is_stub) stub_in=0;
