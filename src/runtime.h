@@ -228,7 +228,7 @@ const RuntimeGuestCallback *runtime_guest_callbacks(size_t *count);
  * hooks, pair2 and patch are called by runtime_patch_resolution, frame once per game frame. */
 void runtime_scenesize_prepare(unsigned char *image, uint64_t size);
 const RuntimeGuestCallback *runtime_scenesize_callbacks(size_t *count);
-/* The sun shadow cascades' distances in the log (runtime_sunshadow.c, BB_SUN_SHADOW_LOG). */
+/* The sun shadow cascades at the fit's start (runtime_sunshadow.c: BB_SUN_SHADOW_CASCADES=four|tight, BB_SUN_SHADOW_LOG). */
 void runtime_sunshadow_prepare(unsigned char *image, uint64_t size);
 const RuntimeGuestCallback *runtime_sunshadow_callbacks(size_t *count);
 int runtime_scenesize_pair2(unsigned *width, unsigned *height);

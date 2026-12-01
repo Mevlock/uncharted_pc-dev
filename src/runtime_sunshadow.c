@@ -19,7 +19,7 @@
  *
  * The code is recognised by its bytes, once; anything else is left as it is (logged).
  *
- * The cascades' distances (BB_SUN_SHADOW_CASCADES=tight or three fractions; BB_SUN_SHADOWS=high+ is
+ * The cascades' distances (BB_SUN_SHADOW_CASCADES=four, tight or three fractions; BB_SUN_SHADOWS=high+ is
  * "high" with "tight"; off by default). The cascades are fitted every frame: they end at fixed
  * fractions of the level's sun shadow distance (the level's value, at most the camera's far
  * distance): 2/16, 4/16, 9/16 and 16/16, the numbers 2, 4, 9, 16 being constants in the code (in
@@ -28,7 +28,8 @@
  * of the distance (each 2.5 times the one before), which puts more texels on the shadows near the
  * camera and, with "high", leaves no distance with fewer texels than the game's own layout at
  * 2048. Only the four constants change (the first of them is then read from the code's own table
- * instead of a shared 2.0); levels that set their own distances keep them.
+ * instead of a shared 2.0). Levels that set their own distances, or ask for fewer than four
+ * cascades: "four" and "tight", at the fit's start (below).
  *
  * The filter (BB_SUN_SHADOW_FILTER, to compare; off by default). The shadow pass already uses the
  * renderer's best filter in all three games: 16 compares (four gathers) weighted like a bilinear
@@ -38,7 +39,7 @@
  *
  * BB_SUN_SHADOW_LOG=1 (on with other cascade distances unless 0): the log gets the distances the
  * cascades end at whenever they change (read at the start of the fit, the values of the frame
- * before). */
+ * before). What a level asks for and what it gets is logged once per level with "four"/"tight". */
 #include "runtime.h"
 #include <math.h>
 #include <stdint.h>
@@ -59,22 +60,24 @@ static int wanted(void) {
     return env && (!strcmp(env, "high") || !strcmp(env, "4096") || !strcmp(env, "high+"));
 }
 
-/* The cascades' ends as fractions of the sun shadow distance: 1 with the three fractions, 0 for
- * the game's own, -1 for a value that is not known. */
-static int cascade_fractions(float f[3]) {
+/* BB_SUN_SHADOW_CASCADES: game (the default), four, tight, or three fractions for the table (in f;
+ * tight has its own); -1 for a value that is not known. */
+enum { CASCADES_GAME, CASCADES_FOUR, CASCADES_TIGHT, CASCADES_FRACTIONS };
+static int cascade_mode(float f[3]) {
     const char *env = getenv("BB_SUN_SHADOW_CASCADES");
     if (!env || !*env) {
         const char *preset = getenv("BB_SUN_SHADOWS");
         env = preset && !strcmp(preset, "high+") ? "tight" : "game";
     }
-    if (!strcmp(env, "game")) return 0;
+    if (!strcmp(env, "game")) return CASCADES_GAME;
+    if (!strcmp(env, "four")) return CASCADES_FOUR;
     if (!strcmp(env, "tight")) {
         f[0] = 0.064f, f[1] = 0.16f, f[2] = 0.4f;
-        return 1;
+        return CASCADES_TIGHT;
     }
     char tail = 0;
     if (sscanf(env, "%f,%f,%f%c", &f[0], &f[1], &f[2], &tail) != 3) return -1;
-    return f[0] >= 0.01f && f[0] < f[1] && f[1] < f[2] && f[2] <= 0.95f ? 1 : -1;
+    return f[0] >= 0.01f && f[0] < f[1] && f[1] < f[2] && f[2] <= 0.95f ? CASCADES_FRACTIONS : -1;
 }
 
 /* The fit's own distances at code + i: movabs reg, {2.0, 4.0}; mov [cascades + 0xb8], reg;
@@ -112,14 +115,14 @@ static int match_fit(const uint8_t *code, uint64_t size, uint64_t i, int *second
 
 static void patch_cascades(uint8_t *code, uint64_t size) {
     float f[3];
-    const int asked = cascade_fractions(f);
+    const int asked = cascade_mode(f);
     if (asked < 0) {
-        printf("Sun shadows: BB_SUN_SHADOW_CASCADES=%s is not known (game, tight, or three rising fractions of the "
+        printf("Sun shadows: BB_SUN_SHADOW_CASCADES=%s is not known (game, four, tight, or three rising fractions of the "
                "sun shadow distance like 0.064,0.16,0.4): the game's distances stay\n",
                getenv("BB_SUN_SHADOW_CASCADES"));
         return;
     }
-    if (!asked) return;
+    if (asked != CASCADES_TIGHT && asked != CASCADES_FRACTIONS) return;
     uint64_t table_at = 0;
     int found = 0, load = 0, second = 0;
     for (uint64_t i = 0; i + 0xa0 < size; ++i) {
@@ -138,8 +141,8 @@ static void patch_cascades(uint8_t *code, uint64_t size) {
     memcpy(code + table_at + second + 2, table + 2, 8);
     const int32_t rel = 2 - (load + 8); /* the table's first number, from the end of the load */
     memcpy(code + table_at + load + 4, &rel, 4);
-    printf("Sun shadows: cascades end at %.3g, %.3g, %.3g of the sun shadow distance instead of 0.125, 0.25, 0.5625 "
-           "(table at %#llx)\n",
+    printf("Sun shadows: cascades end at %.3g, %.3g, %.3g of the sun shadow distance instead of 0.125, 0.25, 0.5625 in "
+           "levels without distances of their own (table at %#llx)\n",
            (double)f[0], (double)f[1], (double)f[2], (unsigned long long)table_at);
 }
 
@@ -174,11 +177,114 @@ static void patch_filter(uint8_t *code, uint64_t size) {
            flag == 2 ? "the weights" : flag == 1 ? "the fade between cascades" : "the new filter", (unsigned long long)at);
 }
 
+/* The level's own cascades (the fit's start; rdi: the sun's cascades, the level's light settings
+ * at +0x10 of the fourth argument in 1.02, of the second in 1.00). The fit reads from the level,
+ * every frame: the number of cascades, whether the level sets the distances itself, its four
+ * distances and four depth offsets (one block of 0x28 bytes: +0x18c in Uncharted 3, +0x214 in 2,
+ * +0x1f4 in 1); nothing else in the renderer reads the first three, the rest works from the
+ * cascades' own count. Many levels set their own distances and ask for three cascades only
+ * (Uncharted 3's market: 9, 24 and 60 m), which leaves the fourth layer of the shadow array unused
+ * and the table above without effect.
+ *
+ * "four" (and "tight"): a level that asks for fewer than four gets four. The level's own borders
+ * stay where its makers put them (with their depth offsets); the spare cascades go in front of
+ * the first one, where a shadow texel covers the most pixels: its range is split at equal ratios
+ * between 2 m (about the nearest ground the camera sees) and its end (9 m: 4.2 and 9). The new
+ * cascades take the first one's depth offset. A level on the game's fractions just gets the count.
+ * "tight" also pulls a level's own first three ends in to those of an even split between 2 m and
+ * the far end (each end the same factor after the one before), never out.
+ *
+ * What is written is remembered: values that differ from it are the level's new ones. */
+#define NEAREST 2.0f
+typedef struct {
+    uint32_t count, own;
+    float ends[4], offsets[4];
+} LevelCascades;
+static int resplit;        /* 1: four, 2: tight */
+static int log_distances;  /* BB_SUN_SHADOW_LOG */
+static int level_in_rcx;   /* 1.02: the fourth argument */
+static uint32_t level_field;
+
+static int sane(float v) { return v > 0.0f && v < 100000.0f; }
+
+static LevelCascades remake(const LevelCascades *given, float far_end) {
+    LevelCascades used = *given;
+    if (given->count < 1 || given->count > 8) return used;
+    const uint32_t count = given->count < 4 ? given->count : 4;
+    if (!given->own) {
+        used.count = 4 > given->count ? 4 : given->count;
+        return used;
+    }
+    for (uint32_t i = 0; i + 1 < count; ++i)
+        if (!sane(given->ends[i]) || (i && given->ends[i] <= given->ends[i - 1])) return used;
+    const uint32_t spare = 4 - count;
+    const float first = count > 1 || sane(given->ends[0]) ? given->ends[0] : far_end;
+    if (spare && sane(first) && first > 1.2f * NEAREST) {
+        for (uint32_t j = 0; j < spare; ++j)
+            used.ends[j] = NEAREST * powf(first / NEAREST, (float)(j + 1) / (float)(spare + 1));
+        for (uint32_t i = 0; i < count; ++i) used.ends[spare + i] = given->ends[i];
+        for (uint32_t i = 0; i < 4; ++i) used.offsets[i] = given->offsets[i < spare ? 0 : i - spare];
+        used.count = 4;
+    }
+    if (resplit == 2 && used.count >= 4) {
+        const float last = sane(far_end) && far_end > used.ends[2] ? far_end : used.ends[3];
+        if (sane(last) && last > used.ends[2])
+            for (int i = 0; i < 3; ++i) {
+                const float even = NEAREST * powf(last / NEAREST, (float)(i + 1) / 4.0f);
+                if (even < used.ends[i]) used.ends[i] = even;
+            }
+    }
+    return used;
+}
+
+static int list(char *text, size_t size, const float *v, uint32_t count) {
+    int used = 0;
+    for (uint32_t i = 0; i < count && i < 4; ++i)
+        used += snprintf(text + used, size - (size_t)used, "%s%.1f", i ? ", " : "", (double)v[i]);
+    return used;
+}
+
+static void level_cascades(uint64_t cascades, uint64_t argument) {
+    static LevelCascades given, written, said;
+    static int have, lines;
+    if (!argument) return;
+    uint64_t level;
+    memcpy(&level, (const void *)(uintptr_t)(argument + 0x10), 8);
+    if (!level) return;
+    uint8_t *fields = (uint8_t *)(uintptr_t)(level + level_field);
+    LevelCascades now;
+    memcpy(&now, fields, sizeof(now));
+    if (!have || now.count != written.count || now.own != written.own || memcmp(now.ends, written.ends, sizeof(now.ends))) {
+        given.count = now.count, given.own = now.own;
+        memcpy(given.ends, now.ends, sizeof(given.ends));
+    }
+    if (!have || memcmp(now.offsets, written.offsets, sizeof(now.offsets)))
+        memcpy(given.offsets, now.offsets, sizeof(given.offsets));
+    have = 1;
+    float far_end;
+    memcpy(&far_end, (const void *)(uintptr_t)(cascades + 0x120), 4);
+    const LevelCascades used = remake(&given, far_end);
+    if (memcmp(&used, &now, sizeof(used))) memcpy(fields, &used, sizeof(used));
+    written = used;
+    if (lines < 100 && (given.count != said.count || given.own != said.own || memcmp(given.ends, said.ends, sizeof(said.ends)))) {
+        said = given;
+        ++lines;
+        char asked[64] = "the game's fractions of the sun shadow distance", made[64] = "the same";
+        if (given.own) list(asked, sizeof(asked), given.ends, given.count);
+        if (used.own && (used.count != given.count || memcmp(used.ends, given.ends, sizeof(used.ends))))
+            list(made, sizeof(made), used.ends, used.count);
+        else if (used.count != given.count)
+            snprintf(made, sizeof(made), "the fractions");
+        printf("Sun shadows: the level asks for %u cascades ending at %s%s: using %u ending at %s%s\n", given.count, asked,
+               given.own ? " m" : "", used.count, made,
+               used.own && strcmp(made, "the same") ? " m" : "");
+        fflush(stdout);
+    }
+}
+
 /* BB_SUN_SHADOW_LOG: at the start of the fit (rdi: the sun's cascades; +0xb0 their number, +0xb4
  * where the first starts and where each ends, as the frame before left them). */
-static void __attribute__((ms_abi)) log_cascades(uint64_t rdi, uint64_t rsi, uint64_t image, uint64_t r14,
-                                                 const uint64_t *regs) {
-    (void)rsi, (void)image, (void)r14, (void)regs;
+static void log_cascades(uint64_t rdi) {
     static float said[5];
     static uint32_t said_count, lines;
     uint32_t count;
@@ -188,7 +294,7 @@ static void __attribute__((ms_abi)) log_cascades(uint64_t rdi, uint64_t rsi, uin
     memcpy(ends, (const void *)(uintptr_t)(rdi + 0xb4), sizeof(ends));
     int changed = count != said_count;
     for (uint32_t i = 0; i <= count; ++i) {
-        if (!(ends[i] > 0.0f && ends[i] < 100000.0f) || (i && ends[i] <= ends[i - 1])) return;
+        if (!sane(ends[i]) || (i && ends[i] <= ends[i - 1])) return;
         if (fabsf(ends[i] - said[i]) > 0.03f * ends[i]) changed = 1;
     }
     if (!changed) return;
@@ -196,21 +302,32 @@ static void __attribute__((ms_abi)) log_cascades(uint64_t rdi, uint64_t rsi, uin
     memcpy(said, ends, sizeof(said));
     ++lines;
     char text[96];
-    int used = 0;
-    for (uint32_t i = 1; i <= count; ++i) used += snprintf(text + used, sizeof(text) - (size_t)used, " %.1f", (double)ends[i]);
-    printf("Sun shadows: %u cascades end at%s m (the first starts at %.2f m)\n", count, text, (double)ends[0]);
+    list(text, sizeof(text), ends + 1, count);
+    printf("Sun shadows: %u cascades end at %s m (the first starts at %.2f m)\n", count, text, (double)ends[0]);
     fflush(stdout);
 }
 
-/* The fit's start, for the log: the function around the distances' table (push rbp; mov rbp, rsp;
- * push r15 moved; then push r14, r13, r12, rbx). */
-static RuntimeGuestCallback log_site;
-static int log_sites;
+static void __attribute__((ms_abi)) fit_start(uint64_t rdi, uint64_t rsi, uint64_t image, uint64_t r14, const uint64_t *regs) {
+    (void)image, (void)r14;
+    if (log_distances) log_cascades(rdi);
+    if (resplit) level_cascades(rdi, level_in_rcx ? regs[6] : rsi);
+}
+
+/* The fit's start: the function around the distances' table (push rbp; mov rbp, rsp; push r15
+ * moved; then push r14, r13, r12, rbx; sub rsp: a 32-bit size in 1.02 (five arguments), 0x18 in
+ * 1.00 (two)), and in its first lines the level's number of cascades (mov reg, [level + field];
+ * ... cmp reg, 5). */
+static RuntimeGuestCallback fit_site;
+static int fit_sites;
 void runtime_sunshadow_prepare(unsigned char *code, uint64_t size) {
     static const uint8_t entry[13] = {0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53};
+    static const uint32_t fields[3] = {0x18c, 0x214, 0x1f4};
     const char *env = getenv("BB_SUN_SHADOW_LOG");
     float f[3];
-    if (env && *env ? env[0] != '1' : cascade_fractions(f) <= 0) return;
+    const int mode = cascade_mode(f);
+    resplit = mode == CASCADES_FOUR ? 1 : mode == CASCADES_TIGHT ? 2 : 0;
+    log_distances = env && *env ? env[0] == '1' : mode > 0;
+    if (!resplit && !log_distances) return;
     uint64_t table = 0;
     int found = 0, second;
     for (uint64_t i = 0; i + 0xa0 < size; ++i)
@@ -222,17 +339,41 @@ void runtime_sunshadow_prepare(unsigned char *code, uint64_t size) {
     if (found == 1)
         for (uint64_t back = table & ~(uint64_t)15; back && table - back < 0x400 && !start; back -= 16)
             if (!memcmp(code + back, entry, sizeof(entry))) start = back;
-    if (!start) {
-        printf("Sun shadows: the cascade fit was not found in this program (%d tables): no distances in the log\n", found);
+    int reads = 0;
+    if (start) {
+        const uint8_t *q = code + start;
+        level_in_rcx = q[13] == 0x48 && q[14] == 0x81 && q[15] == 0xec;
+        if (!level_in_rcx && !(q[13] == 0x48 && q[14] == 0x83 && q[15] == 0xec)) start = 0;
+        for (int k = 16; start && k < 0x90; ++k) {
+            uint32_t field;
+            memcpy(&field, q + k, 4);
+            if (field != fields[0] && field != fields[1] && field != fields[2]) continue;
+            int compared = 0;
+            for (int c = k + 4; c < k + 16; ++c)
+                if (q[c] == 0x83 && (q[c + 1] & 0xf8) == 0xf8 && q[c + 2] == 5) compared = 1;
+            if (!compared) continue;
+            level_field = field;
+            ++reads;
+        }
+    }
+    if (!start || reads != 1) {
+        printf("Sun shadows: the cascade fit was not found in this program (%d tables, %d reads of the level's count): "
+               "the levels' own cascades stay, no distances in the log\n",
+               found, reads);
+        resplit = log_distances = 0;
         return;
     }
-    log_site = (RuntimeGuestCallback){"Sun shadow cascade distances (log)", start, entry, sizeof(entry), 6, log_cascades, NULL};
-    log_sites = 1;
+    if (resplit)
+        printf("Sun shadows: levels with fewer than four cascades get four%s (the level's settings +%#x, fit at %#llx)\n",
+               resplit == 2 ? ", levels' own distances pulled in to an even split" : "", level_field,
+               (unsigned long long)start);
+    fit_site = (RuntimeGuestCallback){"Sun shadow cascades (the fit's start)", start, entry, sizeof(entry), 6, fit_start, NULL};
+    fit_sites = 1;
 }
 
 const RuntimeGuestCallback *runtime_sunshadow_callbacks(size_t *count) {
-    *count = (size_t)log_sites;
-    return &log_site;
+    *count = (size_t)fit_sites;
+    return &fit_site;
 }
 
 /* movabs rax, 0x800'00000800; mov [reg + 0x688c], rax; mov dword [reg + 0x6894], 0x400;

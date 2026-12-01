@@ -1074,7 +1074,7 @@ static void install_game_callbacks(Segment *segments, uint64_t ns, uint64_t imag
     size_t scene_count=0;
     runtime_scenesize_prepare(image,image_size);
     const RuntimeGuestCallback *scene=runtime_scenesize_callbacks(&scene_count);
-    /* The sun shadow cascades' distances in the log (runtime_sunshadow.c, BB_SUN_SHADOW_LOG=1): the fit's start. */
+    /* The sun shadow cascades (runtime_sunshadow.c, BB_SUN_SHADOW_CASCADES=four|tight, BB_SUN_SHADOW_LOG=1): the fit's start. */
     size_t sun_count=0;
     runtime_sunshadow_prepare(image,image_size);
     const RuntimeGuestCallback *sun=runtime_sunshadow_callbacks(&sun_count);
