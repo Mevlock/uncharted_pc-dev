@@ -540,8 +540,9 @@ int runtime_start_language_list(int game, int code, uint64_t image) {
  * game's language manager (runtime_start_language.c; the handler's case reads the same table: 1.02 image+0x1acd198,
  * 1.00 +0x193a160, checked against its lea). Until 0.3.6.69-test3 the row was the one whose game language id equalled
  * the PS4 language id (two different numberings): English (1) gave the game's language 1, French.
- * 1 answered; 0 not: this release is not known, the manager does not look as expected, or this copy's list has no row
- * for the system language - the list stays up for the player to pick. */
+ * 1 answered (with English when this copy has no row for the system language); 0 not: this release is not known, the
+ * manager does not look as expected, or the copy has neither that language nor English - the list stays up for the
+ * player to pick. */
 int runtime_start_answer_language(int game, int code, uint64_t image) {
     const ContinueBuild *b=find_build(game,code);
     if (!b || game!=3 || !b->host) return 0;
@@ -570,15 +571,32 @@ int runtime_start_answer_language(int game, int code, uint64_t image) {
         n+=(size_t)snprintf(rows+n,sizeof(rows)-n,"%s%d %s (game %d, PS4 %d)",r ? ", " : "",r,
                             list.row[r].name[0] ? list.row[r].name : "?",list.row[r].record,list.row[r].system);
     printf("Start: %s: the first-start language list has %d rows: %s\n",b->name,list.rows,rows);
+    int fallback=0;
     if (list.pick<0) {
+        /* The launcher's Language is not in this copy (e.g. Japanese on a European release): English, the language every
+         * release has (the game's language 0; the game itself falls back to the copy's first language, English in every
+         * entry of its title table) -- the user's choice (2026-12-01), rather than stopping at the list. */
+        for (int r=0;r<list.rows;++r) if (list.row[r].record==0) { list.pick=r; break; }
+        if (list.pick<0) {
+            printf("Start: %s: this copy's list has neither the system language %d nor English: the list is not answered, "
+                   "pick the language in it\n",b->name,list.system);
+            fflush(stdout);
+            return 0;
+        }
+        fallback=1;
         if (list.id<0) printf("Start: %s: the game has no language for the system language %d (the launcher's Language): "
-                              "the list is not answered, pick the language in it\n",b->name,list.system);
+                              "English instead\n",b->name,list.system);
         else printf("Start: %s: this copy's list has no row for the system language %d (the game's language %d; the "
-                    "launcher's Language): the list is not answered, pick the language in it\n",b->name,list.system,list.id);
-        fflush(stdout);
-        return 0;
+                    "launcher's Language): English instead\n",b->name,list.system,list.id);
     }
     const StartLanguageRow *row=&list.row[list.pick];
+    if (fallback) {
+        printf("Start: %s: the first-start language list answered with row %d: %s (English: the launcher's Language is not "
+               "in this copy)\n",b->name,list.pick,row->name[0] ? row->name : "?");
+        fflush(stdout);
+        ((MenuHandler)(uintptr_t)(image+b->handler))((void *)(uintptr_t)(image+b->host),0xfdef355au,list.pick);
+        return 1;
+    }
     printf("Start: %s: the first-start language list answered with row %d: %s (the game's language %d for the system "
            "language %d, the launcher's Language)\n",b->name,list.pick,row->name[0] ? row->name : "?",row->record,
            list.system);
