@@ -45,8 +45,30 @@ public static class Report
         Add(Versions.SwitchLogPath, "uncharted-switch.log");
         Add(Path.Combine(p.PortDir, "commit.txt"), "commit.txt");
         Add(Path.Combine(p.PortDir, Versions.ReleaseFile), "release.txt");
+        // The game's crash dump (a fault, or the graphics card lost), with the user and PC names masked in place
+        // (binary: Privacy.MaskBinary keeps its layout). Its time goes into system.txt, to match it with a log.
+        var dump = Path.Combine(logDir, "crash.dmp");
+        DateTime? dumpTime = null;
+        try
+        {
+            if (File.Exists(dump))
+            {
+                byte[] bytes;
+                using (var src = new FileStream(dump, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                {
+                    bytes = new byte[src.Length];
+                    src.ReadExactly(bytes);
+                }
+                Privacy.MaskBinary(bytes);
+                using var dst = zip.CreateEntry("crash.dmp", CompressionLevel.Optimal).Open();
+                dst.Write(bytes);
+                dumpTime = File.GetLastWriteTime(dump);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         var info = new StringBuilder();
         info.AppendLine($"Port: {version} in {p.PortDir}");
+        info.AppendLine(dumpTime is { } dt ? $"Crash dump: crash.dmp written {dt:yyyy-MM-dd HH:mm:ss}" : "Crash dump: none");
         info.AppendLine($"Windows: {Environment.OSVersion.VersionString}, {Environment.ProcessorCount} CPU threads, {(Environment.Is64BitOperatingSystem ? "64-bit" : "32-bit")}");
         if (SystemInfo.DisplayMode() is { } d) info.AppendLine($"Main display: {d.W} x {d.H} at {d.Hz} Hz");
         info.AppendLine(vramMib > 0 ? $"Graphics card memory: {vramMib} MiB" : "Graphics card memory: not known (integrated or not detected)");

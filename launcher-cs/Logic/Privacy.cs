@@ -20,6 +20,7 @@ public sealed class Privacy
 
     readonly Regex? home, user, machine;
     readonly string homeText;
+    readonly string[] binaryNames; // the user and PC names Mask overwrites in binary files (no generic ones)
 
     // Not names of a person: the port's own "user" folder and Windows' built-in accounts and folders.
     static readonly HashSet<string> Generic = new(StringComparer.OrdinalIgnoreCase)
@@ -39,6 +40,41 @@ public sealed class Privacy
             home = new Regex("(?:" + string.Join("|", forms.Select(PathPattern)) + ")" + End, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         user = NamePattern(userName, @"(?<=[\\/])");
         machine = NamePattern(machineName, @"(?<=[\\/]{2})");
+        binaryNames = new[] { userName, machineName }
+            .Where(n => !string.IsNullOrWhiteSpace(n) && n!.Length >= 2 && !Generic.Contains(n!)).Select(n => n!)
+            .OrderByDescending(n => n.Length).ToArray(); // (longest first: "bob" inside "bobs-pc" after the PC's name)
+    }
+
+    /// <summary>A binary file a player may post (the game's crash dump): every copy of the user name and the PC's name,
+    /// as UTF-16 (Windows' paths) and as single bytes (ASCII / UTF-8), any case of A-Z, overwritten in place with "_" of
+    /// the same length, so the file keeps its layout and still opens in a debugger. Unlike Anonymise it masks the name
+    /// anywhere, not only as a whole folder name.</summary>
+    public static void MaskBinary(byte[] data) => Current.Mask(data);
+
+    public void Mask(byte[] data)
+    {
+        foreach (var name in binaryNames)
+        {
+            MaskPattern(data, Encoding.UTF8.GetBytes(name), 1);
+            MaskPattern(data, Encoding.Unicode.GetBytes(name), 2);
+        }
+    }
+
+    static byte Fold(byte b) => b is >= (byte)'A' and <= (byte)'Z' ? (byte)(b | 0x20) : b;
+
+    static void MaskPattern(byte[] data, byte[] pattern, int unit)
+    {
+        if (pattern.Length == 0) return;
+        var p = pattern.Select(Fold).ToArray();
+        for (int i = 0; i + p.Length <= data.Length; i++)
+        {
+            if (Fold(data[i]) != p[0]) continue;
+            int k = 1;
+            while (k < p.Length && Fold(data[i + k]) == p[k]) k++;
+            if (k < p.Length) continue;
+            for (int j = 0; j < p.Length; j++) data[i + j] = unit == 2 && (j & 1) == 1 ? (byte)0 : (byte)'_';
+            i += p.Length - 1;
+        }
     }
 
     /// <summary>A path as a pattern: each separator matches \, / or \\ (JSON); the rest literally.</summary>

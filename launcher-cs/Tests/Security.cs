@@ -38,6 +38,24 @@ static partial class T
         Eq(root.Anonymise(@"C:\Games"), @"C:\Games", "a drive root is no home folder");
     }
 
+    static void TestPrivacyMasksNamesInACrashDump()
+    {
+        // (a dump keeps its layout: same length, the names as "_" in UTF-16 and in single bytes, any case)
+        var text = @"C:\Users\BOB\x" + "\0" + @"\\bobs-pc\s";
+        var wide = System.Text.Encoding.Unicode.GetBytes(@"C:\Users\Bob\AppData");
+        var data = System.Text.Encoding.ASCII.GetBytes(text).Concat(wide).ToArray();
+        var length = data.Length;
+        Bob.Mask(data);
+        Eq(data.Length.ToString(), length.ToString(), "the same length");
+        var narrow = System.Text.Encoding.ASCII.GetString(data, 0, text.Length);
+        Eq(narrow, @"C:\Users\___\x" + "\0" + @"\\_______\s", "single bytes, any case, the PC's name too");
+        Eq(System.Text.Encoding.Unicode.GetString(data, text.Length, wide.Length), @"C:\Users\___\AppData", "UTF-16");
+        var generic = new Privacy(new[] { @"C:\Users\user" }, "user", null, "%USERPROFILE%");
+        var g = System.Text.Encoding.ASCII.GetBytes(@"C:\Users\user\x");
+        generic.Mask(g);
+        Eq(System.Text.Encoding.ASCII.GetString(g), @"C:\Users\user\x", "a generic account name stays");
+    }
+
     static void TestTheLogHeaderHasNoHomeFolder()
     {
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);

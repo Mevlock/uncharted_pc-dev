@@ -396,7 +396,9 @@ static DWORD WINAPI crash_dump_thread(void *unused) {
     HANDLE file=CreateFileA(crash_dump_path,GENERIC_WRITE,0,NULL,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,NULL);
     if (file==INVALID_HANDLE_VALUE) return 1;
     /* MiniDumpWithIndirectlyReferencedMemory | WithUnloadedModules | WithProcessThreadData | WithThreadInfo */
-    const BOOL ok=crash_dump_write(GetCurrentProcess(),GetCurrentProcessId(),file,0x40|0x20|0x100|0x1000,&crash_exception,NULL,NULL);
+    /* (no exception for a dump without a fault: the graphics card lost, runtime_crash_dump_now) */
+    const BOOL ok=crash_dump_write(GetCurrentProcess(),GetCurrentProcessId(),file,0x40|0x20|0x100|0x1000,
+                                   crash_exception.pointers ? (const void *)&crash_exception : NULL,NULL,NULL);
     CloseHandle(file);
     return ok ? 0 : 2;
 }
@@ -408,6 +410,11 @@ static void write_crash_dump(EXCEPTION_POINTERS *info) {
     if (helper && WaitForSingleObject(helper,15000)==WAIT_OBJECT_0) GetExitCodeThread(helper,&code);
     if (code==0) fprintf(stderr,"Crash dump: %s\n",crash_dump_path);
     else fprintf(stderr,"Crash dump: not written (%s)\n",code==1 ? "cannot create the file" : code==2 ? "dbghelp failed" : "timed out");
+}
+/* The same dump without a fault: the GPU library's device-lost report (vk_semaphore.cpp DeviceLost) calls it
+ * before the game ends, so every thread's stack at the loss is in user/crash.dmp (the report zip takes it). */
+void runtime_crash_dump_now(void) {
+    write_crash_dump(NULL);
 }
 static int fatal_reported;
 static LONG fatal_exception(EXCEPTION_POINTERS *info) {

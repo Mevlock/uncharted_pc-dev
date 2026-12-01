@@ -19,6 +19,7 @@
 // windows.h would clash with WAIT_TIMEOUT below.
 extern "C" __declspec(dllimport) int __stdcall TerminateProcess(void* process, unsigned int code);
 extern "C" void runtime_output_flush(void); // src/probe.c
+extern "C" void runtime_crash_dump_now(void); // src/probe.c: user/crash.dmp, every thread's stack
 extern "C" __declspec(dllimport) void* __stdcall GetCurrentProcess();
 #endif
 
@@ -127,6 +128,10 @@ void WaitForDeviceLostReport() {
     }
     std::fflush(stdout);
 #ifdef _WIN32
+    // The CPU side at the loss (which thread submitted or waited where): a dump like a fault's, for the
+    // report zip. After the report, so a dump that fails or times out (15 s) costs nothing of it.
+    runtime_crash_dump_now();
+    std::fflush(stdout);
     // bbport: no DLL detach code (ExitProcess could hang in libsrt's; see runtime_quit).
     runtime_output_flush();
     TerminateProcess(GetCurrentProcess(), 5);
