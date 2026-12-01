@@ -41,6 +41,14 @@ extern "C" int runtime_thread_is_guest(void); // runtime_thread.c
 #include <thread>
 #include <fcntl.h>
 #include <linux/userfaultfd.h>
+// (bbport) The two features are Linux 6.2+ ABI; older kernel headers (Ubuntu 22.04's, the portable build) lack the
+// names. The values are the kernel's; a kernel without the features refuses UFFDIO_API and the signal tracking runs.
+#ifndef UFFD_FEATURE_WP_HUGETLBFS_SHMEM
+#define UFFD_FEATURE_WP_HUGETLBFS_SHMEM (1 << 12)
+#endif
+#ifndef UFFD_FEATURE_WP_UNPOPULATED
+#define UFFD_FEATURE_WP_UNPOPULATED (1 << 13)
+#endif
 #include <poll.h>
 #include <unordered_set>
 #include <cstdio>

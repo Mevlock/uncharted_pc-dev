@@ -1,0 +1,32 @@
+# The portable Linux build's base (packaging/linux/portable/build.sh): Ubuntu 22.04 (glibc 2.35), so the AppImage runs
+# on every distribution with glibc 2.35 or newer (Ubuntu 22.04+, Mint 21+, Debian 12+, Fedora, Arch, SteamOS...).
+# The compiler and C++ library are LLVM's (apt.llvm.org): clang with libc++, linked statically into the port, so the
+# player's libstdc++ never matters (the Windows build uses libc++ as well). The newer libraries the port needs (SDL3,
+# FFmpeg, fmt, Zydis, protobuf, Boost headers, ...) are built from source by deps.sh into /opt/deps.
+FROM docker.io/library/ubuntu:22.04
+ARG LLVM=21
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ca-certificates curl wget gnupg lsb-release software-properties-common git xz-utils bzip2 unzip file patchelf \
+        make ninja-build pkg-config python3 python3-pip squashfs-tools nasm \
+        libssl-dev zlib1g-dev libxxhash-dev nlohmann-json3-dev \
+        libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxkbcommon-dev libxfixes-dev \
+        libx11-xcb-dev libxcb1-dev libwayland-dev wayland-protocols libdecor-0-dev libdrm-dev libgbm-dev \
+        libegl-dev libgl-dev libgles-dev libvulkan-dev libasound2-dev libpulse-dev libpipewire-0.3-dev libudev-dev \
+        libdbus-1-dev libibus-1.0-dev libusb-1.0-0-dev \
+    && rm -rf /var/lib/apt/lists/*
+RUN wget -qO /tmp/llvm.sh https://apt.llvm.org/llvm.sh && bash /tmp/llvm.sh ${LLVM} \
+    && apt-get install -y --no-install-recommends libc++-${LLVM}-dev libc++abi-${LLVM}-dev lld-${LLVM} \
+    && ln -sf /usr/bin/clang-${LLVM} /usr/local/bin/clang && ln -sf /usr/bin/clang++-${LLVM} /usr/local/bin/clang++ \
+    && ln -sf /usr/bin/ld.lld-${LLVM} /usr/local/bin/ld.lld && ln -sf /usr/bin/llvm-ar-${LLVM} /usr/local/bin/llvm-ar \
+    && rm -rf /var/lib/apt/lists/*
+# CMake from Kitware's release (22.04's 3.22 is too old for the port's CMake files).
+RUN wget -qO /tmp/cmake.sh https://github.com/Kitware/CMake/releases/download/v3.31.6/cmake-3.31.6-linux-x86_64.sh \
+    && sh /tmp/cmake.sh --prefix=/usr/local --skip-license && rm /tmp/cmake.sh
+COPY deps.sh /opt/deps.sh
+RUN bash /opt/deps.sh
+# The FSR 4 download's two tools (spirv-cross, glslangValidator), packaged in bin/.
+COPY tools.sh /opt/tools.sh
+RUN bash /opt/tools.sh
+# The package's .tar.zst (package.sh).
+RUN apt-get update && apt-get install -y --no-install-recommends zstd && rm -rf /var/lib/apt/lists/*
