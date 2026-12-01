@@ -639,7 +639,7 @@ function renderRun() {
   $('#collBtn').disabled = !!ST.running;
   $('#stopBtn').hidden = !ST.running;
   const rl = $('#runline'), s = ST.status || { text: '', kind: 'muted' };
-  rl.textContent = ST.running || s.kind !== 'muted' ? s.text : ST.ready; rl.className = 'runline ' + (ST.running ? 'gold' : s.kind) + (!ST.running && s.kind === 'muted' ? ' ready' : '');
+  rl.textContent = ST.running || s.kind !== 'muted' ? s.text : ST.ready; rl.className = 'runline ' + (ST.running ? 'gold' : s.kind) + (!ST.running && s.kind === 'muted' ? ' ready' : ''); rl.title = rl.classList.contains('ready') ? rl.textContent : '';
   const bar = $('#prepbar'), pct = ST.prepStatus && ST.prepStatus.percent;
   bar.hidden = !(ST.running && ST.preparing);
   if (pct != null && pct >= 0) $('#prepfill').style.transform = `scaleX(${Math.min(100, pct) / 100})`;

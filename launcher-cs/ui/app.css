@@ -85,7 +85,7 @@ h1{font:400 46px/1 Georgia,'Times New Roman',serif;letter-spacing:.12em;margin:6
 .homelow.nonews .news{display:none}
 /* the status lines stay one line each: what does not fit is shortened (…) */
 .status{flex-wrap:nowrap!important;overflow:hidden}.status > *{white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis;flex:0 1 auto}
-.runline.ready{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.runline.ready{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-line}
 /* the line under the button row: the save Continue starts and the Main menu link, left-aligned with the button (the
    page sets its margin); its height is always kept so nothing moves, only its opacity changes */
 .pcont{margin-top:8px;height:18px;display:flex;align-items:center;white-space:nowrap;font-size:12.5px;color:#8d8069;opacity:0;pointer-events:none;transition:opacity .2s ease-out;min-width:0}
