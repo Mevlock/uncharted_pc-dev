@@ -122,6 +122,10 @@ void EvenPresentsOff(const char* why);
 /// releases them (host-timed; the gate and the GPU-bound check as for 1), 4 as 1 but submitted
 /// just before the target (short spin; the gate holds the next frame's work until then).
 void SetGpuHolds(int mode);
+/// The presenter, every frame: true once when the full GPU hold (mode 1, Smoothest) should give way
+/// to the short spin (mode 4, Balanced) for the session: the GPU-bound state (paced frames not
+/// held) lasted BB_EVEN_STEP_DOWN_S seconds (default 20; 0: never) within about two minutes.
+bool TakeStepDown();
 /// Reflex: the release queue presents beside the game's queue (out of band, not its frames' work).
 void MarkOutOfBandPresentQueue(vk::Queue queue);
 bool GpuRelease();

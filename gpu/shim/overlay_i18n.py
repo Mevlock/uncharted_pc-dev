@@ -1640,6 +1640,8 @@ TRANSLATIONS = {
         'Cuántos núcleos de CPU usa la preparación de shaders antes de jugar.', 'Quantos núcleos de CPU a preparação de shaders usa antes de jogar.', 'Combien de cœurs de processeur la préparation des shaders utilise avant de jouer.', 'Wie viele CPU-Kerne die Shader-Vorbereitung vor dem Spielen nutzt.', 'Quanti core della CPU usa la preparazione degli shader prima di giocare.', 'プレイ前のシェーダー準備が使う CPU コアの数です。'),
     'native': L(
         'nativo', 'nativo', 'natif', 'nativ', 'nativo', 'ネイティブ'),
+    'supersampled': L(
+        'supermuestreo', 'supersampling', 'suréchantillonné', 'Supersampling', 'supersampling', 'スーパーサンプリング'),
     'max %.1f ms': L(
         'máx. %.1f ms', 'máx. %.1f ms', 'max %.1f ms', 'max. %.1f ms', 'max %.1f ms', '最大 %.1f ms'),
     'of %.1f GB': L(
@@ -2078,6 +2080,7 @@ RUSSIAN = {
     "Each game's shaders are built once for your graphics card, so play does not stutter when it meets a new one. In the background the game starts at once but stutters until it is done.": 'Шейдеры каждой игры собираются один раз под вашу видеокарту, чтобы при встрече с новым шейдером игра не подтормаживала. В фоновом режиме игра запускается сразу, но подтормаживает, пока сборка не закончится.',
     'How many CPU cores the shader preparation uses before playing.': 'Сколько ядер процессора использует подготовка шейдеров перед игрой.',
     'native': 'родное',
+    'supersampled': 'суперсэмплинг',
     'max %.1f ms': 'макс. %.1f мс',
     'of %.1f GB': 'из %.1f ГБ',
     'game %.1f GB': 'игра %.1f ГБ',

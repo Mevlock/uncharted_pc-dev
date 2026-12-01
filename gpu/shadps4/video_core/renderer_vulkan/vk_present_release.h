@@ -25,6 +25,32 @@
 // Quit, the window's close, a fault, a restart) first releases them all (ReleaseAllForExit), and
 // releases are never later than the hold's limit. A process killed from outside (Task Manager,
 // TerminateProcess) inside a hold can still be left as an unkillable zombie, as 11-18.
+//
+// The spin's safety net (2026-12-01; a player's RTX 3050 laptop lost the device with the full GPU
+// hold, a hang without a fault address): the dispatch's own limit is in the device clock, so a
+// device clock that stops or steps, or a wrong mapping from the host's clock, left nothing to end
+// it, and a GPU kept in one dispatch for 2 s is reset by Windows (TDR: device lost). Now:
+// - the loop also ends after a count of turns that no clock can change (SpinCount): about 1.25 of
+//   the hold's limit at the fastest turn rate measured on this GPU (turns / the hold's length from
+//   the timestamps, every hold), 2^18 until one is measured, never over 2^22. A turn is one read of
+//   the device clock and a 64-bit compare; 2^22 turns are 0.4 s at 100 ns a turn and 1.7 s at 400 ns
+//   (under the 2 s reset on a GPU twenty times slower per turn than a fast one's ~20 ns), and at
+//   5 ns a turn still 21 ms, over a 60 FPS frame. The stats lines print the measured turn time.
+// - the host does not hold at all (the dispatch only takes its times) when the mapping is not sane:
+//   a rate that is not a positive number, a target outside the device clock's range or more than
+//   100 ms ahead, a calibration over 2 s old, or no hold start for over 1 s (the offset is then
+//   refreshed by this dispatch first: after a GPU-bound stretch the old one may be off by ms).
+// - a hold start far from where the mapping puts it (20 ms; a clock step) starts the mapping afresh.
+// - a hold the count ended after its target (the clock failed it) is a fault: after three the
+//   presenter turns even presents off for the session (TakeClockFault).
+// BB_EVEN_SPIN_TEST=wrongclock (test): every 128th hold gets a target and a limit the device clock
+// never reaches, as a broken mapping would give: the count must end each (the game goes on, three
+// faults turn even presents off); wrongclock-keep: the same, but even presents stay on.
+//
+// Smoothest (mode 1) is not used on small cards (Vram::SmallCard) and laptop GPUs (DecideForDevice):
+// the short spin (mode 4, Balanced) instead; BB_EVEN_RELEASE_FORCE=1 keeps mode 1. The presenter
+// also steps down for the session when the GPU does not fit its frames for long
+// (LowLatency::TakeStepDown, StepDownToShortSpin).
 #pragma once
 
 #include <array>
@@ -33,6 +59,7 @@
 #include <deque>
 #include <functional>
 #include <mutex>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -71,6 +98,18 @@ public:
     /// submitted only W before the target (the short spin: ShortSpin, SubmitWait), 0 on the
     /// presenter thread (the CPU hold, as before). Even presents off: 0.
     static int Mode();
+    /// The presenter, before it makes the holds: mode 1 (Smoothest) asked for on a small card or a
+    /// laptop GPU becomes mode 4 (Balanced) for the session, with one log line
+    /// (BB_EVEN_RELEASE_FORCE=1: never).
+    static void DecideForDevice(const Instance& instance);
+    /// Mode 1 was asked for but mode 4 is used (DecideForDevice, StepDownToShortSpin).
+    static bool SteppedDown();
+    /// Presenter thread, mode 1 and made: from the next frame on the holds are mode 4's short spin
+    /// (the same pipeline and slots; holds already queued end as they are). False: not mode 1.
+    bool StepDownToShortSpin();
+    /// True once, when three holds were ended by the turn count after their targets (the device
+    /// clock or its mapping failed them): the presenter turns even presents off.
+    bool TakeClockFault();
     /// The device has what this mode's holds need (1/2: the device clock and calibrated
     /// timestamps; 3: calibrated timestamps).
     static bool Supported(const Instance& instance);
@@ -191,7 +230,7 @@ private:
     std::array<vk::UniqueFence, Slots> fences;
     vk::Buffer buffer{};
     VmaAllocation allocation{};
-    u64* stamps = nullptr; ///< mapped: each slot's shader clock at its start
+    u64* stamps = nullptr; ///< mapped, two per slot: the shader clock at its start; its turns (low), 1: ended by the count (high)
     u64 address = 0;
     std::array<Slot, Slots> slots{};
     vk::Semaphore submitted_timeline{};
@@ -208,6 +247,30 @@ private:
     double fit_a = 1.0, fit_b = 0.0;
     u64 first_ticks = 0, first_clock = 0;
     u32 pairs = 0;
+    s64 last_pair_ns = 0; ///< steady clock: when the last pair was read (Poll)
+    // The spin's safety net (see the top): the turn count and what it and the checks caught.
+    struct Safety {
+        std::array<double, 32> rates{}; ///< turns per ns of the last holds
+        u32 rate_count = 0;
+        double rate_max = 0.0;          ///< the fastest of them (0: none yet)
+        u32 last_count = 0;             ///< the count the last hold got
+        u64 holds = 0;                  ///< dispatches recorded with a hold (for the test)
+        u64 by_count = 0, faults = 0;   ///< ended by the count; of those, after the target
+        u64 not_held = 0, stale = 0;    ///< no hold: the mapping not sane; no recent hold start
+        u64 clock_steps = 0;
+        u64 test_holds = 0;
+        bool fault_taken = false;
+        bool said_count = false, said_fault = false, said_not_held = false, said_step = false;
+    } safety;
+    u32 SpinCount(s64 limit_ns) const;
+    std::string SafetyText() const;
+    // Mode 1: the 5 s stats (us)
+    struct HoldStats {
+        std::vector<float> gpu_err, gpu_spin;
+        u64 late_frames = 0, unheld = 0;
+        s64 window = 0;
+    } hs;
+    void GpuHoldStats(u32 index, s64 ready_ns, s64 entry_ns, s64 exit_ns);
     // BB_HOLD_PROBE: the calibration's spread per second (deviation, offset drift, pair offset).
     struct CalStats {
         s64 since = 0;

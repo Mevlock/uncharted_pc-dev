@@ -270,6 +270,8 @@ Presenter::Presenter(Frontend::WindowSDL& window_, AmdGpu::Liverpool* liverpool_
     // bbport even presents: paced frames held to their targets on the release queue
     // (vk_present_release.h; the swapchain presents there). Without it (BB_EVEN_RELEASE=0, A/B
     // only, or a device without such a queue) the presenter thread holds them, as before.
+    // Smoothest (the full GPU hold) is not used on small cards and laptop GPUs: Balanced instead.
+    PresentRelease::DecideForDevice(instance);
     if (swapchain.UsesReleaseQueue() ||
         (PresentRelease::Mode() >= 1 && PresentRelease::Supported(instance))) {
         release = std::make_unique<PresentRelease>(instance);
@@ -1794,6 +1796,18 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame,
         release->Poll([](s64 flip, s64 ready, s64 released) {
             LowLatency::PresentGpuTimes(flip, ready, released);
         });
+        // The holds' safety net (vk_present_release.h): holds the device clock failed (ended by
+        // their turn count after their targets, three times): even presents off for the session.
+        if (release->TakeClockFault()) {
+            LowLatency::EvenPresentsOff("the GPU's clock failed three holds, which their safety stop ended");
+        }
+        // Smoothest with a GPU that does not fit its frames for long: Balanced for the session.
+        if (LowLatency::TakeStepDown() && release->StepDownToShortSpin()) {
+            LowLatency::SetGpuHolds(4);
+            std::printf("Frame pacing: Smoothest costs this GPU frames (GPU-bound for long): Balanced for the rest "
+                        "of the session\n");
+            std::fflush(stdout);
+        }
     }
     if (even_frame && !gpu_hold) {
         const vk::SemaphoreWaitInfo ready{.semaphoreCount = 1,

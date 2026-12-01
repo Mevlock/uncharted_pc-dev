@@ -677,6 +677,7 @@
 {"off", {"desactivado", "desligado", "désactivé", "aus", "disattivo", "オフ", "выкл."}},
 {"on", {"activado", "ligado", "activé", "an", "attivo", "オン", "вкл."}},
 {"stalls %.1f/s", {"paradas %.1f/s", "paradas %.1f/s", "blocages %.1f/s", "Stocker %.1f/s", "blocchi %.1f/s", "停止 %.1f/秒", "задержки %.1f/с"}},
+{"supersampled", {"supermuestreo", "supersampling", "suréchantillonné", "Supersampling", "supersampling", "スーパーサンプリング", "суперсэмплинг"}},
 {"{} / {} files", {"{} / {} archivos", "{} / {} arquivos", "{} / {} fichiers", "{} / {} Dateien", "{} / {} file", "{} / {} ファイル", "{} / {} файлов"}},
 {"{} change applies after restarting the game", {"{} cambio se aplica tras reiniciar el juego", "{} mudança vale depois de reiniciar o jogo", "{} changement s’applique après le redémarrage du jeu", "{} Änderung gilt nach einem Neustart des Spiels", "{} modifica vale dopo il riavvio del gioco", "{} 件の変更はゲームの再起動後に適用されます", "Изменений: {} — применятся после перезапуска игры"}},
 {"{} changes apply after restarting the game", {"{} cambios se aplican tras reiniciar el juego", "{} mudanças valem depois de reiniciar o jogo", "{} changements s’appliquent après le redémarrage du jeu", "{} Änderungen gelten nach einem Neustart des Spiels", "{} modifiche valgono dopo il riavvio del gioco", "{} 件の変更はゲームの再起動後に適用されます", "Изменений: {} — применятся после перезапуска игры"}},

@@ -358,6 +358,19 @@ std::atomic<u32> hold_cost_permille{0}; ///< for the log
 std::atomic<u64> gpu_own_epoch{0};
 u64 gpu_own_epoch_seen = 0; ///< presenter thread
 std::atomic<u64> gpu_bound_changes{0};
+/// Smoothest (the full GPU hold, mode 1) with a GPU that keeps going GPU-bound: the holds were
+/// dropped and taken up by turns, and while held they cost that GPU frames (the spin keeps it
+/// busy). The time spent GPU-bound adds up (and drains at a sixth of the rate while it fits, so
+/// about two minutes forget 20 s); at BB_EVEN_STEP_DOWN_S (default 20; 0: never) the presenter
+/// moves to the short spin (mode 4, Balanced) for the session (TakeStepDown).
+const s64 step_down_ns = [] {
+    const char* env = std::getenv("BB_EVEN_STEP_DOWN_S");
+    return s64(std::clamp<long>(env && env[0] ? std::atol(env) : 20, 0, 3600)) * 1'000'000'000;
+}();
+std::atomic<bool> full_hold{false}; ///< mode 1 (SetGpuHolds)
+s64 bound_sum = 0, bound_sum_at = 0; ///< presenter: GPU-bound time, drained; when last counted
+std::atomic<bool> step_down{false};
+bool step_down_said = false; ///< presenter
 std::atomic<s64> gpu_own_median{0}; ///< for the log
 
 void UpdateOffset(s64 period, u64 id) {
@@ -935,6 +948,20 @@ void GpuTimes(u64 id, s64 ready, s64 release) {
             hold_cost_permille.store(costly * 1000 / n, std::memory_order_relaxed);
             const bool was = gpu_bound.load(std::memory_order_relaxed);
             const s64 at = Now();
+            if (step_down_ns > 0 && full_hold.load(std::memory_order_relaxed) && !step_down_said) {
+                // (a pause in the samples, a load or a menu, counts for nothing)
+                const s64 dt = bound_sum_at && at - bound_sum_at < 1'000'000'000 ? at - bound_sum_at : 0;
+                bound_sum_at = at;
+                bound_sum = was ? bound_sum + dt : std::max<s64>(0, bound_sum - dt / 6);
+                if (bound_sum >= step_down_ns) {
+                    step_down_said = true;
+                    step_down.store(true, std::memory_order_release);
+                    std::printf("Even presents: GPU-bound for %.0f s in all (GPU own time median %.2f ms of %.2f): "
+                                "the full GPU hold gives way to the short spin\n",
+                                double(bound_sum) / 1e9, double(median) / 1e6, double(period) / 1e6);
+                    std::fflush(stdout);
+                }
+            }
             // on: the GPU's own time near the period, or the holds making frames late (64 frames
             // at least, so a burst at the stretch's start does not decide it)
             const bool costs = n >= 64 && costly * 100 >= n * gpu_bound_late_pct;
@@ -1484,7 +1511,12 @@ void MarkOutOfBandPresentQueue(vk::Queue queue) {
     }
 }
 
+bool TakeStepDown() {
+    return Pace::step_down.load(std::memory_order_acquire) && Pace::step_down.exchange(false);
+}
+
 void SetGpuHolds(int mode) {
+    Pace::full_hold.store(mode == 1, std::memory_order_relaxed);
     Pace::gpu_release.store(mode >= 1, std::memory_order_relaxed);
     Pace::release_queue.store(mode == 2, std::memory_order_relaxed);
     Pace::short_spin.store(mode == 4, std::memory_order_relaxed);

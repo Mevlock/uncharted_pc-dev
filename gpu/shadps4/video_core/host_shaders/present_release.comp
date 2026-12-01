@@ -3,6 +3,9 @@
 // clock reaches `until`, and at the latest `limit` ticks after it started (it always ends by
 // itself: nothing on the host has to release it). It writes the clock it started at, which the
 // host pairs with the timestamp taken just before it (the shader clock against the timestamps).
+// The loop also ends after `count` turns whatever the clock says (a device clock that stops, steps
+// back or does not match the host's mapping would else keep the GPU in here until Windows resets
+// it); it writes the turns it took and whether the count ended it (the clock still short of the end).
 #version 450
 #extension GL_EXT_shader_realtime_clock : require
 #extension GL_EXT_buffer_reference : require
@@ -12,12 +15,14 @@ layout(local_size_x = 1) in;
 
 layout(buffer_reference, std430, buffer_reference_align = 8) buffer Stamps {
     uvec2 started;
+    uvec2 run; // turns taken; 1: ended by the count
 };
 
 layout(push_constant) uniform Release {
     uvec2 until;  // device clock (low, high)
     uvec2 limit;  // ticks (low, high)
     uvec2 stamps; // the address this run writes its start to
+    uint count;   // the most turns of the loop
 } pc;
 
 bool Before(uvec2 a, uvec2 b) {
@@ -34,7 +39,12 @@ void main() {
     const uvec2 start = clockRealtime2x32EXT();
     const uvec2 cap = Add(start, pc.limit);
     const uvec2 end = Before(cap, pc.until) ? cap : pc.until;
-    while (Before(clockRealtime2x32EXT(), end)) {
+    uint turns = 0u;
+    bool before = Before(clockRealtime2x32EXT(), end);
+    while (before && turns < pc.count) {
+        ++turns;
+        before = Before(clockRealtime2x32EXT(), end);
     }
     Stamps(pc.stamps).started = start;
+    Stamps(pc.stamps).run = uvec2(turns, before ? 1u : 0u);
 }
