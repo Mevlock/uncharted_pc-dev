@@ -121,6 +121,8 @@ static class Program
         var app = new Backend(host, content, paths, dataDir);
 #if WINDOWS
         if (host is WinHost wh) { wh.LoadPlace = app.LoadPlace; wh.SavePlace = app.SavePlace; wh.DevicesChanged = app.DevicesChanged; }
+#else
+        if (host is LinuxHost lh) lh.DevicesChanged = app.DevicesChanged;   // (/dev/input: a controller came or went)
 #endif
         Log.Write("backend ready; opening the window");
         host.Message += app.OnMessage;

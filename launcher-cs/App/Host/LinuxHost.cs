@@ -4,6 +4,7 @@
 using System.Text;
 using System.Text.RegularExpressions;
 using Photino.NET;
+using Uncharted.Logic;
 
 namespace Uncharted.Launcher.Host;
 
@@ -21,6 +22,11 @@ public sealed class LinuxHost : IHost
     readonly PhotinoWindow win;
     readonly List<string> early = new();
     bool pageReady;
+    FileSystemWatcher? devices;
+
+    /// <summary>(Uncharted) A controller arrived or left: as WinHost's WM_DEVICECHANGE, from /dev/input (udev adds and
+    /// removes the event / js nodes of every input device; the backend probes again after 500 ms of quiet).</summary>
+    public Action? DevicesChanged;
 
     public LinuxHost(Content content, string dataDir, bool devTools)
     {
@@ -62,7 +68,28 @@ public sealed class LinuxHost : IHost
         // From the app scheme itself, as on Windows: a raw string would be about:blank with a null origin, so every fetch of
         // the page's own files (the music, read for Web Audio) would be cross-origin and fail in WebKitGTK.
         win.Load(new Uri(Origin + "ui/index.html" + Environment.GetEnvironmentVariable("UNCHARTED_START")));
+        WatchDevices();
         win.WaitForClose();
+        devices?.Dispose();
+    }
+
+    // (Uncharted) inotify on /dev/input: only the event* and js* nodes (the by-id / by-path links follow them).
+    void WatchDevices()
+    {
+        try
+        {
+            devices = new FileSystemWatcher("/dev/input") { IncludeSubdirectories = false, NotifyFilter = NotifyFilters.FileName };
+            FileSystemEventHandler changed = (_, e) =>
+            {
+                if (!(e.Name?.StartsWith("event") == true || e.Name?.StartsWith("js") == true)) return;
+                Log.Write($"devices: {(e.ChangeType == WatcherChangeTypes.Created ? "arrived" : "removed")} ({e.Name})");
+                DevicesChanged?.Invoke();
+            };
+            devices.Created += changed;
+            devices.Deleted += changed;
+            devices.EnableRaisingEvents = true;
+        }
+        catch (Exception e) { Log.Write($"devices: no /dev/input watch ({e.Message})"); }
     }
 
     public void Post(string json) => Invoke(() =>
