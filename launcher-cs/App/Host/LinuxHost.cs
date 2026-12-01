@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // From the Triforce launcher (git.triforceproject.com/triforce/source, launcher/App/Host/LinuxHost.cs, GPL-3.0-or-later),
 // adapted for the Uncharted launcher; our changes are marked (Uncharted).
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using Photino.NET;
@@ -39,9 +40,55 @@ public sealed class LinuxHost : IHost
             .SetGrantBrowserPermissions(true)
             .SetTemporaryFilesPath(dataDir)
             .RegisterCustomSchemeHandler("app", Serve)
-            .RegisterWebMessageReceivedHandler((_, m) => OnMessage(m));
+            .RegisterWebMessageReceivedHandler((_, m) => OnMessage(m))
+            .RegisterWindowCreatedHandler((_, _) => DarkBackground());
         var icon = Path.Combine(AppContext.BaseDirectory, "uncharted.png");
         if (File.Exists(icon)) win.SetIconFile(icon);
+    }
+
+    // ---------------- (Uncharted) no white flash at the start ----------------
+    // WebKitGTK paints a new view white until the page's first frame; the launcher's ground is #0f0d0a (app.css --bg).
+    // The view (and the window behind it) gets that colour when GTK adds it to the window, before it ever paints:
+    // the window's "add" signal, followed down any container Photino puts between them.
+    [StructLayout(LayoutKind.Sequential)] struct GdkRGBA { public double r, g, b, a; }
+    static GdkRGBA Ground = new() { r = 0x0f / 255.0, g = 0x0d / 255.0, b = 0x0a / 255.0, a = 1 };
+    delegate void AddedFn(IntPtr container, IntPtr widget, IntPtr data);
+    static readonly AddedFn added = (_, w, _) => Paint(w);   // (kept alive: GTK holds the pointer)
+    [DllImport("libgobject-2.0.so.0")] static extern IntPtr g_type_name_from_instance(IntPtr instance);
+    [DllImport("libgobject-2.0.so.0")] static extern ulong g_signal_connect_data(IntPtr instance, string signal, AddedFn handler, IntPtr data, IntPtr destroy, int flags);
+    [DllImport("libgobject-2.0.so.0")] static extern bool g_type_check_instance_is_a(IntPtr instance, IntPtr type);
+    [DllImport("libgtk-3.so.0")] static extern IntPtr gtk_container_get_type();
+    [DllImport("libgtk-3.so.0")] static extern IntPtr gtk_container_get_children(IntPtr container);
+    [DllImport("libgtk-3.so.0")] static extern IntPtr gtk_window_list_toplevels();
+    [DllImport("libglib-2.0.so.0")] static extern void g_list_free(IntPtr list);
+    [DllImport("libgtk-3.so.0")] static extern void gtk_widget_override_background_color(IntPtr widget, int state, ref GdkRGBA color);
+    [DllImport("libwebkit2gtk-4.1.so.0")] static extern void webkit_web_view_set_background_color(IntPtr view, ref GdkRGBA color);
+
+    void DarkBackground()
+    {
+        // (Photino's WindowHandle is Windows only: GTK's own list of the process's windows, the launcher's one)
+        try
+        {
+            var list = gtk_window_list_toplevels();
+            var n = 0;
+            for (var l = list; l != IntPtr.Zero; l = Marshal.ReadIntPtr(l, IntPtr.Size)) { Paint(Marshal.ReadIntPtr(l)); n++; }
+            g_list_free(list);
+            if (n == 0) Log.Write("window: no dark ground (no GTK window yet)");
+        }
+        catch (Exception e) { Log.Write($"window: no dark ground ({e.Message})"); }
+    }
+
+    static void Paint(IntPtr widget)
+    {
+        if (widget == IntPtr.Zero) return;
+        var type = Marshal.PtrToStringAnsi(g_type_name_from_instance(widget)) ?? "";
+        if (type == "WebKitWebView") { webkit_web_view_set_background_color(widget, ref Ground); Log.Write("window: dark ground on the view"); return; }
+        gtk_widget_override_background_color(widget, 0, ref Ground);
+        if (!g_type_check_instance_is_a(widget, gtk_container_get_type())) return;
+        g_signal_connect_data(widget, "add", added, IntPtr.Zero, IntPtr.Zero, 0);
+        var list = gtk_container_get_children(widget);
+        for (var l = list; l != IntPtr.Zero; l = Marshal.ReadIntPtr(l, IntPtr.Size)) Paint(Marshal.ReadIntPtr(l));
+        g_list_free(list);
     }
 
     Stream Serve(object sender, string scheme, string url, out string contentType)
