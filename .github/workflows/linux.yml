@@ -137,10 +137,14 @@ jobs:
           done
           exit $ok
 
+      # An artifact name may not hold a "/" (branches like ci/linux-test): the branch's slashes become dashes.
+      - name: Artifact name
+        run: echo "ART_NAME=uncharted-linux-${GITHUB_REF_NAME//\//-}-${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
+
       - name: Upload the build
         uses: actions/upload-artifact@v4
         with:
-          name: uncharted-linux-${{ github.ref_name }}-${{ github.run_number }}
+          name: ${{ env.ART_NAME }}
           path: |
             dist/portable/Uncharted-x86_64.AppImage
             dist/portable/uncharted-linux.tar.zst
