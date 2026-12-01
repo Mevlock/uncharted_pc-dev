@@ -3235,6 +3235,22 @@ _ADDED = {
             'Texturas a resolución completa',
         'Hi-res lamp and flashlight shadows':
             'Sombras de alta resolución de lámparas y linterna',
+        'Sun shadows':
+            'Sombras del sol',
+        "PS4 (the game's own)":
+            'PS4 (original del juego)',
+        'High draws the sun’s shadows at twice the resolution in each direction (four maps of 4096 x 4096 instead of 2048 x 2048) and puts more of that detail close to the camera: finer, steadier shadows nearby, most visible at 1440p and above. Uses about 100 MB more video memory and some graphics card time; stays off on cards with little video memory.':
+            'Alta dibuja las sombras del sol al doble de resolución en cada dirección (cuatro mapas de 4096 x 4096 en vez de 2048 x 2048) y pone más de ese detalle cerca de la cámara: sombras más finas y estables de cerca, sobre todo a 1440p o más. Usa unos 100 MB más de memoria de vídeo y algo de tiempo de la tarjeta gráfica; se queda desactivada en tarjetas con poca memoria de vídeo.',
+        'Sun shadow edges':
+            'Bordes de las sombras del sol',
+        "Sharp (the game's own)":
+            'Nítidos (original del juego)',
+        'Normal':
+            'Normales',
+        'Soft':
+            'Suaves',
+        'Soft gives the sun’s shadows wider, softer edges, like sunlight through leaves; Sharp is the games’ own. Soft costs a little graphics card time. Game version 1.02 only.':
+            'Suaves da a las sombras del sol bordes más anchos y suaves, como la luz del sol entre las hojas; Nítidos es el de los juegos. Suaves cuesta algo de tiempo de la tarjeta gráfica. Solo versión 1.02 del juego.',
         'Xbox button style':
             'Estilo de los botones de Xbox',
         'Hand-drawn (coloured halos)':
@@ -3281,6 +3297,22 @@ _ADDED = {
             'Texturas em resolução total',
         'Hi-res lamp and flashlight shadows':
             'Sombras em alta resolução de lâmpadas e lanterna',
+        'Sun shadows':
+            'Sombras do sol',
+        "PS4 (the game's own)":
+            'PS4 (original do jogo)',
+        'High draws the sun’s shadows at twice the resolution in each direction (four maps of 4096 x 4096 instead of 2048 x 2048) and puts more of that detail close to the camera: finer, steadier shadows nearby, most visible at 1440p and above. Uses about 100 MB more video memory and some graphics card time; stays off on cards with little video memory.':
+            'Alta desenha as sombras do sol com o dobro da resolução em cada direção (quatro mapas de 4096 x 4096 em vez de 2048 x 2048) e põe mais desse detalhe perto da câmera: sombras mais finas e estáveis de perto, sobretudo em 1440p ou mais. Usa cerca de 100 MB a mais de memória de vídeo e algum tempo da placa de vídeo; fica desligada em placas com pouca memória de vídeo.',
+        'Sun shadow edges':
+            'Bordas das sombras do sol',
+        "Sharp (the game's own)":
+            'Nítidas (original do jogo)',
+        'Normal':
+            'Normais',
+        'Soft':
+            'Suaves',
+        'Soft gives the sun’s shadows wider, softer edges, like sunlight through leaves; Sharp is the games’ own. Soft costs a little graphics card time. Game version 1.02 only.':
+            'Suaves dá às sombras do sol bordas mais largas e suaves, como a luz do sol entre as folhas; Nítidas é o dos jogos. Suaves custa um pouco de tempo da placa de vídeo. Só na versão 1.02 do jogo.',
         'Xbox button style':
             'Estilo dos botões do Xbox',
         'Hand-drawn (coloured halos)':
@@ -3327,6 +3359,22 @@ _ADDED = {
             'Textures en pleine résolution',
         'Hi-res lamp and flashlight shadows':
             'Ombres haute résolution des lampes et de la lampe torche',
+        'Sun shadows':
+            'Ombres du soleil',
+        "PS4 (the game's own)":
+            'PS4 (d’origine)',
+        'High draws the sun’s shadows at twice the resolution in each direction (four maps of 4096 x 4096 instead of 2048 x 2048) and puts more of that detail close to the camera: finer, steadier shadows nearby, most visible at 1440p and above. Uses about 100 MB more video memory and some graphics card time; stays off on cards with little video memory.':
+            'Élevées dessine les ombres du soleil avec deux fois plus de résolution dans chaque direction (quatre cartes de 4096 x 4096 au lieu de 2048 x 2048) et place davantage de ce détail près de la caméra : des ombres plus fines et plus stables de près, surtout en 1440p et au-delà. Utilise environ 100 Mo de mémoire vidéo en plus et un peu de temps de la carte graphique ; reste désactivé sur les cartes avec peu de mémoire vidéo.',
+        'Sun shadow edges':
+            'Bords des ombres du soleil',
+        "Sharp (the game's own)":
+            'Nets (d’origine)',
+        'Normal':
+            'Normaux',
+        'Soft':
+            'Doux',
+        'Soft gives the sun’s shadows wider, softer edges, like sunlight through leaves; Sharp is the games’ own. Soft costs a little graphics card time. Game version 1.02 only.':
+            'Douces donne aux ombres du soleil des bords plus larges et plus doux, comme la lumière du soleil à travers les feuilles ; Nettes est celui des jeux. Douces coûte un peu de temps de la carte graphique. Version 1.02 du jeu uniquement.',
         'Xbox button style':
             'Style des boutons Xbox',
         'Hand-drawn (coloured halos)':
@@ -3373,6 +3421,22 @@ _ADDED = {
             'Texturen in voller Auflösung',
         'Hi-res lamp and flashlight shadows':
             'Hochauflösende Schatten von Lampen und Taschenlampe',
+        'Sun shadows':
+            'Sonnenschatten',
+        "PS4 (the game's own)":
+            'PS4 (Original des Spiels)',
+        'High draws the sun’s shadows at twice the resolution in each direction (four maps of 4096 x 4096 instead of 2048 x 2048) and puts more of that detail close to the camera: finer, steadier shadows nearby, most visible at 1440p and above. Uses about 100 MB more video memory and some graphics card time; stays off on cards with little video memory.':
+            'Hoch zeichnet die Sonnenschatten mit doppelter Auflösung in jeder Richtung (vier Karten mit 4096 x 4096 statt 2048 x 2048) und legt mehr dieser Details nah an die Kamera: feinere, ruhigere Schatten in der Nähe, am deutlichsten ab 1440p. Braucht etwa 100 MB mehr Videospeicher und etwas Grafikkartenzeit; bleibt auf Karten mit wenig Videospeicher aus.',
+        'Sun shadow edges':
+            'Kanten der Sonnenschatten',
+        "Sharp (the game's own)":
+            'Scharf (Original des Spiels)',
+        'Normal':
+            'Normal',
+        'Soft':
+            'Weich',
+        'Soft gives the sun’s shadows wider, softer edges, like sunlight through leaves; Sharp is the games’ own. Soft costs a little graphics card time. Game version 1.02 only.':
+            'Weich gibt den Sonnenschatten breitere, weichere Kanten, wie Sonnenlicht durch Blätter; Scharf ist die der Spiele. Weich kostet etwas Grafikkartenzeit. Nur Spielversion 1.02.',
         'Xbox button style':
             'Stil der Xbox-Tasten',
         'Hand-drawn (coloured halos)':
@@ -3419,6 +3483,22 @@ _ADDED = {
             'Texture a piena risoluzione',
         'Hi-res lamp and flashlight shadows':
             'Ombre ad alta risoluzione di lampade e torcia',
+        'Sun shadows':
+            'Ombre del sole',
+        "PS4 (the game's own)":
+            'PS4 (originale del gioco)',
+        'High draws the sun’s shadows at twice the resolution in each direction (four maps of 4096 x 4096 instead of 2048 x 2048) and puts more of that detail close to the camera: finer, steadier shadows nearby, most visible at 1440p and above. Uses about 100 MB more video memory and some graphics card time; stays off on cards with little video memory.':
+            'Alta disegna le ombre del sole al doppio della risoluzione in ogni direzione (quattro mappe da 4096 x 4096 invece di 2048 x 2048) e mette più di quel dettaglio vicino alla telecamera: ombre più fini e stabili da vicino, soprattutto a 1440p e oltre. Usa circa 100 MB di memoria video in più e un po’ di tempo della scheda grafica; resta disattivata sulle schede con poca memoria video.',
+        'Sun shadow edges':
+            'Bordi delle ombre del sole',
+        "Sharp (the game's own)":
+            'Nitidi (originale del gioco)',
+        'Normal':
+            'Normali',
+        'Soft':
+            'Morbidi',
+        'Soft gives the sun’s shadows wider, softer edges, like sunlight through leaves; Sharp is the games’ own. Soft costs a little graphics card time. Game version 1.02 only.':
+            'Morbidi dà alle ombre del sole bordi più larghi e morbidi, come la luce del sole tra le foglie; Netti è quello dei giochi. Morbidi costa un po’ di tempo della scheda grafica. Solo versione 1.02 del gioco.',
         'Xbox button style':
             'Stile dei pulsanti Xbox',
         'Hand-drawn (coloured halos)':
@@ -3465,6 +3545,22 @@ _ADDED = {
             'フル解像度テクスチャ',
         'Hi-res lamp and flashlight shadows':
             '高解像度のランプとライトの影',
+        'Sun shadows':
+            '日光の影',
+        "PS4 (the game's own)":
+            'PS4（ゲーム本来）',
+        'High draws the sun’s shadows at twice the resolution in each direction (four maps of 4096 x 4096 instead of 2048 x 2048) and puts more of that detail close to the camera: finer, steadier shadows nearby, most visible at 1440p and above. Uses about 100 MB more video memory and some graphics card time; stays off on cards with little video memory.':
+            '「高」は日光の影を縦横それぞれ 2 倍の解像度で描き（2048 x 2048 ではなく 4096 x 4096 のマップ 4 枚）、その細かさをカメラの近くに多く割り当てます。近くの影がより細かく安定し、1440p 以上で特に目立ちます。ビデオメモリを約 100 MB 多く使い、グラフィックカードの時間も少し使います。ビデオメモリの少ないカードではオフのままです。',
+        'Sun shadow edges':
+            '日光の影の輪郭',
+        "Sharp (the game's own)":
+            'シャープ（ゲーム本来）',
+        'Normal':
+            '標準',
+        'Soft':
+            'ソフト',
+        'Soft gives the sun’s shadows wider, softer edges, like sunlight through leaves; Sharp is the games’ own. Soft costs a little graphics card time. Game version 1.02 only.':
+            '「ソフト」は日光の影の縁を広く柔らかくします。「シャープ」はゲーム本来のものです。「ソフト」はグラフィックカードの時間を少し使います。ゲームのバージョン 1.02 のみ。',
         'Xbox button style':
             'Xbox ボタンのスタイル',
         'Hand-drawn (coloured halos)':
@@ -3511,6 +3607,22 @@ _ADDED = {
             'Текстуры в полном разрешении',
         'Hi-res lamp and flashlight shadows':
             'Тени ламп и фонаря в высоком разрешении',
+        'Sun shadows':
+            'Тени от солнца',
+        "PS4 (the game's own)":
+            'PS4 (как в игре)',
+        'High draws the sun’s shadows at twice the resolution in each direction (four maps of 4096 x 4096 instead of 2048 x 2048) and puts more of that detail close to the camera: finer, steadier shadows nearby, most visible at 1440p and above. Uses about 100 MB more video memory and some graphics card time; stays off on cards with little video memory.':
+            'Высокие рисуют тени от солнца с удвоенным разрешением по каждой оси (четыре карты 4096 x 4096 вместо 2048 x 2048) и отдают больше этой детализации ближе к камере: более тонкие и стабильные тени вблизи, особенно заметно от 1440p. Требует около 100 МБ видеопамяти дополнительно и немного времени видеокарты; на картах с малым объёмом видеопамяти остаётся выключенным.',
+        'Sun shadow edges':
+            'Края теней от солнца',
+        "Sharp (the game's own)":
+            'Чёткие (как в игре)',
+        'Normal':
+            'Обычные',
+        'Soft':
+            'Мягкие',
+        'Soft gives the sun’s shadows wider, softer edges, like sunlight through leaves; Sharp is the games’ own. Soft costs a little graphics card time. Game version 1.02 only.':
+            'Мягкие делают края теней от солнца шире и мягче, как солнечный свет сквозь листья; Чёткие — как в самих играх. Мягкие требуют немного времени видеокарты. Только версия игры 1.02.',
         'Xbox button style':
             'Стиль кнопок Xbox',
         'Hand-drawn (coloured halos)':

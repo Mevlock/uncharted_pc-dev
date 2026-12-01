@@ -305,11 +305,51 @@ static std::string BinaryName(u64 pgm_hash, size_t perm_idx) {
     if (pgm_hash == 0xf8fa9165 && Shader::Gcn::ScopeSplitBarrier()) {
         return fmt::format("{:#018x}_{}_bs1", pgm_hash, perm_idx);
     }
+    // _se5 / _se7 (BB_SUN_SHADOW_EDGES): the sun shadow resolve shader with its filter over 5 x 5 or
+    // 7 x 7 samples (sun_shadow_edges_pass.cpp); the game's own keeps the plain name.
+    // The name also carries the pass's version, and a binary under it counts only with the wider
+    // filter's gathers in it (EdgesBinary): the first build saved the game's own filter under _se5
+    // when its pass refused the shader, and the fixed pass then never ran.
+    if (const u32 block = Shader::Optimization::SunShadowEdges(pgm_hash)) {
+        return fmt::format("{:#018x}_{}_se{}v{}", pgm_hash, perm_idx, block,
+                           Shader::Optimization::SunShadowEdgesVersion);
+    }
     // _lc2: pixel shader 689d1af9 (its first clamp builds patched nothing; not to be taken).
     return Shader::Optimization::EffectLoopClamp(pgm_hash)
                ? fmt::format("{:#018x}_{}_{}", pgm_hash, perm_idx,
                              pgm_hash == 0x689d1af9 ? "lc2" : "lc1")
                : fmt::format("{:#018x}_{}", pgm_hash, perm_idx);
+}
+
+/// Whether `spv` is what its cache name says. A shader with wider sun shadow edges (BinaryName's
+/// _se names) has the compare-gathers of both its lookups: 2 x 9 for 5 x 5, 2 x 16 for 7 x 7. A
+/// translation the pass left alone (the game's own 2 x 4) is not saved under that name and not
+/// taken from it: the shader is translated again, so a changed pass always gets to run.
+static bool EdgesBinary(u64 pgm_hash, const std::vector<u32>& spv) {
+    const u32 block = Shader::Optimization::SunShadowEdges(pgm_hash);
+    if (block == 0) {
+        return true;
+    }
+    constexpr u32 OpImageDrefGather = 97;
+    u32 gathers = 0;
+    for (size_t at = 5; at < spv.size();) {
+        const u32 words = spv[at] >> 16;
+        if (words == 0) {
+            return false;
+        }
+        gathers += (spv[at] & 0xffff) == OpImageDrefGather;
+        at += words;
+    }
+    const u32 side = (block + 1) / 2;
+    return gathers == 2 * side * side;
+}
+
+/// A stored translation by its cache name; empty when there is none, or not the one the name says.
+static void LoadBinary(Storage::DataBase& db, u64 pgm_hash, size_t perm_idx, std::vector<u32>& spv) {
+    db.Load(Storage::BlobType::ShaderBinary, BinaryName(pgm_hash, perm_idx), spv);
+    if (!spv.empty() && !EdgesBinary(pgm_hash, spv)) {
+        spv.clear();
+    }
 }
 
 void RegisterShaderBinary(std::vector<u32>&& spv, u64 pgm_hash, size_t perm_idx) {
@@ -318,6 +358,9 @@ void RegisterShaderBinary(std::vector<u32>&& spv, u64 pgm_hash, size_t perm_idx)
     }
 
     t_saved_binary = {pgm_hash, perm_idx, BinaryChecksum(spv)};
+    if (!EdgesBinary(pgm_hash, spv)) {
+        return; // the game's own filter: never under the wider edges' name
+    }
     Storage::DataBase::Instance().Save(Storage::BlobType::ShaderBinary,
                                        BinaryName(pgm_hash, perm_idx),
                                        std::move(spv));
@@ -331,7 +374,7 @@ bool LoadStoredShaderBinary(u64 pgm_hash, std::vector<u32>& spv) {
     // Any permutation: they differ in their specialisation, not in what the code reads.
     for (size_t perm_idx = 0; perm_idx < Program::MaxPermutations; ++perm_idx) {
         spv.clear();
-        db.Load(Storage::BlobType::ShaderBinary, BinaryName(pgm_hash, perm_idx), spv);
+        LoadBinary(db, pgm_hash, perm_idx, spv);
         if (!spv.empty()) {
             return true;
         }
@@ -2439,8 +2482,7 @@ void PipelineCache::WarmUpThread() {
             return;
         }
         std::vector<u32> spv{};
-        db.Load(Storage::BlobType::ShaderBinary,
-                BinaryName(info.pgm_hash, stage.perm_idx), spv);
+        LoadBinary(db, info.pgm_hash, stage.perm_idx, spv);
         if (spv.empty()) {
             // bbport (shader variant list): translated again from the game's files below.
             if (replay_variants && stage.inputs.present && checksum) {
@@ -2659,7 +2701,7 @@ void PipelineCache::WarmUpThread() {
         ParallelFor(todo.size(), load_threads, [&](size_t j) {
             auto& stage = stages[todo[j]];
             std::vector<u32> spv{};
-            db.Load(Storage::BlobType::ShaderBinary, BinaryName(stage.owner->info.pgm_hash, stage.perm_idx), spv);
+            LoadBinary(db, stage.owner->info.pgm_hash, stage.perm_idx, spv);
             if (spv.empty() || BinaryChecksum(spv) != stage.checksum) {
                 bad.fetch_add(1, std::memory_order_relaxed); // translated again if ever needed
                 return;

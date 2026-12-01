@@ -127,6 +127,8 @@ FIELDS_OF_VIEW = port_options.FIELDS_OF_VIEW  # the games' field of view in perc
 SCALERS = port_options.SCALERS                # the image scaled to the window: FSR 1 (EASU) or bilinear
 DEPTH_OF_FIELD = port_options.DEPTH_OF_FIELD  # the games' depth of field (BB_DOF)
 ANISOTROPY = port_options.ANISOTROPY          # anisotropic filtering of scene textures (BB_ANISO)
+SUN_SHADOWS = port_options.SUN_SHADOWS        # the sun's shadow maps: the games' own 2048 or 4096 (BB_SUN_SHADOWS)
+SUN_SHADOW_EDGES = port_options.SUN_SHADOW_EDGES  # the sun shadow filter's width (BB_SUN_SHADOW_EDGES)
 SHARPENING = port_options.SHARPENING          # RCAS sharpening (BB_RCAS_ATTENUATION, lower is sharper)
 # HDR10 output (BB_HDR, BB_HDR_PEAK_NITS, BB_HDR_PAPER_WHITE; off by default).
 HDR_MODES = [('off', 'Off'), ('on', 'On')]
@@ -223,7 +225,7 @@ CAMERA_VERTICAL_MAX = 8.0   # the normal camera's up / down (its arc is 1.3-5x s
 RESERVED_KEYS = {'Alt_L': 'Left Alt frees the mouse cursor while held.'}
 
 APP_DEFAULTS = {'game_dir': '', 'game_dir_u1': '', 'game_dir_u2': '', 'game_dir_u3': '', 'user_dir': '', 'portable': False, 'start': 'u1', 'language': '1', 'ui_language': '', 'player_name': '',
-                'fullscreen': False, 'pause_in_background': False, 'present_mode': 'Mailbox', 'frame_rate': '60', 'fps_limit': '0', 'frame_pacing': 'off', 'show_fps': False, 'hdr': 'off', 'hdr_tone': '2', 'hdr_peak_nits': '1000', 'hdr_paper_white': '203', 'bloom': True, 'depth_of_field': '1', 'skip_intro': False, 'job_threads': 'auto', 'unlock_chapters': False, 'unlock_rewards': False, 'prep_unknown_versions': False, 'skip_friends_notice': True, 'anisotropy': '0', 'full_res_textures': False, 'hires_shadows': False, 'character_motion': False,
+                'fullscreen': False, 'pause_in_background': False, 'present_mode': 'Mailbox', 'frame_rate': '60', 'fps_limit': '0', 'frame_pacing': 'off', 'show_fps': False, 'hdr': 'off', 'hdr_tone': '2', 'hdr_peak_nits': '1000', 'hdr_paper_white': '203', 'bloom': True, 'depth_of_field': '1', 'skip_intro': False, 'job_threads': 'auto', 'unlock_chapters': False, 'unlock_rewards': False, 'prep_unknown_versions': False, 'skip_friends_notice': True, 'anisotropy': '0', 'full_res_textures': False, 'hires_shadows': False, 'sun_shadows': 'ps4', 'sun_shadow_edges': 'sharp', 'character_motion': False,
                 'window_size': '1920x1080', 'fullscreen_resolution': 'desktop', 'render_resolution': '1080', 'ultrawide': 'auto', 'fov': '100', 'scaler': 'fsr1', 'sharpening': '500',
                 'anti_aliasing': 'off', 'dlss_model': 'default', 'aa_sharpness': 'auto', 'frame_generation': 'off', 'low_latency': '0',
                 'frame_gen_multiplier': '2', 'speakers': 'auto', 'extra_env': '', 'close_on_play': False,
@@ -2138,6 +2140,10 @@ class Launcher:
         self.check(f, 'hires_shadows', _('Hi-res lamp and flashlight shadows'),
                    _('Uncharted 2 and 3: a bigger shadow map for lamps and the flashlight, sharper shadow '
                      'edges (the developers’ debug switch).'))
+        self.row(f, _('Sun shadows'), self.choice(f, 'sun_shadows', SUN_SHADOWS, 34),
+                 _('High draws the sun’s shadows at twice the resolution in each direction (four maps of 4096 x 4096 instead of 2048 x 2048) and puts more of that detail close to the camera: finer, steadier shadows nearby, most visible at 1440p and above. Uses about 100 MB more video memory and some graphics card time; stays off on cards with little video memory.'))
+        self.row(f, _('Sun shadow edges'), self.choice(f, 'sun_shadow_edges', SUN_SHADOW_EDGES, 34),
+                 _('Soft gives the sun’s shadows wider, softer edges, like sunlight through leaves; Sharp is the games’ own. Soft costs a little graphics card time. Game version 1.02 only.'))
         self.check(f, 'bloom', _('Bloom'),
                    _('The soft glow around bright lights and glints (all three games share the effect); '
                      'turn it off for a crisper, flatter picture.'))

@@ -1074,12 +1074,18 @@ static void install_game_callbacks(Segment *segments, uint64_t ns, uint64_t imag
     size_t scene_count=0;
     runtime_scenesize_prepare(image,image_size);
     const RuntimeGuestCallback *scene=runtime_scenesize_callbacks(&scene_count);
+    /* The sun shadow cascades (runtime_sunshadow.c, BB_SUN_SHADOW_CASCADES=four|tight, BB_SUN_SHADOW_LOG=1): the fit's start. */
+    size_t sun_count=0;
+    runtime_sunshadow_prepare(image,image_size);
+    const RuntimeGuestCallback *sun=runtime_sunshadow_callbacks(&sun_count);
     /* A patch in two parts (a stub in a dead path, ", stub)", then the jump or call to it, ", jump)" or ", call)",
      * the next entry): the jump goes in only after its stub did. */
     int stub_in=0;
-    for (size_t i=0;i<count+look_count+menu_count+scene_count;++i) {
+    for (size_t i=0;i<count+look_count+menu_count+scene_count+sun_count;++i) {
         const RuntimeGuestCallback *c=i<count ? &callbacks[i] : i<count+look_count ? &look[i-count] :
-                                      i<count+look_count+menu_count ? &menu[i-count-look_count] : &scene[i-count-look_count-menu_count];
+                                      i<count+look_count+menu_count ? &menu[i-count-look_count] :
+                                      i<count+look_count+menu_count+scene_count ? &scene[i-count-look_count-menu_count] :
+                                      &sun[i-count-look_count-menu_count-scene_count];
         const int is_stub=strstr(c->name,", stub)")!=NULL;
         const int needs_stub=strstr(c->name,", jump)")!=NULL || strstr(c->name,", call)")!=NULL;
         if (is_stub) stub_in=0;
@@ -1374,6 +1380,7 @@ void runtime_patch_ultrawide(unsigned char *code, uint64_t size, uint64_t image_
 extern int runtime_ultrawide_fill;
 void runtime_patch_resolution(unsigned char *code, uint64_t size, uint64_t image_end);
 void runtime_patch_projection_jitter(unsigned char *code, uint64_t size);
+void runtime_patch_sun_shadows(unsigned char *code, uint64_t size, uint64_t image_end); /* runtime_sunshadow.c */
 void runtime_reserve_projection_jitter(unsigned char *image, uint64_t size);
 static void patch_rdtsc(uint64_t image_size) {
 #ifndef _WIN32
@@ -4045,7 +4052,7 @@ int main(int argc, char **argv) {
         patch_rdtsc(image_end);
         /* Ultrawide and field of view (runtime_ultrawide.c): the code segment at address 0. */
         for (uint64_t s=0;s<ns;++s)
-            if ((segments[s].flags&1) && segments[s].address==0) { runtime_patch_ultrawide(image, segments[s].size, image_end); runtime_patch_resolution(image, segments[s].size, image_end); runtime_patch_projection_jitter(image, segments[s].size); break; }
+            if ((segments[s].flags&1) && segments[s].address==0) { runtime_patch_ultrawide(image, segments[s].size, image_end); runtime_patch_resolution(image, segments[s].size, image_end); runtime_patch_sun_shadows(image, segments[s].size, image_end); runtime_patch_projection_jitter(image, segments[s].size); break; }
         /* The movie manager's Start (the ultrawide switch to 16:9 before a movie, when frames fill the window; the
          * fast boot's logo skip, BB_SKIP_INTRO=1). */
         if (runtime_ultrawide_fill || skip_intro_on()) patch_movie_start(image_end);

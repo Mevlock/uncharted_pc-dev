@@ -33,6 +33,8 @@
   "anisotropy": "0",
   "full_res_textures": false,
   "hires_shadows": false,
+  "sun_shadows": "ps4",
+  "sun_shadow_edges": "sharp",
   "character_motion": false,
   "window_size": "1920x1080",
   "fullscreen_resolution": "desktop",

@@ -68,5 +68,12 @@ void SharedMemoryToStoragePass(IR::Program& program, const RuntimeInfo& runtime_
 /// (effect_loop_clamp_pass.cpp); EffectLoopClamp tells whether a shader gets it (cache names).
 void EffectLoopClampPass(IR::Program& program);
 bool EffectLoopClamp(u64 pgm_hash);
+/// bbport: wider sun shadow edges (sun_shadow_edges_pass.cpp, BB_SUN_SHADOW_EDGES): the filter of the
+/// sun shadow resolve shader over 5 x 5 or 7 x 7 bilinear samples instead of 3 x 3. SunShadowEdges
+/// gives the block size a shader gets (5 or 7; 0: untouched), also for its cache name.
+void SunShadowEdgesPass(IR::Program& program);
+u32 SunShadowEdges(u64 pgm_hash);
+/// Part of the cache name of the shaders the pass changes: one more with every change to what it emits.
+inline constexpr u32 SunShadowEdgesVersion = 2;
 
 } // namespace Shader::Optimization
