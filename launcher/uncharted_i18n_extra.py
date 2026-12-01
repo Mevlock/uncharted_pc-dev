@@ -3241,6 +3241,16 @@ _ADDED = {
             'PS4 (original del juego)',
         'High draws the sun’s shadows at twice the resolution in each direction (four maps of 4096 x 4096 instead of 2048 x 2048): finer shadow edges, most visible at 1440p and above. Uses about 100 MB more video memory and some graphics card time; stays off on cards with little video memory.':
             'Alta dibuja las sombras del sol con el doble de resolución en cada dirección (cuatro mapas de 4096 x 4096 en lugar de 2048 x 2048): bordes de sombra más finos, sobre todo a 1440p o más. Usa unos 100 MB más de memoria de vídeo y algo de tiempo de la tarjeta gráfica; queda desactivada en tarjetas con poca memoria de vídeo.',
+        'Sun shadow edges':
+            'Bordes de las sombras del sol',
+        "Sharp (the game's own)":
+            'Nítidos (original del juego)',
+        'Normal':
+            'Normales',
+        'Soft':
+            'Suaves',
+        'How wide the soft edge of the sun’s shadows is. Sharp is the games’ own filter; with Sun shadows on High its edges are half as wide as on the PS4. Normal brings them back to about the PS4’s width with High (and changes nothing without it). Soft makes them wider still. Wider edges cost a little graphics card time. Game version 1.02 only.':
+            'El ancho del borde suave de las sombras del sol. Nítidos es el filtro propio de los juegos; con Sombras del sol en Alta sus bordes son la mitad de anchos que en PS4. Normales los devuelve aproximadamente al ancho de PS4 con Alta (y no cambia nada sin ella). Suaves los hace aún más anchos. Los bordes más anchos cuestan un poco de tiempo de la tarjeta gráfica. Solo con la versión 1.02 de los juegos.',
         'Xbox button style':
             'Estilo de los botones de Xbox',
         'Hand-drawn (coloured halos)':
@@ -3293,6 +3303,16 @@ _ADDED = {
             'PS4 (original do jogo)',
         'High draws the sun’s shadows at twice the resolution in each direction (four maps of 4096 x 4096 instead of 2048 x 2048): finer shadow edges, most visible at 1440p and above. Uses about 100 MB more video memory and some graphics card time; stays off on cards with little video memory.':
             'Alta desenha as sombras do sol com o dobro da resolução em cada direção (quatro mapas de 4096 x 4096 em vez de 2048 x 2048): bordas de sombra mais finas, sobretudo a 1440p ou mais. Usa cerca de 100 MB a mais de memória de vídeo e algum tempo da placa de vídeo; fica desligada em placas com pouca memória de vídeo.',
+        'Sun shadow edges':
+            'Bordas das sombras do sol',
+        "Sharp (the game's own)":
+            'Nítidas (original do jogo)',
+        'Normal':
+            'Normais',
+        'Soft':
+            'Suaves',
+        'How wide the soft edge of the sun’s shadows is. Sharp is the games’ own filter; with Sun shadows on High its edges are half as wide as on the PS4. Normal brings them back to about the PS4’s width with High (and changes nothing without it). Soft makes them wider still. Wider edges cost a little graphics card time. Game version 1.02 only.':
+            'A largura da borda suave das sombras do sol. Nítidas é o filtro próprio dos jogos; com Sombras do sol em Alta, as bordas têm metade da largura do PS4. Normais as devolve aproximadamente à largura do PS4 com Alta (e não muda nada sem ela). Suaves as deixa ainda mais largas. Bordas mais largas custam um pouco de tempo da placa de vídeo. Apenas na versão 1.02 dos jogos.',
         'Xbox button style':
             'Estilo dos botões do Xbox',
         'Hand-drawn (coloured halos)':
@@ -3345,6 +3365,16 @@ _ADDED = {
             'PS4 (d’origine)',
         'High draws the sun’s shadows at twice the resolution in each direction (four maps of 4096 x 4096 instead of 2048 x 2048): finer shadow edges, most visible at 1440p and above. Uses about 100 MB more video memory and some graphics card time; stays off on cards with little video memory.':
             'Élevée dessine les ombres du soleil avec une résolution doublée dans chaque direction (quatre cartes de 4096 x 4096 au lieu de 2048 x 2048) : des bords d’ombre plus fins, surtout en 1440p et au-delà. Utilise environ 100 Mo de mémoire vidéo en plus et un peu de temps de la carte graphique ; reste désactivée sur les cartes avec peu de mémoire vidéo.',
+        'Sun shadow edges':
+            'Bords des ombres du soleil',
+        "Sharp (the game's own)":
+            'Nets (d’origine)',
+        'Normal':
+            'Normaux',
+        'Soft':
+            'Doux',
+        'How wide the soft edge of the sun’s shadows is. Sharp is the games’ own filter; with Sun shadows on High its edges are half as wide as on the PS4. Normal brings them back to about the PS4’s width with High (and changes nothing without it). Soft makes them wider still. Wider edges cost a little graphics card time. Game version 1.02 only.':
+            'La largeur du bord adouci des ombres du soleil. Nets est le filtre d’origine des jeux ; avec Ombres du soleil sur Élevée, ses bords sont deux fois moins larges que sur PS4. Normaux les ramène à peu près à la largeur de la PS4 avec Élevée (et ne change rien sans elle). Doux les élargit encore. Des bords plus larges coûtent un peu de temps à la carte graphique. Uniquement avec la version 1.02 des jeux.',
         'Xbox button style':
             'Style des boutons Xbox',
         'Hand-drawn (coloured halos)':
@@ -3397,6 +3427,16 @@ _ADDED = {
             'PS4 (Original des Spiels)',
         'High draws the sun’s shadows at twice the resolution in each direction (four maps of 4096 x 4096 instead of 2048 x 2048): finer shadow edges, most visible at 1440p and above. Uses about 100 MB more video memory and some graphics card time; stays off on cards with little video memory.':
             'Hoch zeichnet die Schatten der Sonne mit doppelter Auflösung in jeder Richtung (vier Karten mit 4096 x 4096 statt 2048 x 2048): feinere Schattenkanten, am deutlichsten ab 1440p. Braucht etwa 100 MB mehr Grafikspeicher und etwas Zeit der Grafikkarte; bleibt auf Karten mit wenig Grafikspeicher aus.',
+        'Sun shadow edges':
+            'Kanten der Sonnenschatten',
+        "Sharp (the game's own)":
+            'Scharf (Original des Spiels)',
+        'Normal':
+            'Normal',
+        'Soft':
+            'Weich',
+        'How wide the soft edge of the sun’s shadows is. Sharp is the games’ own filter; with Sun shadows on High its edges are half as wide as on the PS4. Normal brings them back to about the PS4’s width with High (and changes nothing without it). Soft makes them wider still. Wider edges cost a little graphics card time. Game version 1.02 only.':
+            'Wie breit die weiche Kante der Sonnenschatten ist. Scharf ist der eigene Filter der Spiele; mit Sonnenschatten auf Hoch sind seine Kanten halb so breit wie auf der PS4. Normal bringt sie mit Hoch etwa auf die Breite der PS4 zurück (und ändert ohne Hoch nichts). Weich macht sie noch breiter. Breitere Kanten kosten etwas Zeit der Grafikkarte. Nur mit Version 1.02 der Spiele.',
         'Xbox button style':
             'Stil der Xbox-Tasten',
         'Hand-drawn (coloured halos)':
@@ -3449,6 +3489,16 @@ _ADDED = {
             'PS4 (originale del gioco)',
         'High draws the sun’s shadows at twice the resolution in each direction (four maps of 4096 x 4096 instead of 2048 x 2048): finer shadow edges, most visible at 1440p and above. Uses about 100 MB more video memory and some graphics card time; stays off on cards with little video memory.':
             'Alta disegna le ombre del sole con risoluzione doppia in ogni direzione (quattro mappe da 4096 x 4096 invece di 2048 x 2048): bordi delle ombre più fini, soprattutto a 1440p e oltre. Usa circa 100 MB di memoria video in più e un po’ di tempo della scheda grafica; resta disattivata sulle schede con poca memoria video.',
+        'Sun shadow edges':
+            'Bordi delle ombre del sole',
+        "Sharp (the game's own)":
+            'Nitidi (originale del gioco)',
+        'Normal':
+            'Normali',
+        'Soft':
+            'Morbidi',
+        'How wide the soft edge of the sun’s shadows is. Sharp is the games’ own filter; with Sun shadows on High its edges are half as wide as on the PS4. Normal brings them back to about the PS4’s width with High (and changes nothing without it). Soft makes them wider still. Wider edges cost a little graphics card time. Game version 1.02 only.':
+            'La larghezza del bordo sfumato delle ombre del sole. Nitidi è il filtro originale dei giochi; con Ombre del sole su Alta i suoi bordi sono larghi la metà rispetto alla PS4. Normali li riporta circa alla larghezza della PS4 con Alta (e senza non cambia nulla). Morbidi li allarga ancora. Bordi più larghi costano un po’ di tempo alla scheda grafica. Solo con la versione 1.02 dei giochi.',
         'Xbox button style':
             'Stile dei pulsanti Xbox',
         'Hand-drawn (coloured halos)':
@@ -3501,6 +3551,16 @@ _ADDED = {
             'PS4（ゲーム本来）',
         'High draws the sun’s shadows at twice the resolution in each direction (four maps of 4096 x 4096 instead of 2048 x 2048): finer shadow edges, most visible at 1440p and above. Uses about 100 MB more video memory and some graphics card time; stays off on cards with little video memory.':
             '「高」は日光の影を縦横それぞれ2倍の解像度で描画します（2048 x 2048 の代わりに 4096 x 4096 のマップを4枚）。影の輪郭が細かくなり、1440p 以上で特に効果があります。ビデオメモリを約 100 MB 多く使い、グラフィックカードの負荷も少し増えます。ビデオメモリの少ないカードではオフのままです。',
+        'Sun shadow edges':
+            '日光の影の輪郭',
+        "Sharp (the game's own)":
+            'シャープ（ゲーム本来）',
+        'Normal':
+            '標準',
+        'Soft':
+            'ソフト',
+        'How wide the soft edge of the sun’s shadows is. Sharp is the games’ own filter; with Sun shadows on High its edges are half as wide as on the PS4. Normal brings them back to about the PS4’s width with High (and changes nothing without it). Soft makes them wider still. Wider edges cost a little graphics card time. Game version 1.02 only.':
+            '日光の影のぼかした輪郭の広さです。「シャープ」はゲーム本来のフィルターで、「日光の影」が「高」のときは輪郭の広さが PS4 の半分になります。「標準」は「高」のとき PS4 とほぼ同じ広さに戻します（「高」でなければ変化しません）。「ソフト」はさらに広くします。輪郭を広くするとグラフィックカードの処理時間が少し増えます。ゲームのバージョン 1.02 のみ。',
         'Xbox button style':
             'Xbox ボタンのスタイル',
         'Hand-drawn (coloured halos)':
@@ -3553,6 +3613,16 @@ _ADDED = {
             'PS4 (как в игре)',
         'High draws the sun’s shadows at twice the resolution in each direction (four maps of 4096 x 4096 instead of 2048 x 2048): finer shadow edges, most visible at 1440p and above. Uses about 100 MB more video memory and some graphics card time; stays off on cards with little video memory.':
             '«Высокое» рисует тени от солнца с удвоенным разрешением по каждой оси (четыре карты 4096 x 4096 вместо 2048 x 2048): более тонкие края теней, заметнее всего на 1440p и выше. Требует примерно на 100 МБ больше видеопамяти и немного времени видеокарты; на картах с малым объёмом видеопамяти остаётся выключенным.',
+        'Sun shadow edges':
+            'Края теней от солнца',
+        "Sharp (the game's own)":
+            'Чёткие (как в игре)',
+        'Normal':
+            'Обычные',
+        'Soft':
+            'Мягкие',
+        'How wide the soft edge of the sun’s shadows is. Sharp is the games’ own filter; with Sun shadows on High its edges are half as wide as on the PS4. Normal brings them back to about the PS4’s width with High (and changes nothing without it). Soft makes them wider still. Wider edges cost a little graphics card time. Game version 1.02 only.':
+            'Ширина мягкого края теней от солнца. «Чёткие» — собственный фильтр игр; при «Тени от солнца: Высокое» его края вдвое уже, чем на PS4. «Обычные» возвращают им примерно ширину PS4 при «Высоком» (без него ничего не меняют). «Мягкие» делают их ещё шире. Более широкие края требуют немного времени видеокарты. Только для версии игр 1.02.',
         'Xbox button style':
             'Стиль кнопок Xbox',
         'Hand-drawn (coloured halos)':

@@ -305,6 +305,11 @@ static std::string BinaryName(u64 pgm_hash, size_t perm_idx) {
     if (pgm_hash == 0xf8fa9165 && Shader::Gcn::ScopeSplitBarrier()) {
         return fmt::format("{:#018x}_{}_bs1", pgm_hash, perm_idx);
     }
+    // _se5 / _se7 (BB_SUN_SHADOW_EDGES): the sun shadow resolve shader with its filter over 5 x 5 or
+    // 7 x 7 samples (sun_shadow_edges_pass.cpp); the game's own keeps the plain name.
+    if (const u32 block = Shader::Optimization::SunShadowEdges(pgm_hash)) {
+        return fmt::format("{:#018x}_{}_se{}", pgm_hash, perm_idx, block);
+    }
     // _lc2: pixel shader 689d1af9 (its first clamp builds patched nothing; not to be taken).
     return Shader::Optimization::EffectLoopClamp(pgm_hash)
                ? fmt::format("{:#018x}_{}_{}", pgm_hash, perm_idx,

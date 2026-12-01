@@ -100,7 +100,7 @@ def load_choices():
         'language': L.LANGUAGES, 'present_mode': L.PRESENT_MODES, 'frame_rate': L.FRAME_RATES, 'fps_limit': L.FPS_LIMITS,
         'frame_pacing': L.FRAME_PACING, 'job_threads': L.JOB_THREADS, 'window_size': L.WINDOW_SIZES,
         'render_resolution': L.RENDER_RESOLUTIONS, 'ultrawide': L.ULTRAWIDE, 'fov': L.FIELDS_OF_VIEW,
-        'anisotropy': L.ANISOTROPY, 'sun_shadows': L.SUN_SHADOWS, 'depth_of_field': L.DEPTH_OF_FIELD, 'scaler': L.SCALERS, 'sharpening': L.SHARPENING,
+        'anisotropy': L.ANISOTROPY, 'sun_shadows': L.SUN_SHADOWS, 'sun_shadow_edges': L.SUN_SHADOW_EDGES, 'depth_of_field': L.DEPTH_OF_FIELD, 'scaler': L.SCALERS, 'sharpening': L.SHARPENING,
         'hdr': L.HDR_MODES, 'hdr_tone': L.HDR_TONE_MODES, 'hdr_peak_nits': L.HDR_PEAK_NITS,
         'hdr_paper_white': L.HDR_PAPER_WHITE, 'anti_aliasing': L.ANTI_ALIASING + [L.FSR411, L.XESS],
         'dlss_model': L.DLSS_MODELS, 'aa_sharpness': L.AA_SHARPNESS, 'frame_generation': L.FRAME_GENERATION,

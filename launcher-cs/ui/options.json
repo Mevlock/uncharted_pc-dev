@@ -1466,6 +1466,42 @@
    "sets": {}
   },
   {
+   "key": "sun_shadow_edges",
+   "launcher": "sun_shadow_edges",
+   "kind": "choice",
+   "default": "sharp",
+   "live": false,
+   "page": "graphics",
+   "section": "Quality",
+   "label": "Sun shadow edges",
+   "desc": "How wide the soft edge of the sun’s shadows is. Sharp is the games’ own filter; with Sun shadows on High its edges are half as wide as on the PS4. Normal brings them back to about the PS4’s width with High (and changes nothing without it). Soft makes them wider still. Wider edges cost a little graphics card time. Game version 1.02 only.",
+   "values": [
+    [
+     "sharp",
+     "Sharp (the game's own)"
+    ],
+    [
+     "normal",
+     "Normal"
+    ],
+    [
+     "soft",
+     "Soft"
+    ]
+   ],
+   "row": "choice",
+   "env": [
+    "BB_SUN_SHADOW_EDGES"
+   ],
+   "games": [
+    "u1",
+    "u2",
+    "u3"
+   ],
+   "when": "",
+   "sets": {}
+  },
+  {
    "key": "bloom",
    "launcher": "bloom",
    "kind": "toggle",
