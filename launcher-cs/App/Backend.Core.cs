@@ -301,8 +301,19 @@ public sealed partial class Backend
         var exe = ShortcutTarget();
         try
         {
+            // The icon: the collection's box art from the player's own game folder (ShortcutIcon, into the saves
+            // folder, which updates and version changes keep); the launcher's own icon when there is none.
+            var icon = exe;
+            try
+            {
+                string art; lock (gate) art = GameFiles.GameFolder(ls.S, "u1") is { Length: > 0 } u1 && Directory.Exists(u1) ? u1 : GameFiles.GameFolder(ls.S, "u2");
+                var ico = Path.Combine(paths.UserDir, "Uncharted.ico");
+                Directory.CreateDirectory(paths.UserDir);
+                if (!string.IsNullOrEmpty(art) && ShortcutIcon.Write(art, ico)) icon = ico;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write($"shortcut icon: {e.Message}"); }
             ShellLink.Create(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Uncharted.lnk"),
-                             exe, "", installation, exe, 0);
+                             exe, "", installation, icon, 0);
             Toast("Shortcut created on the desktop.", "gold");
         }
         catch (Exception e) { Toast(e.Message, "error"); }

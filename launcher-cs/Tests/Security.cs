@@ -38,6 +38,25 @@ static partial class T
         Eq(root.Anonymise(@"C:\Games"), @"C:\Games", "a drive root is no home folder");
     }
 
+    static void TestTheShortcutIconComesFromThePlayersOwnBoxArt()
+    {
+        var game = Directory.CreateDirectory(P("icongame", "sce_sys")).Parent!.FullName;
+        var px = new byte[64 * 64 * 3];
+        for (int i = 0; i < px.Length; i += 3) { px[i] = 200; px[i + 1] = 150; px[i + 2] = 50; }
+        File.WriteAllBytes(Path.Combine(game, "sce_sys", "icon0.png"), GameArt.Png(px, 64, 64));
+        var ico = P("Uncharted.ico");
+        True(ShortcutIcon.Write(game, ico), "made from icon0.png");
+        var b = File.ReadAllBytes(ico);
+        Eq($"{BitConverter.ToUInt16(b, 0)} {BitConverter.ToUInt16(b, 2)} {BitConverter.ToUInt16(b, 4)}", "0 1 6", "ICONDIR: an icon with six images");
+        Eq($"{b[6]} {b[7]} {BitConverter.ToUInt16(b, 12)}", "0 0 32", "the first is 256x256 (0), 32-bit");
+        int size16 = BitConverter.ToInt32(b, 6 + 16 * 5 + 8), at16 = BitConverter.ToInt32(b, 6 + 16 * 5 + 12);
+        Eq((at16 + size16).ToString(), b.Length.ToString(), "the last image ends the file");
+        var bmp = BitConverter.ToInt32(b, 6 + 12);
+        Eq($"{BitConverter.ToInt32(b, bmp)} {BitConverter.ToInt32(b, bmp + 4)} {BitConverter.ToInt32(b, bmp + 8)}", "40 256 512", "BITMAPINFOHEADER, height doubled");
+        Eq($"{b[bmp + 40]} {b[bmp + 41]} {b[bmp + 42]} {b[bmp + 43]}", "50 150 200 255", "BGRA, opaque");
+        True(!ShortcutIcon.Write(P("nogame"), P("none.ico")) && !File.Exists(P("none.ico")), "no box art: no icon");
+    }
+
     static void TestPrivacyMasksNamesInACrashDump()
     {
         // (a dump keeps its layout: same length, the names as "_" in UTF-16 and in single bytes, any case)
