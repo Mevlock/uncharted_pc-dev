@@ -454,6 +454,16 @@
    "CUSA02826",
    "1.02",
    "shader_locations_CUSA02826.txt"
+  ],
+  [
+   "CUSA03280",
+   "1.02",
+   "shader_locations_CUSA03280_102.txt"
+  ],
+  [
+   "CUSA03282",
+   "1.02",
+   "shader_locations_CUSA03282_102.txt"
   ]
  ],
  "shader_cache_versions": "27.17.8",
