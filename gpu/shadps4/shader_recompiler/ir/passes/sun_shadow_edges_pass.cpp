@@ -93,8 +93,13 @@ int Corner(const IR::Value& offset) {
     return (x == 1 ? 1 : 0) | (y == 1 ? 2 : 0);
 }
 
-bool SameLookup(const IR::Inst* a, const IR::Inst* b) {
-    return a->Arg(0) == b->Arg(0) && a->Arg(1) == b->Arg(1) && a->Arg(3) == b->Arg(3);
+/// The same point and compare value, number by number (for the log: the wider filter takes the first
+/// gather's).
+bool SamePoint(const IR::Inst* a, const IR::Inst* b) {
+    const IR::Inst* const pa = a->Arg(1).Inst();
+    const IR::Inst* const pb = b->Arg(1).Inst();
+    return a->Arg(3) == b->Arg(3) && pa->Arg(0) == pb->Arg(0) && pa->Arg(1) == pb->Arg(1) &&
+           pa->Arg(2) == pb->Arg(2);
 }
 
 /// Whether `value` is computed from one of `gathers`.
@@ -192,15 +197,13 @@ void SunShadowEdgesPass(IR::Program& program) {
                 inst.Arg(1).Inst()->GetOpcode() != IR::Opcode::CompositeConstructF32x3) {
                 continue;
             }
-            Filter* into = nullptr;
-            for (Filter& filter : filters) {
-                if (SameLookup(filter.gathers.front(), &inst)) {
-                    into = &filter;
-                }
+            // Four gathers of one image in a row are one lookup (its four corners are checked below).
+            // Every gather has its own (u, v, layer) vector, so the vectors are no way to tell.
+            if (filters.empty() || filters.back().gathers.size() == 4 ||
+                !(filters.back().gathers.front()->Arg(0) == inst.Arg(0))) {
+                filters.emplace_back();
             }
-            if (!into) {
-                into = &filters.emplace_back();
-            }
+            Filter* const into = &filters.back();
             into->gathers.push_back(&inst);
         }
     }
@@ -212,6 +215,9 @@ void SunShadowEdgesPass(IR::Program& program) {
             corners |= 1u << Corner(gather->Arg(2));
         }
         known = known && filter.gathers.size() == 4 && corners == 0xf;
+        for (const IR::Inst* const gather : filter.gathers) {
+            known = known && SamePoint(filter.gathers.front(), gather);
+        }
         for (IR::Inst* const scale : scales) {
             std::unordered_set<const IR::Inst*> seen;
             if (known &&
@@ -232,6 +238,19 @@ void SunShadowEdgesPass(IR::Program& program) {
                         "(%u gathers, %zu lookups, %zu sums): the game's own stays\n",
                         static_cast<unsigned long long>(program.info.pgm_hash), gathers, filters.size(),
                         scales.size());
+            // What was found, lookup by lookup: the gathers' corners (x + 2y) and whether a sum is theirs.
+            for (size_t i = 0; i < filters.size() && i < 8; ++i) {
+                std::printf("GPU:   lookup %zu: %zu gathers, corners", i, filters[i].gathers.size());
+                for (const IR::Inst* const gather : filters[i].gathers) {
+                    std::printf(" %d", Corner(gather->Arg(2)));
+                }
+                bool same = true;
+                for (const IR::Inst* const gather : filters[i].gathers) {
+                    same = same && SamePoint(filters[i].gathers.front(), gather);
+                }
+                std::printf(", one point %s, sum %s\n", same ? "yes" : "no",
+                            filters[i].scale ? "found" : "none");
+            }
             std::fflush(stdout);
         }
         return;
