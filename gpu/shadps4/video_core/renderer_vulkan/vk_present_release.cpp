@@ -22,6 +22,9 @@
 
 namespace Vulkan {
 
+// BB_GPU_CHECKPOINTS: our own passes between checkpoints, so a GPU crash report names them.
+void BbGpuCheckpoint(vk::CommandBuffer cmd, const char* kind, u32 a, u32 b); // vk_rasterizer.cpp
+
 namespace {
 
 struct PushConstants {
@@ -472,6 +475,7 @@ void PresentRelease::Spin(vk::CommandBuffer cmdbuf, u32 index, s64 until_ns, s64
     const u64 at = address + index * sizeof(u64);
     push.stamps[0] = u32(at);
     push.stamps[1] = u32(at >> 32);
+    BbGpuCheckpoint(cmdbuf, "even-presents hold", index, u32(limit_ns / 1000));
     cmdbuf.writeTimestamp(vk::PipelineStageFlagBits::eBottomOfPipe, *pool, index * 3 + 1);
     cmdbuf.bindPipeline(vk::PipelineBindPoint::eCompute, *pipeline);
     cmdbuf.pushConstants(*layout, vk::ShaderStageFlagBits::eCompute, 0, sizeof(push), &push);
@@ -489,6 +493,7 @@ void PresentRelease::Spin(vk::CommandBuffer cmdbuf, u32 index, s64 until_ns, s64
                                {}, after, {}, {});
     }
     cmdbuf.writeTimestamp(vk::PipelineStageFlagBits::eBottomOfPipe, *pool, index * 3 + 2);
+    BbGpuCheckpoint(cmdbuf, "even-presents hold done", index, u32(limit_ns / 1000));
 }
 
 u32 PresentRelease::RecordHold(vk::CommandBuffer cmdbuf, s64 flip_arg, s64 until_ns, s64 limit_ns) {

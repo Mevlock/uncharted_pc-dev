@@ -716,6 +716,7 @@ u32 FrameGenerator::GenerateFsr3(vk::CommandBuffer cmdbuf, vk::Image color,
         .frameId = id,
         .reset = reset ? VK_TRUE : VK_FALSE,
     };
+    BbGpuCheckpoint(cmdbuf, "fsr3-fg prepare", width, height);
     if (ffxVkFsr3_3_1_6FrameGenerationContextRecordPrepare(fsr3, &prepare) !=
         FFX_VK_FSR3_3_1_6_FRAMEGEN_OK) {
         fsr3_pending.push_back({id, scheduler.CurrentTick()});
@@ -741,7 +742,9 @@ u32 FrameGenerator::GenerateFsr3(vk::CommandBuffer cmdbuf, vk::Image color,
         .frameId = id,
         .reset = prepare.reset,
     };
+    BbGpuCheckpoint(cmdbuf, "fsr3-fg dispatch", width, height);
     const auto result = ffxVkFsr3_3_1_6FrameGenerationContextRecordDispatch(fsr3, &dispatch);
+    BbGpuCheckpoint(cmdbuf, "fsr3-fg done", width, height);
     fsr3_pending.push_back({id, scheduler.CurrentTick()});
     if (result != FFX_VK_FSR3_3_1_6_FRAMEGEN_OK) {
         Fail(BbSettings::FrameGenFsr3, "FSR 3.1 frame generation (dispatch) failed");

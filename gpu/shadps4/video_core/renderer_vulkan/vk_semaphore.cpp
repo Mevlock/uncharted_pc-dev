@@ -174,13 +174,17 @@ void Semaphore::Wait(u64 tick) {
                         reinterpret_cast<void*>(static_cast<VkSemaphore>(Handle())),
                         Libraries::VideoOut::GameFrameText(game_frame, sizeof(game_frame), true));
             g_gpu_stall_report();
+#ifndef _WIN32
             // bbport (BB_GPU_CHECKPOINTS=1): the draws the GPU last reached, on a stall too.
             // NVIDIA on Linux hangs the channel after a shader MMU fault (Xid 13, then 109)
             // without ever reporting the device lost, so DeviceLost's report never comes.
+            // (Not on Windows: there a hang ends in a device lost (TDR), whose report has them,
+            // and Vulkan allows reading checkpoints only from a lost device.)
             if (g_gpu_checkpoint_report) {
                 g_gpu_checkpoint_report();
                 std::fflush(stdout);
             }
+#endif
         }
         reported = true;
     }

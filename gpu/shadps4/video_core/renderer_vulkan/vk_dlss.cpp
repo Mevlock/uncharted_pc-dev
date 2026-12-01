@@ -23,6 +23,9 @@
 
 namespace Vulkan {
 
+// BB_GPU_CHECKPOINTS: our own passes between checkpoints, so a GPU crash report names them.
+void BbGpuCheckpoint(vk::CommandBuffer cmd, const char* kind, u32 a, u32 b); // vk_rasterizer.cpp
+
 int Dlss::QualityForScale(float scale) {
     // DLAA only for equal sizes: any real upscale needs at least the Quality mode.
     return scale >= 2.9f ? 4 : scale >= 1.95f ? 3 : scale >= 1.65f ? 2 : scale > 1.01f ? 1 : 0;
@@ -290,7 +293,10 @@ bool Dlss::Evaluate(vk::CommandBuffer command, const Frame& frame) {
     const BbDlssEvaluate parameters{image(frame.color),  image(frame.depth), image(frame.motion),
                                     image(frame.output), frame.jitter_x,     frame.jitter_y,
                                     frame.reset ? 1 : 0, frame.frame_ms,     frame.sharpness};
-    return impl->api->Evaluate(command, &parameters) != 0;
+    BbGpuCheckpoint(command, "dlss upscale", frame.output.width, frame.output.height);
+    const bool ok = impl->api->Evaluate(command, &parameters) != 0;
+    BbGpuCheckpoint(command, "dlss upscale done", frame.output.width, frame.output.height);
+    return ok;
 }
 
 void Dlss::ReleaseFeature() {

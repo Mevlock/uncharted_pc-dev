@@ -20,6 +20,9 @@
 
 namespace Vulkan {
 
+// BB_GPU_CHECKPOINTS: our own passes between checkpoints, so a GPU crash report names them.
+void BbGpuCheckpoint(vk::CommandBuffer cmd, const char* kind, u32 a, u32 b); // vk_rasterizer.cpp
+
 int Xess::QualityForScale(float scale) {
     // XESS_QUALITY_SETTING_*: 100 ultra performance .. 104 ultra quality, 105 ultra quality plus,
     // 106 native AA.
@@ -352,7 +355,9 @@ bool Xess::Evaluate(vk::CommandBuffer command, const Frame& frame) {
     params.reset_history = frame.reset ? 1 : 0;
     params.input_width = impl->feature->input_width;
     params.input_height = impl->feature->input_height;
+    BbGpuCheckpoint(command, "xess upscale", params.input_width, params.input_height);
     const auto result = impl->execute(impl->context, command, &params);
+    BbGpuCheckpoint(command, "xess upscale done", params.input_width, params.input_height);
     if (result < 0) {
         std::printf("XeSS: execute failed (%d)\n", result);
     }

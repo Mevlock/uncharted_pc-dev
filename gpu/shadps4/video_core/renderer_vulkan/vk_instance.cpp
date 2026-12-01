@@ -28,10 +28,12 @@
 namespace Vulkan {
 
 bool g_device_fault_ext = false;
-// bbport diagnosis: BB_GPU_CHECKPOINTS=1 (VK_NV_device_diagnostic_checkpoints): the queue whose
-// last checkpoints a GPU crash report prints.
+// bbport diagnosis: BB_GPU_CHECKPOINTS=1 (VK_NV_device_diagnostic_checkpoints): the queues whose
+// last checkpoints a GPU crash report prints (graphics first; each other queue the port submits on
+// once: the even-presents hold's release queues, the side queue), with their names.
 bool g_gpu_checkpoints = false;
-VkQueue g_crash_queue = VK_NULL_HANDLE;
+VkQueue g_crash_queues[4] = {};
+const char* g_crash_queue_names[4] = {};
 
 namespace {
 
@@ -941,11 +943,25 @@ bool Instance::CreateDevice() {
     if (release_present_index != UINT32_MAX) {
         release_present_queue = device->getQueue(queue_family_index, release_present_index);
     }
-    g_crash_queue = graphics_queue;
+    g_crash_queues[0] = graphics_queue;
+    g_crash_queue_names[0] = "graphics";
     if (side_queue_family_index != queue_family_index) {
         side_queue = device->getQueue(side_queue_family_index, 0);
     } else if (physical_device.getQueueFamilyProperties()[queue_family_index].queueCount > 1) {
         side_queue = device->getQueue(queue_family_index, 1);
+    }
+    {
+        u32 n = 1;
+        const auto add = [&](vk::Queue q, const char* name) {
+            const VkQueue h = static_cast<VkQueue>(q);
+            if (h && std::find(g_crash_queues, g_crash_queues + n, h) == g_crash_queues + n) {
+                g_crash_queues[n] = h;
+                g_crash_queue_names[n++] = name;
+            }
+        };
+        add(release_queue, "release");
+        add(release_present_queue, "release present");
+        add(side_queue, "side");
     }
 
     if (calibrated_timestamps) {

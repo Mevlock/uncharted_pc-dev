@@ -50,6 +50,9 @@
 #include "video_core/texture_cache/texture_cache.h"
 
 namespace Vulkan {
+
+// BB_GPU_CHECKPOINTS: our own passes between checkpoints, so a GPU crash report names them.
+void BbGpuCheckpoint(vk::CommandBuffer cmd, const char* kind, u32 a, u32 b); // vk_rasterizer.cpp
 extern std::atomic<long long> g_fade_cut_ns; // below (FadeReset)
 extern "C" float* runtime_projection_jitter_slot; // runtime_ultrawide.c (prototype), or null
 // The phase advanced on the game side (runtime_ultrawide.c): the cycle's table, its length, the frame clock; the
@@ -1969,6 +1972,7 @@ void TemporalUpscaler::Run() {
         create_info.flags = FFX_VK_PORTABLE_CONTEXT_HDR_COLOR_INPUT | FFX_VK_PORTABLE_CONTEXT_AUTO_EXPOSURE;
         create_info.maxRenderSize = {w, h};
         create_info.maxOutputSize = {ow, oh};
+        BbGpuCheckpoint(cmdbuf, "fsr3 upscale", ow, oh);
         if (const u64 issues = ffxVkPortableValidateUpscaleDispatchInfo(&create_info, &info)) {
             static bool printed = false;
             if (!printed) {
@@ -1983,6 +1987,7 @@ void TemporalUpscaler::Run() {
         } else {
             dispatched = true;
         }
+        BbGpuCheckpoint(cmdbuf, "fsr3 upscale done", ow, oh);
     }
     if (dispatched) {
         // Diagnosis (BB_DUMP_TRIGGER): this path's inputs and output, and the jitter the upscaler was told.
@@ -3073,6 +3078,7 @@ bool TemporalUpscaler::DispatchToUi(vk::CommandBuffer cmdbuf, const VideoCore::I
     create_info.maxRenderSize = {w, h};
     create_info.maxOutputSize = {ow, oh};
     bool ok = false;
+    BbGpuCheckpoint(cmdbuf, "fsr3 scaled upscale", ow, oh);
     if (const u64 issues = ffxVkPortableValidateUpscaleDispatchInfo(&create_info, &info)) {
         PrintIssues("scaled dispatch", issues);
         failed = true;
@@ -3080,6 +3086,7 @@ bool TemporalUpscaler::DispatchToUi(vk::CommandBuffer cmdbuf, const VideoCore::I
         std::printf("Upscaler: FSR 3 scaled dispatch failed\n");
         failed = true;
     } else {
+        BbGpuCheckpoint(cmdbuf, "fsr3 scaled upscale done", ow, oh);
         ok = true;
         reset = false;
         dispatched_last_frame = true;
