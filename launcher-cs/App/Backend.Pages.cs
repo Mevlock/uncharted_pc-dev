@@ -63,6 +63,25 @@ public sealed partial class Backend
             finally { ReleaseIdle(); }
             SendSaves(g);
         });
+        On("saves.import", m =>
+        {
+            // Another release's games of this title copied in (the collection's into a game sold on its own, or the
+            // other way): the source is left as it is
+            var g = Game(m); var from = (string?)m["from"] ?? "";
+            if (!ClaimIdle()) { Toast("Close the game first."); return; }
+            string? dir; lock (gate) dir = Saves.SavedataDir(paths, ls.S, g);
+            try
+            {
+                if (dir == null) return;
+                var (copied, noRoom) = Saves.Import(dir, from, Saves.GameNumber(g));
+                Log.Write($"saves: {copied} game(s) of {g} copied from {from} into {Path.GetFileName(dir)}{(noRoom > 0 ? $", {noRoom} left out (no room)" : "")}");
+                if (noRoom > 0) Toast($"{copied} saves copied; {noRoom} did not fit (10 games at most): delete some and import again.", copied > 0 ? "gold" : "error");
+                else Toast(copied == 1 ? "1 save copied in. The original stays where it was." : $"{copied} saves copied in. The originals stay where they were.", "gold");
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Toast(e.Message, "error"); }
+            finally { ReleaseIdle(); }
+            SendSaves(g);
+        });
         On("saves.open", m =>
         {
             string? dir; lock (gate) dir = Saves.SavedataDir(paths, ls.S, Game(m));
@@ -169,7 +188,13 @@ public sealed partial class Backend
             foreach (var s in Saves.Practice(dir, n)) practice.Add(Item(s, "practice"));
             if (Saves.Undo(dir, n) is { } u) undo = Item(u, "undo");
         }
-        Send(new JsonObject { ["t"] = "saves", ["game"] = g, ["games"] = games, ["practice"] = practice, ["undo"] = undo, ["folder"] = dir, ["noFolder"] = dir == null });
+        // (other releases' games of this title that can be copied in: the collection's and the games sold on their own
+        // keep their saves in folders of their own)
+        var import = new JsonArray();
+        if (dir != null)
+            foreach (var (title, count) in Saves.ImportSources(dir, n))
+                import.Add(new JsonObject { ["title"] = title, ["count"] = count, ["collection"] = Tables.Strings("collection_title_ids").Contains(title) });
+        Send(new JsonObject { ["t"] = "saves", ["game"] = g, ["games"] = games, ["practice"] = practice, ["undo"] = undo, ["folder"] = dir, ["noFolder"] = dir == null, ["import"] = import });
     }
 
     // Live: the saves folder watched (its .backups beside it too) while the Saves page has been asked for, so a save made

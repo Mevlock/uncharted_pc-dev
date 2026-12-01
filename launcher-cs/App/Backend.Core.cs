@@ -181,11 +181,13 @@ public sealed partial class Backend
             {
                 ["key"] = g.Key, ["title"] = g.Title, ["subtitle"] = g.Subtitle,
                 ["available"] = unset || GameFiles.Available(s, g.Key),
+                ["set"] = GameFiles.GameFolder(s, g.Key).Length > 0,   // (no folder for this game: "Folder not set", not "Not in this folder")
                 ["id"] = info?.Id, ["version"] = info?.Version, ["code"] = info != null ? GameFiles.GameCode(s, g.Key) : null,
                 ["prepared"] = prepared, ["unsupported"] = GameFiles.UnsupportedVersion(s, g.Key),
                 ["scan"] = GameFiles.NeedsIndexScan(s, g.Key), ["knownNoIndex"] = GameFiles.KnownCodeWithoutIndex(s, g.Key),
                 ["art"] = art.Length > 0 && File.Exists(art) ? $"/local/art_{g.Key}?{File.GetLastWriteTimeUtc(art).Ticks}"
-                    : gameArt != null ? $"/local/gameart/{g.Key}?{gameArtStamp}" : gameArtPending ? null : $"img/{g.Key}.jpg",
+                    : gameArt != null && gameArt.ContainsKey(g.Key) ? $"/local/gameart/{g.Key}?{gameArtStamp}"
+                    : gameArtPending ? null : $"img/{g.Key}.jpg",   // (a game with no art of its own: our drawn cover)
             });
         }
         var display = SystemInfo.DisplayMode();
@@ -194,7 +196,7 @@ public sealed partial class Backend
             ["t"] = "state",
             ["version"] = version, ["portable"] = paths.Portable, ["frozen"] = paths.Frozen,
             ["settings"] = s, ["store"] = new JsonObject(store.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value))),
-            ["games"] = games, ["start"] = start, ["cont"] = run == null ? ContinueInfo(s, start) : null, ["artFresh"] = gameArtFresh, ["uiLang"] = UiLanguage(store.GetValueOrDefault("ui_language") ?? ""),
+            ["games"] = games, ["collection"] = GameFiles.Available(s, "u1") && GameFiles.CollectionFolder(GameFiles.GameFolder(s, "u1")), ["start"] = start, ["cont"] = run == null ? ContinueInfo(s, start) : null, ["artFresh"] = gameArtFresh, ["uiLang"] = UiLanguage(store.GetValueOrDefault("ui_language") ?? ""),
             ["ready"] = ReadyText(s, start), ["prepStatus"] = PrepStatus(s, start),
             ["vram"] = vramMib, ["display"] = display is { } d ? new JsonObject { ["w"] = d.W, ["h"] = d.H, ["hz"] = d.Hz } : null,
             ["chain"] = Chain(store, display), ["vramNote"] = VramNote(store, display),
@@ -219,9 +221,14 @@ public sealed partial class Backend
         var info = GameFiles.Info(GameFiles.GameFolder(s, start));
         if (info == null) return "Choose the game folder (the one with eboot.bin) on the Game page.";
         bool unset = !Tables.GameKeys.Any(k => GameFiles.GameFolder(s, k).Length > 0);
-        var missing = Tables.Games.Where(g => !(unset || GameFiles.Available(s, g.Key))).Select(g => g.Title).ToList();
+        var missing = Tables.Games.Where(g => !(unset || GameFiles.Available(s, g.Key))).ToList();
+        // (a game with no folder (games sold on their own, each in its own folder) is not set; one whose folder lacks it
+        // (a collection without one of the games) is not in that folder)
+        var notSet = missing.Where(g => GameFiles.GameFolder(s, g.Key).Length == 0).Select(g => g.Title).ToList();
+        var notHere = missing.Where(g => GameFiles.GameFolder(s, g.Key).Length > 0).Select(g => g.Title).ToList();
         var ready = $"{info.Title} · {info.Id} · version {info.Version}";
-        if (missing.Count > 0) ready += "\nNot in this folder: " + string.Join(", ", missing);
+        if (notHere.Count > 0) ready += "\nNot in this folder: " + string.Join(", ", notHere);
+        if (notSet.Count > 0) ready += "\nFolder not set (Game page): " + string.Join(", ", notSet);
         if (GameFiles.UnsupportedVersion(s, start).Length > 0)
         {
             ready += $"\nShader preparation is off for this copy of the game (version {info.Version}): the port does not know where its shaders are yet.";
@@ -304,8 +311,19 @@ public sealed partial class Backend
         var exe = ShortcutTarget();
         try
         {
+            // The icon: the collection's box art from the player's own game folder (ShortcutIcon, into the saves
+            // folder, which updates and version changes keep); the launcher's own icon when there is none.
+            var icon = exe;
+            try
+            {
+                string art; lock (gate) art = GameFiles.BoxArtFolder(ls.S);
+                var ico = Path.Combine(paths.UserDir, "Uncharted.ico");
+                Directory.CreateDirectory(paths.UserDir);
+                if (!string.IsNullOrEmpty(art) && ShortcutIcon.Write(art, ico)) icon = ico;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write($"shortcut icon: {e.Message}"); }
             ShellLink.Create(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Uncharted.lnk"),
-                             exe, "", installation, exe, 0);
+                             exe, "", installation, icon, 0);
             Toast("Shortcut created on the desktop.", "gold");
         }
         catch (Exception e) { Toast(e.Message, "error"); }

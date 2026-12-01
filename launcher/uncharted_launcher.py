@@ -664,6 +664,10 @@ SHADER_INDEXES = {
     ('CUSA02320', '1.02'): 'shader_locations_CUSA02320.txt',
     ('CUSA02344', '1.02'): 'shader_locations_CUSA02344.txt',
     ('CUSA02826', '1.02'): 'shader_locations_CUSA02826.txt',  # Spanish (EP9000), from the 1.02 package
+    # The games sold on their own (Europe, EP9000, from the 1.02 packages): the same 1.02 programs as the collection,
+    # their own u?data (extra voices; U1 also updated texture and weapon files)
+    ('CUSA03280', '1.02'): 'shader_locations_CUSA03280_102.txt',  # Uncharted 1
+    ('CUSA03282', '1.02'): 'shader_locations_CUSA03282_102.txt',  # Uncharted 3
 }
 _executable_hashes = {}
 

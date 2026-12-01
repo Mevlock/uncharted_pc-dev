@@ -43,7 +43,7 @@ public sealed partial class Backend
             try
             {
                 const string title = "Uncharted: The Nathan Drake Collection";
-                string art; lock (gate) art = GameFiles.GameFolder(ls.S, "u1") is { Length: > 0 } u1 && Directory.Exists(u1) ? u1 : GameFiles.GameFolder(ls.S, "u2");
+                string art; lock (gate) art = GameFiles.BoxArtFolder(ls.S);
                 foreach (var config in configs)
                 {
                     Steam.AddShortcut(Path.Combine(config, "shortcuts.vdf"), title, exe, installation, exe, "--play", older);

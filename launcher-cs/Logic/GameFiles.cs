@@ -44,10 +44,16 @@ public static class GameFiles
 
     static string? SfoString(Dictionary<string, object> v, string key) => v.TryGetValue(key, out var o) ? o as string ?? o.ToString() : null;
 
+    /// <summary>The folder whose box art (sce_sys/icon0.png) the shortcuts take: the first set game that has it, in
+    /// order U1, U2, U3 (the collection's folder for any of them; a game sold on its own, U3 alone included), or "".</summary>
+    public static string BoxArtFolder(JsonObject s) =>
+        Tables.GameKeys.Select(k => GameFolder(s, k)).FirstOrDefault(f => f.Length > 0 && File.Exists(Path.Combine(f, "sce_sys", "icon0.png"))) ?? "";
+
     /// <summary>The collection's own folder (its eboot.bin is Uncharted 1), not a game dumped on its own.</summary>
     public static bool CollectionFolder(string folder)
     {
-        if (Directory.Exists(Path.Combine(folder, "u1data"))) return true;
+        // (all three games' data: Uncharted 1 sold on its own has u1data too, but no collection menu)
+        if (Directory.Exists(Path.Combine(folder, "u1data")) && (Directory.Exists(Path.Combine(folder, "u2data")) || Directory.Exists(Path.Combine(folder, "u3data")))) return true;
         try { return Tables.Strings("collection_title_ids").Contains(SfoString(Sfo(File.ReadAllBytes(Path.Combine(folder, "sce_sys", "param.sfo"))), "TITLE_ID") ?? ""); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException) { return false; }
     }
@@ -175,8 +181,56 @@ public static class GameFiles
         return Tables.Launcher["game_code"]![ExecutableHash(exe)] is JsonNode n ? (string)n! : "";
     }
 
-    static string? IndexFor(string id, string? code) =>
-        Tables.Rows("shader_indexes").FirstOrDefault(r => r[0] == id && r[1] == code)?[2];
+    /// <summary>The shipped shader index for a copy: its own title's, else (a release the port ships none for, e.g. a
+    /// game sold on its own: EU Uncharted 3 CUSA03282's program is byte for byte the collection's 1.02 one, its data the
+    /// collection's plus five voice archives) one made for the same game code whose game files all exist in this copy.
+    /// Safe: the game checks each shader it reads from an index against the shader's own hash and scans the files
+    /// itself when any does not match (vk_pipeline_serialization.cpp).</summary>
+    static string? IndexFor(string id, string? code, string? folder = null)
+    {
+        var rows = Tables.Rows("shader_indexes");
+        if (rows.FirstOrDefault(r => r[0] == id && r[1] == code)?[2] is { } own) return own;
+        if (string.IsNullOrEmpty(code) || string.IsNullOrEmpty(folder)) return null;
+        var key = (folder, code);
+        lock (borrowed) if (borrowed.TryGetValue(key, out var known)) return known;
+        string? pick = null;
+        foreach (var r in rows.Where(r => r[1] == code))
+            if (IndexFilesPresent(r[2], folder)) { pick = r[2]; break; }
+        lock (borrowed) borrowed[key] = pick;
+        return pick;
+    }
+
+    static readonly Dictionary<(string, string), string?> borrowed = new();
+
+    /// <summary>The port's shaders folder (set by Paths when it is made: the launcher makes one at its start).</summary>
+    public static string IndexDir { get; set; } = "";
+
+    /// <summary>Every game file an index names ("F &lt;path&gt;" lines) is in the folder.</summary>
+    static bool IndexFilesPresent(string index, string folder)
+    {
+        if (IndexDir.Length == 0) return false;
+        var path = Path.Combine(IndexDir, index);
+        try
+        {
+            if (!File.Exists(path)) return false;
+            // (only the data folders this copy has: a game sold on its own has its own u?data alone, and a game reads its
+            // own shaders only; the index lists data files, no program)
+            int files = 0;
+            var tops = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+            foreach (var line in File.ReadLines(path))
+            {
+                if (!line.StartsWith("F ")) continue;
+                var rel = line[2..];
+                var top = rel.Split('/')[0];
+                if (!tops.TryGetValue(top, out var has)) tops[top] = has = Directory.Exists(Path.Combine(folder, top));
+                if (!has) continue;
+                if (!File.Exists(Path.Combine(folder, rel.Replace('/', Path.DirectorySeparatorChar)))) return false;
+                files++;
+            }
+            return files > 0;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+    }
 
     static bool Truthy(JsonObject s, string key) => s.TryGetPropertyValue(key, out var n) && n != null &&
         Store.Plain(n) switch { bool b => b, string t => t.Length > 0, long l => l != 0, double d => d != 0, _ => true };
@@ -187,7 +241,7 @@ public static class GameFiles
         var info = Info(GameFolder(s, key));
         if (info == null) return "";
         var code = GameCode(s, key);
-        if (code == null || IndexFor(info.Id, code) != null || (code.Length > 0 && Truthy(s, "prep_unknown_versions"))) return "";
+        if (code == null || IndexFor(info.Id, code, GameFolder(s, key)) != null || (code.Length > 0 && Truthy(s, "prep_unknown_versions"))) return "";
         return info.Version;
     }
 
@@ -196,7 +250,7 @@ public static class GameFiles
         var info = Info(GameFolder(s, key));
         if (info == null || !Truthy(s, "prep_unknown_versions")) return false;
         var code = GameCode(s, key);
-        return !string.IsNullOrEmpty(code) && IndexFor(info.Id, code) == null;
+        return !string.IsNullOrEmpty(code) && IndexFor(info.Id, code, GameFolder(s, key)) == null;
     }
 
     public static bool KnownCodeWithoutIndex(JsonObject s, string key)
@@ -204,14 +258,14 @@ public static class GameFiles
         var info = Info(GameFolder(s, key));
         if (info == null) return false;
         var code = GameCode(s, key);
-        return !string.IsNullOrEmpty(code) && IndexFor(info.Id, code) == null;
+        return !string.IsNullOrEmpty(code) && IndexFor(info.Id, code, GameFolder(s, key)) == null;
     }
 
     /// <summary>shaders/&lt;index&gt; for this copy's title and game code, or null.</summary>
     public static string? ShaderLocations(string shipList, JsonObject s, string key)
     {
         var info = Info(GameFolder(s, key));
-        var name = info != null ? IndexFor(info.Id, GameCode(s, key)) : null;
+        var name = info != null ? IndexFor(info.Id, GameCode(s, key), GameFolder(s, key)) : null;
         return name != null ? Path.Combine(Path.GetDirectoryName(shipList)!, name) : null;
     }
 }

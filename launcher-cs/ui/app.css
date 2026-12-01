@@ -85,7 +85,7 @@ h1{font:400 46px/1 Georgia,'Times New Roman',serif;letter-spacing:.12em;margin:6
 .homelow.nonews .news{display:none}
 /* the status lines stay one line each: what does not fit is shortened (…) */
 .status{flex-wrap:nowrap!important;overflow:hidden}.status > *{white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis;flex:0 1 auto}
-.runline.ready{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.runline.ready{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-line}
 /* the line under the button row: the save Continue starts and the Main menu link, left-aligned with the button (the
    page sets its margin); its height is always kept so nothing moves, only its opacity changes */
 .pcont{margin-top:8px;height:18px;display:flex;align-items:center;white-space:nowrap;font-size:12.5px;color:#8d8069;opacity:0;pointer-events:none;transition:opacity .2s ease-out;min-width:0}
@@ -231,7 +231,7 @@ pre.log{background:#0b0a08;border:1px solid var(--line);border-radius:6px;paddin
 .actl b:hover{background:rgba(120,84,40,.3);color:#e8dcc6}.actl b.off{color:#5a5040}
 .actl .eq{display:inline-flex;gap:2px;align-items:flex-end;height:10px;margin-right:1px}
 .actl .eq i{width:2px;height:10px;background:#c9a86a;transform-origin:50% 100%;transform:scaleY(.2)}
-.actl b.playing .eq i{animation:eq 1.1s ease-in-out infinite}.actl b.playing .eq i:nth-child(2){animation-delay:.3s}.actl b.playing .eq i:nth-child(3){animation-delay:.6s}
+.actl b.playing .eq i{animation:eq 1.1s steps(9,jump-none) infinite}body.idle .actl b.playing .eq i{animation-play-state:paused}.actl b.playing .eq i:nth-child(2){animation-delay:.3s}.actl b.playing .eq i:nth-child(3){animation-delay:.6s}
 @keyframes eq{0%,100%{transform:scaleY(.3)}50%{transform:scaleY(1)}}
 .actl b.off .eq i{background:#5a5040}
 @media (prefers-reduced-motion:reduce){.actl b.playing .eq i{animation:none}}
