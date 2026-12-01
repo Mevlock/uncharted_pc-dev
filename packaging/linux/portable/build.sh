@@ -49,7 +49,11 @@ podman run --rm "${limit[@]}" "${mounts[@]}" -e BB_PACKAGE_COMMIT="$branch $comm
     # bb-probe needs an RPATH ($ORIGIN/lib, build.sh) that also covers libbbgpu'"'"'s libraries; taken out here)
     sed -i -E "s/ -Wl,-rpath,\\\$\{libdir\}//; s/ -Wl,--enable-new-dtags//" /opt/deps/lib/pkgconfig/sdl3.pc
     grep -q "rpath\|dtags" /opt/deps/lib/pkgconfig/sdl3.pc && { echo "sdl3.pc still sets an rpath" >&2; exit 1; }
-    BB_LTO=OFF bash build.sh
+    # PGO with the Linux profile and LTO, as the local release build: a profile this clang cannot read stops the build
+    # (a release must not quietly lose PGO); how much of it no longer matches the code is printed.
+    llvm-profdata show pgo-linux/merged.profdata | tail -3 || { echo "pgo-linux/merged.profdata: not readable by $(clang --version | head -1)" >&2; exit 1; }
+    BB_PGO=use BB_PGO_DIR=/build/pgo-linux BB_LTO=ON bash build.sh
+    echo "PGO: $(grep -cE "no profile data" out/gpu-build.log) functions without profile data, $(grep -cE "hash mismatch" out/gpu-build.log) changed since the profile"
     if [[ $HAS_DLSS == 1 ]]; then
         # (NVIDIA'"'"'s libnvsdk_ngx.a is built against libstdc++: the bridge, a C interface loaded by dlopen, links GCC'"'"'s
         # libstdc++ statically and hidden, apart from the port'"'"'s libc++)

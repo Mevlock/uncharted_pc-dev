@@ -4,7 +4,8 @@
 # player's libstdc++ never matters (the Windows build uses libc++ as well). The newer libraries the port needs (SDL3,
 # FFmpeg, fmt, Zydis, protobuf, Boost headers, ...) are built from source by deps.sh into /opt/deps.
 FROM docker.io/library/ubuntu:22.04
-ARG LLVM=21
+# LLVM 23: the version the Linux PGO profile (pgo-linux/merged.profdata) is recorded with; an older clang cannot read it.
+ARG LLVM=23
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
         ca-certificates curl wget gnupg lsb-release software-properties-common git xz-utils bzip2 unzip file patchelf \
@@ -19,6 +20,8 @@ RUN wget -qO /tmp/llvm.sh https://apt.llvm.org/llvm.sh && bash /tmp/llvm.sh ${LL
     && apt-get install -y --no-install-recommends libc++-${LLVM}-dev libc++abi-${LLVM}-dev lld-${LLVM} \
     && ln -sf /usr/bin/clang-${LLVM} /usr/local/bin/clang && ln -sf /usr/bin/clang++-${LLVM} /usr/local/bin/clang++ \
     && ln -sf /usr/bin/ld.lld-${LLVM} /usr/local/bin/ld.lld && ln -sf /usr/bin/llvm-ar-${LLVM} /usr/local/bin/llvm-ar \
+    && ln -sf /usr/bin/llvm-ranlib-${LLVM} /usr/local/bin/llvm-ranlib && ln -sf /usr/bin/llvm-nm-${LLVM} /usr/local/bin/llvm-nm \
+    && ln -sf /usr/bin/llvm-profdata-${LLVM} /usr/local/bin/llvm-profdata \
     && rm -rf /var/lib/apt/lists/*
 # CMake from Kitware's release (22.04's 3.22 is too old for the port's CMake files).
 RUN wget -qO /tmp/cmake.sh https://github.com/Kitware/CMake/releases/download/v3.31.6/cmake-3.31.6-linux-x86_64.sh \

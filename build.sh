@@ -151,7 +151,9 @@ cmake -S gpu -B out/gpu -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBB_PGO="$pg
 echo "GPU library: PGO $pgo, LTO ${BB_LTO:-ON}"
 # A failed GPU build must stop here: an older libbbgpu.so would otherwise be used silently.
 if ! ninja -C out/gpu bbgpu > out/gpu-build.log 2>&1; then
-    grep -v '^\[' out/gpu-build.log | tail -40 >&2
+    # (the errors first: with PGO, "no profile data" warnings can fill the tail)
+    grep -E 'error:|FAILED:|undefined (symbol|reference)' out/gpu-build.log | head -30 >&2
+    grep -v '^\[' out/gpu-build.log | grep -v 'no profile data available' | tail -20 >&2
     echo 'GPU library build failed (full log: out/gpu-build.log)' >&2; exit 1
 fi
 # $ORIGIN/gpu: packaged copies keep the library next to the binary without patching it. $ORIGIN/lib: the libraries
