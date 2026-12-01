@@ -1182,10 +1182,13 @@ static std::unordered_map<u64, std::vector<u32>> ReadGameShaderCode(
                 by_file[it->second.file].emplace_back(it->second.at, hash);
             }
         }
+        std::vector<u64> missing; // shaders whose listed file is not in this copy
         for (auto& [file, shaders] : by_file) {
             std::FILE* f = _wfopen((app0 / locations.files[file]).c_str(), L"rb");
             if (!f) {
-                stale += u32(shaders.size());
+                for (const auto& [at, hash] : shaders) {
+                    missing.push_back(hash);
+                }
                 continue;
             }
             std::ranges::sort(shaders);
@@ -1203,6 +1206,46 @@ static std::unordered_map<u64, std::vector<u32>> ReadGameShaderCode(
                 }
             }
             std::fclose(f);
+        }
+        // A listed file this copy does not have: the shader's copies under the other top folders, in turn (a game sold
+        // on its own has its own u?data alone, and the collection's index lists a shader the games share under the
+        // first game folder it was found in: EU Uncharted 3 CUSA03282 with the collection's EU 1.02 index). Only a
+        // shader none of whose copies reads back counts as stale (the files are then scanned).
+        if (!missing.empty()) {
+            std::unordered_multimap<u64, ShaderLocation> others;
+            for (const auto& [hash, loc] : locations.copies) {
+                others.emplace(hash, loc);
+            }
+            u32 from_copies = 0;
+            for (const u64 hash : missing) {
+                bool read = false;
+                const auto [b, e] = others.equal_range(hash);
+                for (auto it = b; it != e && !read; ++it) {
+                    std::FILE* c = _wfopen((app0 / locations.files[it->second.file]).c_str(), L"rb");
+                    if (!c) {
+                        continue;
+                    }
+                    ++opened;
+                    std::vector<u32> regs;
+                    if (auto code = ReadShaderCodeAt(c, it->second.at, hash, it->second.length,
+                                                     registers ? &regs : nullptr)) {
+                        if (registers) {
+                            (*registers)[hash] = std::move(regs);
+                        }
+                        found.emplace(hash, std::move(*code));
+                        read = true;
+                    }
+                    std::fclose(c);
+                }
+                if (read) {
+                    ++from_copies;
+                } else {
+                    ++stale;
+                }
+            }
+            std::printf("Shader locations: %zu shaders listed in files this copy does not have: %u read from their "
+                        "copies in other game folders, %zu not\n",
+                        missing.size(), from_copies, missing.size() - from_copies);
         }
         if (!wanted_types) {
             return;
