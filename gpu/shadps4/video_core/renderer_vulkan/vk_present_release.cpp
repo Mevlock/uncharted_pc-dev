@@ -467,6 +467,26 @@ void PresentRelease::Spin(vk::CommandBuffer cmdbuf, u32 index, s64 until_ns, s64
         until_clock = u64(std::llround(fit_a * double(NsToTicks(until_ns)) + fit_b));
         limit_clock = u64(std::llround(fit_a * double(std::max<s64>(limit_ns, 0)) / tick_ns));
     }
+    // Test of the GPU crash report (BB_TEST_GPU_HANG=<seconds>, with BB_GPU_CHECKPOINTS=1): once,
+    // that long after the first hold, a hold that never ends: Windows resets the GPU (TDR), the
+    // device is lost, and the report must name this pass.
+    static const s64 test_hang_s = [] {
+        const char* env = std::getenv("BB_TEST_GPU_HANG");
+        return env && *env ? s64(std::atoll(env)) : s64(0);
+    }();
+    if (test_hang_s > 0) {
+        static const auto first = std::chrono::steady_clock::now();
+        static bool hung = false;
+        if (!hung && std::chrono::steady_clock::now() - first >= std::chrono::seconds(test_hang_s)) {
+            hung = true;
+            // (the limit below 2^63: the shader adds it to its start clock and must not wrap)
+            until_clock = ~u64{0};
+            limit_clock = u64{1} << 62;
+            std::printf("Test: a GPU hang now (BB_TEST_GPU_HANG=%lld): an even-presents hold that never ends\n",
+                        static_cast<long long>(test_hang_s));
+            std::fflush(stdout);
+        }
+    }
     PushConstants push{};
     push.until[0] = u32(until_clock);
     push.until[1] = u32(until_clock >> 32);
