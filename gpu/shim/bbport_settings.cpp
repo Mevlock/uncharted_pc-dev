@@ -4,12 +4,15 @@
 #include "bbport_live.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cerrno>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <map>
 #include <string>
 #include <thread>
@@ -69,6 +72,36 @@ float DisplayPeakNits() {
         adapter->Release();
     }
     factory->Release();
+    return best;
+#elif defined(__linux__)
+    // The brightest connected display whose EDID declares HDR10 (CTA-861 HDR static metadata block, extended tag 6,
+    // SMPTE ST 2084 EOTF): its desired content max luminance, 50 * 2^(cv/32) nits, what KDE Plasma shows as the
+    // display's peak brightness ("HDR color profile source: EDID"). (Windows takes the DXGI output in HDR mode; the
+    // desktop's HDR switch is not visible here, but this is read only when the game runs HDR, which needs it.)
+    float best = 0.0f;
+    std::error_code ec;
+    for (const auto& entry : std::filesystem::directory_iterator("/sys/class/drm", ec)) {
+        std::ifstream status(entry.path() / "status");
+        std::string state;
+        if (!(status >> state) || state != "connected") {
+            continue;
+        }
+        std::ifstream file(entry.path() / "edid", std::ios::binary);
+        const std::string edid((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+        for (size_t base = 128; base + 128 <= edid.size(); base += 128) {
+            const auto* b = reinterpret_cast<const unsigned char*>(edid.data() + base);
+            if (b[0] != 0x02) {
+                continue; // not a CTA-861 extension
+            }
+            for (size_t i = 4; i < b[2] && i < 127;) {
+                const unsigned tag = b[i] >> 5, len = b[i] & 31;
+                if (tag == 7 && len >= 4 && i + 4 < 128 && b[i + 1] == 6 && (b[i + 2] & 0x04)) {
+                    best = std::max(best, 50.0f * std::exp2(float(b[i + 4]) / 32.0f));
+                }
+                i += 1 + len;
+            }
+        }
+    }
     return best;
 #else
     return 0.0f;
