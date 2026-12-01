@@ -22,6 +22,9 @@
 
 namespace Vulkan {
 
+// BB_GPU_CHECKPOINTS: our own passes between checkpoints, so a GPU crash report names them.
+void BbGpuCheckpoint(vk::CommandBuffer cmd, const char* kind, u32 a, u32 b); // vk_rasterizer.cpp
+
 namespace {
 
 struct PushConstants {
@@ -464,6 +467,26 @@ void PresentRelease::Spin(vk::CommandBuffer cmdbuf, u32 index, s64 until_ns, s64
         until_clock = u64(std::llround(fit_a * double(NsToTicks(until_ns)) + fit_b));
         limit_clock = u64(std::llround(fit_a * double(std::max<s64>(limit_ns, 0)) / tick_ns));
     }
+    // Test of the GPU crash report (BB_TEST_GPU_HANG=<seconds>, with BB_GPU_CHECKPOINTS=1): once,
+    // that long after the first hold, a hold that never ends: Windows resets the GPU (TDR), the
+    // device is lost, and the report must name this pass.
+    static const s64 test_hang_s = [] {
+        const char* env = std::getenv("BB_TEST_GPU_HANG");
+        return env && *env ? s64(std::atoll(env)) : s64(0);
+    }();
+    if (test_hang_s > 0) {
+        static const auto first = std::chrono::steady_clock::now();
+        static bool hung = false;
+        if (!hung && std::chrono::steady_clock::now() - first >= std::chrono::seconds(test_hang_s)) {
+            hung = true;
+            // (the limit below 2^63: the shader adds it to its start clock and must not wrap)
+            until_clock = ~u64{0};
+            limit_clock = u64{1} << 62;
+            std::printf("Test: a GPU hang now (BB_TEST_GPU_HANG=%lld): an even-presents hold that never ends\n",
+                        static_cast<long long>(test_hang_s));
+            std::fflush(stdout);
+        }
+    }
     PushConstants push{};
     push.until[0] = u32(until_clock);
     push.until[1] = u32(until_clock >> 32);
@@ -472,6 +495,7 @@ void PresentRelease::Spin(vk::CommandBuffer cmdbuf, u32 index, s64 until_ns, s64
     const u64 at = address + index * sizeof(u64);
     push.stamps[0] = u32(at);
     push.stamps[1] = u32(at >> 32);
+    BbGpuCheckpoint(cmdbuf, "even-presents hold", index, u32(limit_ns / 1000));
     cmdbuf.writeTimestamp(vk::PipelineStageFlagBits::eBottomOfPipe, *pool, index * 3 + 1);
     cmdbuf.bindPipeline(vk::PipelineBindPoint::eCompute, *pipeline);
     cmdbuf.pushConstants(*layout, vk::ShaderStageFlagBits::eCompute, 0, sizeof(push), &push);
@@ -489,6 +513,7 @@ void PresentRelease::Spin(vk::CommandBuffer cmdbuf, u32 index, s64 until_ns, s64
                                {}, after, {}, {});
     }
     cmdbuf.writeTimestamp(vk::PipelineStageFlagBits::eBottomOfPipe, *pool, index * 3 + 2);
+    BbGpuCheckpoint(cmdbuf, "even-presents hold done", index, u32(limit_ns / 1000));
 }
 
 u32 PresentRelease::RecordHold(vk::CommandBuffer cmdbuf, s64 flip_arg, s64 until_ns, s64 limit_ns) {

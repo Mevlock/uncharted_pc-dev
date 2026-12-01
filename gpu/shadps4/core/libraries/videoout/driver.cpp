@@ -10,6 +10,7 @@
 #include <vector>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <time.h>
 #ifndef _WIN32
 #include <sys/resource.h>
@@ -378,6 +379,13 @@ VideoOutDriver::VideoOutDriver(u32 width, u32 height) {
                     std::fflush(stdout);
                     if (bbgpu_thread_stack_dump) {
                         bbgpu_thread_stack_dump("no new frame");
+                    }
+                    // bbport (BB_FREEZE_EXIT=1, unattended test runs): the game ends after the dump. A GPU
+                    // hang on Linux NVIDIA (Xid 13/109) never reports the device lost, so nothing else ends it.
+                    if (const char* exit_env = std::getenv("BB_FREEZE_EXIT"); exit_env && exit_env[0] == '1') {
+                        std::printf("Freeze: ending the game (BB_FREEZE_EXIT=1)\n");
+                        std::fflush(stdout);
+                        std::_Exit(6);
                     }
                     return;
                 }

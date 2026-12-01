@@ -102,7 +102,8 @@ u32 ConstCheckHash() {
 extern bool (*g_draw_pipe_busy)();
 extern void (*g_drain_draw_pipe)();
 extern bool g_gpu_checkpoints;
-extern VkQueue g_crash_queue;
+extern VkQueue g_crash_queues[4];
+extern const char* g_crash_queue_names[4];
 extern void (*g_gpu_checkpoint_report)();
 } // namespace Vulkan
 namespace VideoCore {
@@ -666,25 +667,54 @@ void PrintCheckpoint(u64 seq) {
     }
 }
 
-void ReportCheckpoints() {
+// One queue's checkpoints: the last each pipeline stage reached, then every command between the
+// earliest and the latest of them (one of them faulted or hung) plus the 3 after; at most 96.
+void ReportQueueCheckpoints(VkQueue queue, const char* name, u64 latest) {
     const auto get = VULKAN_HPP_DEFAULT_DISPATCHER.vkGetQueueCheckpointDataNV;
-    if (!g_crash_queue || !get) {
-        return;
-    }
     u32 count = 0;
-    get(g_crash_queue, &count, nullptr);
+    get(queue, &count, nullptr);
     std::vector<VkCheckpointDataNV> data(count, {VK_STRUCTURE_TYPE_CHECKPOINT_DATA_NV});
-    get(g_crash_queue, &count, data.data());
-    const u64 latest = checkpoint_seq.load();
-    std::printf("GPU crash: %u checkpoints reached; the latest recorded is #%llu\n", count,
-                static_cast<unsigned long long>(latest));
+    get(queue, &count, data.data());
+    std::printf("GPU crash: %s queue: %u checkpoints reached\n", name, count);
+    u64 lowest = ~u64{0};
+    u64 highest = 0;
     for (u32 i = 0; i < count; ++i) {
         const u64 seq = reinterpret_cast<uintptr_t>(data[i].pCheckpointMarker);
-        std::printf("GPU crash: stage 0x%x reached #%llu:\n", data[i].stage,
-                    static_cast<unsigned long long>(seq));
-        for (u64 s = seq; s && s <= seq + 3 && s <= latest; ++s) {
-            PrintCheckpoint(s);
+        // (the stage reached this checkpoint and none after it: the GPU was in the command that
+        // follows it; for our own passes, between a pass's checkpoint and its "done" one)
+        const auto& r = checkpoint_ring[seq % CheckpointRingSize];
+        std::printf("GPU crash: %s queue: stage 0x%x (%s) reached #%llu %s\n", name, data[i].stage,
+                    data[i].stage == VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT      ? "top of pipe"
+                    : data[i].stage == VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT ? "bottom of pipe"
+                                                                            : "stage",
+                    static_cast<unsigned long long>(seq), seq && r.seq == seq ? r.kind : "?");
+        if (seq) {
+            lowest = std::min(lowest, seq);
+            highest = std::max(highest, seq);
         }
+    }
+    if (!highest) {
+        return;
+    }
+    const u64 last = std::min({highest + 3, latest, lowest + 95});
+    std::printf("GPU crash: %s queue: in flight #%llu-#%llu:\n", name,
+                static_cast<unsigned long long>(lowest), static_cast<unsigned long long>(last));
+    for (u64 s = lowest; s <= last; ++s) {
+        PrintCheckpoint(s);
+    }
+}
+
+void ReportCheckpoints() {
+    if (!g_crash_queues[0] || !VULKAN_HPP_DEFAULT_DISPATCHER.vkGetQueueCheckpointDataNV) {
+        return;
+    }
+    // (one numbering for all queues: a queue's "in flight" list can hold another queue's commands
+    // recorded in between; each record names its kind)
+    const u64 latest = checkpoint_seq.load();
+    std::printf("GPU crash: the latest checkpoint recorded is #%llu\n",
+                static_cast<unsigned long long>(latest));
+    for (u32 i = 0; i < std::size(g_crash_queues) && g_crash_queues[i]; ++i) {
+        ReportQueueCheckpoints(g_crash_queues[i], g_crash_queue_names[i], latest);
     }
 }
 } // namespace

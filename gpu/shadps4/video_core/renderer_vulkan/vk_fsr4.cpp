@@ -19,6 +19,9 @@
 
 namespace Vulkan {
 
+// BB_GPU_CHECKPOINTS: our own passes between checkpoints, so a GPU crash report names them.
+void BbGpuCheckpoint(vk::CommandBuffer cmd, const char* kind, u32 a, u32 b); // vk_rasterizer.cpp
+
 namespace {
 
 std::string AssetDir() {
@@ -410,8 +413,10 @@ struct Fsr4Upscaler::Impl {
         d.cameraFar = f.far_plane;
         d.cameraFovAngleVertical = f.vertical_fov;
         d.viewSpaceToMetersFactor = 1.0f;
-        if (const auto result = ffxFsr4V07Dispatch(&context, &d.header);
-            result != FFX_API_RETURN_OK) {
+        BbGpuCheckpoint(f.cmdbuf, "fsr4 upscale", 0, 0);
+        const auto result = ffxFsr4V07Dispatch(&context, &d.header);
+        BbGpuCheckpoint(f.cmdbuf, "fsr4 upscale done", 0, 0);
+        if (result != FFX_API_RETURN_OK) {
             Fail("dispatch failed (" + std::to_string(result) + ")", false);
             abandon();
             return false;
