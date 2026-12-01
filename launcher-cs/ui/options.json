@@ -1434,6 +1434,38 @@
    "sets": {}
   },
   {
+   "key": "sun_shadows",
+   "launcher": "sun_shadows",
+   "kind": "choice",
+   "default": "ps4",
+   "live": false,
+   "page": "graphics",
+   "section": "Quality",
+   "label": "Sun shadows",
+   "desc": "High draws the sun’s shadows at twice the resolution in each direction (four maps of 4096 x 4096 instead of 2048 x 2048): finer shadow edges, most visible at 1440p and above. Uses about 100 MB more video memory and some graphics card time; stays off on cards with little video memory.",
+   "values": [
+    [
+     "ps4",
+     "PS4 (the game's own)"
+    ],
+    [
+     "high",
+     "High"
+    ]
+   ],
+   "row": "choice",
+   "env": [
+    "BB_SUN_SHADOWS"
+   ],
+   "games": [
+    "u1",
+    "u2",
+    "u3"
+   ],
+   "when": "",
+   "sets": {}
+  },
+  {
    "key": "bloom",
    "launcher": "bloom",
    "kind": "toggle",
