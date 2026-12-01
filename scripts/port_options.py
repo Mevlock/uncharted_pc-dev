@@ -812,9 +812,10 @@ SMALL_CARD_MIB = 7168
 
 def detect_vram(port_dir):
     """The largest device-local heap of the card the game uses, in MiB (0: unknown or integrated)."""
-    exe = Path(port_dir) / 'bin' / 'bb-gpu-capabilities.exe'
+    name = 'bb-gpu-capabilities.exe' if os.name == 'nt' else 'bb-gpu-capabilities'
+    exe = Path(port_dir) / 'bin' / name
     if not exe.is_file():
-        exe = Path(port_dir) / 'out' / 'bb-gpu-capabilities.exe'
+        exe = Path(port_dir) / 'out' / name
     try:
         result = subprocess.run([str(exe), '--live-resolution'], capture_output=True, text=True, timeout=30,
                                 creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))

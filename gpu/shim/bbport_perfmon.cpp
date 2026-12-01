@@ -62,6 +62,10 @@
 #include <psapi.h>
 #else
 #include <dlfcn.h>
+#include <unistd.h>
+#include <filesystem>
+#include <fstream>
+#include <string>
 #endif
 
 #include "bbport_settings.h"
@@ -774,6 +778,133 @@ struct SystemLoad {
         PROCESS_MEMORY_COUNTERS counters{};
         if (get_info && get_info(GetCurrentProcess(), &counters, sizeof(counters))) {
             m.ram_game_mb = float(counters.WorkingSetSize >> 20);
+        }
+    }
+};
+#elif defined(__linux__)
+// Linux: the kernel's own numbers. CPU as Windows counts it (the whole machine's busy share and the game's share of
+// all cores, between two calls): /proc/stat and /proc/self/stat, both in clock ticks. RAM: /proc/meminfo (used =
+// total - available) and the game's resident pages (/proc/self/statm, Windows' working set). CPU temperature: the
+// CPU's own sensor driver (k10temp Tctl on AMD, coretemp package on Intel, zenpower), not ACPI zones. GPU load and
+// the system's VRAM use come from the vendor's library (NVML) as before.
+struct SystemLoad {
+    u64 busy = 0, total = 0, process = 0; // the previous call's ticks; total 0 before the first
+    std::string cpu_temp_path;            // temp*_input of the CPU sensor; empty: none found
+    bool temp_searched = false;
+
+    explicit SystemLoad(const u8*) {}
+
+    static bool SystemTicks(u64& busy_out, u64& total_out) {
+        std::FILE* f = std::fopen("/proc/stat", "r");
+        if (!f) {
+            return false;
+        }
+        unsigned long long v[8]{};
+        const int n = std::fscanf(f, "cpu %llu %llu %llu %llu %llu %llu %llu %llu", &v[0], &v[1], &v[2], &v[3], &v[4],
+                                  &v[5], &v[6], &v[7]);
+        std::fclose(f);
+        if (n < 4) {
+            return false;
+        }
+        u64 sum = 0;
+        for (const auto x : v) {
+            sum += x;
+        }
+        total_out = sum;
+        busy_out = sum - v[3] - v[4]; // idle and iowait
+        return true;
+    }
+
+    static bool ProcessTicks(u64& out) {
+        std::FILE* f = std::fopen("/proc/self/stat", "r");
+        if (!f) {
+            return false;
+        }
+        char line[1024];
+        const bool got = std::fgets(line, sizeof(line), f) != nullptr;
+        std::fclose(f);
+        // after "pid (comm) ": state is field 3; utime and stime are fields 14 and 15
+        const char* p = got ? std::strrchr(line, ')') : nullptr;
+        unsigned long long utime = 0, stime = 0;
+        if (!p || std::sscanf(p + 2, "%*c %*d %*d %*d %*d %*d %*u %*u %*u %*u %*u %llu %llu", &utime, &stime) != 2) {
+            return false;
+        }
+        out = utime + stime;
+        return true;
+    }
+
+    void Cpu(Machine& m) {
+        u64 b, t, p;
+        if (SystemTicks(b, t) && ProcessTicks(p)) {
+            if (total && t > total) {
+                const float span = float(t - total);
+                m.cpu_total_pct = std::clamp(100.0f * float(b - busy) / span, 0.0f, 100.0f);
+                m.cpu_game_pct = std::clamp(100.0f * float(p - process) / span, 0.0f, 100.0f);
+            }
+            busy = b, total = t, process = p;
+        }
+    }
+
+    /// The processor's load was not asked for a while: its next number starts from new times.
+    void CpuRest() {
+        total = 0;
+    }
+
+    void CpuTemperature(Machine& m) {
+        if (!temp_searched) {
+            temp_searched = true;
+            std::error_code ec;
+            for (const auto& hw : std::filesystem::directory_iterator("/sys/class/hwmon", ec)) {
+                std::ifstream name_file(hw.path() / "name");
+                std::string name;
+                name_file >> name;
+                // k10temp/zenpower: temp1 is Tctl (the control temperature, Tdie on current Ryzen); coretemp: temp1
+                // is the package
+                if (name == "k10temp" || name == "zenpower" || name == "coretemp") {
+                    cpu_temp_path = (hw.path() / "temp1_input").string();
+                    break;
+                }
+            }
+        }
+        if (cpu_temp_path.empty()) {
+            return;
+        }
+        std::ifstream file(cpu_temp_path);
+        long milli = 0;
+        if (file >> milli && milli > 0 && milli < 150000) {
+            m.cpu_temp_c = float(milli) / 1000.0f;
+        }
+    }
+
+    bool HasGpuLoad() const {
+        return false;
+    }
+    void GpuLoad(Machine&) {}
+    void GpuMemory(Machine&) {}
+
+    void Memory(Machine& m) {
+        if (std::FILE* f = std::fopen("/proc/meminfo", "r")) {
+            char key[64];
+            unsigned long long kib, total_kib = 0, avail_kib = 0;
+            while (std::fscanf(f, "%63s %llu kB", key, &kib) == 2) {
+                if (!std::strcmp(key, "MemTotal:")) {
+                    total_kib = kib;
+                } else if (!std::strcmp(key, "MemAvailable:")) {
+                    avail_kib = kib;
+                }
+            }
+            std::fclose(f);
+            if (total_kib) {
+                m.ram_total_mb = float(total_kib >> 10);
+                m.ram_used_mb = float((total_kib - std::min(avail_kib, total_kib)) >> 10);
+            }
+        }
+        if (std::FILE* f = std::fopen("/proc/self/statm", "r")) {
+            unsigned long long size, resident;
+            if (std::fscanf(f, "%llu %llu", &size, &resident) == 2) {
+                m.ram_game_mb = float((resident * u64(sysconf(_SC_PAGESIZE))) >> 20);
+            }
+            std::fclose(f);
         }
     }
 };
