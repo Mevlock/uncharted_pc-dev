@@ -39,6 +39,9 @@
 
 extern "C" char __ImageBase; // fix/similar-uploads diagnosis: the executable's load address
 
+// bbport: the crash report's recent events (shim/bbport_crash_events.cpp)
+extern "C" void bb_crash_event(const char* what, unsigned long long a, unsigned long long b);
+
 namespace VideoCore {
 
 namespace StencilClearLog {
@@ -654,6 +657,9 @@ void TextureCache::UnmapMemory(VAddr cpu_addr, size_t size) {
     for (const ImageId id : deleted_images) {
         // TODO: Download image data back to host.
         FreeImage(id);
+    }
+    if (!deleted_images.empty()) {
+        bb_crash_event("guest unmap freed %llu textures (last at 0x%llx)", deleted_images.size(), cpu_addr);
     }
     // fix/4gall-review: metadata records kept for evicted images in the range (no image there
     // any more to come back to them; memory reused for other data must not read as metadata).
@@ -3506,6 +3512,8 @@ u64 EvictionKey(const ImageInfo& info) {
 
 void TextureCache::EvictImage(ImageId image_id, bool download) {
     Image& image = slot_images[image_id];
+    bb_crash_event("texture evicted (last: %llu bytes at 0x%llx)", image.info.guest_size,
+                   image.info.guest_address);
     if (download) {
         // bbport: synchronously, while the image still protects its pages. A deferred
         // write-back landed after FreeImage had unprotected them, over whatever the game

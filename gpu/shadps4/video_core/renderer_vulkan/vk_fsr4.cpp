@@ -17,6 +17,9 @@
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
 
+// bbport: the crash report's recent events (shim/bbport_crash_events.cpp)
+extern "C" void bb_crash_event(const char* what, unsigned long long a, unsigned long long b);
+
 namespace Vulkan {
 
 // BB_GPU_CHECKPOINTS: our own passes between checkpoints, so a GPU crash report names them.
@@ -247,6 +250,7 @@ struct Fsr4Upscaler::Impl {
             return false;
         }
         context_ok = true;
+        bb_crash_event("FSR 4 context made%.0llu%.0llu", 0, 0);
         model = preset;
         out_width = ow;
         out_height = oh;

@@ -27,8 +27,14 @@ static void abandon_speculation() {
 #endif
 }
 
+namespace Vulkan {
+void WaitForDeviceLostReport(); // vk_semaphore.cpp
+}
+
 void assert_fail_impl() {
     abandon_speculation();
+    // (another thread is writing the device-lost report: let it finish; it ends the game)
+    Vulkan::WaitForDeviceLostReport();
     std::fflush(stdout);
     std::fputs("STOP: GPU library assertion failed (see GPU log above)\n", stderr);
     runtime_output_flush();

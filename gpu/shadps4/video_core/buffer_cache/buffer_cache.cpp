@@ -42,6 +42,9 @@ extern "C" void runtime_output_flush(void); // probe.c: console output written b
 #include <windows.h>
 #endif
 
+// bbport: the crash report's recent events (shim/bbport_crash_events.cpp)
+extern "C" void bb_crash_event(const char* what, unsigned long long a, unsigned long long b);
+
 namespace Vulkan {
 extern void (*g_gpu_crash_context)();
 }
@@ -4843,6 +4846,8 @@ void BufferCache::ReclaimArenaMemory() {
         }
     }
     if (windows || busy || watched || rescued) {
+        bb_crash_event("buffer arenas gave back %llu MiB (%llu windows)",
+                       (released << block_shift) >> 20, windows);
         std::printf("GPU: buffer arenas gave back %llu MiB (%u windows unused for %u s or more; %u "
                     "kept: GPU data or in use); %llu MiB in use, limit %llu MiB; unbinds after the "
                     "GPU: %llu done, %zu waiting; probation: %u started, %u used again (%llu in "

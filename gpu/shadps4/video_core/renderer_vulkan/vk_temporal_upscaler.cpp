@@ -49,6 +49,9 @@
 #include "video_core/renderer_vulkan/vk_low_latency.h"
 #include "video_core/texture_cache/texture_cache.h"
 
+// bbport: the crash report's recent events (shim/bbport_crash_events.cpp)
+extern "C" void bb_crash_event(const char* what, unsigned long long a, unsigned long long b);
+
 namespace Vulkan {
 
 // BB_GPU_CHECKPOINTS: our own passes between checkpoints, so a GPU crash report names them.
@@ -1220,6 +1223,7 @@ bool TemporalUpscaler::EnsureResources(u32 w, u32 h, u32 ow, u32 oh, bool hdr) {
     FfxVkPortableMemoryUsage usage{};
     usage.structSize = sizeof(usage);
     ffxVkPortableUpscaleContextGetMemoryUsage(context, &usage);
+    bb_crash_event("FSR 3.1 context made, output %llux%llu", ow, oh);
     std::printf("Upscaler: FSR 3 context %ux%u -> %ux%u (%s), %.1f MB, %.1f ms on the GPU thread "
                 "(wait for the GPU %.1f, context %.1f, pipelines %.1f%s)\n",
                 w, h, ow, oh, hdr ? "HDR scene color" : "tonemapped frame",

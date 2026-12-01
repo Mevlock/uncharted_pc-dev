@@ -714,9 +714,10 @@ Frame* Presenter::PrepareLastFrame() {
         if (result == vk::Result::eTimeout) {
             continue;
         }
-        char game_frame[96];
-        ASSERT_MSG(result != vk::Result::eErrorDeviceLost, "Device lost during waiting for a frame ({})",
-                   Libraries::VideoOut::GameFrameText(game_frame, sizeof(game_frame), true));
+        // bbport: the device-lost report (DeviceLost), not an assertion that ends the game first
+        if (result == vk::Result::eErrorDeviceLost) {
+            DeviceLost(instance.GetDevice());
+        }
     }
 
     auto& scheduler = flip_scheduler;
@@ -788,7 +789,10 @@ Frame* Presenter::PreparePausedFrame() {
         if (result == vk::Result::eSuccess) {
             break;
         }
-        ASSERT_MSG(result != vk::Result::eErrorDeviceLost, "Device lost during waiting for a frame");
+        // bbport: the device-lost report (DeviceLost), not an assertion that ends the game first
+        if (result == vk::Result::eErrorDeviceLost) {
+            DeviceLost(instance.GetDevice());
+        }
     }
     return frame;
 }
@@ -2273,9 +2277,10 @@ Frame* Presenter::GetRenderFrame(bool fill, bool wait_free) {
 
     // Wait for the presentation to be finished so all frame resources are free
     while (wait() != vk::Result::eSuccess) {
-        char game_frame[96];
-        ASSERT_MSG(result != vk::Result::eErrorDeviceLost, "Device lost during waiting for a frame ({})",
-                   Libraries::VideoOut::GameFrameText(game_frame, sizeof(game_frame), true));
+        // bbport: the device-lost report (DeviceLost), not an assertion that ends the game first
+        if (result == vk::Result::eErrorDeviceLost) {
+            DeviceLost(instance.GetDevice());
+        }
         // Retry if the waiting times out
         if (result == vk::Result::eTimeout) {
             continue;

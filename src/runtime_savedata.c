@@ -16,6 +16,7 @@
 #include <errno.h>
 #include <sys/stat.h>
 #include <unistd.h>
+void bb_crash_event(const char *what, unsigned long long a, unsigned long long b); /* gpu/shim/bbport_crash_events.cpp */
 #ifdef _WIN32
 #include <windows.h>
 #else
@@ -592,6 +593,7 @@ static ABI int32_t save_umount(const MountPoint *point) {
     }
     pthread_mutex_unlock(&lock);
     /* No picture for it (none of its game's play yet, or not saved by hand yet): it keeps the one it has. */
+    bb_crash_event("game saved%.0llu%.0llu",0,0); /* (the GPU crash report's recent events) */
     if (picture[0] && bbgpu_thumbnail_save(picture)) printf("Runtime: save picture written (%s)\n",picture);
     /* A save closed: its files with data are backed up (save auto-repair), and the overlay's story save
      * follows the game's campaign saves (bbport_saves.cpp). */

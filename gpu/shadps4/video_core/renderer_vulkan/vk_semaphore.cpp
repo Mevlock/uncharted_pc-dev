@@ -37,7 +37,28 @@ extern bool g_device_fault_ext;
 namespace VideoCore {
 void DumpBuffersNear(u64 address);
 }
+void BbCrashEventsPrint(); // shim/bbport_crash_events.cpp
 namespace Vulkan {
+
+// bbport: a device-lost report is being written (DeviceLost); other threads that see the loss,
+// and assertions (assert_fail_impl), wait for it instead of ending the game first.
+std::atomic<bool> g_device_lost_reporting{false};
+thread_local bool device_lost_reporter = false;
+
+void WaitForDeviceLostReport() {
+    if (!g_device_lost_reporting.load() || device_lost_reporter) {
+        return;
+    }
+    // The reporter ends the game when done; 20 s at most (a report that hangs does not hang the
+    // game for ever).
+    for (int i = 0; i < 200; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    std::fflush(stdout);
+#ifdef _WIN32
+    runtime_output_flush();
+#endif
+}
 
 // bbport: the GPU crashed (device lost). The driver's description of the fault is printed and
 // the game ends: every later GPU wait would fail the same way (it used to wait forever).
@@ -45,12 +66,11 @@ namespace Vulkan {
 [[noreturn]] void DeviceLost(vk::Device device) {
     // Every thread with GPU work sees the loss: the first one reports and ends the game, the
     // others wait for that (their reports would interleave with it).
-    static std::atomic<bool> reporting{false};
-    if (reporting.exchange(true)) {
-        for (;;) {
-            std::this_thread::sleep_for(std::chrono::seconds(1));
-        }
+    if (g_device_lost_reporting.exchange(true)) {
+        WaitForDeviceLostReport();
+        std::_Exit(5); // (the report never finished: end without it)
     }
+    device_lost_reporter = true;
     char game_frame[96];
     std::printf("GPU crash: the graphics device was lost (%s)\n",
                 Libraries::VideoOut::GameFrameText(game_frame, sizeof(game_frame), true));
@@ -98,6 +118,7 @@ namespace Vulkan {
     if (g_gpu_checkpoint_report) {
         g_gpu_checkpoint_report();
     }
+    BbCrashEventsPrint();
     if (g_gpu_crash_context) {
         g_gpu_crash_context();
     }

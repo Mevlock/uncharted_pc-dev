@@ -104,6 +104,9 @@ extern "C" void runtime_mouse_camera_vertical_set(float v);
 // window.cpp: the picture's output size and the screen's; false while they are the same.
 bool BbWindowPicture(int& out_w, int& out_h, int& screen_w, int& screen_h);
 
+// bbport: the crash report's recent events (shim/bbport_crash_events.cpp)
+extern "C" void bb_crash_event(const char* what, unsigned long long a, unsigned long long b);
+
 namespace BbOverlay {
 
 namespace {
@@ -4394,6 +4397,7 @@ void Render(vk::CommandBuffer cmdbuf, vk::ImageView view, vk::Extent2D extent) {
         // counter's each present, and the GPU thread's submissions waited meanwhile).
         std::unique_lock<std::mutex> submit_lock, queue_lock;
         if (uploads) {
+            bb_crash_event("overlay textures uploaded%.0llu%.0llu", 0, 0);
             submit_lock = std::unique_lock{Vulkan::Scheduler::submit_mutex};
             queue_lock = std::unique_lock{Vulkan::g_graphics_queue_mutex};
         }

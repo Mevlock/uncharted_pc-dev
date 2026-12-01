@@ -24,6 +24,9 @@
 #include "video_core/renderer_vulkan/vk_scheduler.h"
 #include "video_core/renderer_vulkan/vk_shader_util.h"
 
+// bbport: the crash report's recent events (shim/bbport_crash_events.cpp)
+extern "C" void bb_crash_event(const char* what, unsigned long long a, unsigned long long b);
+
 namespace Vulkan {
 
 namespace {
@@ -665,6 +668,7 @@ u32 FrameGenerator::GenerateFsr3(vk::CommandBuffer cmdbuf, vk::Image color,
             return 0;
         }
         fsr3_width = width;
+        bb_crash_event("FSR 3.1 frame generation context made %llux%llu", width, height);
         fsr3_height = height;
         fsr3_render_width = input_width;
         fsr3_render_height = input_height;
@@ -775,6 +779,7 @@ u32 FrameGenerator::GenerateDlss(vk::CommandBuffer cmdbuf, vk::Image color,
         scheduler.WaitSubmitted();
         dlss->ReleaseFrameGen();
         BbGpuCheckpoint(cmdbuf, "dlss-fg create", width, height);
+        bb_crash_event("DLSS frame generation context made %llux%llu", width, height);
         if (!dlss->CreateFrameGen(cmdbuf, desc)) {
             Fail(BbSettings::FrameGenDlss, "DLSS Frame Generation feature creation failed");
             return 0;

@@ -29,6 +29,9 @@
 #undef MemoryBarrier // winnt.h's macro, not vk::MemoryBarrier
 #endif
 
+// bbport: the crash report's recent events (shim/bbport_crash_events.cpp)
+extern "C" void bb_crash_event(const char* what, unsigned long long a, unsigned long long b);
+
 namespace Vulkan {
 
 static constexpr vk::SurfaceFormatKHR SURFACE_FORMAT_HDR = {
@@ -194,6 +197,7 @@ void Swapchain::Recreate(u32 width_, u32 height_) {
         std::printf("Swapchain: remade (%u so far), %ux%u%s\n", remakes, width_, height_,
                     needs_hdr.load() ? ", HDR" : "");
     }
+    bb_crash_event("swapchain remade %llux%llu", width_, height_);
     if (PresentModeChanged() || present_modes_unknown) {
         // bbport: the Presentation chosen in the in-game menu since the swapchain was made (or
         // the modes could not be queried last time: FIFO meanwhile).
