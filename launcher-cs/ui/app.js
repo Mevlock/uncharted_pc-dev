@@ -607,7 +607,7 @@ function renderHome() {
   const b = $('#banner'); b.innerHTML = '';
   const noFolder = !ST.games.some(g => g.id);
   if (noFolder) b.append(banner('<b>No game folder yet.</b> Choose the folder with eboot.bin (your own dump of the collection).', 'Choose folder', () => cmd('pickFolder', { key: 'game_dir' })));
-  else if (cur && !cur.available) b.append(banner(`<b>${esc(cur.title)} is not in this folder.</b>`, 'Game page', () => show('game')));
+  else if (cur && !cur.available) b.append(banner(`<b>${esc(cur.title)} ${cur.set === false ? 'has no folder set yet.' : 'is not in this folder.'}</b>`, 'Game page', () => show('game')));
   else if (cur && cur.unsupported) b.append(banner(`<b>Shader preparation is off for this copy of the game</b> (version ${esc(cur.unsupported)}): the port does not know where its shaders are yet.`, 'Details', () => show('advanced')));
   $('#footVer').textContent = ST.version;
   renderRun();
