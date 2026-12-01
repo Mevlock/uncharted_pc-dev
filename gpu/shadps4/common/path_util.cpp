@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2024 shadPS4 Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <cstdio>
 #include <fstream>
 #include <unordered_map>
 #include "common/logging/log.h"
@@ -111,7 +112,15 @@ static auto UserPaths = [] {
     std::unordered_map<PathType, fs::path> paths;
 
     const auto create_path = [&](PathType shad_path, const fs::path& new_path) {
+#ifdef _WIN32
         std::filesystem::create_directory(new_path);
+#else
+        // bbport: with its parents (a fresh account may have no ~/.local/share yet), and never a throw: this runs
+        // before main, where an exception ends the process with no message of the port's.
+        std::error_code ec;
+        std::filesystem::create_directories(new_path, ec);
+        if (ec) std::fprintf(stderr, "GPU: cannot create %s (%s)\n", new_path.c_str(), ec.message().c_str());
+#endif
         paths.insert_or_assign(shad_path, new_path);
     };
 
