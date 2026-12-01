@@ -96,7 +96,7 @@ public sealed class RunWatch
         var stripped = item.Trim();
         if (stripped.StartsWith("STOP:") || stripped.StartsWith("ERROR") || stripped.StartsWith("GPU crash: the") || stripped.StartsWith("Fault:") ||
             (stripped.Contains("failed") && !stripped.StartsWith("GPU [")) ||
-            stripped.StartsWith("No eboot.bin") || stripped.StartsWith("No big") || stripped.StartsWith("Set BB_GAME_DIR") || stripped.StartsWith("bb-probe.exe not found"))
+            stripped.StartsWith("No eboot.bin") || stripped.StartsWith("No big") || stripped.StartsWith("Set BB_GAME_DIR") || stripped.StartsWith("bb-probe.exe not found") || stripped.StartsWith("bb-probe not found"))
         {
             if (LastProblem.Length == 0 || stripped.StartsWith("STOP:") || stripped.StartsWith("GPU crash")) LastProblem = stripped;
         }

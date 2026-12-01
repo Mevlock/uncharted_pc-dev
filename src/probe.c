@@ -2529,7 +2529,10 @@ static void patch_job_sleep(uint64_t image_size) {
         DWORD_PTR mask=0, system_mask=0;
         if (GetProcessAffinityMask(GetCurrentProcess(),&mask,&system_mask)) threads=__builtin_popcountll((unsigned long long)mask);
 #else
-        threads=sysconf(_SC_NPROCESSORS_ONLN);
+        /* the threads this process may run on (taskset, cgroups, containers), as Windows' affinity mask */
+        cpu_set_t set;
+        CPU_ZERO(&set);
+        threads=sched_getaffinity(0,sizeof(set),&set)==0 ? CPU_COUNT(&set) : sysconf(_SC_NPROCESSORS_ONLN);
 #endif
         if (threads>8) {
             printf("Job workers: idle ones spin (%ld hardware threads; BB_JOB_SLEEP=1 sleeps)\n",threads);

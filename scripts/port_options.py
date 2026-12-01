@@ -922,8 +922,10 @@ def ui_language(value):
     if value:
         return value
     if os.name != 'nt':
-        # Linux: the locale's language (LC_ALL, LC_MESSAGES, LANG: "de_DE.UTF-8")
-        locale = next((v for v in (os.environ.get(n, '') for n in ('LC_ALL', 'LC_MESSAGES', 'LANG'))
+        # Linux: the display language as gettext takes it: LANGUAGE first (KDE Plasma's language setting, a list
+        # "de:en_US"; LANG there is the region formats), then LC_ALL, LC_MESSAGES, LANG ("de_DE.UTF-8")
+        languages = os.environ.get('LANGUAGE', '').split(':')[0]
+        locale = next((v for v in [languages] + [os.environ.get(n, '') for n in ('LC_ALL', 'LC_MESSAGES', 'LANG')]
                        if v and v not in ('C', 'POSIX')), '')
         code = locale[:2].lower()
         return code if code in WINDOWS_UI_LANGUAGES.values() else 'en'
