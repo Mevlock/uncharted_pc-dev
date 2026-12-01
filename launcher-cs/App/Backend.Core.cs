@@ -195,7 +195,7 @@ public sealed partial class Backend
             ["t"] = "state",
             ["version"] = version, ["portable"] = paths.Portable, ["frozen"] = paths.Frozen,
             ["settings"] = s, ["store"] = new JsonObject(store.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value))),
-            ["games"] = games, ["start"] = start, ["cont"] = run == null ? ContinueInfo(s, start) : null, ["artFresh"] = gameArtFresh, ["uiLang"] = UiLanguage(store.GetValueOrDefault("ui_language") ?? ""),
+            ["games"] = games, ["collection"] = GameFiles.Available(s, "u1") && GameFiles.CollectionFolder(GameFiles.GameFolder(s, "u1")), ["start"] = start, ["cont"] = run == null ? ContinueInfo(s, start) : null, ["artFresh"] = gameArtFresh, ["uiLang"] = UiLanguage(store.GetValueOrDefault("ui_language") ?? ""),
             ["ready"] = ReadyText(s, start), ["prepStatus"] = PrepStatus(s, start),
             ["vram"] = vramMib, ["display"] = display is { } d ? new JsonObject { ["w"] = d.W, ["h"] = d.H, ["hz"] = d.Hz } : null,
             ["chain"] = Chain(store, display), ["vramNote"] = VramNote(store, display),

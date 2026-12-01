@@ -47,7 +47,8 @@ public static class GameFiles
     /// <summary>The collection's own folder (its eboot.bin is Uncharted 1), not a game dumped on its own.</summary>
     public static bool CollectionFolder(string folder)
     {
-        if (Directory.Exists(Path.Combine(folder, "u1data"))) return true;
+        // (all three games' data: Uncharted 1 sold on its own has u1data too, but no collection menu)
+        if (Directory.Exists(Path.Combine(folder, "u1data")) && (Directory.Exists(Path.Combine(folder, "u2data")) || Directory.Exists(Path.Combine(folder, "u3data")))) return true;
         try { return Tables.Strings("collection_title_ids").Contains(SfoString(Sfo(File.ReadAllBytes(Path.Combine(folder, "sce_sys", "param.sfo"))), "TITLE_ID") ?? ""); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException) { return false; }
     }

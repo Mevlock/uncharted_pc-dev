@@ -636,7 +636,7 @@ function banner(html, label, fn) { const d = el('div', 'banner', '&#9888; <span>
 function renderRun() {
   $('#playBtn').disabled = !!ST.running;
   $('#playMenu').classList.toggle('off', !!ST.running);
-  $('#collBtn').disabled = !!ST.running;
+  $('#collBtn').disabled = !!ST.running; $('#collBtn').hidden = ST.collection === false;   // (no collection set: games sold on their own have no collection menu)
   $('#stopBtn').hidden = !ST.running;
   const rl = $('#runline'), s = ST.status || { text: '', kind: 'muted' };
   rl.textContent = ST.running || s.kind !== 'muted' ? s.text : ST.ready; rl.className = 'runline ' + (ST.running ? 'gold' : s.kind) + (!ST.running && s.kind === 'muted' ? ' ready' : ''); rl.title = rl.classList.contains('ready') ? rl.textContent : '';
