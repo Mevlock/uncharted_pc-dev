@@ -181,6 +181,7 @@ public sealed partial class Backend
             {
                 ["key"] = g.Key, ["title"] = g.Title, ["subtitle"] = g.Subtitle,
                 ["available"] = unset || GameFiles.Available(s, g.Key),
+                ["set"] = GameFiles.GameFolder(s, g.Key).Length > 0,   // (no folder for this game: "Folder not set", not "Not in this folder")
                 ["id"] = info?.Id, ["version"] = info?.Version, ["code"] = info != null ? GameFiles.GameCode(s, g.Key) : null,
                 ["prepared"] = prepared, ["unsupported"] = GameFiles.UnsupportedVersion(s, g.Key),
                 ["scan"] = GameFiles.NeedsIndexScan(s, g.Key), ["knownNoIndex"] = GameFiles.KnownCodeWithoutIndex(s, g.Key),
@@ -217,9 +218,14 @@ public sealed partial class Backend
         var info = GameFiles.Info(GameFiles.GameFolder(s, start));
         if (info == null) return "Choose the game folder (the one with eboot.bin) on the Game page.";
         bool unset = !Tables.GameKeys.Any(k => GameFiles.GameFolder(s, k).Length > 0);
-        var missing = Tables.Games.Where(g => !(unset || GameFiles.Available(s, g.Key))).Select(g => g.Title).ToList();
+        var missing = Tables.Games.Where(g => !(unset || GameFiles.Available(s, g.Key))).ToList();
+        // (a game with no folder (games sold on their own, each in its own folder) is not set; one whose folder lacks it
+        // (a collection without one of the games) is not in that folder)
+        var notSet = missing.Where(g => GameFiles.GameFolder(s, g.Key).Length == 0).Select(g => g.Title).ToList();
+        var notHere = missing.Where(g => GameFiles.GameFolder(s, g.Key).Length > 0).Select(g => g.Title).ToList();
         var ready = $"{info.Title} · {info.Id} · version {info.Version}";
-        if (missing.Count > 0) ready += "\nNot in this folder: " + string.Join(", ", missing);
+        if (notHere.Count > 0) ready += "\nNot in this folder: " + string.Join(", ", notHere);
+        if (notSet.Count > 0) ready += "\nFolder not set (Game page): " + string.Join(", ", notSet);
         if (GameFiles.UnsupportedVersion(s, start).Length > 0)
         {
             ready += $"\nShader preparation is off for this copy of the game (version {info.Version}): the port does not know where its shaders are yet.";

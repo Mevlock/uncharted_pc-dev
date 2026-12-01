@@ -595,7 +595,7 @@ function renderHome() {
       img.onerror = () => { cv.style.backgroundImage = `url("img/${g.key}.jpg")`; cv.classList.remove('wait'); };
       img.src = g.art;
     }
-    $('.bp', c).textContent = !g.available ? 'Not in this folder' : g.id ? `${g.id} · ${g.version}` : '';
+    $('.bp', c).textContent = !g.available ? (g.set === false ? 'Folder not set' : 'Not in this folder') : g.id ? `${g.id} · ${g.version}` : '';
   });
   // status row: shaders of the three games, what the game will show, the copy
   const st = ST.store, sh = ST.games.map(g => `<b class="${g.prepared ? '' : 'no'}">${g.key.toUpperCase()} ${g.prepared ? '✓' : g.prepared === false ? '…' : '–'}</b>`).join(' ');

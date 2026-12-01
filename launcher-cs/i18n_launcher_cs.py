@@ -30,6 +30,7 @@ TEXTS = {
     "What's new in {}": L('Novedades de la versión {}', 'Novidades da versão {}', 'Nouveautés de la version {}', 'Что нового в версии {}', 'Neu in Version {}', 'Novità della versione {}', 'バージョン {} の新機能'),
     'Picture': L('Imagen', 'Imagem', 'Image', 'Изображение', 'Bild', 'Immagine', '画像'),
     'Not in this folder': L('No está en esta carpeta', 'Não está nesta pasta', 'Absent de ce dossier', 'Нет в этой папке', 'Nicht in diesem Ordner', 'Non in questa cartella', 'このフォルダーにはありません'),
+    'Folder not set': L('Carpeta sin elegir', 'Pasta não definida', 'Dossier non choisi', 'Папка не выбрана', 'Kein Ordner gewählt', 'Cartella non impostata', 'フォルダー未設定'),
     'Ours': L('El nuestro', 'O nosso', 'Le nôtre', 'Наша', 'Unseres', 'Il nostro', '標準'),
     "Back to the port's own picture": L('Volver a la imagen del port', 'Voltar à imagem do port', "Revenir à l'image du portage", 'Вернуть картинку порта', 'Zurück zum Bild des Ports', "Torna all'immagine del port", 'ポート標準の画像に戻す'),
     "The collection's own menu: pick any of the three games, as on the PS4": L('El menú de la colección: elige cualquiera de los tres juegos, como en PS4', 'O menu da coleção: escolha qualquer um dos três jogos, como no PS4', 'Le menu de la collection : choisis un des trois jeux, comme sur PS4', 'Собственное меню сборника: выберите любую из трёх игр, как на PS4', 'Das Menü der Sammlung: wähle eines der drei Spiele, wie auf der PS4', 'Il menu della raccolta: scegli uno dei tre giochi, come su PS4', 'コレクション自体のメニュー：PS4 と同じく 3 作から選べます'),
