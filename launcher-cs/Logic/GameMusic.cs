@@ -19,13 +19,29 @@ public static class GameMusic
         return File.Exists(p) ? p : null;
     }
 
-    /// <summary>The menu theme as a cached stereo WAV, or null when the game files do not have it.</summary>
-    public static string? MenuWav(string gameDir, string cacheDir)
+    /// <summary>A game's own home-screen music (sce_sys/snd0.at9, the PS4 plays it behind the game's tile): a RIFF WAVE of
+    /// ATRAC9 superframes.</summary>
+    public static string? Snd0(string gameDir)
     {
-        var src = File_(gameDir);
-        if (src == null) return null;
+        var p = Path.Combine(gameDir, "sce_sys", "snd0.at9");
+        return File.Exists(p) ? p : null;
+    }
+
+    /// <summary>The launcher's music from whichever game is set: the collection front end's theme from the first folder
+    /// that has it (the collection's, or Uncharted 1 sold on its own), else the home-screen music of the first game sold
+    /// on its own that is set (Uncharted 2 or 3 alone have no front-end theme), else null.</summary>
+    public static string? Source(IEnumerable<string> themeFolders, IEnumerable<string> ownFolders) =>
+        themeFolders.Where(f => f.Length > 0).Select(File_).FirstOrDefault(p => p != null)
+        ?? ownFolders.Where(f => f.Length > 0).Select(Snd0).FirstOrDefault(p => p != null);
+
+    /// <summary>The menu theme as a cached stereo WAV, or null when the game files do not have it.</summary>
+    public static string? MenuWav(string gameDir, string cacheDir) => File_(gameDir) is { } src ? WavFrom(src, cacheDir) : null;
+
+    /// <summary>A music file (the front end's XVAG theme or a game's snd0.at9) as a cached stereo WAV.</summary>
+    public static string WavFrom(string src, string cacheDir)
+    {
         var fi = new FileInfo(src);
-        var key = $"{Version}|{fi.Length}|{fi.LastWriteTimeUtc.Ticks}";
+        var key = $"{Version}|{fi.FullName}|{fi.Length}|{fi.LastWriteTimeUtc.Ticks}";
         var wav = Path.Combine(cacheDir, "music_menu.wav"); var keyFile = Path.Combine(cacheDir, "music.key");
         try { if (File.ReadAllText(keyFile) == key && File.Exists(wav)) return wav; } catch { }
         Directory.CreateDirectory(cacheDir);
@@ -37,6 +53,7 @@ public static class GameMusic
 
     public static byte[] Decode(byte[] x)
     {
+        if (x.Length >= 12 && Encoding.ASCII.GetString(x, 0, 4) == "RIFF" && Encoding.ASCII.GetString(x, 8, 4) == "WAVE") return DecodeAt9(x);
         if (x.Length < 0x40 || Encoding.ASCII.GetString(x, 0, 4) != "XVAG") throw new InvalidDataException("not an XVAG stream");
         int headerSize = BitConverter.ToInt32(x, 4);
         int channels = 0, codec = -1, rate = 48000, samples = 0, sfBytes = 0; byte[]? config = null;
@@ -49,6 +66,34 @@ public static class GameMusic
             at += 8 + size;
         }
         if (codec != 9 || config == null || channels is < 1 or > 8) throw new InvalidDataException("not an ATRAC9 XVAG");
+        return Atrac9(x, headerSize, x.Length, config, rate, samples);
+    }
+
+    /// <summary>A PS4 .at9: RIFF WAVE, "fmt " WAVE_FORMAT_EXTENSIBLE with the ATRAC9 version and 4-byte config after
+    /// the 22-byte extension (data offset 40 / 44), "fact" (samples), "data" (the superframes).</summary>
+    static byte[] DecodeAt9(byte[] x)
+    {
+        int rate = 48000, samples = 0, dataAt = -1, dataEnd = 0; byte[]? config = null;
+        for (int at = 12; at + 8 <= x.Length;)
+        {
+            var tag = Encoding.ASCII.GetString(x, at, 4); int size = BitConverter.ToInt32(x, at + 4);
+            if (size < 0 || at + 8L + size > x.Length) break;
+            if (tag == "fmt " && size >= 48 && BitConverter.ToUInt16(x, at + 8) == 0xFFFE)
+            {
+                rate = BitConverter.ToInt32(x, at + 12);
+                config = x.AsSpan(at + 8 + 44, 4).ToArray();
+            }
+            else if (tag == "fact" && size >= 4) samples = BitConverter.ToInt32(x, at + 8);
+            else if (tag == "data") { dataAt = at + 8; dataEnd = at + 8 + size; }
+            at += 8 + size + (size & 1);
+        }
+        if (config == null || dataAt < 0) throw new InvalidDataException("not an ATRAC9 .at9");
+        return Atrac9(x, dataAt, dataEnd, config, rate, samples);
+    }
+
+    /// <summary>ATRAC9 superframes x[from..to) to a looping 16-bit stereo WAV (quad mixed down).</summary>
+    static byte[] Atrac9(byte[] x, int from, int to, byte[] config, int rate, int samples)
+    {
         var dec = new LibAtrac9.Atrac9Decoder();
         dec.Initialize(config);
         var cfg = dec.Config;
@@ -56,7 +101,7 @@ public static class GameMusic
         var pcm = new short[ch][]; for (int c = 0; c < ch; c++) pcm[c] = new short[n];
         var outPcm = new List<short>(samples > 0 ? samples * 2 : 1 << 20);
         var frame = new byte[cfg.SuperframeBytes];
-        for (int at = headerSize; at + cfg.SuperframeBytes <= x.Length; at += cfg.SuperframeBytes)
+        for (int at = from; at + cfg.SuperframeBytes <= to; at += cfg.SuperframeBytes)
         {
             Buffer.BlockCopy(x, at, frame, 0, frame.Length);
             try { dec.Decode(frame, pcm); }

@@ -43,7 +43,9 @@ public static class GameArt
         if (baseOff <= 0 || baseOff > 64 << 20) throw new InvalidDataException("unexpected pak layout");
         var d = new byte[baseOff]; f.Seek(0, SeekOrigin.Begin); f.ReadExactly(d);
         var text = Encoding.Latin1.GetString(d);
-        foreach (Match m in Regex.Matches(text, @"d:/dev/[^\x00]*?/build/texture2/[^\x00]*?\.tga"))
+        // (the drive letter in either case: the collection's menu.pak has "d:/dev/...", the games sold on their own
+        // "D:/dev/..." (EU Uncharted 1 CUSA03280), and a case-sensitive match found nothing there)
+        foreach (Match m in Regex.Matches(text, @"[a-z]:/dev/[^\x00]*?/build/texture2/[^\x00]*?\.tga", RegexOptions.IgnoreCase))
         {
             var name = m.Value[(m.Value.LastIndexOf('/') + 1)..];
             int st = m.Index;
@@ -113,6 +115,37 @@ public static class GameArt
         if (a0 > a1) for (int i = 1; i < 7; i++) pal[i + 1] = ((7 - i) * a0 + i * a1) / 7;
         else { for (int i = 1; i < 5; i++) pal[i + 1] = ((5 - i) * a0 + i * a1) / 5; pal[6] = 0; pal[7] = 255; }
         for (int k = 0; k < 16; k++) { var v = (byte)pal[(int)((bits >> (3 * k)) & 7)]; o[k * 4] = o[k * 4 + 1] = o[k * 4 + 2] = o[k * 4 + 3] = v; }
+    }
+
+    /// <summary>The first of these folders with the collection front end's menu.pak (the collection's own folder, or a
+    /// game sold on its own that carries it: EU Uncharted 1 does, Uncharted 2 and 3 on their own do not), else null.</summary>
+    public static string? MenuPakFolder(IEnumerable<string> folders) =>
+        folders.FirstOrDefault(f => f.Length > 0 && MenuPak(f) != null);
+
+    /// <summary>Covers for games sold on their own when no folder has the menu.pak: each game's own box art (its
+    /// sce_sys/icon0.png, the PS4 tile, 512x512), made once per icon (its size and time and this Version are the key).
+    /// Only the games given (folder per game key); a game whose icon cannot be read is left out.</summary>
+    public static Dictionary<string, string> CoversFromIcons(IReadOnlyDictionary<string, string> folders, string cacheDir)
+    {
+        var made = new Dictionary<string, string>();
+        foreach (var (g, folder) in folders)
+        {
+            var icon = Path.Combine(folder, "sce_sys", "icon0.png");
+            if (!File.Exists(icon)) continue;
+            var fi = new FileInfo(icon);
+            var key = $"{Version}|{fi.Length}|{fi.LastWriteTimeUtc.Ticks}";
+            var file = Path.Combine(cacheDir, $"cover_{g}_icon.png");
+            var stamp = file + ".key";
+            try { if (File.Exists(file) && File.ReadAllText(stamp) == key) { made[g] = file; continue; } } catch { }
+            var art = Rgb.ReadPng(icon);
+            if (art == null) continue;
+            if (art.W != CoverSize || art.H != CoverSize) art = art.Fill(CoverSize, CoverSize);
+            Directory.CreateDirectory(cacheDir);
+            Store.WriteAtomic(file, art.ToPng());
+            Store.WriteAtomic(stamp, key);
+            made[g] = file;
+        }
+        return made;
     }
 
     /// <summary>The three covers (u1, u2, u3) as PNG files in cacheDir, made once per menu.pak (its size and time and

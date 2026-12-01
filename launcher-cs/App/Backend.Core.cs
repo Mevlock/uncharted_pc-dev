@@ -185,7 +185,8 @@ public sealed partial class Backend
                 ["prepared"] = prepared, ["unsupported"] = GameFiles.UnsupportedVersion(s, g.Key),
                 ["scan"] = GameFiles.NeedsIndexScan(s, g.Key), ["knownNoIndex"] = GameFiles.KnownCodeWithoutIndex(s, g.Key),
                 ["art"] = art.Length > 0 && File.Exists(art) ? $"/local/art_{g.Key}?{File.GetLastWriteTimeUtc(art).Ticks}"
-                    : gameArt != null ? $"/local/gameart/{g.Key}?{gameArtStamp}" : gameArtPending ? null : $"img/{g.Key}.jpg",
+                    : gameArt != null && gameArt.ContainsKey(g.Key) ? $"/local/gameart/{g.Key}?{gameArtStamp}"
+                    : gameArtPending ? null : $"img/{g.Key}.jpg",   // (a game with no art of its own: our drawn cover)
             });
         }
         var display = SystemInfo.DisplayMode();
