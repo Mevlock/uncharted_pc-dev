@@ -26,6 +26,7 @@ public sealed class Paths
         AppDataConfigFile = Path.Combine(appData, "uncharted-launcher", "settings.json");
         ConfigFile = File.Exists(PortableFile) ? PortableFile : AppDataConfigFile;
         Environment_ = env;
+        GameFiles.IndexDir = ShadersDir;   // (the shipped shader indexes a copy without its own may borrow, GameFiles.IndexFor)
     }
 
     /// <summary>The environment these paths were made with (null: the process's).</summary>
