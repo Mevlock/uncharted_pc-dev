@@ -786,19 +786,41 @@ function appendLog(text, max) {
   size(); addEventListener('resize', size);
   P = Array.from({ length: 150 }, () => ({ x: Math.random() * W, y: Math.random() * H, r: .4 + Math.random() * 1.1, ph: Math.random() * 6.28, ph2: Math.random() * 6.28,
     sp: .002 + Math.random() * .004, amp: .05 + Math.random() * .07, dr: (Math.random() - .5) * .02, a: .05 + Math.random() * .2, t: Math.random() * 6.28, g: 0 }));
-  (function f() {
-    if (page.classList.contains('on') && !document.hidden) {
-      x.clearRect(0, 0, W, H);
-      for (const p of P) {
-        p.ph += p.sp; p.ph2 += p.sp * .7; p.x += Math.cos(p.ph) * p.amp + p.dr; p.y += Math.sin(p.ph2) * p.amp; p.t += .008;
-        if (p.x < -4) p.x = W + 4; if (p.x > W + 4) p.x = -4; if (p.y < -4) p.y = H + 4; if (p.y > H + 4) p.y = -4;
-        if (p.g <= 0 && Math.random() < .0008) p.g = 1; if (p.g > 0) p.g -= .012;
-        const al = Math.min(.55, p.a * (.6 + .4 * Math.sin(p.t)) + Math.max(0, p.g) * .35);
-        x.beginPath(); x.arc(p.x, p.y, p.r, 0, 6.283); x.fillStyle = `rgba(236,206,150,${al})`; x.fill();
-      }
+  // Drawn 30 times a second, not at the display's refresh rate (every frame at 144-240 Hz kept a CPU core a quarter busy
+  // for slow drifting dust: a player's report, #43); the motion is per time, the same at any rate (one step = a 60 Hz
+  // frame, as before). Only while the home page shows in the focused window, the window not minimised and motion not
+  // reduced in Windows (then the dust stays still); a focus, a page change or showing the window starts it again.
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  let timer = 0, last = 0;
+  function step(n) {
+    for (const p of P) for (let k = 0; k < n; k++) {
+      p.ph += p.sp; p.ph2 += p.sp * .7; p.x += Math.cos(p.ph) * p.amp + p.dr; p.y += Math.sin(p.ph2) * p.amp; p.t += .008;
+      if (p.x < -4) p.x = W + 4; if (p.x > W + 4) p.x = -4; if (p.y < -4) p.y = H + 4; if (p.y > H + 4) p.y = -4;
+      if (p.g <= 0 && Math.random() < .0008) p.g = 1; if (p.g > 0) p.g -= .012;
     }
-    requestAnimationFrame(f);
-  })();
+  }
+  function draw() {
+    x.clearRect(0, 0, W, H);
+    for (const p of P) {
+      const al = Math.min(.55, p.a * (.6 + .4 * Math.sin(p.t)) + Math.max(0, p.g) * .35);
+      x.beginPath(); x.arc(p.x, p.y, p.r, 0, 6.283); x.fillStyle = `rgba(236,206,150,${al})`; x.fill();
+    }
+  }
+  const active = () => page.classList.contains('on') && !document.hidden && document.hasFocus() && !reduced.matches;
+  function tick() {
+    timer = 0;
+    if (!active()) { last = 0; return; }   // (woken by wake() below)
+    const now = performance.now();
+    step(last ? Math.min(30, Math.max(1, Math.round((now - last) / (1000 / 60)))) : 1);
+    last = now;
+    draw();
+    timer = setTimeout(tick, 1000 / 30);
+  }
+  function wake() { if (!timer && active()) timer = setTimeout(tick, 0); }
+  addEventListener('focus', wake); document.addEventListener('visibilitychange', wake);
+  reduced.addEventListener('change', () => { wake(); draw(); });
+  new MutationObserver(wake).observe(page, { attributes: true, attributeFilter: ['class'] });
+  draw(); wake();
 })();
 
 /* ---------------- keyboard and controller navigation ---------------- */
@@ -840,9 +862,25 @@ document.addEventListener('mousedown', () => document.body.classList.remove('kbn
       if (edge('lb') || edge('rb')) { const cur = pages.indexOf(($('.page.on') || {}).id?.slice(2)); show(pages[(cur + (edge('rb') ? 1 : -1) + pages.length) % pages.length]); }
       prev = st;
     }
-    requestAnimationFrame(poll);
   }
-  requestAnimationFrame(poll);
+  // 30 times a second while a controller is connected and the window has the focus, not at every display frame (a
+  // request for each frame kept the page and the GPU process redrawing at the monitor's refresh rate while idle)
+  let timer = 0;
+  const run = () => { poll(performance.now()); };
+  function arm() {
+    const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : [];
+    if (pads.length && document.hasFocus()) { if (!timer) timer = setInterval(run, 1000 / 30); }
+    else if (timer) { clearInterval(timer); timer = 0; prev = {}; }
+  }
+  addEventListener('gamepadconnected', arm); addEventListener('gamepaddisconnected', arm);
+  addEventListener('focus', arm); addEventListener('blur', arm);
+  setInterval(arm, 2000);   // (a pad already connected before the page: Chromium reports it only after a button press)
+  arm();
+})();
+// The music bars rest while the window is in the background (a CSS animation repaints at the display's rate).
+(() => {
+  const set = () => document.body.classList.toggle('idle', !document.hasFocus() || document.hidden);
+  addEventListener('focus', set); addEventListener('blur', set); document.addEventListener('visibilitychange', set); set();
 })();
 
 /* ---------------- start ---------------- */
