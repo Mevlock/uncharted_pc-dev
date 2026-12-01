@@ -174,10 +174,25 @@ const Picture& ThePicture() {
 /// The game's output (the window, or the fullscreen resolution) and, after an arrow, the screen it is scaled to when
 /// that is larger (a fullscreen resolution below the screen's): "2560x1080 -> 3440x1440". Live after a resize or
 /// Alt+Enter; the launcher's output size until the first picture.
+/// Supersampled (the launcher's Supersampled render resolutions): the upscaler's output is larger than the game's
+/// window, which then shows it scaled down. The output size alone (the window) hid the upscaled size.
+bool Supersampled(const BbPerfMon::Stats& s) {
+    const Picture& p = ThePicture();
+    return !p.output.empty() && s.output_width && std::atoi(p.output.c_str()) > int(s.output_width);
+}
+
+/// The anti-aliasing line's mode: Quality / Balanced / Performance / native, or supersampled.
+const char* ModeText(const BbPerfMon::Stats& s) {
+    return Supersampled(s) ? T("supersampled") : T(ThePicture().mode);
+}
+
 std::string OutputSize(const BbPerfMon::Stats& s) {
     const Picture& p = ThePicture();
     if (!s.output_width || !s.output_height) {
         return p.output.empty() ? p.render : p.output;
+    }
+    if (Supersampled(s)) {
+        return p.output + " \xE2\x86\x92 " + std::to_string(s.output_width) + "x" + std::to_string(s.output_height);
     }
     std::string out = std::to_string(s.output_width) + "x" + std::to_string(s.output_height);
     if (s.screen_width && s.screen_height && (s.screen_width != s.output_width || s.screen_height != s.output_height)) {
@@ -369,7 +384,7 @@ void BuildFull(Panel& panel, const BbPerfMon::Stats& s, const BbPerfMon::Config&
         UpscalerName(upscaler, sizeof(upscaler), v.upscaler);
         Line& aa = panel.Add(Line::Pair);
         aa.cells[0].Set(style.dim, "%s", dev ? "Upscaler" : T("Anti-aliasing"));
-        aa.cells[1].Set(style.text, "%s  \xC2\xB7  %s%s", upscaler, T(p.mode), p.before_post ? " (before post)" : "");
+        aa.cells[1].Set(style.text, "%s  \xC2\xB7  %s%s", upscaler, ModeText(s), p.before_post ? " (before post)" : "");
         Line& render = panel.Add(Line::Pair);
         render.cells[0].Set(style.dim, "%s", T("Render size"));
         render.cells[1].Set(style.text, "%s", p.render.c_str());
@@ -834,7 +849,7 @@ void DrawBenchmark(const BenchView& view, float scale, ImFont* game_font) {
         UpscalerName(upscaler, sizeof(upscaler), settings.upscaler);
         Line& aa = panel.Add(Line::Pair);
         aa.cells[0].Set(style.dim, "%s", T("Anti-aliasing"));
-        aa.cells[1].Set(style.text, "%s  \xC2\xB7  %s%s", upscaler, T(p.mode), p.before_post ? " (before post)" : "");
+        aa.cells[1].Set(style.text, "%s  \xC2\xB7  %s%s", upscaler, ModeText(stats), p.before_post ? " (before post)" : "");
         Line& render = panel.Add(Line::Pair);
         render.cells[0].Set(style.dim, "%s", T("Render size"));
         render.cells[1].Set(style.text, "%s", p.render.c_str());
