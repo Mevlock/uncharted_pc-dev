@@ -22,6 +22,34 @@
   await check('no refresh rate on other rows', async () =>
     document.querySelectorAll('[data-opt] .d .hz').length === 2 ? '' : 'rows with it: ' + document.querySelectorAll('[data-opt] .d .hz').length);
 
+  await check('language list: all of them while the copy is not read', async () => {
+    const all = SCHEMA.options.find(o => o.key === 'language').values;
+    if (languageValues(all, null, '1') !== all || languageValues(all, [], '1') !== all) return 'filtered without a list';
+    const sel = document.querySelector('[data-opt="language"] select');
+    if (!sel) return 'no Language row';
+    return ST.langs || sel.options.length === all.length ? '' : `${sel.options.length} of ${all.length} choices`;
+  });
+  await check('language list: only the languages of the copy, with what each has', async () => {
+    const all = SCHEMA.options.find(o => o.key === 'language').values;
+    const got = languageValues(all, [['1', true], ['18', true], ['2', true], ['14', false]], '2');
+    const want = [['1', 'English (United States) (text and voices)'], ['18', 'English (United Kingdom) (text and voices)'],
+                  ['2', 'French (text and voices)'], ['14', 'Danish (text, English voices)']];
+    return JSON.stringify(got) === JSON.stringify(want) ? '' : JSON.stringify(got);
+  });
+  await check('language list: a stored language the copy lacks stays, shown as English', async () => {
+    const all = SCHEMA.options.find(o => o.key === 'language').values;
+    const got = languageValues(all, [['1', true], ['2', true]], '0');
+    if (JSON.stringify(got[0]) !== JSON.stringify(['0', 'English (your Language, Japanese, is not in this copy)'])) return JSON.stringify(got[0]);
+    if (got.length !== 3 || got[1][0] !== '1' || got[2][0] !== '2') return JSON.stringify(got);
+    const s = select(got, '0', () => { });
+    if (s.value !== '0' || s.options.length !== 3) return `selected ${s.value} of ${s.options.length}`;
+    for (const lang of ['de', 'ja']) {
+      const t = I18N.table && I18N.table[lang];
+      if (!t || !t['English (your Language, {}, is not in this copy)'] || !t['{} (text and voices)'] || !t['{} (text, English voices)']) return 'no translation: ' + lang;
+    }
+    return '';
+  });
+
   await check('fullscreen resolutions: every size that fits, smallest to largest', async () => {
     const sel = document.querySelector('[data-opt="fullscreen_resolution"] select');
     if (!sel) return 'no Fullscreen resolution row';

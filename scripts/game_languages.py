@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""The languages a copy of Uncharted 3 (The Nathan Drake Collection) has, read from the game's files: no game start.
+"""The languages a copy of the Uncharted games (The Nathan Drake Collection, or one game on its own) has, read from the
+game's files: no game start.
 
     python scripts/game_languages.py <game folder> [--json]
 
 What is read, and how it is found (nothing by address: the same search works on a release the port has never seen):
 
-1. The copy's speech folders: u3data/build/main/sound1/streams/speech/<name>_ps4.psarc. Any copy has these.
-2. The game's own language table, in its executable (big3-ps4_Shipping.elf, ndlib/text/languagemanager.cpp):
+1. Uncharted 3's speech folders: u3data/build/main/sound1/streams/speech/<name>_ps4.psarc (when the copy has them:
+   a row's 'speech' is then the table's speech language that is also on the disc; else the table's alone).
+2. The game's own language table, in its executable (big3-ps4_Shipping.elf, big2-ps4_Shipping.elf or eboot.bin: all
+   three programs have the same one; ndlib/text/languagemanager.cpp):
    - the 21 language names in the game's order (its language ids 0..20): the run of "LANGUAGE_<NAME>" strings, each
      with its speech folder name before it and its three-letter code after it;
    - each language's PS4 system language id: the language manager's set-up writes the 21 records with constants
@@ -33,6 +36,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from prepare import parse_self, sfo  # noqa: E402
 
 RECORDS = 21
+EXECUTABLES = ('big3-ps4_Shipping.elf', 'big2-ps4_Shipping.elf', 'eboot.bin')
 # PS4 system language ids (SCE_SYSTEM_PARAM_LANG_*) by the game's language name: used for the 'files' level and when
 # the set-up's constants cannot be read. Greek and Czech have no PS4 id (the game gives them 1).
 SYSTEM_BY_NAME = {
@@ -223,9 +227,15 @@ def read(game):
     title = title_id(game)
     speech = speech_folders(game)
     notes = []
-    result = dict(game='Uncharted 3', title_id=title, speech_folders=speech, notes=notes)
+    result = dict(title_id=title, executable=None, speech_folders=speech, notes=notes)
     try:
-        image = Image((game / 'big3-ps4_Shipping.elf').read_bytes())
+        # the three programs carry the same language records and the same collection entries of the title table (a
+        # game sold on its own has only its own program, with its own title ids): the first one there is read
+        executable = next((name for name in EXECUTABLES if (game / name).is_file()), None)
+        if executable is None:
+            raise ValueError('no game executable in the folder')
+        result['executable'] = executable
+        image = Image((game / executable).read_bytes())
         names = language_names(image)
         systems = record_constants(image, names[0][2])
         if systems:
@@ -263,10 +273,10 @@ def read(game):
         if not text >> i & 1:
             continue
         has_speech = bool(audio >> i & 1) and folder is not None
-        if has_speech and folder not in speech:
+        if has_speech and speech and folder not in speech:
             notes.append(f'{name}: the game\'s table gives this copy {folder} speech, but its folder is missing')
         rows.append(dict(row=len(rows), id=i, name=name, shown=SHOWN.get(name, name.title()),
-                         system=system_ids(name, systems[i], first_of_system), speech=has_speech and folder in speech))
+                         system=system_ids(name, systems[i], first_of_system), speech=has_speech and (not speech or folder in speech)))
     listed = {names[i][1] for i in range(RECORDS) if audio >> i & 1 and text >> i & 1 and names[i][1]}
     for folder in speech:
         if folder not in listed:
@@ -293,7 +303,7 @@ def main(argv):
     if '--json' in argv:
         print(json.dumps(result, indent=1))
         return 0
-    print(f"{result['game']} {result['title_id']}: level {result['level']}"
+    print(f"{result['title_id']} ({result['executable']}): level {result['level']}"
           + (f", PS4 ids from {result['system_source']}" if result.get('system_source') else '')
           + (f"; first-start language list: {'yes' if result['first_start_list'] else 'no (the game never asks)'}"
              if result['first_start_list'] is not None else ''))

@@ -61,7 +61,7 @@ ldd "$dest/bin/bb-probe.exe" "$dest/bin/bb-gpu-capabilities.exe" |
 # TakeJournalPaper; its licence: packaging/windows/licenses/journal-paper-LICENSE.txt, shipped below).
 cp gpu/shim/assets/journal_paper.png "$dest/bin/"
 # Only what run.py runs to prepare a game (Bloodborne's patch and mod tools stay out).
-cp scripts/prepare.py scripts/link_modules.py scripts/link_libc.py scripts/content_profile.py scripts/trophies.py scripts/isa_rewrite.py "$dest/scripts/"
+cp scripts/prepare.py scripts/link_modules.py scripts/link_libc.py scripts/content_profile.py scripts/trophies.py scripts/isa_rewrite.py scripts/game_languages.py "$dest/scripts/"
 # The FSR 4 download and build, for the new launcher (it runs this through Uncharted.exe --script).
 cp launcher/fsr4_opt.py "$dest/scripts/"
 cp run.py LICENSE "$dest/"

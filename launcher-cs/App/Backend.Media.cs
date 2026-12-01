@@ -18,6 +18,35 @@ public sealed partial class Backend
     // the PNGs, artMake)
     readonly object artGate = new(), artMake = new();
 
+    // The languages the selected game's copy has (Languages: the game's own table, read by scripts/game_languages.py):
+    // read in the background once per copy (langStamp: folder, program and parameters), the Language option's list
+    // shows them then; until then, and when the copy cannot be read, the full list.
+    readonly object langGate = new();
+    readonly Dictionary<string, List<Languages.Choice>?> langKnown = new();
+    readonly HashSet<string> langPending = new();
+
+    /// <summary>The selected copy's languages when they are known; null: not yet, or not readable. Starts the read.</summary>
+    List<Languages.Choice>? CopyLanguages(string folder)
+    {
+        var stamp = Languages.Stamp(folder);
+        if (stamp.Length == 0) return null;
+        lock (langGate)
+        {
+            if (langKnown.TryGetValue(stamp, out var known)) return known;
+            if (!langPending.Add(stamp)) return null;
+        }
+        Task.Run(() =>
+        {
+            List<Languages.Choice>? list = null;
+            try { list = Languages.Read(paths, folder, Log.Write); }
+            catch (Exception e) { Log.Write("languages of the game copy: " + e.Message); }
+            if (list != null) Log.Write($"languages of the game copy in {Privacy.Clean(folder)}: {string.Join(" ", list.Select(c => c.Value + (c.Voices ? "v" : "")))} (PS4 ids; v: own voices)");
+            lock (langGate) { langKnown[stamp] = list; langPending.Remove(stamp); }
+            SendState();
+        });
+        return null;
+    }
+
     void StartGameArt()
     {
         string folder;

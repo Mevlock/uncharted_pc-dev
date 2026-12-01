@@ -200,6 +200,9 @@ public sealed partial class Backend
             ["chain"] = Chain(store, display), ["vramNote"] = VramNote(store, display),
             ["fsres"] = new JsonArray(RenderSizes.FullscreenResolutions(SystemInfo.DisplayModes(), display is { } dm ? (dm.W, dm.H) : null).Select(x => (JsonNode)x).ToArray()),
             ["aa"] = new JsonArray(Upscalers.AvailableModes(paths).Select(x => (JsonNode)x).ToArray()),
+            // (the Language option's list: [PS4 id, own voices] of the selected game's copy; null: the full list)
+            ["langs"] = CopyLanguages(GameFiles.GameFolder(s, start)) is { } langs
+                ? new JsonArray(langs.Select(c => (JsonNode)new JsonArray(c.Value, c.Voices)).ToArray()) : null,
             ["fsr4"] = Upscalers.Fsr4Status(paths),
             ["keys"] = new JsonObject(Controls.KeyBindings(s).Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value))),
             ["running"] = run != null || starting, ["preparing"] = watch?.Preparing ?? false, ["entered"] = watch?.Entered ?? false,

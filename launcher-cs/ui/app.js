@@ -238,12 +238,28 @@ function optRow(parent, o, extraDesc) {
   optRows.push({ o, r });
   return r;
 }
+// The Language option's list for the selected game's copy (langs: [[PS4 id, own voices], ...] from the game's own
+// language table; none: the full list). Only the languages the copy has, each with what the game has in it: its own
+// voices, or the text with the English voices. A stored language the copy does not have stays stored and selected,
+// shown as what the game then uses (English, as the port answers the game's first-start list).
+function languageValues(values, langs, current) {
+  if (!langs || !langs.length) return values;
+  const voices = new Map(langs);
+  const list = values.filter(([x]) => voices.has(x))
+    .map(([x, n]) => [x, n + (voices.get(x) ? ' (text and voices)' : ' (text, English voices)')]);
+  if (current != null && current !== '' && !voices.has(current)) {
+    const name = (values.find(([x]) => x === current) || [current, current])[1];
+    list.unshift([current, 'English (your Language, ' + name + ', is not in this copy)']);
+  }
+  return list;
+}
 function fillOptRow(o, r) {
   const store = ST.store, v = store[o.key];
   const c = $('.ctl', r); c.innerHTML = '';
   const set = val => cmd('opt', { key: o.key, value: val });
   let values = o.values;
   if (o.key === 'upscaler') values = values.filter(([x]) => ST.aa.includes(x));
+  if (o.key === 'language') values = languageValues(values, ST.langs, v);
   // (the sizes this desktop can show, in the launcher's order: smallest to largest)
   if (o.key === 'fullscreen_resolution' && ST.fsres) values = ST.fsres.map(x => values.find(v => v[0] === x)).filter(Boolean);
   if (o.kind === 'toggle') c.append(toggle(v === '1', on => set(on ? '1' : '0')));

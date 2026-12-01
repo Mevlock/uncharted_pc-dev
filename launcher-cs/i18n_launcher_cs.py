@@ -292,5 +292,9 @@ TEXTS = {
     'Something went wrong: {}': L('Algo salió mal: {}', 'Algo deu errado: {}', "Quelque chose s'est mal passé : {}", 'Что-то пошло не так: {}', 'Etwas ist schiefgegangen: {}', 'Qualcosa è andato storto: {}', '問題が発生しました：{}'),
     "The game didn't start": L('El juego no arrancó', 'O jogo não iniciou', "Le jeu n'a pas démarré", 'Игра не запустилась', 'Das Spiel ist nicht gestartet', 'Il gioco non è partito', 'ゲームが起動しませんでした'),
     'Not now': L('Ahora no', 'Agora não', 'Pas maintenant', 'Не сейчас', 'Nicht jetzt', 'Non ora', '今はしない'),
+    # ---- the Language option's list for the selected game copy (app.js languageValues) ----
+    '{} (text and voices)': L('{} (textos y voces)', '{} (textos e vozes)', '{} (textes et voix)', '{} (текст и озвучка)', '{} (Text und Sprachausgabe)', '{} (testi e voci)', '{}（テキストと音声）'),
+    '{} (text, English voices)': L('{} (textos, voces en inglés)', '{} (textos, vozes em inglês)', '{} (textes, voix anglaises)', '{} (текст, английская озвучка)', '{} (Text, englische Sprachausgabe)', '{} (testi, voci in inglese)', '{}（テキスト、音声は英語）'),
+    'English (your Language, {}, is not in this copy)': L('Inglés (tu idioma, {}, no está en esta copia)', 'Inglês (o seu idioma, {}, não está nesta cópia)', "Anglais (ta langue, {}, n'est pas dans cette copie)", 'Английский (вашего языка, {}, нет в этой копии)', 'Englisch (deine Sprache, {}, ist in dieser Kopie nicht enthalten)', 'Inglese (la tua lingua, {}, non è in questa copia)', '英語（選択中の言語「{}」はこのコピーにありません）'),
     'Open the log': L('Abrir el registro', 'Abrir o log', 'Ouvrir le journal', 'Открыть журнал', 'Protokoll öffnen', 'Apri il registro', 'ログを開く'),
 }

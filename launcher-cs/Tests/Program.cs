@@ -919,6 +919,82 @@ static partial class T
         Versions.RemoveTree(port, true);
     }
 
+    // ---------------- the Language option's list for the selected game copy (Languages, scripts/game_languages.py) ----------------
+    const string EuRows = "{\"level\":\"table\",\"rows\":[{\"row\":0,\"id\":0,\"name\":\"ENGLISH\",\"system\":[1,18],\"speech\":true}," +
+        "{\"row\":1,\"id\":1,\"name\":\"FRENCH\",\"system\":[2,22],\"speech\":true},{\"row\":2,\"id\":5,\"name\":\"DANISH\",\"system\":[14],\"speech\":false}," +
+        "{\"row\":3,\"id\":18,\"name\":\"GREEK\",\"system\":[],\"speech\":false}]}";
+
+    static void TestCopyLanguagesFromTheReadersRows()
+    {
+        var list = Languages.Parse(EuRows)!;
+        SeqEq(list.Select(c => c.Value + (c.Voices ? " voices" : " text")), new[] { "1 voices", "18 voices", "2 voices", "22 voices", "14 text" }, "choices");
+        // (speech folders only, no row order: still the copy's languages)
+        var files = Languages.Parse("{\"level\":\"files\",\"rows\":[{\"row\":null,\"id\":null,\"name\":\"GERMAN\",\"system\":[4],\"speech\":true}]}")!;
+        SeqEq(files.Select(c => c.Value), new[] { "4" }, "files level");
+    }
+
+    static void TestCopyLanguagesRefuseWhatIsNotTheReadersAnswer()
+    {
+        foreach (var bad in new[] { "", "Traceback (most recent call last):", "[]", "{}", "{\"rows\":[]}", "{\"rows\":[{\"system\":\"1\"}]}",
+                                    "{\"rows\":[{\"system\":[\"1\"]}]}", "{\"rows\":[{\"system\":[999]}]}", "{\"rows\":[7]}" })
+            True(Languages.Parse(bad) == null, "refused: " + bad);
+    }
+
+    static void TestCopyLanguagesStampFollowsTheCopy()
+    {
+        var folder = Directory.CreateDirectory(P("game")).FullName;
+        Eq(Languages.Stamp(""), "", "no folder");
+        Eq(Languages.Stamp(P("nowhere")), "", "a folder that is not there");
+        var empty = Languages.Stamp(folder);
+        File.WriteAllText(Path.Combine(folder, "eboot.bin"), "one");
+        var one = Languages.Stamp(folder);
+        True(one != empty, "the program counts");
+        File.WriteAllText(Path.Combine(folder, "eboot.bin"), "another version");
+        var two = Languages.Stamp(folder);
+        True(two != one, "another program in the same folder reads again");
+        Directory.CreateDirectory(Path.Combine(folder, "sce_sys"));
+        File.WriteAllText(Path.Combine(folder, "sce_sys", "param.sfo"), "x");
+        True(Languages.Stamp(folder) != two, "the copy's parameters count");
+        Eq(Languages.Stamp(folder), Languages.Stamp(folder), "stable");
+    }
+
+    static void TestCopyLanguagesReadRunsTheScriptAndSurvivesItsFailures()
+    {
+        var port = Directory.CreateDirectory(P("port")).FullName;
+        var p = new Paths(port, new Dictionary<string, string>());
+        var log = new List<string>();
+        True(Languages.Read(p, P("game"), log.Add) == null && log.Count == 1, "no script: the full list, said once");
+        var ok = P("ok.py"); File.WriteAllText(ok, "import sys\nassert sys.argv[2] == '--json'\nprint(r'''" + EuRows + "''')\n");
+        var list = Languages.Read(p, P("a game folder"), log.Add, ok);
+        True(list != null && list.Count == 5 && list[4] == new Languages.Choice("14", false), "the script's rows");
+        var crash = P("crash.py"); File.WriteAllText(crash, "raise SystemExit(3)\n");
+        True(Languages.Read(p, P("game"), log.Add, crash) == null, "a failed script: the full list");
+        var noise = P("noise.py"); File.WriteAllText(noise, "print('not json')\n");
+        True(Languages.Read(p, P("game"), log.Add, noise) == null, "no JSON: the full list");
+        Eq(log.Count, 3, "each failure logged");
+    }
+
+    /// <summary>The real reader on real copies: only with BB_TEST_GAMES=&lt;folder with the dumps&gt;.</summary>
+    static void TestCopyLanguagesOfRealCopies()
+    {
+        var root = Environment.GetEnvironmentVariable("BB_TEST_GAMES");
+        if (string.IsNullOrEmpty(root)) { Console.WriteLine("     (BB_TEST_GAMES not set: skipped)"); return; }
+        var repo = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, @"..\..\..\..\.."));
+        var script = Path.Combine(repo, "scripts", "game_languages.py");
+        var p = new Paths(Directory.CreateDirectory(P("port")).FullName, new Dictionary<string, string>());
+        string Show(string folder) => string.Join(" ", Languages.Read(p, Path.Combine(root, folder), Console.WriteLine, script)!.Select(c => c.Value + (c.Voices ? "v" : "")));
+        // (Italian, German, Spanish, Danish, Portuguese, Dutch, Finnish, Norwegian, Swedish, Russian, Polish, Turkish)
+        const string europe = "5{0} 4{1} 3{2} 14 7{3} 6{4} 12 15 13 8{5} 16{6} 19{7}";
+        if (Directory.Exists(Path.Combine(root, "EU CUSA02343 v1.02")))
+            Eq(Show("EU CUSA02343 v1.02"), "1v 18v 2v 22v " + string.Format(europe, "v", "v", "", "", "v", "", "", ""), "Europe");
+        if (Directory.Exists(Path.Combine(root, "US CUSA02320 v1.02")))
+            Eq(Show("US CUSA02320 v1.02"), "1v 18v 2v 22v 20v 17v", "America");
+        if (Directory.Exists(Path.Combine(root, "RU CUSA02344 v1.02")))
+            Eq(Show("RU CUSA02344 v1.02"), "1v 18v 2 22 " + string.Format(europe, "", "", "", "", "", "v", "v", "v"), "Europe (Russian)");
+        if (Directory.Exists(Path.Combine(root, "ES CUSA02826 v1.02")))
+            Eq(Show("ES CUSA02826 v1.02"), "1v 18v 2v 22v " + string.Format(europe, "", "", "v", "v", "", "", "", ""), "Europe (Spanish)");
+    }
+
     // ---------------- render sizes, fullscreen resolution: as scripts/port_options.py (tests/make_render_cases.py) ----------------
     static void TestRenderSizesAsPortOptions()
     {

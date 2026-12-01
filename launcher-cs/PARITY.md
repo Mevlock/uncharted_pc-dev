@@ -134,6 +134,6 @@ compared.
 - E8 picture editor for the three covers (art_u1..3 + art_crops; zoom 1-3, focus 0-1, Choose image / click the
   picture, Restore, Cancel, Save), the crop shown on the covers. The banner picture (art_banner) has no place in this
   launcher's home page, so it is not offered.
-- Tests/page_checks.ps1: the page's own checks in a hidden launcher with temporary folders (14 checks: Hz hint,
+- Tests/page_checks.ps1: the page's own checks in a hidden launcher with temporary folders (18 checks: Hz hint, the Language list of the game copy,
   slider entry, picture editor). Found and fixed on the way: an option changed on a fresh installation was lost
   (the data folder was not made).
