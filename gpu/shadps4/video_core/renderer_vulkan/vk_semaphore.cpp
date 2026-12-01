@@ -1,8 +1,11 @@
 // SPDX-FileCopyrightText: Copyright 2020 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <thread>
 #include <iterator>
 #include <limits>
 #include <vector>
@@ -40,6 +43,14 @@ namespace Vulkan {
 // the game ends: every later GPU wait would fail the same way (it used to wait forever).
 // Also called where a submission or present reports the loss (vk_semaphore.h).
 [[noreturn]] void DeviceLost(vk::Device device) {
+    // Every thread with GPU work sees the loss: the first one reports and ends the game, the
+    // others wait for that (their reports would interleave with it).
+    static std::atomic<bool> reporting{false};
+    if (reporting.exchange(true)) {
+        for (;;) {
+            std::this_thread::sleep_for(std::chrono::seconds(1));
+        }
+    }
     char game_frame[96];
     std::printf("GPU crash: the graphics device was lost (%s)\n",
                 Libraries::VideoOut::GameFrameText(game_frame, sizeof(game_frame), true));

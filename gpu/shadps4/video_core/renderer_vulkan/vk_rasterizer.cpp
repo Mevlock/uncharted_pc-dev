@@ -680,8 +680,14 @@ void ReportQueueCheckpoints(VkQueue queue, const char* name, u64 latest) {
     u64 highest = 0;
     for (u32 i = 0; i < count; ++i) {
         const u64 seq = reinterpret_cast<uintptr_t>(data[i].pCheckpointMarker);
-        std::printf("GPU crash: %s queue: stage 0x%x reached #%llu\n", name, data[i].stage,
-                    static_cast<unsigned long long>(seq));
+        // (the stage reached this checkpoint and none after it: the GPU was in the command that
+        // follows it; for our own passes, between a pass's checkpoint and its "done" one)
+        const auto& r = checkpoint_ring[seq % CheckpointRingSize];
+        std::printf("GPU crash: %s queue: stage 0x%x (%s) reached #%llu %s\n", name, data[i].stage,
+                    data[i].stage == VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT      ? "top of pipe"
+                    : data[i].stage == VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT ? "bottom of pipe"
+                                                                            : "stage",
+                    static_cast<unsigned long long>(seq), seq && r.seq == seq ? r.kind : "?");
         if (seq) {
             lowest = std::min(lowest, seq);
             highest = std::max(highest, seq);

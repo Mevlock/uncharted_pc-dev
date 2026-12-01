@@ -33,6 +33,7 @@ bool g_device_fault_ext = false;
 // once: the even-presents hold's release queues, the side queue), with their names.
 bool g_gpu_checkpoints = false;
 VkQueue g_crash_queues[4] = {};
+VkDevice g_crash_device = VK_NULL_HANDLE;
 const char* g_crash_queue_names[4] = {};
 
 namespace {
@@ -944,6 +945,7 @@ bool Instance::CreateDevice() {
         release_present_queue = device->getQueue(queue_family_index, release_present_index);
     }
     g_crash_queues[0] = graphics_queue;
+    g_crash_device = static_cast<VkDevice>(*device);
     g_crash_queue_names[0] = "graphics";
     if (side_queue_family_index != queue_family_index) {
         side_queue = device->getQueue(side_queue_family_index, 0);
