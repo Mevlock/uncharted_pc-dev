@@ -36,9 +36,11 @@ struct PushConstants {
 };
 
 /// The spin's turn count (vk_present_release.h, the safety net): never over Max, First until a
-/// turn rate is measured on this GPU.
+/// turn rate is measured on this GPU. First: 2^21 = 33 ms at the 15.6 ns a turn measured on an RTX 5080 (a
+/// whole period at 30 FPS; 2^18 cut the first hold at a 60 cap short), 0.84 s even at 400 ns a turn, under the
+/// 2 s TDR.
 constexpr u32 SpinCountMax = 1u << 22;
-constexpr u32 SpinCountFirst = 1u << 18;
+constexpr u32 SpinCountFirst = 1u << 21;
 constexpr u32 SpinCountMin = 1u << 10;
 /// No hold is longer, and no target further ahead (the presenter's own limit is the same).
 constexpr s64 MaxHoldNs = 100'000'000;
