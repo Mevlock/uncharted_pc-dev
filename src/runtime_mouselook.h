@@ -35,6 +35,7 @@ void runtime_mouselook_trace_pad(int direct, float stick_x, float stick_y);
 
 /* runtime_pad.c */
 int runtime_pad_aim_held(void);
+int runtime_pad_l1_held(void);   /* L1 held at the last pad read (grenade aim: runtime_mouselook.c aiming) */
 void runtime_pad_mouse_settings(float *sensitivity, float *aim, float *vertical, int *invert_y);
 /* Scripted runs (BB_PAD_FILE): 1 and the scripted mouse rate (mx= my=, counts per second). */
 int runtime_pad_scripted_mouse(float *rate_x, float *rate_y);
