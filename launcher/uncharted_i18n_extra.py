@@ -331,8 +331,8 @@ EXTRA_TRANSLATIONS = {
         'Frame pacing': 'Bildtaktung',
         'Balanced': 'Ausgewogen',
         'Smoothest (uses more GPU)': 'Am gleichmäßigsten (mehr GPU-Last)',
-        "Shows frames at even intervals for smoother motion. Off: as before. Balanced: a small extra GPU load. Smoothest: the smoothest, but keeps the GPU busy and uses more power; best on desktop PCs.":
-            'Zeigt die Bilder in gleichmäßigen Abständen für flüssigere Bewegungen. Aus: wie bisher. Ausgewogen: etwas mehr GPU-Last. Am gleichmäßigsten: am flüssigsten, hält die GPU aber beschäftigt und braucht mehr Strom; am besten auf Desktop-PCs.',
+        "Shows frames at even intervals for smoother motion. Off: as before. Balanced: a small extra GPU load. Smoothest: the smoothest, but keeps the graphics card busy and uses more power; for desktop cards with power to spare. On laptops, on cards with little video memory, or when the card cannot keep up, Balanced is used instead. If the game crashes with Smoothest, use Balanced.":
+            "Zeigt die Bilder in gleichmäßigen Abständen für flüssigere Bewegung. Aus: wie bisher. Ausgewogen: etwas mehr GPU-Last. Am flüssigsten: am flüssigsten, hält aber die Grafikkarte beschäftigt und braucht mehr Strom; für Desktop-Karten mit Reserven. Auf Laptops, bei Karten mit wenig Videospeicher oder wenn die Karte nicht mitkommt, wird stattdessen Ausgewogen verwendet. Stürzt das Spiel mit Am flüssigsten ab, wähle Ausgewogen.",
         "1920 × 1080 (the games' own)": '1920 × 1080 (Original der Spiele)',
         "1920 × 1080 (the game's own)": '1920 × 1080 (Original des Spiels)',
         'Automatic (native; 1920 × 1080 on cards with 6 GB or less)': 'Automatisch (nativ; 1920 × 1080 bei Karten mit 6 GB oder weniger)',
@@ -835,8 +835,8 @@ EXTRA_TRANSLATIONS = {
         'Frame pacing': 'Cadenza dei fotogrammi',
         'Balanced': 'Bilanciata',
         'Smoothest (uses more GPU)': 'La più fluida (usa più GPU)',
-        "Shows frames at even intervals for smoother motion. Off: as before. Balanced: a small extra GPU load. Smoothest: the smoothest, but keeps the GPU busy and uses more power; best on desktop PCs.":
-            'Mostra i fotogrammi a intervalli regolari per un movimento più fluido. Disattivata: come prima. Bilanciata: un piccolo carico in più sulla GPU. La più fluida: la più fluida, ma tiene occupata la GPU e consuma più energia; ideale sui PC desktop.',
+        "Shows frames at even intervals for smoother motion. Off: as before. Balanced: a small extra GPU load. Smoothest: the smoothest, but keeps the graphics card busy and uses more power; for desktop cards with power to spare. On laptops, on cards with little video memory, or when the card cannot keep up, Balanced is used instead. If the game crashes with Smoothest, use Balanced.":
+            "Mostra i fotogrammi a intervalli regolari per un movimento più fluido. Disattivato: come prima. Bilanciato: un po’ più di carico sulla GPU. Il più fluido: il più fluido, ma tiene occupata la scheda grafica e consuma di più; per schede desktop con potenza in avanzo. Sui portatili, sulle schede con poca memoria video o quando la scheda non regge, si usa Bilanciato. Se il gioco si blocca con Il più fluido, usa Bilanciato.",
         "1920 × 1080 (the games' own)": '1920 × 1080 (originale dei giochi)',
         "1920 × 1080 (the game's own)": '1920 × 1080 (originale del gioco)',
         'Automatic (native; 1920 × 1080 on cards with 6 GB or less)': 'Automatica (nativa; 1920 × 1080 su schede con 6 GB o meno)',
@@ -1333,8 +1333,8 @@ EXTRA_TRANSLATIONS = {
         'Frame pacing': 'フレームペーシング',
         'Balanced': 'バランス',
         'Smoothest (uses more GPU)': '最もなめらか（GPU 負荷が増える）',
-        "Shows frames at even intervals for smoother motion. Off: as before. Balanced: a small extra GPU load. Smoothest: the smoothest, but keeps the GPU busy and uses more power; best on desktop PCs.":
-            'フレームを等間隔で表示し、動きをなめらかにします。オフ：従来どおり。バランス：GPU 負荷がわずかに増えます。最もなめらか：最もなめらかですが、GPU が常に稼働し消費電力が増えます。デスクトップ PC 向け。',
+        "Shows frames at even intervals for smoother motion. Off: as before. Balanced: a small extra GPU load. Smoothest: the smoothest, but keeps the graphics card busy and uses more power; for desktop cards with power to spare. On laptops, on cards with little video memory, or when the card cannot keep up, Balanced is used instead. If the game crashes with Smoothest, use Balanced.":
+            "フレームを等間隔で表示し、動きを滑らかにします。オフ：従来どおり。バランス：GPU の負荷が少し増えます。最も滑らか：最も滑らかですが、グラフィックカードを使い続け、電力も多く使います。高性能なデスクトップ用カード向けです。ノート PC、ビデオメモリの少ないカード、カードが追いつかないときはバランスが使われます。最も滑らかでゲームがクラッシュする場合はバランスにしてください。",
         "1920 × 1080 (the games' own)": '1920 × 1080（ゲーム本来）',
         "1920 × 1080 (the game's own)": '1920 × 1080（ゲーム本来）',
         'Automatic (native; 1920 × 1080 on cards with 6 GB or less)': '自動（ネイティブ、6 GB 以下のグラフィックカードでは 1920 × 1080）',
@@ -1736,8 +1736,8 @@ EXTRA_TRANSLATIONS = {
         'Frame pacing': 'Ritmo de fotogramas',
         'Balanced': 'Equilibrado',
         'Smoothest (uses more GPU)': 'Lo más fluido (usa más GPU)',
-        "Shows frames at even intervals for smoother motion. Off: as before. Balanced: a small extra GPU load. Smoothest: the smoothest, but keeps the GPU busy and uses more power; best on desktop PCs.":
-            'Muestra los fotogramas a intervalos regulares para un movimiento más fluido. Desactivado: como antes. Equilibrado: un poco más de carga en la GPU. Lo más fluido: lo más fluido, pero mantiene ocupada la GPU y consume más energía; ideal en PC de escritorio.',
+        "Shows frames at even intervals for smoother motion. Off: as before. Balanced: a small extra GPU load. Smoothest: the smoothest, but keeps the graphics card busy and uses more power; for desktop cards with power to spare. On laptops, on cards with little video memory, or when the card cannot keep up, Balanced is used instead. If the game crashes with Smoothest, use Balanced.":
+            "Muestra los fotogramas a intervalos regulares para un movimiento más suave. Desactivado: como antes. Equilibrado: un poco más de carga para la GPU. Lo más suave: lo más suave, pero mantiene ocupada la tarjeta gráfica y consume más energía; para tarjetas de escritorio con potencia de sobra. En portátiles, en tarjetas con poca memoria de vídeo o cuando la tarjeta no da abasto, se usa Equilibrado. Si el juego se cierra con Lo más suave, usa Equilibrado.",
         "1920 × 1080 (the games' own)": '1920 × 1080 (original de los juegos)',
         "1920 × 1080 (the game's own)": '1920 × 1080 (original del juego)',
         'Automatic (native; 1920 × 1080 on cards with 6 GB or less)': 'Automática (nativa; 1920 × 1080 en tarjetas con 6 GB o menos)',
@@ -2140,8 +2140,8 @@ EXTRA_TRANSLATIONS = {
         'Frame pacing': 'Ritmo de quadros',
         'Balanced': 'Equilibrado',
         'Smoothest (uses more GPU)': 'Mais suave (usa mais GPU)',
-        "Shows frames at even intervals for smoother motion. Off: as before. Balanced: a small extra GPU load. Smoothest: the smoothest, but keeps the GPU busy and uses more power; best on desktop PCs.":
-            'Mostra os quadros em intervalos regulares para um movimento mais suave. Desligado: como antes. Equilibrado: um pouco mais de carga na GPU. Mais suave: o mais suave, mas mantém a GPU ocupada e consome mais energia; ideal em PCs de mesa.',
+        "Shows frames at even intervals for smoother motion. Off: as before. Balanced: a small extra GPU load. Smoothest: the smoothest, but keeps the graphics card busy and uses more power; for desktop cards with power to spare. On laptops, on cards with little video memory, or when the card cannot keep up, Balanced is used instead. If the game crashes with Smoothest, use Balanced.":
+            "Mostra os quadros em intervalos regulares para um movimento mais suave. Desligado: como antes. Equilibrado: um pouco mais de carga na GPU. Mais suave: o mais suave, mas mantém a placa de vídeo ocupada e usa mais energia; para placas de desktop com potência de sobra. Em notebooks, em placas com pouca memória de vídeo ou quando a placa não dá conta, usa-se Equilibrado. Se o jogo travar com Mais suave, use Equilibrado.",
         "1920 × 1080 (the games' own)": '1920 × 1080 (original dos jogos)',
         "1920 × 1080 (the game's own)": '1920 × 1080 (original do jogo)',
         'Automatic (native; 1920 × 1080 on cards with 6 GB or less)': 'Automática (nativa; 1920 × 1080 em placas com 6 GB ou menos)',
@@ -2545,8 +2545,8 @@ EXTRA_TRANSLATIONS = {
         'Frame pacing': 'Cadence des images',
         'Balanced': 'Équilibrée',
         'Smoothest (uses more GPU)': 'La plus fluide (sollicite plus le GPU)',
-        "Shows frames at even intervals for smoother motion. Off: as before. Balanced: a small extra GPU load. Smoothest: the smoothest, but keeps the GPU busy and uses more power; best on desktop PCs.":
-            'Affiche les images à intervalles réguliers pour un mouvement plus fluide. Désactivée : comme avant. Équilibrée : une petite charge GPU en plus. La plus fluide : la plus fluide, mais occupe le GPU en permanence et consomme plus ; idéale sur PC de bureau.',
+        "Shows frames at even intervals for smoother motion. Off: as before. Balanced: a small extra GPU load. Smoothest: the smoothest, but keeps the graphics card busy and uses more power; for desktop cards with power to spare. On laptops, on cards with little video memory, or when the card cannot keep up, Balanced is used instead. If the game crashes with Smoothest, use Balanced.":
+            "Affiche les images à intervalles réguliers pour un mouvement plus fluide. Désactivé : comme avant. Équilibré : un peu plus de charge pour le GPU. Le plus fluide : le plus fluide, mais occupe la carte graphique et consomme plus ; pour les cartes de PC de bureau qui ont de la marge. Sur les portables, les cartes avec peu de mémoire vidéo ou quand la carte ne suit pas, Équilibré est utilisé à la place. Si le jeu plante avec Le plus fluide, choisissez Équilibré.",
         "1920 × 1080 (the games' own)": '1920 × 1080 (d’origine)',
         "1920 × 1080 (the game's own)": '1920 × 1080 (d’origine)',
         'Automatic (native; 1920 × 1080 on cards with 6 GB or less)': 'Automatique (native ; 1920 × 1080 sur les cartes de 6 Go ou moins)',
@@ -3089,8 +3089,8 @@ EXTRA_TRANSLATIONS = {
         'Frame pacing': 'Равномерность кадров',
         'Balanced': 'Сбалансированно',
         'Smoothest (uses more GPU)': 'Максимально плавно (больше нагрузка на GPU)',
-        "Shows frames at even intervals for smoother motion. Off: as before. Balanced: a small extra GPU load. Smoothest: the smoothest, but keeps the GPU busy and uses more power; best on desktop PCs.":
-            'Показывает кадры через равные промежутки для более плавного движения. Выкл.: как раньше. Сбалансированно: небольшая дополнительная нагрузка на GPU. Максимально плавно: самое плавное, но GPU всё время занят и потребляет больше энергии; лучше для настольных ПК.',
+        "Shows frames at even intervals for smoother motion. Off: as before. Balanced: a small extra GPU load. Smoothest: the smoothest, but keeps the graphics card busy and uses more power; for desktop cards with power to spare. On laptops, on cards with little video memory, or when the card cannot keep up, Balanced is used instead. If the game crashes with Smoothest, use Balanced.":
+            "Показывает кадры через равные промежутки для более плавного движения. Выкл.: как раньше. Сбалансированно: небольшая дополнительная нагрузка на GPU. Максимально плавно: плавнее всего, но держит видеокарту занятой и потребляет больше энергии; для настольных видеокарт с запасом мощности. На ноутбуках, картах с малым объёмом видеопамяти или когда карта не справляется используется режим «Сбалансированно». Если игра вылетает в режиме «Максимально плавно», выберите «Сбалансированно».",
         'Speed': 'Скорость',
         'Spin (smoothest camera)': 'Ожидание в цикле (самая плавная камера)',
         'Spinning keeps several CPU cores busy while the game waits for work. Sleeping saves them (best for 4-8 thread CPUs) and is just as smooth.': 'Ожидание в цикле занимает несколько ядер процессора, пока игра ждёт работы. Сон экономит их (лучше всего для процессоров с 4-8 потоками) и так же плавен.',

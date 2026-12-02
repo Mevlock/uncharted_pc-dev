@@ -470,7 +470,7 @@
    "page": "display",
    "section": "Frames",
    "label": "Frame pacing",
-   "desc": "Shows frames at even intervals for smoother motion. Off: as before. Balanced: a small extra GPU load. Smoothest: the smoothest, but keeps the GPU busy and uses more power; best on desktop PCs.",
+   "desc": "Shows frames at even intervals for smoother motion. Off: as before. Balanced: a small extra GPU load. Smoothest: the smoothest, but keeps the graphics card busy and uses more power; for desktop cards with power to spare. On laptops, on cards with little video memory, or when the card cannot keep up, Balanced is used instead. If the game crashes with Smoothest, use Balanced.",
    "values": [
     [
      "balanced",
