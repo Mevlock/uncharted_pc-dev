@@ -374,10 +374,31 @@ void PresentRelease::DecideForDevice(const Instance& instance) {
     SYSTEM_POWER_STATUS power{};
     battery = GetSystemPowerStatus(&power) && power.BatteryFlag != 128 && power.BatteryFlag != 255;
 #endif
+    // Smoothest only on NVIDIA RTX 50-series (Blackwell) desktop cards and later: every Smoothest crash
+    // report (a GPU stall, then device lost; 2026-12-01) came from RTX 30 and 40 cards, none from the
+    // 50-series. "RTX 5070 Ti", "RTX 5080", "RTX PRO 6000 Blackwell": the model's four digits from 5000 up
+    // (not the RTX 6000 Ada workstation card), or "Blackwell" in the name.
+    const bool rtx50 = [&] {
+        if (has("Blackwell")) {
+            return true;
+        }
+        const size_t at = name.find("RTX ");
+        if (at == std::string::npos || has("Ada") || name.size() < at + 8) {
+            return false;
+        }
+        const char* d = name.c_str() + at + 4;
+        for (int i = 0; i < 4; ++i) {
+            if (d[i] < '0' || d[i] > '9') {
+                return false;
+            }
+        }
+        return d[0] >= '5' && (d[4] == '\0' || d[4] == ' ');
+    }();
     const char* why = Vram::SmallCard()                                ? "small card"
                       : has("Laptop") || has("Max-Q") || has("Mobile") ? "laptop GPU"
                       : instance.IsIntegrated()                        ? "integrated GPU"
                       : battery && instance.HasIntegratedSibling()     ? "laptop with hybrid graphics"
+                      : !rtx50                                         ? "not an NVIDIA RTX 50-series card"
                                                                        : nullptr;
     if (!why) {
         return;

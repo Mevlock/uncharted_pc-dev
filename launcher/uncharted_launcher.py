@@ -2090,7 +2090,7 @@ class Launcher:
                    'lowers the rate: a limit at or above what the frame rate (and frame generation) give '
                    'changes nothing. Lower it for a steadier picture on a slower PC or to save power.'))
         self.row(f, _('Frame pacing'), self.choice(f, 'frame_pacing', FRAME_PACING, 34),
-                 _("Shows frames at even intervals for smoother motion. Off: as before. Balanced: a small extra GPU load. Smoothest: the smoothest, but keeps the graphics card busy and uses more power; for desktop cards with power to spare. On laptops, on cards with little video memory, or when the card cannot keep up, Balanced is used instead. If the game crashes with Smoothest, use Balanced."))
+                 _("Shows frames at even intervals for smoother motion. Off: as before. Balanced: a small extra GPU load. Smoothest: the smoothest, but keeps the graphics card busy and uses more power; only on NVIDIA RTX 50-series desktop cards. On other cards, on laptops, or when the card cannot keep up, Balanced is used instead. If the game crashes with Smoothest, use Balanced."))
         self.row(f, _('Idle game threads'), self.choice(f, 'job_threads', JOB_THREADS, 34),
                  _('Spinning keeps several CPU cores busy while the game waits for work. Sleeping saves them '
                    '(best for 4-8 thread CPUs) and is just as smooth.'))
