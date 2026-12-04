@@ -1336,8 +1336,7 @@ _Static_assert(sizeof(run_grouping_patch_102)==14 && sizeof(run_grouping_patch_1
  * rotation of a frame's tiny step came out just off unit length (an assert in play, cap 240, 2026-12-04; the PS4
  * runs the game at 60). Just before the check the quaternion (at +0x10 of the move offset, rax) is normalised in place
  * when it is off by more than 0.0005, or made the identity when it is not finite or ~0: the same rotation, a unit one.
- * The first ones are logged with their length. The high-frame-rate fix of the recompiled ports (Unleashed Recompiled,
- * Triforce) in its smallest form: the idea only. */
+ * The first ones are logged with their length. */
 static int u1_move_normalize_on(void) {
     static int on=-1;
     if (on<0) { const char *v=getenv("BB_U1_MOVE_NORMALIZE"); on=!(v && v[0]=='0'); }

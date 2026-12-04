@@ -4,8 +4,7 @@
 // the submission being recorded, once per pipeline and submission; each submission of the draw scheduler files that
 // set under its GPU tick (the last KeptSets kept). At a loss the sets of the ticks the GPU had not completed are
 // printed: a hang or a fault is in one of their shaders, and the player's report names them. Always on, lock-free and
-// allocation-free; log-only. The idea is the Alienation port's gpu_trace NoteShaders (saulo benigno, GPL-2.0); written
-// anew for this renderer.
+// allocation-free; log-only.
 #include <algorithm>
 #include <array>
 #include <atomic>

@@ -650,8 +650,7 @@ static LONG CALLBACK vectored_fault(EXCEPTION_POINTERS *info) {
 static LONG WINAPI unhandled_fault(EXCEPTION_POINTERS *info) { return fatal_exception(info); }
 /* abort() (an uncaught C++ exception, a failed library check), the C runtime's invalid-parameter check and a pure virtual
  * call end the process with 0xC0000409 and no message any handler sees: the same report as a crash first (registers,
- * host call stack, crash.dmp), then exit 22. (DriveClub port f82ae29 / The Last Guardian port d6c58e7, GPL-2.0: the
- * idea; written for this probe.) */
+ * host call stack, crash.dmp), then exit 22. (After the DriveClub port f82ae29, OverkillLabs3, GPL-2.0.) */
 static void report_runtime_check(const char *why) {
     CONTEXT context;
     EXCEPTION_RECORD record;
