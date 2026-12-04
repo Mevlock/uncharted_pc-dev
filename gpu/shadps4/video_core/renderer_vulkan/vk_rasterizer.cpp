@@ -66,6 +66,7 @@ u32 SceneTargetHeight() {
 }
 } // namespace
 extern "C" int runtime_ultrawide_fill;
+extern "C" float runtime_ultrawide_scale; // runtime_ultrawide.c: the UI squeeze (< 0: Vert+, vertical)
 extern "C" int runtime_uncharted_game; // runtime_ultrawide.c: 1, 2, 3 once the game code is patched
 // src/runtime_file.c: movie streams (.bsf) opened so far.
 extern "C" volatile int runtime_movie_opens;
@@ -10394,7 +10395,7 @@ void Rasterizer::UnmapMemory(VAddr addr, u64 size) {
 }
 
 void Rasterizer::UpdateDynamicState(const GraphicsPipeline* pipeline, const bool is_indexed) const {
-    UpdateViewportScissorState();
+    UpdateViewportScissorState(pipeline);
     UpdateDepthStencilState();
     UpdatePrimitiveState(is_indexed);
     UpdateRasterizationState();
@@ -10432,7 +10433,7 @@ void Rasterizer::UpdateDynamicState(const GraphicsPipeline* pipeline, const bool
                              [&](auto&& command) { scheduler.Record(std::move(command)); });
 }
 
-void Rasterizer::UpdateViewportScissorState() const {
+void Rasterizer::UpdateViewportScissorState(const GraphicsPipeline* pipeline) const {
     const auto& regs = Regs();
 
     const auto combined_scissor_value_tl = [](s16 scr, s16 win, s16 gen, s16 win_offset) {
@@ -10626,6 +10627,20 @@ void Rasterizer::UpdateViewportScissorState() const {
         if (kind && !regs.IsClipDisabled()) {
             float zoom, ax, ay, down, right;
             BbKeyIcons::PromptTransform(kind, &zoom, &ax, &ay, &down, &right);
+            // The fixed point and the shifts are measured on a 16:9 picture. A widened frame's UI is squeezed back to
+            // 16:9 about the middle by its vertex shader (ultrawide: x *= k; 16:10, Vert+: y *= k): the same map takes
+            // them there, so the prompt lands where it does at 16:9. Unsqueezed, the x2.9 zoom of the stick keys about
+            // a 16:9 point put them hundreds of pixels right of the other prompts at 3440x1440 (U1 submarine, 2026-12-04).
+            if (pipeline && pipeline->GetGraphicsKey().ui_squeeze) {
+                const float k = runtime_ultrawide_scale;
+                if (k > 0.0f) {
+                    ax = 0.5f + (ax - 0.5f) * k;
+                    right *= k;
+                } else if (k < 0.0f) {
+                    ay = 0.5f + (ay - 0.5f) * -k;
+                    down *= -k;
+                }
+            }
             auto& vp = viewports[0];
             // The viewport may be flipped (negative height): the anchor is a fraction from the top of the target
             // either way, the zoom is the same linear map about it.

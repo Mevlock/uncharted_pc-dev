@@ -287,7 +287,7 @@ private:
     void EliminateFastClear();
 
     void UpdateDynamicState(const GraphicsPipeline* pipeline, bool is_indexed) const;
-    void UpdateViewportScissorState() const;
+    void UpdateViewportScissorState(const GraphicsPipeline* pipeline) const;
     void UpdateDepthStencilState() const;
     void UpdatePrimitiveState(bool is_indexed) const;
     /// bbport (scene HDR): a draw of the tone pass or the pass after it again into its HDR shadow.
