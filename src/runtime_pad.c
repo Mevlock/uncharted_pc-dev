@@ -1714,6 +1714,26 @@ static void sample_host(PadData *d) {
     }
         /* Keyboard and mouse, together with the controller. */
         for (int a=0;a<16;++a) if (action_down(a,k,mouse,now)) d->buttons|=actions[a].ps;
+        {
+            /* U1's statue puzzle (chapter 13): the game turns a statue only while triangle is held. With the keys, a hold
+             * of E while the "stick left and right" prompt shows latches it: Nate keeps hold with E let go (A and D turn
+             * the statue); a new press of E, S (back) or the prompt gone 2.5 s lets go (user 2026-12-04). */
+            static int latched, suppress, e_was;
+            const int e=action_down(3,k,mouse,now), s=action_down(A_LS_DOWN,k,mouse,now);
+            const int edge=e && !e_was;
+            e_was=e;
+            if (!e) suppress=0;
+            if (latched) {
+                if (edge || s || !bbgpu_stick_side_recent(2500)) {
+                    latched=0; suppress=e;
+                    printf("Runtime: statue hold let go (%s)\n",edge ? "E" : s ? "S" : "prompt gone");
+                }
+            } else if (e && !suppress && bbgpu_stick_side_recent(300)) {
+                latched=1;
+                printf("Runtime: statue hold latched (E again or S lets go)\n");
+            }
+            if (latched) d->buttons|=BTN_TRIANGLE;
+        }
         d->buttons|=menu_key_buttons;
         if (d->buttons & BTN_L2) d->l2=255;
         if (d->buttons & BTN_R2) d->r2=255;

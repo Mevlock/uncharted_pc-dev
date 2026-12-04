@@ -86,6 +86,8 @@ void bbgpu_release_presents(void);
  * bound keys), 1 a PlayStation controller (the game's own buttons), 2 an Xbox or other controller
  * (Xbox buttons). */
 void bbgpu_prompts_controller(int device);
+/* 1 while a "stick left and right" prompt (U1's statue puzzle) was drawn in the last ms milliseconds. */
+int bbgpu_stick_side_recent(int ms);
 /* Mouse controls: look=1 captures the cursor while the game window has the focus (relative
  * mode). sample returns the motion (pixels) and wheel steps since the last call and the held
  * buttons (1 left, 2 right, 4 middle, 8 X1, 16 X2); 1 while the cursor is captured. */
