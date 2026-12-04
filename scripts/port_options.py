@@ -283,7 +283,7 @@ def _options():
           'changes nothing. Lower it for a steadier picture on a slower PC or to save power.',
           values=FPS_LIMITS, env=('BB_FPS_LIMIT', 'BB_FPS_LIMIT_SHOWN')),
         o('frame_pacing', CHOICE, 'off', RESTART, 'display', 'Frames', 'Frame pacing',
-          'Shows frames at even intervals for smoother motion. Off: as before. Balanced: a small extra GPU load. Smoothest: the smoothest, but keeps the graphics card busy and uses more power; only on NVIDIA RTX 50-series desktop cards. On other cards, on laptops, or when the card cannot keep up, Balanced is used instead. If the game crashes with Smoothest, use Balanced.', values=FRAME_PACING, env=('BB_EVEN_PRESENT', 'BB_EVEN_RELEASE')),
+          'Shows frames at even intervals for smoother motion. For now only on NVIDIA RTX 50-series desktop cards: on other cards and on laptops it stays off. Off: as before. Balanced: a small extra GPU load. Smoothest: the smoothest, but keeps the graphics card busy and uses more power; when the card cannot keep up, Balanced is used instead.', values=FRAME_PACING, env=('BB_EVEN_PRESENT', 'BB_EVEN_RELEASE')),
         o('low_latency', CHOICE, '0', RESTART, 'display', 'Frames', 'Low latency (NVIDIA Reflex / AMD Anti-Lag 2)',
           'NVIDIA Reflex on GeForce cards, AMD Anti-Lag 2 on Radeon cards (with a recent driver). '
           'The game waits to read the controller until the GPU is ready for the next frame, so '

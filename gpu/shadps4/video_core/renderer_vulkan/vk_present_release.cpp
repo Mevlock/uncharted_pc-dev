@@ -361,7 +361,13 @@ bool PresentRelease::SteppedDown() {
 }
 
 void PresentRelease::DecideForDevice(const Instance& instance) {
-    if (!LowLatency::EvenPresents() || EnvMode() != 1) {
+    // Once, before the swapchain is made (Swapchain's constructor; the presenter calls it again).
+    static bool decided = false;
+    if (decided) {
+        return;
+    }
+    decided = true;
+    if (!LowLatency::EvenPresents()) {
         return;
     }
     // A laptop GPU: its name says so (NVIDIA "... Laptop GPU", "... with Max-Q Design", AMD
@@ -374,11 +380,18 @@ void PresentRelease::DecideForDevice(const Instance& instance) {
     SYSTEM_POWER_STATUS power{};
     battery = GetSystemPowerStatus(&power) && power.BatteryFlag != 128 && power.BatteryFlag != 255;
 #endif
-    // Smoothest only on NVIDIA RTX 50-series (Blackwell) desktop cards and later: every Smoothest crash
-    // report (a GPU stall, then device lost; 2026-12-01) came from RTX 30 and 40 cards, none from the
-    // 50-series. "RTX 5070 Ti", "RTX 5080", "RTX PRO 6000 Blackwell": the model's four digits from 5000 up
-    // (not the RTX 6000 Ada workstation card), or "Blackwell" in the name.
+    // Frame pacing (Balanced and Smoothest) only on NVIDIA RTX 50-series (Blackwell) desktop cards and
+    // later: every crash report with pacing on (a GPU stall, then device lost; Smoothest 2026-12-01,
+    // Balanced 2026-12-04, the same card fine with pacing off) came from RTX 30 and 40 cards, none from
+    // the 50-series. Other cards have had too little testing with it. "RTX 5070 Ti", "RTX 5080",
+    // "RTX PRO 6000 Blackwell": the model's four digits from 5000 up (not the RTX 6000 Ada workstation
+    // card), or "Blackwell" in the name.
     const bool rtx50 = [&] {
+        // BB_PACING_CARD_TEST=1 (test): this card counts as one without frame pacing.
+        if (const char* test = std::getenv("BB_PACING_CARD_TEST"); test && test[0] == '1') {
+            std::printf("Test: BB_PACING_CARD_TEST=1: this card counts as not an RTX 50-series card\n");
+            return false;
+        }
         if (has("Blackwell")) {
             return true;
         }
@@ -404,13 +417,12 @@ void PresentRelease::DecideForDevice(const Instance& instance) {
         return;
     }
     if (ForceMode()) {
-        std::printf("Frame pacing: Smoothest kept on this card (%s) by BB_EVEN_RELEASE_FORCE=1\n", why);
+        std::printf("Frame pacing: kept on this card (%s) by BB_EVEN_RELEASE_FORCE=1\n", why);
         return;
     }
-    g_step_down.store(true, std::memory_order_relaxed);
-    std::printf("Frame pacing: Smoothest is not used on this card (%s): Balanced instead "
-                "(BB_EVEN_RELEASE_FORCE=1: Smoothest all the same)\n", why);
-    std::fflush(stdout);
+    std::printf("Frame pacing: not used on this card (%s): off, as with the Off setting "
+                "(BB_EVEN_RELEASE_FORCE=1: on all the same)\n", why);
+    LowLatency::EvenPresentsOff("frame pacing is for NVIDIA RTX 50-series desktop cards");
 }
 
 bool PresentRelease::StepDownToShortSpin() {

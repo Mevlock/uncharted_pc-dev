@@ -41,6 +41,8 @@ static constexpr vk::SurfaceFormatKHR SURFACE_FORMAT_HDR = {
 
 Swapchain::Swapchain(const Instance& instance_, const Frontend::WindowSDL& window_)
     : instance{instance_}, window{window_}, surface{CreateSurface(instance.GetInstance(), window)} {
+    // bbport: frame pacing on this card or not (off: the swapchain is made as with the Off setting).
+    PresentRelease::DecideForDevice(instance);
     // bbport even presents (vk_present_release.h): the release queue must present to this surface.
     if (PresentRelease::Wanted(instance)) {
         const auto [result, supported] = instance.GetPhysicalDevice().getSurfaceSupportKHR(

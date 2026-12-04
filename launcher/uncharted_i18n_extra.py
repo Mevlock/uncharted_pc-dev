@@ -331,8 +331,8 @@ EXTRA_TRANSLATIONS = {
         'Frame pacing': 'Bildtaktung',
         'Balanced': 'Ausgewogen',
         'Smoothest (uses more GPU)': 'Am gleichmäßigsten (mehr GPU-Last)',
-        "Shows frames at even intervals for smoother motion. Off: as before. Balanced: a small extra GPU load. Smoothest: the smoothest, but keeps the graphics card busy and uses more power; only on NVIDIA RTX 50-series desktop cards. On other cards, on laptops, or when the card cannot keep up, Balanced is used instead. If the game crashes with Smoothest, use Balanced.":
-            "Zeigt die Bilder in gleichmäßigen Abständen für flüssigere Bewegung. Aus: wie bisher. Ausgewogen: etwas mehr GPU-Last. Am flüssigsten: am flüssigsten, hält aber die Grafikkarte beschäftigt und braucht mehr Strom; nur auf Desktop-Karten der NVIDIA RTX 50-Serie. Auf anderen Karten, auf Laptops oder wenn die Karte nicht mitkommt, wird stattdessen Ausgewogen verwendet. Stürzt das Spiel mit Am flüssigsten ab, wähle Ausgewogen.",
+        "Shows frames at even intervals for smoother motion. For now only on NVIDIA RTX 50-series desktop cards: on other cards and on laptops it stays off. Off: as before. Balanced: a small extra GPU load. Smoothest: the smoothest, but keeps the graphics card busy and uses more power; when the card cannot keep up, Balanced is used instead.":
+            "Zeigt die Bilder in gleichmäßigen Abständen für flüssigere Bewegung. Vorerst nur auf Desktop-Karten der NVIDIA RTX 50-Serie: auf anderen Karten und auf Laptops bleibt es aus. Aus: wie bisher. Ausgewogen: etwas mehr GPU-Last. Am flüssigsten: am flüssigsten, hält aber die Grafikkarte beschäftigt und braucht mehr Strom; wenn die Karte nicht mitkommt, wird stattdessen Ausgewogen verwendet.",
         "1920 × 1080 (the games' own)": '1920 × 1080 (Original der Spiele)',
         "1920 × 1080 (the game's own)": '1920 × 1080 (Original des Spiels)',
         'Automatic (native; 1920 × 1080 on cards with 6 GB or less)': 'Automatisch (nativ; 1920 × 1080 bei Karten mit 6 GB oder weniger)',
@@ -835,8 +835,8 @@ EXTRA_TRANSLATIONS = {
         'Frame pacing': 'Cadenza dei fotogrammi',
         'Balanced': 'Bilanciata',
         'Smoothest (uses more GPU)': 'La più fluida (usa più GPU)',
-        "Shows frames at even intervals for smoother motion. Off: as before. Balanced: a small extra GPU load. Smoothest: the smoothest, but keeps the graphics card busy and uses more power; only on NVIDIA RTX 50-series desktop cards. On other cards, on laptops, or when the card cannot keep up, Balanced is used instead. If the game crashes with Smoothest, use Balanced.":
-            "Mostra i fotogrammi a intervalli regolari per un movimento più fluido. Disattivato: come prima. Bilanciato: un po’ più di carico sulla GPU. Il più fluido: il più fluido, ma tiene occupata la scheda grafica e consuma di più; solo sulle schede desktop NVIDIA RTX serie 50. Sulle altre schede, sui portatili o quando la scheda non regge, si usa Bilanciato. Se il gioco si blocca con Il più fluido, usa Bilanciato.",
+        "Shows frames at even intervals for smoother motion. For now only on NVIDIA RTX 50-series desktop cards: on other cards and on laptops it stays off. Off: as before. Balanced: a small extra GPU load. Smoothest: the smoothest, but keeps the graphics card busy and uses more power; when the card cannot keep up, Balanced is used instead.":
+            "Mostra i fotogrammi a intervalli regolari per un movimento più fluido. Per ora solo sulle schede desktop NVIDIA RTX serie 50: sulle altre schede e sui portatili resta disattivato. Disattivato: come prima. Bilanciato: un po' più di carico sulla GPU. Il più fluido: il più fluido, ma tiene occupata la scheda grafica e consuma di più; quando la scheda non regge, si usa Bilanciato.",
         "1920 × 1080 (the games' own)": '1920 × 1080 (originale dei giochi)',
         "1920 × 1080 (the game's own)": '1920 × 1080 (originale del gioco)',
         'Automatic (native; 1920 × 1080 on cards with 6 GB or less)': 'Automatica (nativa; 1920 × 1080 su schede con 6 GB o meno)',
@@ -1333,8 +1333,8 @@ EXTRA_TRANSLATIONS = {
         'Frame pacing': 'フレームペーシング',
         'Balanced': 'バランス',
         'Smoothest (uses more GPU)': '最もなめらか（GPU 負荷が増える）',
-        "Shows frames at even intervals for smoother motion. Off: as before. Balanced: a small extra GPU load. Smoothest: the smoothest, but keeps the graphics card busy and uses more power; only on NVIDIA RTX 50-series desktop cards. On other cards, on laptops, or when the card cannot keep up, Balanced is used instead. If the game crashes with Smoothest, use Balanced.":
-            "フレームを等間隔で表示し、動きを滑らかにします。オフ：従来どおり。バランス：GPU の負荷が少し増えます。最も滑らか：最も滑らかですが、グラフィックカードを使い続け、電力も多く使います。NVIDIA RTX 50 シリーズのデスクトップ用カードのみです。ほかのカード、ノート PC、カードが追いつかないときはバランスが使われます。最も滑らかでゲームがクラッシュする場合はバランスにしてください。",
+        "Shows frames at even intervals for smoother motion. For now only on NVIDIA RTX 50-series desktop cards: on other cards and on laptops it stays off. Off: as before. Balanced: a small extra GPU load. Smoothest: the smoothest, but keeps the graphics card busy and uses more power; when the card cannot keep up, Balanced is used instead.":
+            "フレームを均等な間隔で表示し、動きを滑らかにします。現在は NVIDIA RTX 50 シリーズのデスクトップ向けカードのみ：その他のカードやノート PC ではオフのままです。オフ：従来どおり。バランス：GPU 負荷が少し増えます。最も滑らか：最も滑らかですが、グラフィックカードを常に動かし電力も多く使います。カードが追いつかない場合は代わりにバランスが使われます。",
         "1920 × 1080 (the games' own)": '1920 × 1080（ゲーム本来）',
         "1920 × 1080 (the game's own)": '1920 × 1080（ゲーム本来）',
         'Automatic (native; 1920 × 1080 on cards with 6 GB or less)': '自動（ネイティブ、6 GB 以下のグラフィックカードでは 1920 × 1080）',
@@ -1736,8 +1736,8 @@ EXTRA_TRANSLATIONS = {
         'Frame pacing': 'Ritmo de fotogramas',
         'Balanced': 'Equilibrado',
         'Smoothest (uses more GPU)': 'Lo más fluido (usa más GPU)',
-        "Shows frames at even intervals for smoother motion. Off: as before. Balanced: a small extra GPU load. Smoothest: the smoothest, but keeps the graphics card busy and uses more power; only on NVIDIA RTX 50-series desktop cards. On other cards, on laptops, or when the card cannot keep up, Balanced is used instead. If the game crashes with Smoothest, use Balanced.":
-            "Muestra los fotogramas a intervalos regulares para un movimiento más suave. Desactivado: como antes. Equilibrado: un poco más de carga para la GPU. Lo más suave: lo más suave, pero mantiene ocupada la tarjeta gráfica y consume más energía; solo en tarjetas NVIDIA RTX serie 50 de escritorio. En otras tarjetas, en portátiles o cuando la tarjeta no da abasto, se usa Equilibrado. Si el juego se cierra con Lo más suave, usa Equilibrado.",
+        "Shows frames at even intervals for smoother motion. For now only on NVIDIA RTX 50-series desktop cards: on other cards and on laptops it stays off. Off: as before. Balanced: a small extra GPU load. Smoothest: the smoothest, but keeps the graphics card busy and uses more power; when the card cannot keep up, Balanced is used instead.":
+            "Muestra los cuadros a intervalos regulares para un movimiento más fluido. Por ahora solo en tarjetas de escritorio NVIDIA RTX serie 50: en otras tarjetas y en portátiles queda desactivado. Desactivado: como antes. Equilibrado: algo más de carga en la GPU. Lo más fluido: lo más fluido, pero mantiene ocupada la tarjeta gráfica y consume más energía; cuando la tarjeta no da abasto, se usa Equilibrado.",
         "1920 × 1080 (the games' own)": '1920 × 1080 (original de los juegos)',
         "1920 × 1080 (the game's own)": '1920 × 1080 (original del juego)',
         'Automatic (native; 1920 × 1080 on cards with 6 GB or less)': 'Automática (nativa; 1920 × 1080 en tarjetas con 6 GB o menos)',
@@ -2140,8 +2140,8 @@ EXTRA_TRANSLATIONS = {
         'Frame pacing': 'Ritmo de quadros',
         'Balanced': 'Equilibrado',
         'Smoothest (uses more GPU)': 'Mais suave (usa mais GPU)',
-        "Shows frames at even intervals for smoother motion. Off: as before. Balanced: a small extra GPU load. Smoothest: the smoothest, but keeps the graphics card busy and uses more power; only on NVIDIA RTX 50-series desktop cards. On other cards, on laptops, or when the card cannot keep up, Balanced is used instead. If the game crashes with Smoothest, use Balanced.":
-            "Mostra os quadros em intervalos regulares para um movimento mais suave. Desligado: como antes. Equilibrado: um pouco mais de carga na GPU. Mais suave: o mais suave, mas mantém a placa de vídeo ocupada e usa mais energia; só em placas NVIDIA RTX série 50 de desktop. Em outras placas, em notebooks ou quando a placa não dá conta, usa-se Equilibrado. Se o jogo travar com Mais suave, use Equilibrado.",
+        "Shows frames at even intervals for smoother motion. For now only on NVIDIA RTX 50-series desktop cards: on other cards and on laptops it stays off. Off: as before. Balanced: a small extra GPU load. Smoothest: the smoothest, but keeps the graphics card busy and uses more power; when the card cannot keep up, Balanced is used instead.":
+            "Mostra os quadros em intervalos regulares para um movimento mais fluido. Por enquanto só em placas de desktop NVIDIA RTX série 50: em outras placas e em notebooks fica desligado. Desligado: como antes. Equilibrado: um pouco mais de carga na GPU. O mais fluido: o mais fluido, mas mantém a placa de vídeo ocupada e consome mais energia; quando a placa não dá conta, usa-se Equilibrado.",
         "1920 × 1080 (the games' own)": '1920 × 1080 (original dos jogos)',
         "1920 × 1080 (the game's own)": '1920 × 1080 (original do jogo)',
         'Automatic (native; 1920 × 1080 on cards with 6 GB or less)': 'Automática (nativa; 1920 × 1080 em placas com 6 GB ou menos)',
@@ -2545,8 +2545,8 @@ EXTRA_TRANSLATIONS = {
         'Frame pacing': 'Cadence des images',
         'Balanced': 'Équilibrée',
         'Smoothest (uses more GPU)': 'La plus fluide (sollicite plus le GPU)',
-        "Shows frames at even intervals for smoother motion. Off: as before. Balanced: a small extra GPU load. Smoothest: the smoothest, but keeps the graphics card busy and uses more power; only on NVIDIA RTX 50-series desktop cards. On other cards, on laptops, or when the card cannot keep up, Balanced is used instead. If the game crashes with Smoothest, use Balanced.":
-            "Affiche les images à intervalles réguliers pour un mouvement plus fluide. Désactivé : comme avant. Équilibré : un peu plus de charge pour le GPU. Le plus fluide : le plus fluide, mais occupe la carte graphique et consomme plus ; uniquement sur les cartes NVIDIA RTX série 50 de PC de bureau. Sur les autres cartes, les portables ou quand la carte ne suit pas, Équilibré est utilisé à la place. Si le jeu plante avec Le plus fluide, choisissez Équilibré.",
+        "Shows frames at even intervals for smoother motion. For now only on NVIDIA RTX 50-series desktop cards: on other cards and on laptops it stays off. Off: as before. Balanced: a small extra GPU load. Smoothest: the smoothest, but keeps the graphics card busy and uses more power; when the card cannot keep up, Balanced is used instead.":
+            "Affiche les images à intervalles réguliers pour un mouvement plus fluide. Pour l'instant uniquement sur les cartes de bureau NVIDIA RTX série 50 : sur les autres cartes et sur les portables, il reste désactivé. Désactivé : comme avant. Équilibré : un peu plus de charge GPU. Le plus fluide : le plus fluide, mais occupe la carte graphique en permanence et consomme plus ; quand la carte ne suit pas, Équilibré est utilisé à la place.",
         "1920 × 1080 (the games' own)": '1920 × 1080 (d’origine)',
         "1920 × 1080 (the game's own)": '1920 × 1080 (d’origine)',
         'Automatic (native; 1920 × 1080 on cards with 6 GB or less)': 'Automatique (native ; 1920 × 1080 sur les cartes de 6 Go ou moins)',
@@ -3089,8 +3089,8 @@ EXTRA_TRANSLATIONS = {
         'Frame pacing': 'Равномерность кадров',
         'Balanced': 'Сбалансированно',
         'Smoothest (uses more GPU)': 'Максимально плавно (больше нагрузка на GPU)',
-        "Shows frames at even intervals for smoother motion. Off: as before. Balanced: a small extra GPU load. Smoothest: the smoothest, but keeps the graphics card busy and uses more power; only on NVIDIA RTX 50-series desktop cards. On other cards, on laptops, or when the card cannot keep up, Balanced is used instead. If the game crashes with Smoothest, use Balanced.":
-            "Показывает кадры через равные промежутки для более плавного движения. Выкл.: как раньше. Сбалансированно: небольшая дополнительная нагрузка на GPU. Максимально плавно: плавнее всего, но держит видеокарту занятой и потребляет больше энергии; только на настольных видеокартах NVIDIA RTX 50-й серии. На других картах, ноутбуках или когда карта не справляется используется режим «Сбалансированно». Если игра вылетает в режиме «Максимально плавно», выберите «Сбалансированно».",
+        "Shows frames at even intervals for smoother motion. For now only on NVIDIA RTX 50-series desktop cards: on other cards and on laptops it stays off. Off: as before. Balanced: a small extra GPU load. Smoothest: the smoothest, but keeps the graphics card busy and uses more power; when the card cannot keep up, Balanced is used instead.":
+            "Показывает кадры через равные промежутки для более плавного движения. Пока только на настольных картах NVIDIA RTX 50-й серии: на других картах и на ноутбуках остаётся выключенным. Выкл.: как раньше. Сбалансированно: немного больше нагрузки на GPU. Максимально плавно: плавнее всего, но держит видеокарту занятой и потребляет больше энергии; если карта не справляется, используется Сбалансированно.",
         'Speed': 'Скорость',
         'Spin (smoothest camera)': 'Ожидание в цикле (самая плавная камера)',
         'Spinning keeps several CPU cores busy while the game waits for work. Sleeping saves them (best for 4-8 thread CPUs) and is just as smooth.': 'Ожидание в цикле занимает несколько ядер процессора, пока игра ждёт работы. Сон экономит их (лучше всего для процессоров с 4-8 потоками) и так же плавен.',

@@ -270,7 +270,7 @@ Presenter::Presenter(Frontend::WindowSDL& window_, AmdGpu::Liverpool* liverpool_
     // bbport even presents: paced frames held to their targets on the release queue
     // (vk_present_release.h; the swapchain presents there). Without it (BB_EVEN_RELEASE=0, A/B
     // only, or a device without such a queue) the presenter thread holds them, as before.
-    // Smoothest (the full GPU hold) is not used on small cards and laptop GPUs: Balanced instead.
+    // Frame pacing only on NVIDIA RTX 50-series desktop cards (decided in Swapchain's constructor).
     PresentRelease::DecideForDevice(instance);
     if (swapchain.UsesReleaseQueue() ||
         (PresentRelease::Mode() >= 1 && PresentRelease::Supported(instance))) {

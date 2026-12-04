@@ -47,10 +47,10 @@
 // never reaches, as a broken mapping would give: the count must end each (the game goes on, three
 // faults turn even presents off); wrongclock-keep: the same, but even presents stay on.
 //
-// Smoothest (mode 1) is not used on small cards (Vram::SmallCard) and laptop GPUs (DecideForDevice):
-// the short spin (mode 4, Balanced) instead; BB_EVEN_RELEASE_FORCE=1 keeps mode 1. The presenter
-// also steps down for the session when the GPU does not fit its frames for long
-// (LowLatency::TakeStepDown, StepDownToShortSpin).
+// Frame pacing (Balanced and Smoothest) is used only on NVIDIA RTX 50-series desktop cards
+// (DecideForDevice): elsewhere even presents are off, as with the Off setting; BB_EVEN_RELEASE_FORCE=1
+// keeps it. The presenter also steps down for the session when the GPU does not fit its frames for
+// long (LowLatency::TakeStepDown, StepDownToShortSpin).
 #pragma once
 
 #include <array>

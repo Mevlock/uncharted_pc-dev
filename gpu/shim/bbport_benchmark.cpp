@@ -32,6 +32,7 @@
 #include "bbport_settings.h"
 #include "bbport_start.h"
 #include "common/elf_info.h"
+#include "video_core/renderer_vulkan/vk_low_latency.h"
 
 extern "C" {
 int runtime_savedata_mounted(void);         // runtime_savedata.c
@@ -191,6 +192,12 @@ const char* Env(const char* name) {
     return v ? v : "";
 }
 
+// Frame pacing as it ran: the setting can ask for it while this card has it off (DecideForDevice:
+// RTX 50-series desktop cards only) or a fault turned it off. "1" on, "0" off.
+const char* PacingAsRun() {
+    return Vulkan::LowLatency::EvenPresents() ? "1" : "0";
+}
+
 void Enter(State s, s64 now) {
     g.state_ns = now;
     g.state.store(s, std::memory_order_release);
@@ -305,7 +312,7 @@ std::string SettingsKey(const Machine& m) {
                   UpscalerName(v.upscaler.load()), Env("BB_FULLSCREEN"), Env("BB_DLSS_PRESET"),
                   FrameGenName(v.frame_gen.load()), v.frame_gen_multiplier.load(), Env("BB_VBLANK_HZ"),
                   Env("BB_FPS_LIMIT_SHOWN"), Env("BB_FPS_LIMIT"), m.present_mode.c_str(), Env("BB_LOW_LATENCY"),
-                  Env("BB_EVEN_PRESENT"), Env("BB_EVEN_RELEASE"), Env("BB_HDR"), Env("BB_BLOOM"),
+                  PacingAsRun(), Env("BB_EVEN_RELEASE"), Env("BB_HDR"), Env("BB_BLOOM"),
                   Env("BB_CHARACTER_MOTION"), m.gpu.c_str());
     return key;
 }
@@ -429,7 +436,7 @@ void WriteJson() {
     j << "    \"fps_limit\": " << JsonText(Env("BB_FPS_LIMIT_SHOWN")[0] ? Env("BB_FPS_LIMIT_SHOWN") : "0") << ",\n";
     j << "    \"present_mode\": " << JsonText(g.machine.present_mode) << ",\n";
     j << "    \"low_latency\": " << JsonText(Env("BB_LOW_LATENCY")) << ",\n";
-    j << "    \"frame_pacing\": " << JsonText(Env("BB_EVEN_PRESENT")) << ",\n";
+    j << "    \"frame_pacing\": " << JsonText(PacingAsRun()) << ",\n";
     j << "    \"hdr\": " << JsonText(Env("BB_HDR")[0] ? Env("BB_HDR") : "0") << ",\n";
     j << "    \"bloom\": " << JsonText(Env("BB_BLOOM")[0] ? Env("BB_BLOOM") : "1") << ",\n";
     j << "    \"character_motion\": " << JsonText(Env("BB_CHARACTER_MOTION")) << ",\n";
