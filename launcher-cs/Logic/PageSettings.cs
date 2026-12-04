@@ -13,7 +13,7 @@ public static class PageSettings
     static readonly HashSet<string> Bools = new()
     {
         "rail_wide", "notes_hide_after_update", "launcher_music", "prep_unknown_versions", "check_updates", "show_test_builds",
-        "close_on_play", "mouse_look", "mouse_invert_y", "pad_invert_y", "pad_vibration",
+        "close_on_play", "play_main_menu", "mouse_look", "mouse_invert_y", "pad_invert_y", "pad_vibration",
     };
     static readonly Dictionary<string, (double Lo, double Hi)> Numbers = new()
     {

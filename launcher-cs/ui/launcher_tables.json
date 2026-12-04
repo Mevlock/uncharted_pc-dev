@@ -52,6 +52,7 @@
   "speakers": "auto",
   "extra_env": "",
   "close_on_play": false,
+  "play_main_menu": false,
   "shader_preparation": "before",
   "preparation_speed": "all",
   "mouse_look": true,
