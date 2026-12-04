@@ -13,6 +13,16 @@ TEXTS = {
     # ---- window, home ----
     # (the big button: CONTINUE when the selected game has a save; the line under it; the normal start)
     'CONTINUE': L('CONTINUAR', 'CONTINUAR', 'CONTINUER', 'ПРОДОЛЖИТЬ', 'FORTSETZEN', 'CONTINUA', 'つづける'),
+    'Continue ›': L('Continuar ›', 'Continuar ›', 'Continuer ›', 'Продолжить ›', 'Fortsetzen ›', 'Continua ›', 'つづける ›'),
+    'Big button: Play (intro and main menu)': L('Botón grande: Jugar (intro y menú principal)', 'Botão grande: Jogar (introdução e menu principal)', 'Grand bouton : Jouer (intro et menu principal)', 'Большая кнопка: Играть (заставка и главное меню)', 'Großer Knopf: Spielen (Intro und Hauptmenü)', 'Pulsante grande: Gioca (intro e menu principale)', '大きなボタン：プレイ（イントロとメインメニュー）'),
+    'With a save, the big button on the home page starts the game the normal way, with the intro and the main menu; Continue, straight into your latest save, is the link under it. Off: the big button continues and Main menu is the link.': L(
+        'Con una partida guardada, el botón grande de la página de inicio inicia el juego de la forma normal, con la intro y el menú principal; Continuar, directo a tu última partida, es el enlace de debajo. Desactivado: el botón grande continúa y Menú principal es el enlace.',
+        'Com um jogo salvo, o botão grande da página inicial abre o jogo do jeito normal, com a introdução e o menu principal; Continuar, direto no seu último jogo salvo, é o link abaixo dele. Desligado: o botão grande continua e Menu principal é o link.',
+        "Avec une sauvegarde, le grand bouton de la page d'accueil lance le jeu normalement, avec l'intro et le menu principal ; Continuer, directement dans votre dernière sauvegarde, est le lien en dessous. Désactivé : le grand bouton continue et Menu principal est le lien.",
+        'Если есть сохранение, большая кнопка на главной странице запускает игру обычным образом, с заставкой и главным меню; «Продолжить» (сразу в последнее сохранение) — ссылка под ней. Выключено: большая кнопка продолжает игру, а «Главное меню» — ссылка.',
+        'Mit einem Spielstand startet der große Knopf auf der Startseite das Spiel normal, mit Intro und Hauptmenü; Fortsetzen, direkt in deinen letzten Spielstand, ist der Link darunter. Aus: Der große Knopf setzt fort und Hauptmenü ist der Link.',
+        "Con un salvataggio, il pulsante grande della pagina iniziale avvia il gioco nel modo normale, con l'intro e il menu principale; Continua, direttamente nel tuo ultimo salvataggio, è il link sotto. Disattivato: il pulsante grande continua e Menu principale è il link.",
+        'セーブデータがあるとき、ホームの大きなボタンはイントロとメインメニューから通常どおりゲームを始めます。最新のセーブデータからすぐに続ける「つづける」はその下のリンクになります。オフ：大きなボタンで続きから始め、「メインメニュー」がリンクになります。'),
     'Main menu ›': L('Menú principal ›', 'Menu principal ›', 'Menu principal ›', 'Главное меню ›', 'Hauptmenü ›', 'Menu principale ›', 'メインメニュー ›'),
     'today {}': L('hoy {}', 'hoje {}', "aujourd'hui {}", 'сегодня {}', 'heute {}', 'oggi {}', '今日 {}'),
     'yesterday {}': L('ayer {}', 'ontem {}', 'hier {}', 'вчера {}', 'gestern {}', 'ieri {}', '昨日 {}'),

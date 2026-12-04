@@ -111,9 +111,11 @@ document.addEventListener('click', e => {
   if (t.dataset.win) send({ t: 'win', a: t.dataset.win });
   if (t.dataset.close) $('#' + t.dataset.close).classList.remove('on');
   const a = t.dataset.act;
-  // (the big button: Continue into the selected game's latest save when it has one, else Play; Main menu: Play)
-  if (a === 'play') cmd(ST && ST.cont ? 'continue' : 'play', ST && ST.cont ? { game: ST.start } : {});
-  else if (a === 'mainmenu') cmd('play', {});
+  // (the big button: Continue into the selected game's latest save when it has one, else Play; Main menu: Play.
+  // With 'Big button: Play' on (play_main_menu) the two swap: the button is Play, the link under it Continue.)
+  const cont = !!(ST && ST.cont), swap = playMainMenu();
+  if (a === 'play') cmd(cont && !swap ? 'continue' : 'play', cont && !swap ? { game: ST.start } : {});
+  else if (a === 'mainmenu') cmd(cont && swap ? 'continue' : 'play', cont && swap ? { game: ST.start } : {});
   else if (a === 'stop') cmd('stop');
   else if (a === 'collection') cmd('play', { collection: true });
   else if (a === 'notes') cmd('notes');
@@ -402,6 +404,7 @@ function buildPages() {
   const a = $('#advBody'); a.innerHTML = '';
   const lang = section(a, 'Launcher');
   lsToggle(lang, 'close_on_play', 'Close the launcher when the game starts');
+  lsToggle(lang, 'play_main_menu', 'Big button: Play (intro and main menu)', 'With a save, the big button on the home page starts the game the normal way, with the intro and the main menu; Continue, straight into your latest save, is the link under it. Off: the big button continues and Main menu is the link.');
   lsToggle(lang, 'launcher_music', 'Music', "The collection's menu theme while the launcher is open, read from your own game files (nothing of the game comes with the launcher). It stops while the game runs.");
   lsSlider(lang, 'launcher_music_volume', 'Music volume', '', 0, 100, 5, x => Math.round(x) + '%');
   lsText(lang, 'extra_env', 'Environment', 'Extra variables for the game, NAME=value separated by spaces.', true);
@@ -536,10 +539,15 @@ function saveWhen(date) {
   return ymd === day(d) ? `today ${hm}` : ymd === day(y) ? `yesterday ${hm}` : date || '';
 }
 handlers.cont = m => { if (!ST) return; ST.cont = m.cont; renderContinue(); };
+// The launcher's 'Big button: Play (intro and main menu)' (Advanced > Launcher): with a save the big button is PLAY,
+// the game's normal start, and the link under it is Continue (the same line: chapter and time).
+function playMainMenu() { return !!(ST && ST.settings && ST.settings.play_main_menu); }
 function renderContinue() {
   const c = ST.cont && ST.cont.game === ST.start ? ST.cont : null;
-  $('#playWord').textContent = c ? 'CONTINUE' : 'PLAY';
+  const swap = playMainMenu();
+  $('#playWord').textContent = c && !swap ? 'CONTINUE' : 'PLAY';
   const box = $('#playCont'), sub = $('#playSub'), link = $('#playMenu');
+  link.textContent = swap ? 'Continue ›' : 'Main menu ›';
   box.classList.toggle('on', !!c);
   link.tabIndex = c ? 0 : -1;
   sub.innerHTML = '';
