@@ -89,6 +89,7 @@ constexpr double SettleSeconds = 10.0;   ///< steady play before it (the streami
 constexpr double SettleMaxSeconds = 40.0;
 constexpr double ResultsSeconds = 10.0;
 constexpr double FailSeconds = 8.0;
+constexpr double StopHoldSeconds = 1.0;  ///< Esc / Options held this long stops the run (the pad's own input is held)
 
 enum class State : int { Off, Boot, Settling, Measuring, Results, Failed, Quitting };
 
@@ -172,6 +173,9 @@ struct Run {
     // The turn (pad thread): the heading turned through, the stick.
     std::atomic<float> pan_degrees{0}, pan_stick{0};
     std::atomic<bool> pan_closed{false};
+    // The stop (pad thread): Esc / Options held since (0: not held), and the request once held StopHoldSeconds.
+    std::atomic<s64> stop_held_ns{0};
+    std::atomic<bool> stop_request{false};
     Result result;
     std::string fail_text;
     int exit_code = 0;
@@ -727,6 +731,20 @@ extern "C" void bbport_bench_game_frame(int game, int code) {
         }
         return;
     }
+    if (g.stop_request.exchange(false) && state != State::Quitting) {
+        // the player held Esc / Options: the run ends now, the way the main menu's Quit ends the game (results shown
+        // or failed: they only close sooner, their exit code stays)
+        if (state == State::Results || state == State::Failed) {
+            std::printf("Benchmark: closed early by the player\n");
+        } else {
+            std::printf("Benchmark: STOPPED by the player (Esc / Options held, exit %d): no results\n", int(ExitStopped));
+            std::scoped_lock lock{g.mutex};
+            g.exit_code = ExitStopped;
+        }
+        std::fflush(stdout);
+        Enter(State::Quitting, now);
+        return;
+    }
     switch (state) {
     case State::Boot:
         switch (BbStart::Current()) {
@@ -776,6 +794,29 @@ extern "C" void bbport_bench_game_frame(int game, int code) {
 }
 
 // ---- the pad thread ----------------------------------------------------------------------------------------------
+/// The player's own Options (the keyboard's Esc / Enter, the controller's Options) before the run's hold hides it:
+/// held StopHoldSeconds while a run is on, it asks the game's thread to stop the run (bbport_bench_game_frame).
+extern "C" void bbport_bench_stop_key(int held) {
+    using namespace BbBench;
+    if (!Enabled()) {
+        return;
+    }
+    const State state = g.state.load(std::memory_order_acquire);
+    if (!held || state == State::Off || state == State::Quitting) {
+        g.stop_held_ns.store(0, std::memory_order_relaxed);
+        return;
+    }
+    const s64 now = NowNs();
+    s64 since = g.stop_held_ns.load(std::memory_order_relaxed);
+    if (!since) {
+        g.stop_held_ns.store(since = now, std::memory_order_relaxed);
+    }
+    if (Seconds(now - since) >= StopHoldSeconds && !g.stop_request.exchange(true)) {
+        std::printf("Benchmark: Esc / Options held %.0f s: stopping\n", StopHoldSeconds);
+        std::fflush(stdout);
+    }
+}
+
 /// The input while the run holds it (1): nothing pressed, the right stick turning during the measured part.
 /// The turn is steered to its schedule (360 degrees evenly over PanSeconds) by the follow camera's heading, so the
 /// same view is on screen at the same moment of every run whatever the game's stick curve and camera speed; without
@@ -937,6 +978,11 @@ void Draw(float scale, ImFont* game_font) {
                                               Seconds(now - g.state_ns));
         std::snprintf(closing, sizeof(closing), T("The game closes in %.0f s"), std::ceil(left));
         view.closing = closing;
+    }
+    if (!results) {
+        // the run holds the controls: the one key that still works, and its hold while it is held
+        view.closing = g.stop_held_ns.load(std::memory_order_relaxed) ? T("Stopping...")
+                                                                       : T("Hold Esc or Options to stop");
     }
     view.status_value = status_value;
     view.frames = graph;

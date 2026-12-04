@@ -32,6 +32,9 @@ Set `BB_BENCHMARK` and start the game as usual (launcher, `Play Uncharted.exe u3
    screen at the same moment of every run, whatever the game's stick curve or camera speed. Without a heading (that
    camera's hook missing) the stick stays at the scene's deflection (`pan.steered` false). The player's mouse and
    controller do nothing during the run.
+   The one exception: **holding Esc or Options (the keyboard's Enter too) for 1 s stops the run** - the
+   game closes at once with exit code 64 and writes no results (the panel says so: `Hold Esc or Options to stop`,
+   `Stopping...` while held). On the results screen the same hold only closes the game sooner (exit code 0).
 5. Every game frame the presenter shows is measured (the same times as the performance display).
 6. The results panel shows for 10 s (centred, larger), the JSON is written, and the game ends the way the main menu's
    Quit does (a save being written finishes first). Exit code **0**.
@@ -58,6 +61,7 @@ move together from run to run, so the difference is between whole runs, not shor
 | 61 | the scene was not reached (no title within 300 s, no play within 120 s of the jump, practice mode could not start) |
 | 62 | `BB_BENCHMARK` names no scene, or a scene of another game |
 | 63 | checkpoint jumps not supported in this release, or the checkpoint is not in it |
+| 64 | stopped by the player (Esc / Options held 1 s): nothing measured, no results file |
 
 ## Results file
 
