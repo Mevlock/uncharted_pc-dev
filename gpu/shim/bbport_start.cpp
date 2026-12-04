@@ -35,6 +35,7 @@ int runtime_start_continue(int game, int code, uint64_t image, int boot, const c
 int runtime_start_boot_ready(int game, int code, uint64_t image);
 int runtime_start_boot_entered(int game, int code, uint64_t image); // runtime_start.c: the title task entered (U2)
 int runtime_start_menu_page(int game, int code, uint64_t image);   // runtime_start.c: U3 host page at a boot start
+void runtime_start_u1_trophies(int game, int code, uint64_t image); // runtime_start.c: U1's trophy start, once
 /// probe.c: the start ends: the title tasks may want their title levels again (title 1: the game stays at its title
 /// with no load under way; Uncharted 2 then gets the request its title task skipped)
 void runtime_start_release_title_level(int title);
@@ -561,7 +562,9 @@ extern "C" void bbport_start_game_frame(int game, int code, uint64_t image) {
         }
         return;
     }
-    // Loading
+    // Loading. Uncharted 1 sets up its trophies in its front end, which a start at the boot never enters: the start
+    // makes that call itself (once; nothing when the front end made it: runtime_start.c).
+    runtime_start_u1_trophies(game, code, image);
     if (s.kind == Kind::Checkpoint) {
         // (a jump the game refused: no load was made)
         const int r = BbSaves::JumpResult();
