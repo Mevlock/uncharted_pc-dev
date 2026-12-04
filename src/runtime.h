@@ -231,6 +231,9 @@ const RuntimeGuestCallback *runtime_scenesize_callbacks(size_t *count);
 /* The sun shadow cascades at the fit's start (runtime_sunshadow.c: BB_SUN_SHADOW_CASCADES=four|tight, BB_SUN_SHADOW_LOG). */
 void runtime_sunshadow_prepare(unsigned char *image, uint64_t size);
 const RuntimeGuestCallback *runtime_sunshadow_callbacks(size_t *count);
+/* U1's visibility bits guard (runtime_u1visguard.c, BB_U1_VIS_GUARD=0: off): a bits pointer that is not game memory is
+ * read as none (the 0x339ed2 job fault). */
+const RuntimeGuestCallback *runtime_u1visguard_callbacks(size_t *count);
 int runtime_scenesize_pair2(unsigned *width, unsigned *height);
 void runtime_scenesize_patch(uint8_t *code, uint64_t size);
 void runtime_scenesize_frame(void);

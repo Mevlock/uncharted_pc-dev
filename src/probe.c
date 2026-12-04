@@ -1078,14 +1078,19 @@ static void install_game_callbacks(Segment *segments, uint64_t ns, uint64_t imag
     size_t sun_count=0;
     runtime_sunshadow_prepare(image,image_size);
     const RuntimeGuestCallback *sun=runtime_sunshadow_callbacks(&sun_count);
+    /* U1's visibility bits guard (runtime_u1visguard.c): a bits pointer that is not game memory is read as none. */
+    size_t vis_count=0;
+    const RuntimeGuestCallback *vis=runtime_u1visguard_callbacks(&vis_count);
     /* A patch in two parts (a stub in a dead path, ", stub)", then the jump or call to it, ", jump)" or ", call)",
      * the next entry): the jump goes in only after its stub did. */
     int stub_in=0;
-    for (size_t i=0;i<count+look_count+menu_count+scene_count+sun_count;++i) {
+    for (size_t i=0;i<count+look_count+menu_count+scene_count+sun_count+vis_count;++i) {
         const RuntimeGuestCallback *c=i<count ? &callbacks[i] : i<count+look_count ? &look[i-count] :
                                       i<count+look_count+menu_count ? &menu[i-count-look_count] :
                                       i<count+look_count+menu_count+scene_count ? &scene[i-count-look_count-menu_count] :
-                                      &sun[i-count-look_count-menu_count-scene_count];
+                                      i<count+look_count+menu_count+scene_count+sun_count ?
+                                          &sun[i-count-look_count-menu_count-scene_count] :
+                                          &vis[i-count-look_count-menu_count-scene_count-sun_count];
         const int is_stub=strstr(c->name,", stub)")!=NULL;
         const int needs_stub=strstr(c->name,", jump)")!=NULL || strstr(c->name,", call)")!=NULL;
         if (is_stub) stub_in=0;
