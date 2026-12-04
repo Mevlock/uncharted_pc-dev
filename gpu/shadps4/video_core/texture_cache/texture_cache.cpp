@@ -2048,7 +2048,7 @@ bool TextureCache::PatchKeyIcons(Image& image) {
             return r.address == info.guest_address && r.size == info.guest_size;
         });
         if (!known) {
-            key_icon_ranges.push_back({info.guest_address, u32(info.guest_size), kind});
+            key_icon_ranges.push_back({info.guest_address, u32(info.guest_size), kind, hash});
         }
     }
     if (hash != raw_hash) {
@@ -2232,6 +2232,14 @@ void TextureCache::KeyIconWorker(std::stop_token stop) {
         // game's picture until the next device switch).
         if (job.address) {
             key_icon_landed.emplace_back(job.address, job.guest_size);
+        } else if (keep) {
+            // A stick frame painted ahead: its textures the game has already shown (the first sight came before this
+            // paint landed: left out meanwhile, then after half a second the game's picture) are uploaded again now.
+            for (const auto& r : key_icon_ranges) {
+                if (r.canonical == job.canonical) {
+                    key_icon_landed.emplace_back(r.address, r.size);
+                }
+            }
         }
     }
 }

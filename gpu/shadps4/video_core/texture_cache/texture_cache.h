@@ -797,6 +797,7 @@ private:
         VAddr address;
         u32 size;
         u8 kind;
+        u64 canonical = 0; ///< the tables' hash of the texture there (a stick frame painted ahead finds its textures)
     };
     std::mutex key_icon_mutex;
     std::vector<KeyIconRange> key_icon_ranges;
