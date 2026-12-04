@@ -1920,6 +1920,7 @@ static void dev_menu_key(void) {
  * declared above: sample_host also arms it when the game runs again after a freeze). */
 int bbport_bench_pad(uint8_t *right_x, uint8_t *right_y); /* gpu/shim/bbport_benchmark.cpp */
 int bbport_start_holds_input(void);                       /* gpu/shim/bbport_start.cpp */
+void bbport_bench_stop_key(int held);                     /* gpu/shim/bbport_benchmark.cpp: Esc / Options held */
 static void sample(PadData *d) {
     sample_host(d);
     if (bbgpu_overlay_captures_input()) { hold_after_capture=1; return; }
@@ -1941,6 +1942,7 @@ static void sample(PadData *d) {
          * (gpu/shim/bbport_start.cpp, bbport_benchmark.cpp). Nothing pressed, the sticks centred, no motion. */
         uint8_t rx=128, ry=128;
         static int holding;
+        bbport_bench_stop_key((d->buttons & BTN_OPTIONS)!=0); /* before the hold: held 1 s, it stops a benchmark */
         const int bench=bbport_bench_pad(&rx,&ry);
         if (bench || bbport_start_holds_input()) {
             d->buttons=0; d->l2=d->r2=0;

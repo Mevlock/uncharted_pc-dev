@@ -45,6 +45,7 @@ enum ExitCode : int {
     ExitSceneNotReached = 61,
     ExitUnknownScene = 62,
     ExitNotSupported = 63,
+    ExitStopped = 64, ///< the player held Esc / Options to stop the run (nothing measured, no results file)
 };
 
 } // namespace BbBench
