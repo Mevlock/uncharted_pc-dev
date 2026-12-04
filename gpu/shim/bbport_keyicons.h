@@ -87,6 +87,12 @@ bool IsTextureTarget(uint64_t hash);
 /// so a new prompt shows up in the run log without a texture dump. data is the guest bytes, mip 0 first.
 void NoteUnknownTexture(uint64_t hash, uint32_t width, uint32_t height, const uint8_t* data, size_t size);
 bool PatchU1Texture(uint64_t hash, uint8_t* data, size_t size, uint32_t levels);
+/// The "rotate the stick" animation: when `hash` is one of its frames (colour or mask, the tables' hash), the hashes of
+/// all eight (four frames, colour and mask) in `out`; else 0. Their keys replace every pixel, so they are painted ahead
+/// (PaintStickFrameAhead, from a blank texture of the frame's size) when the first frame shows: the others are ready
+/// before the animation gets to them.
+int StickFrameSet(uint64_t hash, uint64_t out[8]);
+bool PaintStickFrameAhead(uint64_t hash, uint8_t* data, size_t size, uint32_t levels);
 
 /// Prompts the game draws at another size or place than the others: 1 the "rotate the stick" frames
 /// (about 3 times too small), 2 the d-pad "V" (higher than the "E"), 3 the journal (its bottom higher

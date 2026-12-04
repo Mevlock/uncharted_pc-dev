@@ -2058,8 +2058,18 @@ bool TextureCache::PatchKeyIcons(Image& image) {
     }
     // A PlayStation controller (or Nintendo buttons, drawn by button_prompts.cpp): the game's own pictures.
     if (BbKeyIcons::InputMode() == 1) {
+        image.bb_key_pending_ns = 0;
         return true;
     }
+    // The game's own picture uploaded while the painted one is on its way (the first sight, a paint queued): noted, so the
+    // draws leave the prompt out meanwhile rather than show the PlayStation buttons for a frame or two (vk_rasterizer).
+    const auto game_picture_meanwhile = [&image] {
+        if (!image.bb_key_pending_ns) {
+            image.bb_key_pending_ns =
+                std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch())
+                    .count();
+        }
+    };
 
     // Every mip level, back to back (only mip 0 of the atlas). The game's pictures are read back once (without waiting:
     // painted a frame or two later, UpdateButtonPrompts), painted from that copy, and the painted texture is kept for the
@@ -2097,7 +2107,11 @@ bool TextureCache::PatchKeyIcons(Image& image) {
     std::vector<u8> data;
     {
         std::scoped_lock lock{key_icon_mutex};
-        if (const auto it = key_icon_painted.find({raw_hash, state}); it != key_icon_painted.end()) {
+        auto it = key_icon_painted.find({raw_hash, state});
+        if (it == key_icon_painted.end() && hash != raw_hash) {
+            it = key_icon_painted.find({hash, state}); // (a stick frame painted ahead, by the tables' hash)
+        }
+        if (it != key_icon_painted.end()) {
             if (it->second.changed) {
                 data = it->second.data;
             }
@@ -2106,9 +2120,11 @@ bool TextureCache::PatchKeyIcons(Image& image) {
             }
             if (data.empty()) {
                 key_icon_last.erase(raw_hash);
+                image.bb_key_pending_ns = 0;
                 return true; // the game's own picture is right for this state
             }
             key_icon_last[raw_hash] = data;
+            image.bb_key_pending_ns = 0;
         } else if (const auto orig = key_icon_originals.find(raw_hash);
                    orig != key_icon_originals.end() && orig->second.size() == data_size) {
             // Painted on the key icon thread (a paint takes 10-30 ms: never on the frame); the texture is uploaded again
@@ -2124,9 +2140,11 @@ bool TextureCache::PatchKeyIcons(Image& image) {
             }
             const auto last = key_icon_last.find(raw_hash);
             if (last == key_icon_last.end() || last->second.size() != data_size) {
+                game_picture_meanwhile();
                 return true;
             }
             data = last->second;
+            image.bb_key_pending_ns = 0;
         } else {
             // Seen for the first time: read back without waiting; the GPU's copy lands in key_icon_originals and the
             // texture is uploaded again then (the game's picture shows meanwhile, a frame or two).
@@ -2140,6 +2158,25 @@ bool TextureCache::PatchKeyIcons(Image& image) {
                 runtime.DownloadImage(&image, download.buffer, download_copies);
                 key_icon_pending.push_back({raw_hash, download, data_size, scheduler.CurrentTick(),
                                             info.guest_address, u32(info.guest_size)});
+            }
+            game_picture_meanwhile();
+            // The other frames of the "rotate the stick" animation: painted now, ahead, so each one is ready when the
+            // animation shows it (else each frame's first sight was left out in turn: a flicker over the first turn).
+            u64 set[8];
+            const int frames = BbKeyIcons::StickFrameSet(hash, set);
+            for (int i = 0; i < frames; ++i) {
+                if (set[i] == hash || key_icon_painted.contains({set[i], state}) ||
+                    std::ranges::any_of(key_icon_jobs, [&](const KeyIconJob& j) { return j.hash == set[i] && j.state == state; })) {
+                    continue;
+                }
+                key_icon_jobs.push_back({set[i], set[i], state, false, 0, info.size.width, info.size.height, levels,
+                                         std::vector<u8>(data_size, 0), 0, 0, true});
+            }
+            if (frames) {
+                key_icon_cv.notify_one();
+                if (!key_icon_thread.joinable()) {
+                    key_icon_thread = std::jthread([this](std::stop_token stop) { KeyIconWorker(stop); });
+                }
             }
             return true;
         }
@@ -2171,13 +2208,17 @@ void TextureCache::KeyIconWorker(std::stop_token stop) {
         bool keep = BbKeyIcons::PaintState(job.pulse_mask, job.atlas != 0) == job.state; // (not when it changed since)
         bool changed = false;
         if (keep) {
-            changed = job.atlas == 2   ? BbKeyIcons::PatchU3Atlas(job.canonical, job.data.data(), job.width, job.height)
+            changed = job.ahead        ? BbKeyIcons::PaintStickFrameAhead(job.canonical, job.data.data(), job.data.size(), job.levels)
+                      : job.atlas == 2 ? BbKeyIcons::PatchU3Atlas(job.canonical, job.data.data(), job.width, job.height)
                       : job.atlas == 1 ? BbKeyIcons::PatchU1Atlas(job.data.data(), job.width, job.height)
                                        : BbKeyIcons::PatchU1Texture(job.canonical, job.data.data(), job.data.size(), job.levels);
             keep = BbKeyIcons::PaintState(job.pulse_mask, job.atlas != 0) == job.state;
         }
         lock.lock();
         key_icon_busy = false;
+        if (keep && job.ahead && !changed) {
+            keep = false; // (not painted ahead: the frame is painted from its own picture when it shows)
+        }
         if (keep) {
             if (key_icon_painted.size() >= 96) {
                 key_icon_painted.clear(); // (a few dozen textures and states at most; a bound for the long session)
@@ -2187,7 +2228,9 @@ void TextureCache::KeyIconWorker(std::stop_token stop) {
         // Painted: uploaded again with it. Dropped (the state changed during its wait or paint): uploaded again all the
         // same, so the upload queues it under the state of then (else a HUD texture or the Controls diagram kept the
         // game's picture until the next device switch).
-        key_icon_landed.emplace_back(job.address, job.guest_size);
+        if (job.address) {
+            key_icon_landed.emplace_back(job.address, job.guest_size);
+        }
     }
 }
 
@@ -2715,6 +2758,7 @@ void TextureCache::RefreshImage(Image& image, const float* cleared_depth) {
     // antikmewzik's key and Xbox pictures where he has them; ours (button_prompts.cpp) for the Nintendo buttons and the
     // pictures his tables don't know.
     image.bb_key = 0;
+    image.bb_key_pending_ns = 0;
     const bool his = BbKeyIcons::Enabled() && PatchKeyIcons(image);
     if (!his || BbKeyIcons::InputMode() == 1) {
         ReplaceButtonPrompts(runtime, image);
