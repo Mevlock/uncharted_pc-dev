@@ -30,6 +30,10 @@ public:
     [[nodiscard]] u64 KnownGpuTick() const noexcept {
         return gpu_tick.load(std::memory_order_acquire);
     }
+    /// bbport: where the known GPU tick lives (the device-lost report reads it, shim/bbport_gpu_shaders.cpp)
+    [[nodiscard]] const std::atomic<u64>* KnownGpuTickAddress() const noexcept {
+        return &gpu_tick;
+    }
 
     [[nodiscard]] bool IsFree(u64 tick) const noexcept {
         return KnownGpuTick() >= tick;

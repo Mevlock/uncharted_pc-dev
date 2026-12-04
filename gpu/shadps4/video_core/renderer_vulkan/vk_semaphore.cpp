@@ -39,6 +39,9 @@ namespace VideoCore {
 void DumpBuffersNear(u64 address);
 }
 void BbCrashEventsPrint(); // shim/bbport_crash_events.cpp
+namespace BbGpuShaders {
+void Print(); // shim/bbport_gpu_shaders.cpp: the shaders in the unfinished work
+}
 namespace Vulkan {
 
 // bbport: a device-lost report is being written (DeviceLost); other threads that see the loss,
@@ -120,6 +123,7 @@ void WaitForDeviceLostReport() {
         g_gpu_checkpoint_report();
     }
     BbCrashEventsPrint();
+    BbGpuShaders::Print();
     if (g_gpu_crash_context) {
         g_gpu_crash_context();
     }

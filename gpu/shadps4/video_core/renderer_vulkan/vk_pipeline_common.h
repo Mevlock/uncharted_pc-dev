@@ -75,6 +75,10 @@ public:
 protected:
     [[nodiscard]] std::string GetDebugString() const;
 
+    /// bbport: the submission (BbGpuShaders generation) this pipeline's shaders were last noted for the
+    /// device-lost report (shim/bbport_gpu_shaders.cpp): once per pipeline and submission.
+    mutable std::atomic<u64> bb_noted_generation{0};
+
     /// bbport (perf10): set 0 pushed through a descriptor update template (one per write layout:
     /// bindings, counts, types), its descriptors packed in binding order straight into the
     /// recording chunk. False when the writes don't fit one (the caller pushes the writes).

@@ -39,6 +39,10 @@
 
 #include <chrono>
 
+namespace BbGpuShaders { // shim/bbport_gpu_shaders.cpp
+void Submitted(std::uint64_t tick, const std::atomic<std::uint64_t>* gpu_tick);
+} // namespace BbGpuShaders
+
 namespace Vulkan {
 
 namespace {
@@ -974,6 +978,10 @@ void Scheduler::SubmitExecution(SubmitInfo& info) {
         }
     }
     const u64 signal_value = work_semaphore.NextTick();
+    if (on_submit) {
+        // bbport: the draw scheduler's work since the last submission goes out as this tick (device-lost report)
+        BbGpuShaders::Submitted(signal_value, work_semaphore.KnownGpuTickAddress());
+    }
 
 #if TRACY_GPU_ENABLED
     auto* profiler_ctx = instance.GetProfilerContext();

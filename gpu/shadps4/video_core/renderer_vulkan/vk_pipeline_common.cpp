@@ -20,6 +20,12 @@
 #include "video_core/renderer_vulkan/vk_object_motion.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
 
+namespace BbGpuShaders { // shim/bbport_gpu_shaders.cpp
+std::uint64_t Generation();
+void NoteCompute(std::uint64_t cs);
+void NoteGraphics(std::uint64_t vs, std::uint64_t gs, std::uint64_t ps);
+} // namespace BbGpuShaders
+
 namespace Vulkan {
 
 Pipeline::Pipeline(const Instance& instance_, Scheduler& scheduler_, DescriptorHeap& desc_heap_,
@@ -175,6 +181,22 @@ bool Pipeline::PushWithTemplate(vk::PipelineLayout layout, const DescriptorWrite
 
 void Pipeline::BindResources(DescriptorWrites& set_writes, const Shader::PushData& push_data,
                              size_t set1_first) const {
+    {
+        // bbport: this draw's or dispatch's shaders, for the device-lost report (once per submission)
+        const u64 generation = ::BbGpuShaders::Generation();
+        if (bb_noted_generation.exchange(generation, std::memory_order_relaxed) != generation) {
+            const auto hash = [&](Shader::SwStage stage) -> u64 {
+                const auto* info = stages[u32(stage)];
+                return info ? info->pgm_hash : 0;
+            };
+            if (IsCompute()) {
+                ::BbGpuShaders::NoteCompute(hash(Shader::SwStage::Compute));
+            } else {
+                ::BbGpuShaders::NoteGraphics(hash(Shader::SwStage::Vertex), hash(Shader::SwStage::Geometry),
+                                           hash(Shader::SwStage::Fragment));
+            }
+        }
+    }
     const auto bind_point =
         IsCompute() ? vk::PipelineBindPoint::eCompute : vk::PipelineBindPoint::eGraphics;
     const auto stage_flags = IsCompute() ? vk::ShaderStageFlagBits::eCompute : AllGraphicsStageBits;
