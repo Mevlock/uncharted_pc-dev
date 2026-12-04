@@ -648,6 +648,38 @@ static LONG CALLBACK vectored_fault(EXCEPTION_POINTERS *info) {
     return EXCEPTION_CONTINUE_SEARCH;
 }
 static LONG WINAPI unhandled_fault(EXCEPTION_POINTERS *info) { return fatal_exception(info); }
+/* abort() (an uncaught C++ exception, a failed library check), the C runtime's invalid-parameter check and a pure virtual
+ * call end the process with 0xC0000409 and no message any handler sees: the same report as a crash first (registers,
+ * host call stack, crash.dmp), then exit 22. (DriveClub port f82ae29 / The Last Guardian port d6c58e7, GPL-2.0: the
+ * idea; written for this probe.) */
+static void report_runtime_check(const char *why) {
+    CONTEXT context;
+    EXCEPTION_RECORD record;
+    EXCEPTION_POINTERS pointers;
+    memset(&context,0,sizeof context);
+    memset(&record,0,sizeof record);
+    RtlCaptureContext(&context);
+    record.ExceptionCode=0xC0000409;
+    record.ExceptionAddress=(PVOID)(uintptr_t)context.Rip;
+    pointers.ExceptionRecord=&record;
+    pointers.ContextRecord=&context;
+    fprintf(stderr,"Fatal: %s\n",why);
+    fatal_exception(&pointers);
+    fflush(NULL);
+    _exit(22);
+}
+static void on_abort_signal(int sig) {
+    (void)sig;
+    report_runtime_check("abort() was called (a failed check in the runtime or a library, or an uncaught C++ exception)");
+}
+static void on_invalid_parameter(const wchar_t *expression, const wchar_t *function, const wchar_t *file,
+                                 unsigned line, uintptr_t reserved) {
+    (void)expression; (void)function; (void)file; (void)line; (void)reserved;
+    report_runtime_check("the C runtime stopped on an invalid parameter");
+}
+static void on_pure_call(void) {
+    report_runtime_check("a pure virtual function was called");
+}
 /* Guest code reads its TCB with `mov rax, gs:[0]` (link_*.py rewrote fs:[0]); on Windows
  * the displacement becomes the TEB TLS slot that holds the guest TCB (runtime_thread.c). */
 uint32_t runtime_thread_tcb_offset(void);
@@ -3770,6 +3802,10 @@ int main(int argc, char **argv) {
     SYSTEM_INFO system_info; GetSystemInfo(&system_info); page_size = system_info.dwPageSize;
     AddVectoredExceptionHandler(1, vectored_fault);
     SetUnhandledExceptionFilter(unhandled_fault);
+    signal(SIGABRT, on_abort_signal);
+    _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
+    _set_invalid_parameter_handler(on_invalid_parameter);
+    _set_purecall_handler(on_pure_call);
     if (getenv("BB_STRICT_HANDLES")) {
         PROCESS_MITIGATION_STRICT_HANDLE_CHECK_POLICY strict={0};
         strict.RaiseExceptionOnInvalidHandleReference=1;
