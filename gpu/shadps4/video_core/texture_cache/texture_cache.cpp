@@ -2107,7 +2107,11 @@ bool TextureCache::PatchKeyIcons(Image& image) {
     std::vector<u8> data;
     {
         std::scoped_lock lock{key_icon_mutex};
-        if (const auto it = key_icon_painted.find({raw_hash, state}); it != key_icon_painted.end()) {
+        auto it = key_icon_painted.find({raw_hash, state});
+        if (it == key_icon_painted.end() && hash != raw_hash) {
+            it = key_icon_painted.find({hash, state}); // (a stick frame painted ahead, by the tables' hash)
+        }
+        if (it != key_icon_painted.end()) {
             if (it->second.changed) {
                 data = it->second.data;
             }
@@ -2156,6 +2160,24 @@ bool TextureCache::PatchKeyIcons(Image& image) {
                                             info.guest_address, u32(info.guest_size)});
             }
             game_picture_meanwhile();
+            // The other frames of the "rotate the stick" animation: painted now, ahead, so each one is ready when the
+            // animation shows it (else each frame's first sight was left out in turn: a flicker over the first turn).
+            u64 set[8];
+            const int frames = BbKeyIcons::StickFrameSet(hash, set);
+            for (int i = 0; i < frames; ++i) {
+                if (set[i] == hash || key_icon_painted.contains({set[i], state}) ||
+                    std::ranges::any_of(key_icon_jobs, [&](const KeyIconJob& j) { return j.hash == set[i] && j.state == state; })) {
+                    continue;
+                }
+                key_icon_jobs.push_back({set[i], set[i], state, false, 0, info.size.width, info.size.height, levels,
+                                         std::vector<u8>(data_size, 0), 0, 0, true});
+            }
+            if (frames) {
+                key_icon_cv.notify_one();
+                if (!key_icon_thread.joinable()) {
+                    key_icon_thread = std::jthread([this](std::stop_token stop) { KeyIconWorker(stop); });
+                }
+            }
             return true;
         }
     }
@@ -2186,13 +2208,17 @@ void TextureCache::KeyIconWorker(std::stop_token stop) {
         bool keep = BbKeyIcons::PaintState(job.pulse_mask, job.atlas != 0) == job.state; // (not when it changed since)
         bool changed = false;
         if (keep) {
-            changed = job.atlas == 2   ? BbKeyIcons::PatchU3Atlas(job.canonical, job.data.data(), job.width, job.height)
+            changed = job.ahead        ? BbKeyIcons::PaintStickFrameAhead(job.canonical, job.data.data(), job.data.size(), job.levels)
+                      : job.atlas == 2 ? BbKeyIcons::PatchU3Atlas(job.canonical, job.data.data(), job.width, job.height)
                       : job.atlas == 1 ? BbKeyIcons::PatchU1Atlas(job.data.data(), job.width, job.height)
                                        : BbKeyIcons::PatchU1Texture(job.canonical, job.data.data(), job.data.size(), job.levels);
             keep = BbKeyIcons::PaintState(job.pulse_mask, job.atlas != 0) == job.state;
         }
         lock.lock();
         key_icon_busy = false;
+        if (keep && job.ahead && !changed) {
+            keep = false; // (not painted ahead: the frame is painted from its own picture when it shows)
+        }
         if (keep) {
             if (key_icon_painted.size() >= 96) {
                 key_icon_painted.clear(); // (a few dozen textures and states at most; a bound for the long session)
@@ -2202,7 +2228,9 @@ void TextureCache::KeyIconWorker(std::stop_token stop) {
         // Painted: uploaded again with it. Dropped (the state changed during its wait or paint): uploaded again all the
         // same, so the upload queues it under the state of then (else a HUD texture or the Controls diagram kept the
         // game's picture until the next device switch).
-        key_icon_landed.emplace_back(job.address, job.guest_size);
+        if (job.address) {
+            key_icon_landed.emplace_back(job.address, job.guest_size);
+        }
     }
 }
 

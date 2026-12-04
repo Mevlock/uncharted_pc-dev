@@ -3621,7 +3621,8 @@ void StickFrameKept(const StickFrame& f, bool is_mask, const char* why) {
                 static_cast<unsigned long long>(is_mask ? f.mask_hash : f.color_hash), is_mask ? "mask" : "color", why);
 }
 
-bool PatchStickFrame(const StickFrame& f, bool is_mask, uint8_t* data, size_t size, uint32_t levels) {
+bool PatchStickFrame(const StickFrame& f, bool is_mask, uint8_t* data, size_t size, uint32_t levels,
+                     bool need_picture = true) {
     const Levels layout = LayoutLevels(StickWidth, StickHeight, levels);
     const Font& font = GetFont();
     if (size < layout.total || !font.ok) {
@@ -3651,7 +3652,7 @@ bool PatchStickFrame(const StickFrame& f, bool is_mask, uint8_t* data, size_t si
         present += is_mask ? level[k] > 128
                            : std::abs(level[k] - bg[0]) + std::abs(level[k + 1] - bg[1]) + std::abs(level[k + 2] - bg[2]) > 40;
     }
-    if (present < 6000) {
+    if (need_picture && present < 6000) {
         char why[64];
         std::snprintf(why, sizeof(why), "the picture is not there yet (%d pixels)", present);
         StickFrameKept(f, is_mask, why);
@@ -4103,6 +4104,26 @@ void PromptTransform(int kind, float* zoom, float* anchor_x, float* anchor_y, fl
     *zoom = values.zoom;
     *anchor_x = values.x;
     *anchor_y = values.y;
+}
+
+int StickFrameSet(uint64_t hash, uint64_t out[8]) {
+    bool is_mask = false;
+    if (!FindStickFrame(hash, &is_mask)) {
+        return 0;
+    }
+    int n = 0;
+    for (const StickFrame& f : StickFrames) {
+        out[n++] = f.color_hash;
+        out[n++] = f.mask_hash;
+    }
+    return n;
+}
+
+bool PaintStickFrameAhead(uint64_t hash, uint8_t* data, size_t size, uint32_t levels) {
+    bool is_mask = false;
+    const StickFrame* f = FindStickFrame(hash, &is_mask);
+    // (keys only: with an Xbox controller the stick stays the game's own picture)
+    return f && g_input_mode == 0 && PatchStickFrame(*f, is_mask, data, size, levels, false);
 }
 
 bool PatchU1Texture(uint64_t hash, uint8_t* data, size_t size, uint32_t levels) {

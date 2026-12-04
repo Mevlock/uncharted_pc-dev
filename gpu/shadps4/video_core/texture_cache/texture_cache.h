@@ -835,6 +835,7 @@ private:
         std::vector<u8> data;
         VAddr address;
         u32 guest_size;
+        bool ahead = false; ///< a stick frame painted ahead from a blank texture (no guest texture yet: hash = canonical)
     };
     std::deque<KeyIconJob> key_icon_jobs;
     std::vector<std::pair<VAddr, u32>> key_icon_landed;
