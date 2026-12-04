@@ -1330,7 +1330,63 @@ static const unsigned char run_grouping_patch_100[]={
     0x49,0xff,0xc0,                               /* inc r8 (was mov rcx, [rsp-0x10]; lea r8, [rcx+rsi]) */
 };
 _Static_assert(sizeof(run_grouping_patch_102)==14 && sizeof(run_grouping_patch_100)==18,"patch sizes");
+/* Uncharted 1's move offset rotation at high frame rates (BB_U1_MOVE_NORMALIZE=0: off). Its locomotion update
+ * (locoanimcontrol.cpp:735, 1.02 and 1.00 the same code: 0x7558b; its output's copy at 0x7f4a7) asserts that the move
+ * offset's rotation is a unit quaternion (|length - 1| < 0.001, 0x638930) and the game stops on it. At ~200 FPS the
+ * rotation of a frame's tiny step came out just off unit length (an assert in play, cap 240, 2026-12-04; the PS4
+ * runs the game at 60). Just before the check the quaternion (at +0x10 of the move offset, rax) is normalised in place
+ * when it is off by more than 0.0005, or made the identity when it is not finite or ~0: the same rotation, a unit one.
+ * The first ones are logged with their length. The high-frame-rate fix of the recompiled ports (Unleashed Recompiled,
+ * Triforce) in its smallest form: the idea only. */
+static int u1_move_normalize_on(void) {
+    static int on=-1;
+    if (on<0) { const char *v=getenv("BB_U1_MOVE_NORMALIZE"); on=!(v && v[0]=='0'); }
+    return on;
+}
+static void u1_move_normalize(uint64_t rax, const char *site) {
+    if (!u1_move_normalize_on() || !rax) return;
+    float *q=(float *)(uintptr_t)(rax+0x10);
+    /* BB_U1_MOVE_NORMALIZE_TEST=<n> (a test): every n-th rotation stretched to 1.01 times its length first (the game's
+       check would assert on it), to see it normalised. */
+    static long test_every=-1;
+    if (test_every<0) { const char *v=getenv("BB_U1_MOVE_NORMALIZE_TEST"); test_every=v && *v ? atol(v) : 0; }
+    static unsigned long test_count;
+    if (test_every>0 && __atomic_add_fetch(&test_count,1,__ATOMIC_RELAXED)%(unsigned long)test_every==0) {
+        q[0]*=1.01f; q[1]*=1.01f; q[2]*=1.01f; q[3]*=1.01f;
+    }
+    const double len2=(double)q[0]*q[0]+(double)q[1]*q[1]+(double)q[2]*q[2]+(double)q[3]*q[3];
+    const double len=sqrt(len2);
+    if (isfinite(len) && fabs(len-1.0)<0.0005) return;
+    static unsigned fixed;
+    const unsigned n=__atomic_add_fetch(&fixed,1,__ATOMIC_RELAXED);
+    if (n<=4 || (n&(n-1))==0)
+        printf("U1 move offset: a rotation of length %.6f before the unit check (%s): %s [%u so far]\n",len,site,
+               isfinite(len) && len>1e-6 ? "normalised" : "made the identity",n);
+    if (isfinite(len) && len>1e-6) {
+        const float k=(float)(1.0/len);
+        q[0]*=k; q[1]*=k; q[2]*=k; q[3]*=k;
+    } else {
+        q[0]=q[1]=q[2]=0.0f; q[3]=1.0f;
+    }
+}
+static void __attribute__((ms_abi)) u1_move_rotation_anim(uint64_t rdi, uint64_t rsi, uint64_t image, uint64_t r14,
+                                                         const uint64_t *regs) {
+    (void)rdi; (void)rsi; (void)image; (void)r14;
+    u1_move_normalize(regs[7],"locomotion update");
+}
+static void __attribute__((ms_abi)) u1_move_rotation_out(uint64_t rdi, uint64_t rsi, uint64_t image, uint64_t r14,
+                                                        const uint64_t *regs) {
+    (void)rdi; (void)rsi; (void)image; (void)r14;
+    u1_move_normalize(regs[7],"its output");
+}
+/* vmovaps xmm0, [rax+0x10]; vmovaps [rbp-0x50 / -0x70], xmm0; lea rdi, [rbp-0x50 / -0x70] (then the IsNormal call) */
+static const unsigned char u1_move_rotation_code_anim[]={0xc5,0xf8,0x28,0x40,0x10,0xc5,0xf8,0x29,0x45,0xb0,0x48,0x8d,0x7d,0xb0};
+static const unsigned char u1_move_rotation_code_out[]={0xc5,0xf8,0x28,0x40,0x10,0xc5,0xf8,0x29,0x45,0x90,0x48,0x8d,0x7d,0x90};
 static const RuntimeGuestCallback guest_callbacks[]={
+    {"U1 move offset rotation normalised before its check (1.02, 1.00)",0x7558b,u1_move_rotation_code_anim,
+     sizeof(u1_move_rotation_code_anim),5,u1_move_rotation_anim,NULL},
+    {"U1 move offset rotation normalised before its check (output; 1.02, 1.00)",0x7f4a7,u1_move_rotation_code_out,
+     sizeof(u1_move_rotation_code_out),5,u1_move_rotation_out,NULL},
     {"U1 particle run grouping bounds from registers (1.02)",0x5fa34e,run_grouping_code_102,sizeof(run_grouping_code_102),
      sizeof(run_grouping_patch_102),NULL,run_grouping_patch_102},
     {"U2 particle run grouping bounds from registers (1.02)",0xd095de,run_grouping_code_102,sizeof(run_grouping_code_102),
