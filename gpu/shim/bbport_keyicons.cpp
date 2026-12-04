@@ -3839,6 +3839,33 @@ constexpr uint64_t DataAliases[][2] = {
     {0xf9f0b42e2eb56a55ull, 0x1d9e47b4448b1f34ull}, // U1 button-large-trans.tga
     {0xaad0bc7c485858ccull, 0x1a48654003e29c98ull}, // U1 square-button-color.tga
     {0x4d2d4a3c26ddebb1ull, 0x6bc64bf89cedb394ull}, // U1 L2-button.tga
+    // The separate EU release of Uncharted 1 (CUSA03280 1.02): the same first mips as the collection's 1.02, other small
+    // mips, as 1.00 (23 of its 31 prompt textures; U2 CUSA03281 and U3 CUSA03282 have the collection's bytes). Made by
+    // uncharted_autotest/session_tools/keyicons/aliasgen.py from u1data/build/main/pak19/ps4/particle.pak (it gives
+    // the 1.00 rows above too).
+    {0x6685614c6f6dc557ull, 0x68c82b4c3d2dd054ull}, // U1 L1-button.tga (CUSA03280)
+    {0x3bbcef28c8c51873ull, 0x6bc64bf89cedb394ull}, // U1 L2-button.tga (CUSA03280)
+    {0x65722a0c62845ed2ull, 0x3088cabc28c64407ull}, // U1 R1-button.tga (CUSA03280)
+    {0x7e8cca6fefafefb7ull, 0x5c37b566874ea092ull}, // U1 R2-button.tga (CUSA03280)
+    {0xd76b61d1a1084c24ull, 0x2eacb0f28b9cc750ull}, // U1 Rotate-Analog-FRAME1-Trans.tga (CUSA03280)
+    {0x6eafc32349e16124ull, 0x6701a8a3c205d247ull}, // U1 Rotate-Analog-FRAME1.tga (CUSA03280)
+    {0x99210654b0b7c5f1ull, 0x54f1fc42fcf8c7f9ull}, // U1 Rotate-Analog-FRAME2-Trans.tga (CUSA03280)
+    {0x2cd768b1a088df8aull, 0x54d8148ace999c94ull}, // U1 Rotate-Analog-FRAME2.tga (CUSA03280)
+    {0xee4604d94adb7333ull, 0x620fd1ff5352f5c7ull}, // U1 Rotate-Analog-FRAME3-Trans.tga (CUSA03280)
+    {0x661b9081fcf7aea9ull, 0xf319078dc634e6d0ull}, // U1 Rotate-Analog-FRAME3.tga (CUSA03280)
+    {0xebf894aa5df41ccfull, 0xb4b1cbe8238a286bull}, // U1 Rotate-Analog-FRAME4-Trans.tga (CUSA03280)
+    {0xed42b72419c6d02eull, 0x430b51bcdea8c965ull}, // U1 Rotate-Analog-FRAME4.tga (CUSA03280)
+    {0xf01740020f3df37full, 0x29d7777ccc66f17full}, // U1 bp-up-button-down-trans.tga (CUSA03280)
+    {0x92be5b2ccf910a82ull, 0x371acfb9c43daff0ull}, // U1 bp-up-button-up-trans.tga (CUSA03280)
+    {0x5447bc1af0d3724bull, 0x31c161abb7d34b52ull}, // U1 bp-up-button.tga (CUSA03280)
+    {0xba91f32c90ef63baull, 0x52323b7d41a606eeull}, // U1 button-TRANS-SHOULDER1.tga (CUSA03280)
+    {0x48120f34c21f065eull, 0xe98ff1393e3e0da6ull}, // U1 button-TRANS-SHOULDER2.tga (CUSA03280)
+    {0x842b4bb13622dd32ull, 0x1d9e47b4448b1f34ull}, // U1 button-large-trans.tga (CUSA03280)
+    {0x09bb2a4e27c2235bull, 0xa893d1356e196b09ull}, // U1 button-small-trans.tga (CUSA03280)
+    {0x029509f62d4a6527ull, 0x9b0a8cbc05ecf2a8ull}, // U1 circle-button-color.tga (CUSA03280)
+    {0x6f27256fa76bdd14ull, 0x1a48654003e29c98ull}, // U1 square-button-color.tga (CUSA03280)
+    {0x089f0c0ba32571baull, 0xac68a6ce1c1540adull}, // U1 triangle-button-color.tga (CUSA03280)
+    {0x7dafeb12811b89e1ull, 0x9d4281bd6e87c231ull}, // U1 x-button-color.tga (CUSA03280)
     {0x97e69043fa3d0021ull, 0xd3aa196b56f33b5cull}, // U2 triangle-button-color.tga
     {0x88a681e9e2a58d71ull, 0xe5ffdae4c88ca07dull}, // U2 button-DOWN-TRANS-ROUND.tga
     {0xbea7eb91077d201cull, 0xf2829d9b5230cb2bull}, // U2 triangle-button-DOWN.tga
