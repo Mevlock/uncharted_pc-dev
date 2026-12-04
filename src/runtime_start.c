@@ -604,3 +604,61 @@ int runtime_start_answer_language(int game, int code, uint64_t image) {
     ((MenuHandler)(uintptr_t)(image+b->handler))((void *)(uintptr_t)(image+b->host),0xfdef355au,list.pick);
     return 1;
 }
+
+/* Uncharted 1's trophies on a start straight into play. U1 starts its trophy manager (NpTrophyManager's start:
+ * its trophy thread creates and registers the trophy context, then takes the unlocks) in one place only: its front
+ * end's entry, once (a flag of the game's own) and when the title table gives the title trophies (app+0x39c2). A
+ * start straight into play (BB_START_CONTINUE / BB_START_CHECKPOINT at the boot, the benchmark) never enters that
+ * front end, so the context was never made and every trophy earned in that session was lost (0 of 19 U1 direct starts
+ * in the logs registered one; U2 and U3 start theirs at the boot, U1's normal start through its title is fine). Here
+ * the start makes that same call when its load begins, on the game's thread, with the game's own test and flag:
+ * a start at the title (the front end entered) finds the flag set and does nothing.
+ *
+ * The front end's code (1.02 0x14b485, 1.00 0x14afc5; EU and US the same executables): cmp byte [r12+0x39c2], 0;
+ * je; mov al, [rip+flag]; test al, al; jne; lea rdi, [rip+manager]; call start; mov byte [rip+flag], 1. Every target
+ * is read from those instructions, which are checked byte for byte first (the rel32s excepted), and the start's own
+ * first bytes (push rbp ... mov ax, [rax+0x39c2]: the same test of the title's trophies). */
+typedef void (__attribute__((sysv_abi)) *TrophyStartFn)(void *manager);
+void runtime_start_u1_trophies(int game, int code, uint64_t image) {
+    static int done;
+    if (game!=1 || done) return;
+    done=1;
+    const uint64_t site=code==102 ? 0x14b485 : code==100 ? 0x14afc5 : 0;
+    static const unsigned char test[]={0x41,0x80,0xbc,0x24,0xc2,0x39,0x00,0x00,0x00,0x74};
+    static const unsigned char start_code[]={0x55,0x48,0x89,0xe5,0x53,0x50,0x48,0x89,0xfb,0x48,0x8d,0x05};
+    static const unsigned char start_test[]={0x66,0x8b,0x80,0xc2,0x39,0x00,0x00,0x84,0xc0};
+    const unsigned char *c=(const unsigned char *)(uintptr_t)(image+site);
+    if (!site || !code_at(image,site,test,sizeof(test)) || c[11]!=0x8a || c[12]!=0x05 || c[17]!=0x84 || c[18]!=0xc0 ||
+        c[19]!=0x75 || c[21]!=0x48 || c[22]!=0x8d || c[23]!=0x3d || c[28]!=0xe8 || c[33]!=0xc6 || c[34]!=0x05 ||
+        c[39]!=0x01) {
+        printf("Start: Uncharted 1's trophy start is not where expected in this release: trophies may not be set up "
+               "on this start\n");
+        fflush(stdout);
+        return;
+    }
+    const uint64_t flag=site+17+(int64_t)rel32(image,site+13), manager=site+28+(int64_t)rel32(image,site+24),
+                   start=site+33+(int64_t)rel32(image,site+29), flag_store=site+40+(int64_t)rel32(image,site+35);
+    if (flag!=flag_store || !code_at(image,start,start_code,sizeof(start_code)) ||
+        !code_at(image,start+16,start_test,sizeof(start_test))) {
+        printf("Start: Uncharted 1's trophy start is not where expected in this release: trophies may not be set up "
+               "on this start\n");
+        fflush(stdout);
+        return;
+    }
+    volatile unsigned char *started=(volatile unsigned char *)(uintptr_t)(image+flag);
+    const uint64_t app=start+16+(int64_t)rel32(image,start+12); /* the start's lea rax, [rip+app] */
+    if (!*(volatile unsigned char *)(uintptr_t)(image+app+0x39c2)) {
+        printf("Start: Uncharted 1: this title has no trophies (its title table)\n");
+        fflush(stdout);
+        return;
+    }
+    if (*started) {
+        printf("Start: Uncharted 1's trophies are set up already (its front end)\n");
+        fflush(stdout);
+        return;
+    }
+    ((TrophyStartFn)(uintptr_t)(image+start))((void *)(uintptr_t)(image+manager));
+    *started=1;
+    printf("Start: Uncharted 1's trophies set up as its front end does (a start straight into play skips it)\n");
+    fflush(stdout);
+}
