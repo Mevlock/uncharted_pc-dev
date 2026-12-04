@@ -872,7 +872,9 @@ ImageId TextureCache::ResolveDepthOverlap(const ImageInfo& requested_info, Bindi
                 it.value().owner = new_image_id;
             }
         }
-        runtime.CopyColorAndDepth(&old_image, &new_image);
+        if (!runtime.CopyColorAndDepth(&old_image, &new_image)) {
+            new_image.flags |= ImageFlagBits::Dirty; // (not copied: guest memory's bytes)
+        }
 
         // Free the cache image.
         old_image.recycle_on_delete = true;
