@@ -154,13 +154,14 @@ public:
     struct KeyIconInfo {
         u8 key = 0, prompt = 0;
         u64 hash = 0;
+        s64 pending_ns = 0; ///< Image::bb_key_pending_ns
     };
     [[nodiscard]] KeyIconInfo KeyIcon(ImageId id) const {
         if (!id || !slot_images.is_allocated(id)) {
             return {};
         }
         const Image& image = slot_images[id];
-        return {image.bb_key, image.bb_prompt, image.bb_key_hash};
+        return {image.bb_key, image.bb_prompt, image.bb_key_hash, image.bb_key_pending_ns};
     }
 
     /// Evicts any images that overlap the unmapped range.

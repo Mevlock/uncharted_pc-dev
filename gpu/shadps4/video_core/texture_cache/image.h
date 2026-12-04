@@ -219,6 +219,9 @@ public:
     u8 bb_key = 0;
     u8 bb_prompt = 0;
     u64 bb_key_hash = 0;
+    /// bbport: when (steady clock ns) this key texture began showing the game's own picture while its keys or Xbox
+    /// buttons are painted (0: it shows what it should). The rasterizer leaves such prompts out for that short while.
+    s64 bb_key_pending_ns = 0;
     VAddr track_addr = 0;
     VAddr track_addr_end = 0;
     VAddr guest_begin = 0; ///< info.guest_address

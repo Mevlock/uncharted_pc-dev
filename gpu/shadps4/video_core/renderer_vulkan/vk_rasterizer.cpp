@@ -10613,6 +10613,7 @@ void Rasterizer::UpdateViewportScissorState(const GraphicsPipeline* pipeline) co
     if (BbKeyIcons::Enabled() && !bound_images.empty()) {
         int kind = 0;
         const bool pad = BbKeyIcons::InputMode() != 0;
+        bool painting = false;
         for (const auto id : bound_images) {
             const auto icon = texture_cache.KeyIcon(id);
             if (icon.key == 1) {
@@ -10621,6 +10622,33 @@ void Rasterizer::UpdateViewportScissorState(const GraphicsPipeline* pipeline) co
                 BbKeyIcons::NoteKeyDraw(icon.hash);
                 if (!kind && icon.prompt && (!pad || icon.prompt == 3 || icon.prompt == 6)) {
                     kind = icon.prompt;
+                }
+                painting = painting || icon.pending_ns != 0;
+            }
+        }
+        // A prompt whose texture still shows the game's own picture while its keys (or Xbox buttons) are painted (the first
+        // sight of each picture, 10-30 ms on the key icon thread: a frame or two) is left out meanwhile, not drawn with the
+        // PlayStation buttons (the U1 stick frames flickered once each). At most half a second: a paint that never lands
+        // gives the game's picture back. Not with PlayStation buttons (InputMode 1): there the game's picture is the one.
+        if (painting && BbKeyIcons::InputMode() != 1) {
+            s64 oldest = 0;
+            for (const auto id : bound_images) {
+                const auto icon = texture_cache.KeyIcon(id);
+                if (icon.key == 2 && icon.pending_ns && (!oldest || icon.pending_ns < oldest)) {
+                    oldest = icon.pending_ns;
+                }
+            }
+            const s64 now = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                std::chrono::steady_clock::now().time_since_epoch())
+                                .count();
+            if (now - oldest < 500'000'000) {
+                for (auto& s : scissors) {
+                    s.extent = vk::Extent2D{0, 0};
+                }
+                static std::atomic<int> noted{0};
+                if (noted.fetch_add(1) < 8) {
+                    std::printf("KeyIcons: a prompt left out while its picture is painted (%.0f ms so far)\n",
+                                double(now - oldest) / 1e6);
                 }
             }
         }

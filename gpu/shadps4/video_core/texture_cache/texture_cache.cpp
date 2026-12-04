@@ -2058,8 +2058,18 @@ bool TextureCache::PatchKeyIcons(Image& image) {
     }
     // A PlayStation controller (or Nintendo buttons, drawn by button_prompts.cpp): the game's own pictures.
     if (BbKeyIcons::InputMode() == 1) {
+        image.bb_key_pending_ns = 0;
         return true;
     }
+    // The game's own picture uploaded while the painted one is on its way (the first sight, a paint queued): noted, so the
+    // draws leave the prompt out meanwhile rather than show the PlayStation buttons for a frame or two (vk_rasterizer).
+    const auto game_picture_meanwhile = [&image] {
+        if (!image.bb_key_pending_ns) {
+            image.bb_key_pending_ns =
+                std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch())
+                    .count();
+        }
+    };
 
     // Every mip level, back to back (only mip 0 of the atlas). The game's pictures are read back once (without waiting:
     // painted a frame or two later, UpdateButtonPrompts), painted from that copy, and the painted texture is kept for the
@@ -2106,9 +2116,11 @@ bool TextureCache::PatchKeyIcons(Image& image) {
             }
             if (data.empty()) {
                 key_icon_last.erase(raw_hash);
+                image.bb_key_pending_ns = 0;
                 return true; // the game's own picture is right for this state
             }
             key_icon_last[raw_hash] = data;
+            image.bb_key_pending_ns = 0;
         } else if (const auto orig = key_icon_originals.find(raw_hash);
                    orig != key_icon_originals.end() && orig->second.size() == data_size) {
             // Painted on the key icon thread (a paint takes 10-30 ms: never on the frame); the texture is uploaded again
@@ -2124,9 +2136,11 @@ bool TextureCache::PatchKeyIcons(Image& image) {
             }
             const auto last = key_icon_last.find(raw_hash);
             if (last == key_icon_last.end() || last->second.size() != data_size) {
+                game_picture_meanwhile();
                 return true;
             }
             data = last->second;
+            image.bb_key_pending_ns = 0;
         } else {
             // Seen for the first time: read back without waiting; the GPU's copy lands in key_icon_originals and the
             // texture is uploaded again then (the game's picture shows meanwhile, a frame or two).
@@ -2141,6 +2155,7 @@ bool TextureCache::PatchKeyIcons(Image& image) {
                 key_icon_pending.push_back({raw_hash, download, data_size, scheduler.CurrentTick(),
                                             info.guest_address, u32(info.guest_size)});
             }
+            game_picture_meanwhile();
             return true;
         }
     }
@@ -2715,6 +2730,7 @@ void TextureCache::RefreshImage(Image& image, const float* cleared_depth) {
     // antikmewzik's key and Xbox pictures where he has them; ours (button_prompts.cpp) for the Nintendo buttons and the
     // pictures his tables don't know.
     image.bb_key = 0;
+    image.bb_key_pending_ns = 0;
     const bool his = BbKeyIcons::Enabled() && PatchKeyIcons(image);
     if (!his || BbKeyIcons::InputMode() == 1) {
         ReplaceButtonPrompts(runtime, image);
