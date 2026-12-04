@@ -1305,7 +1305,44 @@ static const unsigned char u2_sniper_animate_100[]={0x55,0x48,0x89,0xe5,0x41,0x5
 static const unsigned char u3_camera_additive_done[]={0x43,0x8b,0x4c,0xb5,0x00,0x84,0xc0,0x74,0x73};
 void __attribute__((ms_abi)) runtime_u3_camera_additive_102(uint64_t rdi, uint64_t rsi, uint64_t image, uint64_t r14, const uint64_t *regs);
 void __attribute__((ms_abi)) runtime_u3_camera_additive_100(uint64_t rdi, uint64_t rsi, uint64_t image, uint64_t r14, const uint64_t *regs);
+/* The particle setup's run grouping (particle-setup.cpp; the same leaf in all three games and both builds: U2 1.02
+ * 0xd09580, 1.00 0x661150) keeps its loop bounds below rsp: [rsp-8] = array + 0x10, [rsp-0x10] = count - 1 (1.00:
+ * 1 - count). A fault inside the leaf (a page the GPU tracker protected) can ruin [rsp-0x10] on Windows, the end-of-
+ * array test fails and the look-ahead reads the entry past the end: U2's most common crash, "read access to 0 at guest
+ * offset 0xd09665", often around trains. red_zone.c leaves those reloads as they are. Here they take the values from
+ * r10 (array) and r11 (count), which the prologue sets and the leaf never changes: the same values, same length, in
+ * place. 1.00 rebuilds r8 = i + 1 - count (its flags are dead: xor r13d follows; rcx is zeroed right after).
+ * BilalReloaded's fix (his Uncharted port, GPL-2.0), as ported in Supermedo's aacd32e; checked against our code.
+ * After mov r12, [rdi]: 1.02 mov rcx, [rsp-8]; lea rbx, [rcx+r14]; mov r15, [rsp-0x10]; (sub r15, rsi) */
+static const unsigned char run_grouping_code_102[]={0x48,0x8b,0x4c,0x24,0xf8,0x4a,0x8d,0x1c,0x31,0x4c,0x8b,0x7c,0x24,0xf0,0x49,0x29,0xf7};
+static const unsigned char run_grouping_patch_102[]={
+    0x49,0x8d,0x4a,0x10,0x90,                     /* lea rcx, [r10+0x10]; nop (was mov rcx, [rsp-8]) */
+    0x4a,0x8d,0x1c,0x31,                          /* lea rbx, [rcx+r14] (as it was) */
+    0x4d,0x8d,0x7b,0xff,0x90,                     /* lea r15, [r11-1]; nop (was mov r15, [rsp-0x10]) */
+};
+/* 1.00: mov rcx, [rsp-8]; lea rbx, [rcx+r14]; mov rcx, [rsp-0x10]; lea r8, [rcx+rsi]; (xor r13d, r13d) */
+static const unsigned char run_grouping_code_100[]={0x48,0x8b,0x4c,0x24,0xf8,0x4a,0x8d,0x1c,0x31,0x48,0x8b,0x4c,0x24,0xf0,0x4c,0x8d,0x04,0x31,0x45,0x31,0xed};
+static const unsigned char run_grouping_patch_100[]={
+    0x49,0x8d,0x4a,0x10,0x90,                     /* lea rcx, [r10+0x10]; nop (was mov rcx, [rsp-8]) */
+    0x4a,0x8d,0x1c,0x31,                          /* lea rbx, [rcx+r14] (as it was) */
+    0x49,0x89,0xf0,                               /* mov r8, rsi */
+    0x4d,0x29,0xd8,                               /* sub r8, r11 */
+    0x49,0xff,0xc0,                               /* inc r8 (was mov rcx, [rsp-0x10]; lea r8, [rcx+rsi]) */
+};
+_Static_assert(sizeof(run_grouping_patch_102)==14 && sizeof(run_grouping_patch_100)==18,"patch sizes");
 static const RuntimeGuestCallback guest_callbacks[]={
+    {"U1 particle run grouping bounds from registers (1.02)",0x5fa34e,run_grouping_code_102,sizeof(run_grouping_code_102),
+     sizeof(run_grouping_patch_102),NULL,run_grouping_patch_102},
+    {"U2 particle run grouping bounds from registers (1.02)",0xd095de,run_grouping_code_102,sizeof(run_grouping_code_102),
+     sizeof(run_grouping_patch_102),NULL,run_grouping_patch_102},
+    {"U3 particle run grouping bounds from registers (1.02)",0xf6bf4e,run_grouping_code_102,sizeof(run_grouping_code_102),
+     sizeof(run_grouping_patch_102),NULL,run_grouping_patch_102},
+    {"U1 particle run grouping bounds from registers (1.00)",0x4d0bde,run_grouping_code_100,sizeof(run_grouping_code_100),
+     sizeof(run_grouping_patch_100),NULL,run_grouping_patch_100},
+    {"U2 particle run grouping bounds from registers (1.00)",0x6611ae,run_grouping_code_100,sizeof(run_grouping_code_100),
+     sizeof(run_grouping_patch_100),NULL,run_grouping_patch_100},
+    {"U3 particle run grouping bounds from registers (1.00)",0x60ddce,run_grouping_code_100,sizeof(run_grouping_code_100),
+     sizeof(run_grouping_patch_100),NULL,run_grouping_patch_100},
     {"U3 camera additive fade-out (1.02)",0x10217f6,u3_camera_additive_done,sizeof(u3_camera_additive_done),7,
      runtime_u3_camera_additive_102,NULL},
     {"U3 camera additive fade-out (1.00)",0x6b4d76,u3_camera_additive_done,sizeof(u3_camera_additive_done),7,
