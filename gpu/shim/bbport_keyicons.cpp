@@ -3607,10 +3607,25 @@ const StickFrame* FindStickFrame(uint64_t hash, bool* is_mask) {
     return nullptr;
 }
 
+// Why a stick frame kept the game's picture (once per frame, colour and mask: the log of a prompt that showed the stick).
+void StickFrameKept(const StickFrame& f, bool is_mask, const char* why) {
+    static std::mutex mutex;
+    static std::set<std::pair<uint64_t, std::string>> said;
+    {
+        std::lock_guard<std::mutex> lock{mutex};
+        if (said.size() > 64 || !said.insert({is_mask ? f.mask_hash : f.color_hash, why}).second) {
+            return;
+        }
+    }
+    std::printf("KeyIcons: stick animation frame %016llx (%s) kept the game's picture: %s\n",
+                static_cast<unsigned long long>(is_mask ? f.mask_hash : f.color_hash), is_mask ? "mask" : "color", why);
+}
+
 bool PatchStickFrame(const StickFrame& f, bool is_mask, uint8_t* data, size_t size, uint32_t levels) {
     const Levels layout = LayoutLevels(StickWidth, StickHeight, levels);
     const Font& font = GetFont();
     if (size < layout.total || !font.ok) {
+        StickFrameKept(f, is_mask, size < layout.total ? "smaller than its mip chain" : "no font");
         return false;
     }
     const Bindings b = LoadBindings();
@@ -3619,6 +3634,7 @@ bool PatchStickFrame(const StickFrame& f, bool is_mask, uint8_t* data, size_t si
     for (const char* dir : {"ls_up", "ls_left", "ls_down", "ls_right"}) {
         labels[i] = ArrowLabel(font, BindingLabel(b, dir));
         if (labels[i++].empty()) {
+            StickFrameKept(f, is_mask, "a stick direction has no key");
             return false;
         }
     }
@@ -3636,6 +3652,9 @@ bool PatchStickFrame(const StickFrame& f, bool is_mask, uint8_t* data, size_t si
                            : std::abs(level[k] - bg[0]) + std::abs(level[k + 1] - bg[1]) + std::abs(level[k + 2] - bg[2]) > 40;
     }
     if (present < 6000) {
+        char why[64];
+        std::snprintf(why, sizeof(why), "the picture is not there yet (%d pixels)", present);
+        StickFrameKept(f, is_mask, why);
         return false;
     }
 
