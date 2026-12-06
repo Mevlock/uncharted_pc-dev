@@ -55,6 +55,8 @@ KNOB(u3_cover_on,"BB_MOUSELOOK_U3_COVER",1)
 KNOB(frame_clock_on,"BB_MOUSELOOK_FRAME_CLOCK",1) /* FrameTurn tells frames apart by the game's clock too (frame_take); 0: by cameras only */
 static float u3_turret_lead(void);
 static int aim_frame_on(void), aim_release_on(void), u3_turret_on(void), u3_hang_on(void), u3_hold_fix(void), u3_hold_ms(void), u3_hang_check(int v);   /* (Uncharted 3, below) */
+static int u3_hold_foot(void);
+static void u3_hold_mount_update(const unsigned char *camera);
 static int u1_aim_rebuild_on(void), u1_aim_share_enabled(void), u1_zoom_mode(void);   /* (Uncharted 1, below) */
 static int u3_hang_ok[2];
 static int u1_cover_enabled(void) { return u1_enabled() && u1_cover_on(); }
@@ -544,6 +546,8 @@ void runtime_mouselook_prepare(unsigned char *base, uint64_t size) {
         if (aim_frame_on()) puts("Mouse look: Uncharted 3 aim cameras turn about the up axis the game gives its aim (it leans with Drake on the tilted hulk of chapter 12; BB_MOUSELOOK_AIM_FRAME=0: about the vertical)");
         if (u3_hold_fix()) printf("Mouse look: Uncharted 3 aim hold: after an aim the camera stays where it was aimed, %s (mouse and pad; a change from the original game, which eases it toward the mount's heading; BB_U3_AIM_HOLD=0: the game's recentre)\n",
                                   u3_hold_ms()>0 ? "for BB_MOUSELOOK_U3_HOLD_MS" : "until the player turns it");
+        if (u3_hold_fix()) puts(u3_hold_foot() ? "Mouse look: Uncharted 3 aim hold gate: everywhere, on foot too (BB_U3_AIM_HOLD_FOOT=1)"
+                                               : "Mouse look: Uncharted 3 aim hold gate: only while riding (player state RideHorse or Jetski); on foot the game's own recentre (BB_U3_AIM_HOLD_FOOT=1: everywhere)");
     }
     if (!u1 && !u2 && !u3) puts("Mouse look: no known camera code in this executable (the mouse is the right stick)");
     fflush(stdout);
@@ -1095,8 +1099,9 @@ static void camera_dump(const unsigned char *camera, unsigned size) {
  * aim left (the U3 aim hook's last direction; mouse turns meanwhile move it), and their steering notes say the player
  * steers (the game's swing behind the mount waits). A re-press within that second keeps them on it until the aim
  * camera runs, so the next aim starts where the player was looking; a quick re-aim keeps the same heading. Any follow
- * camera, any mount or vehicle: it only acts when the game moved the heading itself, gives up beyond 40 degrees, and the
- * right stick (a pad) ends it. 0: the game's own recentre (as before). */
+ * camera, but only while the player rides (horse, jetski: u3_hold_mount_update; on foot the original recentre behind
+ * Drake stays unless BB_U3_AIM_HOLD_FOOT=1): it only acts when the game moved the heading itself, gives up beyond 40
+ * degrees, and the right stick (a pad) ends it. 0: the game's own recentre (as before). */
 /* BB_U3_AIM_HOLD: 1 (default) the hold above; 2 = "what you see": the game's recentre stays (the camera swings back behind
  * the mount after an aim, as in the original), but every new aim starts exactly from the heading the picture shows at
  * the press (bbgpu_camera_yaw, the camera last rendered), so no aim starts off the picture and nothing adds up;
@@ -1107,6 +1112,10 @@ static int u3_hold_mode(void) {
     return v;
 }
 static int u3_hold_fix(void) { return u3_hold_mode()!=0; }
+/* BB_U3_AIM_HOLD_FOOT: 0 (default) the hold, the re-aim alignment and mode 2 act only while the player rides (the hold
+ * was made for the ch20 horse; on foot the original game eases the camera back behind Drake after an aim and that stays);
+ * 1: everywhere, as before 2026-12-06. The gate is the player's state (u3_hold_mount_update, below). */
+KNOB(u3_hold_foot,"BB_U3_AIM_HOLD_FOOT",0)
 /* BB_MOUSELOOK_U3_HOLD_MS: 0 (default) = the heading is kept until the player turns the camera (the mouse moves the kept
  * heading; the right stick, a cut of 40 degrees or more, or 0.3 s without a follow camera end it), as a mouse camera stays
  * where it was put; > 0: kept only that long (the game's recentre after it). Only when the mouse is the input. */
@@ -1129,6 +1138,9 @@ static struct {
     unsigned corr_id[4], corr_next;
     uint64_t until_us;     /* the window's end (0: off) */
     unsigned held, released;
+    int mounted;           /* the gate: the player rides (or BB_U3_AIM_HOLD_FOOT=1), u3_hold_mount_update */
+    uint32_t state;        /* the player's last state name (string id), 0: not read */
+    uint64_t state_us;     /* when it was read */
 } u3_hold;
 /* The U3 aim hook, at every call (it runs while aiming and through the blend-out; the follow hook does not run while
  * aiming): the heading the aim leaves, and the release, which arms the window. The target is the picture's heading
@@ -1140,7 +1152,7 @@ static void u3_hold_aim_call(const float *dir, int aim_now) {
         u3_hold.aim_heading=atan2f(dir[0],dir[2]);   /* (the picture's heading while aiming: rendered = aim, measured) */
         u3_hold.aim_us=now;
     }
-    if (!aim_now && u3_hold.was_aiming && u3_hold.aim_us && now-u3_hold.aim_us<200000 && u3_hold_mode()==1) {
+    if (!aim_now && u3_hold.was_aiming && u3_hold.aim_us && now-u3_hold.aim_us<200000 && u3_hold_mode()==1 && u3_hold.mounted) {
         u3_hold.target=u3_hold.aim_heading;
         u3_hold.until_us=u3_hold_ms()>0 ? now+(uint64_t)u3_hold_ms()*1000u : UINT64_MAX;
         u3_hold.follow_us=now;
@@ -1170,6 +1182,7 @@ static void u3_hold_align(const unsigned char *camera, float *dir) {
     if (!u3_hold_fix() || !camera || !dir) return;
     const uint64_t now=now_us();
     const int aim_now=aiming();
+    if (!u3_hold.mounted) { u3_align.until_us=0; u3_align.was_aiming=aim_now; return; }   /* (on foot: the game's own aim start) */
     if (aim_now && !u3_align.was_aiming) {
         if (u3_hold_mode()==1 && u3_hold.until_us && now<u3_hold.until_us) {
             u3_align.until_us=now+300000;
@@ -1239,6 +1252,7 @@ static int u3_hold_apply(unsigned char *camera, float *look, const float *stick,
     if (!u3_hold_fix() || !look || !camera) return 0;
     const uint64_t now=now_us();
     if (!u3_hold.until_us) return 0;
+    if (!u3_hold.mounted) { u3_hold.until_us=0; return 0; }   /* (dismounted: the game's recentre from here) */
     if (aiming()) return 0;   /* the aim camera has the mouse (a re-aim: the window waits for its release) */
     /* ends: its time (BB_MOUSELOOK_U3_HOLD_MS), the right stick (the player steers with a pad), no follow camera for 0.3 s
      * (a cutscene, a load: what comes back is a new setup) */
@@ -1322,6 +1336,7 @@ static void u3_camera_input(unsigned char *camera, float *look, uint64_t *regs) 
     if (steered) regs[5]=(uint64_t)(uintptr_t)steered;
     const int spring=u3_spring_fix() && look==(float *)(camera+0x78c0);
     if (spring) spring_settle(u3_spring_last,camera,0x7680,look,u3_clock_ticks());
+    u3_hold_mount_update(camera);
     const int hold=mode!='f' && u3_hold_apply(camera,look,(const float *)stick,clock ? *(const int *)(clock+0x194) : 0,clock!=NULL);
     if (hold) mouse_trace("u3H",camera,1,dir_heading(look),u3_hold.target*57.29578f,0.0f,0.0f,'h');
     if (!took || (dx==0.0f && dy==0.0f) || !look) return;
@@ -1498,6 +1513,43 @@ static int u3_player_heading(const unsigned char *camera, float *out) {
     *out=atan2f(fx,fz);
     return 1;
 }
+/* The aim hold's gate (BB_U3_AIM_HOLD_FOOT=0): the player rides. The player is the object the camera follows (+ 0xb0
+ * handle, + 0xb8 generation, checked at the object + 0x7c, as u3_player_heading; the game's follow settings use the
+ * horse settings only when that object is the player); its state is the game's own test: player + 0x80 the state
+ * machine, [0] the current state, + 0x10 its descriptor, + 0x18 the state's name (string id). The game picks the follow
+ * camera's *camera-follow-settings-horse* on state RideHorse (0x2fd87916): 1.02 fn 0x4e33c0 (camera-follow.cpp) at
+ * 0x4e3598..0x4e35bc reads the chain inline; 1.00 fn at 0x11cd9b calls 0x7edfa0 (the "is in state" test, the same
+ * offsets). The aim camera's state switch (1.02 0x511d6a, 1.00 near 0x135000) lists RideHorse and Jetski (0xa62fcfd5)
+ * among the player's states, so both count as riding. EU and US 1.02 are the same executable; 1.00 EU/US share the code
+ * (u3_codes). A read that fails keeps the last answer for 1 s, then counts as on foot. */
+#define U3_STATE_RIDE_HORSE 0x2fd87916u
+#define U3_STATE_JETSKI 0xa62fcfd5u
+static void u3_hold_mount_update(const unsigned char *camera) {
+    if (!u3_hold_fix()) return;
+    if (u3_hold_foot()) { u3_hold.mounted=1; return; }
+    const uint64_t now=now_us();
+    uint64_t handle=0, object=0, machine=0, state=0, desc=0;
+    uint32_t gen=0, object_gen=0, name=0;
+    const int ok=camera && mem_read(&handle,(uint64_t)(uintptr_t)(camera+0xb0),8) && mem_read(&gen,(uint64_t)(uintptr_t)(camera+0xb8),4) &&
+                 handle && gen && mem_read(&object,handle,8) && object && mem_read(&object_gen,object+0x7c,4) && object_gen==gen &&
+                 mem_read(&machine,object+0x80,8) && machine && mem_read(&state,machine,8) && state &&
+                 mem_read(&desc,state+0x10,8) && desc && mem_read(&name,desc+0x18,4);
+    int mounted=u3_hold.mounted;
+    if (ok) {
+        static int first=1;
+        if (first) { first=0; printf("Mouse look: Uncharted 3 aim hold gate: the player's state is read (first: %08x)\n",name); fflush(stdout); }
+        if (look_debug() && name!=u3_hold.state) { printf("Mouse look debug: U3 player state %08x\n",name); fflush(stdout); }
+        u3_hold.state=name;
+        u3_hold.state_us=now;
+        mounted=name==U3_STATE_RIDE_HORSE || name==U3_STATE_JETSKI;
+    } else if (!u3_hold.state_us || now-u3_hold.state_us>1000000) mounted=0;
+    if (mounted!=u3_hold.mounted) {
+        printf("Mouse look: Uncharted 3 aim hold: %s (player state %08x)\n",mounted ? "riding: the hold acts" : "on foot: the game's recentre",
+               ok ? name : 0u);
+        fflush(stdout);
+        u3_hold.mounted=mounted;
+    }
+}
 static struct {
     int active;            /* set by the U3 aim hook for this call: mounted, with the gun's heading */
     float gun;             /* radians */
@@ -1602,6 +1654,7 @@ static void u3_aim_camera_input(unsigned char *camera) {
     const float *table=(const float *)(u3g.aim_limits+player*64);
     float lo, hi;
     aim_limits(-table[2],table[3],&lo,&hi);
+    u3_hold_mount_update(camera);
     u3_hold_align(camera,(float *)(camera+0x11e0));
     /* a mounted gun: the aim camera runs without the button and with no follow camera (aim_active) */
     u3_mount.active=u3_turret_on() && !aim_buttons() && aim_active() && u3_player_heading(camera,&u3_mount.gun);
