@@ -58,6 +58,35 @@ extern void (*g_drain_draw_pipe)(); // vk_scheduler.cpp
 namespace VideoCore {
 
 namespace {
+// bbport fix/bda-table-barriers (0.3.6.70.1): every shader reads the BDA page table (get_bda_pointer), but the
+// table is bound outside the barrier tracker (vk_rasterizer.cpp, the page table binding), so its copies and fills
+// had no barrier against those reads. A reader could see an 8-byte entry half written: the low half of an arena
+// address with a high half of 0 (or the reverse on a give-back), a pointer below 4 GiB and a device lost ("read of
+// an invalid address" with no buffer near it; player reports 12-08, RTX 3060 Laptop and RTX 4070 SUPER). Each table
+// write now waits for all earlier work and finishes before any later command reads.
+void BdaTableBarrier(Vulkan::Scheduler& scheduler, bool before_write) {
+    scheduler.EndRendering();
+    scheduler.Record([before_write](vk::CommandBuffer cmdbuf) {
+        const vk::MemoryBarrier2 barrier =
+            before_write
+                ? vk::MemoryBarrier2{
+                      .srcStageMask = vk::PipelineStageFlagBits2::eAllCommands,
+                      .srcAccessMask = vk::AccessFlagBits2::eMemoryWrite,
+                      .dstStageMask = vk::PipelineStageFlagBits2::eAllTransfer,
+                      .dstAccessMask = vk::AccessFlagBits2::eTransferWrite,
+                  }
+                : vk::MemoryBarrier2{
+                      .srcStageMask = vk::PipelineStageFlagBits2::eAllTransfer,
+                      .srcAccessMask = vk::AccessFlagBits2::eTransferWrite,
+                      .dstStageMask = vk::PipelineStageFlagBits2::eAllCommands,
+                      .dstAccessMask = vk::AccessFlagBits2::eMemoryRead,
+                  };
+        cmdbuf.pipelineBarrier2({.memoryBarrierCount = 1, .pMemoryBarriers = &barrier});
+    });
+}
+} // namespace
+
+namespace {
 // bbport: deferred raycaster copies (landing_gate.h). The instance is cleared and the stopping
 // flag set first thing in ~BufferCache: every wait on the landing thread is released then.
 std::atomic<BufferCache*> land_instance{nullptr};
@@ -293,6 +322,7 @@ BufferCache::BufferCache(const Vulkan::Instance& instance_, Vulkan::Scheduler& s
         bda_pagetable_buffer = std::make_unique<Buffer>(
             instance, 0, bda_pagetable_size, MemoryType::DeviceLocal, "BDA Page Table Buffer");
         runtime.FillBuffer(bda_pagetable_buffer.get(), 0u, bda_pagetable_size, 0u);
+        BdaTableBarrier(scheduler, false);
     }
     std::printf("GPU: BDA page table %s (%llu MiB of address space%s)\n",
                 bda_sparse ? "sparse: backed per arena page" : "dense",
@@ -3482,7 +3512,9 @@ void BufferCache::BackPageTable(const Buffer* arena) {
                 .memory = memory,
                 .memoryOffset = 0,
             });
+        BdaTableBarrier(scheduler, true);
         runtime.FillBuffer(bda_pagetable_buffer.get(), page * bda_slice_bytes, bda_slice_bytes, 0u);
+        BdaTableBarrier(scheduler, false);
     }
 }
 
@@ -3690,7 +3722,7 @@ void BufferCache::EnsureResident(const Buffer* arena, u64 first_block, u64 last_
 
     boost::container::small_vector<vk::BufferCopy, 8> copies;
     const auto staging =
-        staging_pool.Request(resident_blocks * sizeof(vk::DeviceAddress), MemoryType::HostUncached);
+        staging_pool.Request(resident_blocks * sizeof(vk::DeviceAddress), MemoryType::HostUncached, 16);
 
     ArenaBinds* binds = BindsForArena(arena);
     auto* bda_addrs = reinterpret_cast<vk::DeviceAddress*>(staging.mapped);
@@ -3733,7 +3765,9 @@ void BufferCache::EnsureResident(const Buffer* arena, u64 first_block, u64 last_
     }
 
     staging.Flush();
+    BdaTableBarrier(scheduler, true);
     runtime.CopyBuffer(staging.buffer, bda_pagetable_buffer.get(), copies);
+    BdaTableBarrier(scheduler, false);
 }
 
 namespace {
@@ -4334,7 +4368,7 @@ u64 BufferCache::WatchArenaBlocks(u64 first_block, u64 end_block, bool watch) {
     }
     boost::container::small_vector<vk::BufferCopy, 8> copies;
     const auto staging =
-        staging_pool.Request(blocks * sizeof(vk::DeviceAddress), MemoryType::HostUncached);
+        staging_pool.Request(blocks * sizeof(vk::DeviceAddress), MemoryType::HostUncached, 16);
     auto* bda_addrs = reinterpret_cast<vk::DeviceAddress*>(staging.mapped);
     u64 offset = staging.offset;
     for (const auto& piece : pieces) {
@@ -4350,7 +4384,9 @@ u64 BufferCache::WatchArenaBlocks(u64 first_block, u64 end_block, bool watch) {
         offset += copy_size;
     }
     staging.Flush();
+    BdaTableBarrier(scheduler, true);
     runtime.CopyBuffer(staging.buffer, bda_pagetable_buffer.get(), copies);
+    BdaTableBarrier(scheduler, false);
     return blocks;
 }
 
@@ -4393,7 +4429,7 @@ u64 BufferCache::ReleaseArenaBlocks(u64 first_block, u64 end_block) {
     // reading guest memory directly then see no data instead of another range's).
     boost::container::small_vector<vk::BufferCopy, 8> copies;
     const auto staging =
-        staging_pool.Request(blocks * sizeof(vk::DeviceAddress), MemoryType::HostUncached);
+        staging_pool.Request(blocks * sizeof(vk::DeviceAddress), MemoryType::HostUncached, 16);
     std::memset(staging.mapped, 0, blocks * sizeof(vk::DeviceAddress));
     u64 offset = staging.offset;
     for (const auto& piece : pieces) {
@@ -4439,7 +4475,9 @@ u64 BufferCache::ReleaseArenaBlocks(u64 first_block, u64 end_block) {
         }
     }
     staging.Flush();
+    BdaTableBarrier(scheduler, true);
     runtime.CopyBuffer(staging.buffer, bda_pagetable_buffer.get(), copies);
+    BdaTableBarrier(scheduler, false);
     has_pending_unbinds |= !deferred;
     resident_in_use_blocks -= blocks;
     released_total_blocks += blocks;
