@@ -3,6 +3,7 @@
 #include "bbport_perfhud.h"
 #include "bbport_benchmark.h"
 #include "bbport_start.h"
+#include "bbport_live.h"
 #include "bbport_perfmon.h"
 
 #include <algorithm>
@@ -308,7 +309,7 @@ void SetOpen(bool value) {
         return;
     }
     stick_key = ImGuiKey_None; // (the stick held as the menu closes: its key was let go above)
-    // A binding still waiting for its key (closed with L3+R3, the one way out while the keyboard is captured) is
+    // A binding still waiting for its key (the menu closed while it waits: L3+R3, the menu key) is
     // cancelled: it would otherwise take the first key or click after the menu opens again and save it to input.ini.
     ControlsCancelCapture();
     if (dirty) {
@@ -1811,8 +1812,9 @@ void ControlsPage(float bottom) {
     ControlsTableRows("Button pictures");
 
     BbRows::Group(T("Menu"));
-    binding_row(MenuAction, T("The key that opens and closes this menu; L3 + R3 on the controller always does. Cross "
-                              "(A), Enter or a click, then press the key; Esc cancels."));
+    binding_row(MenuAction, T("The key that opens and closes this menu; L3 + R3 on the controller does too, unless "
+                              "that is turned off in the Controller group. Cross (A), Enter or a click, then press the key; Esc "
+                              "cancels."));
     option_lists.EndRows();
     // The pane: the controller buttons as a list for a controller row, else what a row of the table has there.
     BbRows::End([&] {
@@ -3406,7 +3408,7 @@ void Init(const Vulkan::Instance& instance, vk::Format format, u32 image_count) 
         return;
     }
     initialized = true;
-    std::printf("Overlay: menu ready (Insert, F1 or L3+R3)\n");
+    std::printf("Overlay: menu ready (Insert, F1, L3+R3 unless menu_pad_combo is off)\n");
 }
 
 void UpdateTextInput(SDL_Window* window) {
@@ -3489,7 +3491,9 @@ bool HandleEvent(const SDL_Event& event) {
     case SDL_EVENT_GAMEPAD_BUTTON_UP: {
         const bool down = event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
         const u8 button = event.gbutton.button;
-        if (down && l3_down && r3_down &&
+        // (the window thread's view: this runs on that thread, as its event poll takes the event; off, L3+R3 does
+        // nothing: Circle (B) and Esc close the menu and cancel a key capture, so no one is stuck in it)
+        if (down && l3_down && r3_down && BbLive::Window().menu_pad_combo &&
             (button == SDL_GAMEPAD_BUTTON_LEFT_STICK || button == SDL_GAMEPAD_BUTTON_RIGHT_STICK)) {
             SetOpen(!is_open);
             return true;

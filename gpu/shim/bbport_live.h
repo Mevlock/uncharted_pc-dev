@@ -57,6 +57,7 @@ struct Values {
     bool fullscreen = false;       ///< fullscreen
     bool pause_in_background = false; ///< pause_in_background
     bool pause_in_menu = true;     ///< pause_in_menu: the game stands still while the port's own menu is open
+    bool menu_pad_combo = true;    ///< menu_pad_combo: L3 + R3 opens and closes the port's menu (the window thread reads it)
     bool pad_background = false;   ///< pad_background: the controller also while another window is in front
     int button_prompts = PromptsAuto; ///< button_prompts: auto, 0 (the game's own), keyboard, xbox, nintendo
     bool offline_npid = false;     ///< skip_friends_notice: the game is given a local player id (runtime_services.c)

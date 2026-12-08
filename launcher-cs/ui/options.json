@@ -2522,6 +2522,29 @@
    "sets": {}
   },
   {
+   "key": "menu_pad_combo",
+   "launcher": "menu_pad_combo",
+   "kind": "toggle",
+   "default": "1",
+   "live": true,
+   "page": "controls",
+   "section": "Controller",
+   "label": "Open this menu with L3 + R3",
+   "desc": "Pressing both sticks in on the controller opens and closes this menu. Off: only the menu's key (F1 or Insert unless changed on the Controls page) opens it; Circle (B) or Esc closes it.",
+   "values": [],
+   "row": "toggle",
+   "env": [
+    "BB_MENU_PAD_COMBO"
+   ],
+   "games": [
+    "u1",
+    "u2",
+    "u3"
+   ],
+   "when": "",
+   "sets": {}
+  },
+  {
    "key": "u1_infinite_health",
    "launcher": "u1_infinite_health",
    "kind": "toggle",

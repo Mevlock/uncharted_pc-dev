@@ -489,6 +489,10 @@ def _options():
           'The game takes the controller also while another window is in front (the game on one '
           'screen, other programs on the other). The keyboard and mouse only work while the game '
           'window is in front.', env='BB_PAD_BACKGROUND'),
+        o('menu_pad_combo', TOGGLE, '1', LIVE, 'controls', 'Controller', 'Open this menu with L3 + R3',
+          "Pressing both sticks in on the controller opens and closes this menu. Off: only the menu's key "
+          '(F1 or Insert unless changed on the Controls page) opens it; Circle (B) or Esc closes it.',
+          env='BB_MENU_PAD_COMBO'),
     ]
     # ---- Cheats: each game's own (the in-game menu shows the running game's) ------------------------------
     # Live: the running game switches them at its next frame (src/runtime_cheats.c; a cheat it cannot switch in this
@@ -942,6 +946,8 @@ def derived(values, port_dir, vram_mib=None):
         'BB_PAUSE_ON_FOCUS_LOST': v['pause_in_background'],
         # The game stands still while the in-game menu is open (on unless 0).
         'BB_PAUSE_IN_MENU': v['pause_in_menu'],
+        # L3 + R3 opens and closes the in-game menu (on unless 0).
+        'BB_MENU_PAD_COMBO': v['menu_pad_combo'],
         'BB_PRESENT_MODE': v['present_mode'],
         'BB_VBLANK_HZ': v['frame_rate'],
         'BB_WINDOW_SIZE': v['window_size'],

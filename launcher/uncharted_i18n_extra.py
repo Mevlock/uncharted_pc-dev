@@ -3265,6 +3265,9 @@ _ADDED = {
             'Cómo se ven los botones de Xbox: las imágenes dibujadas a mano con halos de colores, o los botones oscuros con letras de colores y un brillo más suave. Se aplica en el próximo inicio.',
         'Times the up and down speed of the normal camera only (not while aiming). That camera moves up and down along the game’s own arc, as with the right stick, which is slower than turning sideways; 2 to 4 brings it close. The in-game menu (Insert) changes it while you play.':
             'Multiplica la velocidad vertical de la cámara normal solamente (no al apuntar). Esa cámara sube y baja siguiendo el arco propio del juego, como con el stick derecho, que es más lento que girar hacia los lados; de 2 a 4 se acerca. El menú del juego (Insert) lo cambia mientras juegas.',
+        'Open this menu with L3 + R3': 'Abrir este menú con L3 + R3',
+        "Pressing both sticks in on the controller opens and closes this menu. Off: only the menu's key (F1 or Insert unless changed on the Controls page) opens it; Circle (B) or Esc closes it.":
+            'Pulsar los dos sticks del mando abre y cierra este menú. Desactivado: solo la tecla del menú (F1 o Insert, salvo que la cambies en la página Controles) lo abre; Círculo (B) o Esc lo cierra.',
     },
     'pt': {
         'AMD FSR 4 files':
@@ -3327,6 +3330,9 @@ _ADDED = {
             'A aparência dos botões do Xbox: as imagens desenhadas à mão com halos coloridos, ou os botões escuros com letras coloridas e um brilho mais suave. Vale a partir da próxima inicialização.',
         'Times the up and down speed of the normal camera only (not while aiming). That camera moves up and down along the game’s own arc, as with the right stick, which is slower than turning sideways; 2 to 4 brings it close. The in-game menu (Insert) changes it while you play.':
             'Multiplica a velocidade vertical apenas da câmera normal (não ao mirar). Essa câmera sobe e desce seguindo o arco do próprio jogo, como com o analógico direito, o que é mais lento do que girar para os lados; de 2 a 4 chega perto. O menu do jogo (Insert) altera isso enquanto você joga.',
+        'Open this menu with L3 + R3': 'Abrir este menu com L3 + R3',
+        "Pressing both sticks in on the controller opens and closes this menu. Off: only the menu's key (F1 or Insert unless changed on the Controls page) opens it; Circle (B) or Esc closes it.":
+            'Pressionar os dois analógicos do controle abre e fecha este menu. Desligado: só a tecla do menu (F1 ou Insert, a menos que seja alterada na página Controles) o abre; Círculo (B) ou Esc o fecha.',
     },
     'fr': {
         'AMD FSR 4 files':
@@ -3389,6 +3395,9 @@ _ADDED = {
             'L’aspect des boutons Xbox : les images dessinées à la main avec des halos colorés, ou les boutons sombres avec des lettres colorées et une lueur plus douce. Pris en compte au prochain démarrage.',
         'Times the up and down speed of the normal camera only (not while aiming). That camera moves up and down along the game’s own arc, as with the right stick, which is slower than turning sideways; 2 to 4 brings it close. The in-game menu (Insert) changes it while you play.':
             'Multiplie la vitesse verticale de la caméra normale uniquement (pas en visant). Cette caméra monte et descend selon l’arc propre au jeu, comme avec le stick droit, ce qui est plus lent que de tourner sur le côté ; de 2 à 4 s’en rapproche. Le menu du jeu (Insert) le modifie pendant que vous jouez.',
+        'Open this menu with L3 + R3': 'Ouvrir ce menu avec L3 + R3',
+        "Pressing both sticks in on the controller opens and closes this menu. Off: only the menu's key (F1 or Insert unless changed on the Controls page) opens it; Circle (B) or Esc closes it.":
+            "Appuyer sur les deux sticks de la manette ouvre et ferme ce menu. Désactivé : seule la touche du menu (F1 ou Insert, sauf si vous la changez dans la page Commandes) l'ouvre ; Rond (B) ou Échap le ferme.",
     },
     'de': {
         'AMD FSR 4 files':
@@ -3451,6 +3460,9 @@ _ADDED = {
             'Wie die Xbox-Tasten aussehen: die handgezeichneten Bilder mit farbigen Lichthöfen oder die dunklen Tasten mit farbigen Buchstaben und weicherem Glühen. Gilt ab dem nächsten Start.',
         'Times the up and down speed of the normal camera only (not while aiming). That camera moves up and down along the game’s own arc, as with the right stick, which is slower than turning sideways; 2 to 4 brings it close. The in-game menu (Insert) changes it while you play.':
             'Faktor für die Auf-und-ab-Geschwindigkeit nur der normalen Kamera (nicht beim Zielen). Diese Kamera bewegt sich entlang des eigenen Bogens des Spiels auf und ab, wie mit dem rechten Stick, und damit langsamer als seitliches Drehen; 2 bis 4 kommt dem nahe. Das Spielmenü (Insert) ändert den Wert, während du spielst.',
+        'Open this menu with L3 + R3': 'Dieses Menü mit L3 + R3 öffnen',
+        "Pressing both sticks in on the controller opens and closes this menu. Off: only the menu's key (F1 or Insert unless changed on the Controls page) opens it; Circle (B) or Esc closes it.":
+            'Beide Sticks am Controller zu drücken öffnet und schließt dieses Menü. Aus: nur die Taste des Menüs (F1 oder Einfg, sofern nicht auf der Seite Steuerung geändert) öffnet es; Kreis (B) oder Esc schließt es.',
     },
     'it': {
         'AMD FSR 4 files':
@@ -3513,6 +3525,9 @@ _ADDED = {
             'L’aspetto dei pulsanti Xbox: le immagini disegnate a mano con aloni colorati, oppure i pulsanti scuri con lettere colorate e un bagliore più morbido. Ha effetto al prossimo avvio.',
         'Times the up and down speed of the normal camera only (not while aiming). That camera moves up and down along the game’s own arc, as with the right stick, which is slower than turning sideways; 2 to 4 brings it close. The in-game menu (Insert) changes it while you play.':
             'Moltiplica la velocità verso l’alto e verso il basso della sola telecamera normale (non durante la mira). Questa telecamera si muove in verticale lungo l’arco del gioco, come con lo stick destro, ed è più lenta della rotazione laterale; da 2 a 4 si avvicina. Il menu di gioco (Insert) lo modifica mentre giochi.',
+        'Open this menu with L3 + R3': 'Apri questo menu con L3 + R3',
+        "Pressing both sticks in on the controller opens and closes this menu. Off: only the menu's key (F1 or Insert unless changed on the Controls page) opens it; Circle (B) or Esc closes it.":
+            'Premere entrambe le levette del controller apre e chiude questo menu. Disattivato: lo apre solo il tasto del menu (F1 o Ins, salvo modifica nella pagina Comandi); Cerchio (B) o Esc lo chiude.',
     },
     'ja': {
         'AMD FSR 4 files':
@@ -3575,6 +3590,9 @@ _ADDED = {
             'Xbox ボタンの見た目です。手描き画像（色付きの光彩）か、ダークなボタン（色付きの文字とやわらかい光）から選びます。次回の起動から反映されます。',
         'Times the up and down speed of the normal camera only (not while aiming). That camera moves up and down along the game’s own arc, as with the right stick, which is slower than turning sideways; 2 to 4 brings it close. The in-game menu (Insert) changes it while you play.':
             '通常のカメラ（照準中を除く）の上下方向の速度の倍率です。このカメラはゲーム本来の弧に沿って上下に動き、右スティックの操作と同じで横回転より遅くなります。2〜4 で近づきます。 ゲーム内メニュー（Insert）でプレイ中に変更できます。',
+        'Open this menu with L3 + R3': 'L3 + R3 でこのメニューを開く',
+        "Pressing both sticks in on the controller opens and closes this menu. Off: only the menu's key (F1 or Insert unless changed on the Controls page) opens it; Circle (B) or Esc closes it.":
+            'コントローラーの左右のスティックを同時に押し込むと、このメニューを開閉できます。オフにすると、メニューのキー（操作のページで変えていなければ F1 または Insert）だけで開き、○（B）または Esc で閉じます。',
     },
     'ru': {
         'AMD FSR 4 files':
@@ -3637,6 +3655,9 @@ _ADDED = {
             'Как выглядят кнопки Xbox: нарисованные вручную картинки с цветными ореолами или тёмные кнопки с цветными буквами и более мягким свечением. Вступает в силу при следующем запуске.',
         'Times the up and down speed of the normal camera only (not while aiming). That camera moves up and down along the game’s own arc, as with the right stick, which is slower than turning sideways; 2 to 4 brings it close. The in-game menu (Insert) changes it while you play.':
             'Умножает скорость вверх-вниз только обычной камеры (не при прицеливании). Эта камера движется вверх и вниз по собственной дуге игры, как при правом стике, что медленнее поворота в стороны; значения от 2 до 4 приближают её. Меню в игре (Insert) меняет это значение во время игры.',
+        'Open this menu with L3 + R3': 'Открывать это меню по L3 + R3',
+        "Pressing both sticks in on the controller opens and closes this menu. Off: only the menu's key (F1 or Insert unless changed on the Controls page) opens it; Circle (B) or Esc closes it.":
+            'Нажатие обоих стиков на геймпаде открывает и закрывает это меню. Выключено: открывает его только клавиша меню (F1 или Insert, если не изменена на странице «Управление»); закрывают Круг (B) или Esc.',
     },
 }
 for _code, _texts in _ADDED.items():
