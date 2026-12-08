@@ -22,3 +22,7 @@ patches here to its working tree when they are not applied yet:
 The patches have the checkout's line endings, like the submodule's files (LF on Linux, CRLF with
 Windows' core.autocrlf): no `.gitattributes` rule makes them LF, since an LF patch does not apply
 to a CRLF submodule checkout (the 0.3.6.59 CI build failed that way).
+- `0006-...`: FSR 3.1 frame generation with HDR10 output: the frames are `A2B10G10R10` (FFX
+  `R10G10B10A2_UNORM`), a format neither the frame generation wrapper nor the bridge mapped, so
+  the context was refused ("FSR 3.1 frame generation context creation failed") and FSR 3 frame
+  generation stayed off whenever HDR was on. The PQ transfer function was already passed.
