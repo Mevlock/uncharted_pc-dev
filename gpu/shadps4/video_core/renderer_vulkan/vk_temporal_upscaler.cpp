@@ -2604,6 +2604,14 @@ void TemporalUpscaler::OnDraw(u64 vs_hash, VideoCore::ImageId color,
     case UiComposition::Background::None:
         return;
     case UiComposition::Background::Temporal:
+        // 0.3.6.71: in velocity mode the scene is upscaled once a frame by RunScaledVelocity. At a
+        // render size of exactly 1920x1080 the game's full-screen post passes match the UI viewport
+        // (native_viewport) and their 8-bit target, so RunScaled ran a second evaluation mid-frame:
+        // with scene HDR the two alternated HDR and 8-bit input and the DLSS/XeSS feature was made
+        // again on every call (~8 fps); without HDR two pictures went into one history.
+        if (camera_motion.VelocityMode()) {
+            return;
+        }
         RunScaled();
         if (ui_phase) {
             return;
