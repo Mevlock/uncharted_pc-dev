@@ -21,6 +21,7 @@
 #include "bbport_keyicons.h"
 #include "bbport_live.h"
 #include "bbport_nan_guard.h"
+#include "video_core/renderer_vulkan/vk_dynres.h"
 #include "video_core/renderer_vulkan/vk_frame_capture.h"
 #include "common/debug.h"
 #include "core/debug_state.h"
@@ -9401,7 +9402,10 @@ RenderState Rasterizer::BeginRenderingFull(const GraphicsPipeline* pipeline) {
         const char* env = std::getenv("BB_UNCHARTED_REDUCED");
         return env && env[0] ? (env[0] == '1' ? 1 : 0) : -1; // -1: by game
     }();
-    const bool reduced_here = uncharted_reduced == 1 || (uncharted_reduced == -1 && runtime_uncharted_game == 3);
+    // Dynamic resolution (BB_DYN_RES=1) needs the scene on the stand-ins in every game (BB_UNCHARTED_REDUCED=0 still
+    // keeps them off: dynamic resolution then has nothing to scale).
+    const bool reduced_here = uncharted_reduced == 1 ||
+                              (uncharted_reduced == -1 && (runtime_uncharted_game == 3 || DynRes::Enabled()));
     {
         static int noted = -2;
         const int game = runtime_uncharted_game;
@@ -9409,7 +9413,9 @@ RenderState Rasterizer::BeginRenderingFull(const GraphicsPipeline* pipeline) {
             noted = game;
             std::printf("Scene resolution: U%d's scene drawn at the render size before the post %s "
                         "(BB_UNCHARTED_REDUCED%s)\n", game, reduced_here ? "on" : "off",
-                        uncharted_reduced == -1 ? " unset: U3 only" : "");
+                        uncharted_reduced == -1 ? (DynRes::Enabled() ? " unset: all games with BB_DYN_RES"
+                                                                     : " unset: U3 only")
+                                               : "");
         }
     }
     if (reduced_here && !scene_started && camera_motion->VelocityMode() && db_desc.first &&

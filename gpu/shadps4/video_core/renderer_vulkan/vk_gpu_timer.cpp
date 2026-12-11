@@ -2,6 +2,7 @@
 // bbport: the GPU's busy time for the performance display (vk_gpu_timer.h).
 
 #include <algorithm>
+#include <atomic>
 #include <mutex>
 #include <utility>
 #include <vector>
@@ -17,8 +18,37 @@ namespace {
 // The finished command buffers' spans of every scheduler, in nanoseconds of the device's clock.
 std::mutex spans_mutex;
 std::vector<std::pair<u64, u64>> spans; // [start, end)
-u64 counted_until = 0;                  // the end of the time TakeBusyNs has counted
+u64 counted_until = 0;                  // the end of the time Advance has counted
+u64 busy_total = 0;                     // every nanosecond counted so far (Advance)
+u64 busy_taken = 0;                     // busy_total at the performance display's last TakeBusyNs
+
+// Counts the settled spans into busy_total (spans_mutex held).
+void Advance() {
+    constexpr u64 SettleNs = 100'000'000;
+    if (spans.empty()) {
+        return;
+    }
+    std::ranges::sort(spans);
+    // Spans that began in the newest tenth of a second stay for the next call: another scheduler's earlier
+    // ones may still come.
+    u64 newest = 0;
+    for (const auto& [start, end] : spans) {
+        newest = std::max(newest, end);
+    }
+    const u64 horizon = newest > SettleNs ? newest - SettleNs : 0;
+    size_t used = 0;
+    for (; used < spans.size() && spans[used].first < horizon; ++used) {
+        const auto [start, end] = spans[used];
+        if (end > counted_until) {
+            busy_total += end - std::max(start, counted_until);
+            counted_until = end;
+        }
+    }
+    spans.erase(spans.begin(), spans.begin() + used);
+}
 } // namespace
+
+std::atomic<bool> GpuTimer::g_dynres_timing{false};
 
 GpuTimer::GpuTimer(const Instance& instance_) : instance{instance_} {
     const auto physical = instance.GetPhysicalDevice();
@@ -37,7 +67,9 @@ GpuTimer::~GpuTimer() {
 
 void GpuTimer::Begin(vk::CommandBuffer cmdbuf) {
     open = -1;
-    if (!usable || !BbPerfMon::g_engine_timing.load(std::memory_order_relaxed) || pending.size() >= Slots) {
+    if (!usable || pending.size() >= Slots ||
+        (!BbPerfMon::g_engine_timing.load(std::memory_order_relaxed) &&
+         !g_dynres_timing.load(std::memory_order_relaxed))) {
         return;
     }
     if (!pool) {
@@ -90,30 +122,17 @@ void GpuTimer::Collect(const Semaphore& semaphore) {
 }
 
 double GpuTimer::TakeBusyNs() {
-    constexpr u64 SettleNs = 100'000'000;
     std::scoped_lock lock{spans_mutex};
-    if (spans.empty()) {
-        return 0.0;
-    }
-    std::ranges::sort(spans);
-    // Spans that began in the newest tenth of a second stay for the next call: another scheduler's earlier
-    // ones may still come.
-    u64 newest = 0;
-    for (const auto& [start, end] : spans) {
-        newest = std::max(newest, end);
-    }
-    const u64 horizon = newest > SettleNs ? newest - SettleNs : 0;
-    u64 busy = 0;
-    size_t used = 0;
-    for (; used < spans.size() && spans[used].first < horizon; ++used) {
-        const auto [start, end] = spans[used];
-        if (end > counted_until) {
-            busy += end - std::max(start, counted_until);
-            counted_until = end;
-        }
-    }
-    spans.erase(spans.begin(), spans.begin() + used);
+    Advance();
+    const u64 busy = busy_total - busy_taken;
+    busy_taken = busy_total;
     return double(busy);
+}
+
+u64 GpuTimer::TotalBusyNs() {
+    std::scoped_lock lock{spans_mutex};
+    Advance();
+    return busy_total;
 }
 
 } // namespace Vulkan

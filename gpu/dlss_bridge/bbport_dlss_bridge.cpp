@@ -284,8 +284,10 @@ int32_t Evaluate(VkCommandBuffer command, const BbDlssEvaluate* evaluate) {
     parameters.Feature.InSharpness = evaluate->sharpness;
     parameters.pInDepth = &depth;
     parameters.pInMotionVectors = &motion;
-    parameters.InRenderSubrectDimensions = {state.feature_desc.input_width,
-                                            state.feature_desc.input_height};
+    // The frame's render size: the feature's (its largest) or, with dynamic resolution, the smaller input this
+    // frame drew (the top-left of the inputs, which are at least that size).
+    parameters.InRenderSubrectDimensions = {std::min(state.feature_desc.input_width, evaluate->color.width),
+                                            std::min(state.feature_desc.input_height, evaluate->color.height)};
     parameters.InJitterOffsetX = evaluate->jitter_x;
     parameters.InJitterOffsetY = evaluate->jitter_y;
     parameters.InReset = evaluate->reset;
