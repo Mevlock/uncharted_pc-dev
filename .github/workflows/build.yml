@@ -142,6 +142,12 @@ jobs:
           name: uncharted-windows-${{ github.ref_name }}-${{ github.run_number }}
           path: out/stage/uncharted-windows
           retention-days: 14
+      - name: Upload the symbols (bb-probe.exe before stripping, for players' crash dumps)
+        uses: actions/upload-artifact@v4
+        with:
+          name: symbols-${{ github.ref_name }}-${{ github.run_number }}
+          path: out/bb-probe.exe
+          retention-days: 14
 
       - name: Release (version tags)
         if: startsWith(github.ref, 'refs/tags/v')
