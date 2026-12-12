@@ -34,12 +34,17 @@ void (*g_gpu_crash_context)() = nullptr;
 // bbport (device-loss build): each fault address below 4 GiB, checked as a cut BDA address (the
 // buffer cache's arenas, LOW32 lines).
 void (*g_gpu_crash_address)(u64) = nullptr;
+// bbport (device-loss build): the buffer cache's report at a stall (no walks of its trees: the
+// game is still running).
+void (*g_gpu_stall_context)() = nullptr;
+void DumpScalarCopies(); // vk_shader_hle.cpp
 // bbport: the draws and dispatches the GPU last reached (BB_GPU_CHECKPOINTS=1).
 void (*g_gpu_checkpoint_report)() = nullptr;
 extern bool g_device_fault_ext;
 } // namespace Vulkan
 namespace VideoCore {
 void DumpBuffersNear(u64 address);
+void DumpImageFrees(); // buffer.cpp
 }
 void BbCrashEventsPrint(); // shim/bbport_crash_events.cpp
 void BbSavesCrashWhere();  // shim/bbport_saves.cpp: the checkpoint the game saved last
@@ -136,6 +141,8 @@ void WaitForDeviceLostReport() {
     if (g_gpu_crash_context) {
         g_gpu_crash_context();
     }
+    VideoCore::DumpImageFrees();
+    DumpScalarCopies();
     if (g_gpu_stall_report) {
         g_gpu_stall_report();
     }
@@ -224,6 +231,22 @@ void Semaphore::Wait(u64 tick) {
                         reinterpret_cast<void*>(static_cast<VkSemaphore>(Handle())),
                         Libraries::VideoOut::GameFrameText(game_frame, sizeof(game_frame), true));
             g_gpu_stall_report();
+            // bbport (device-loss build): a hang that ends in a driver reset may leave no fault
+            // details: the rest of the loss report is written now, once, while the CPU side is
+            // still as it was.
+            static std::atomic<bool> stall_dumped{false};
+            if (!stall_dumped.exchange(true)) {
+                std::printf("GPU stall: report (as at a device loss; no fault address yet):\n");
+                BbSavesCrashWhere();
+                BbCrashEventsPrint();
+                BbGpuShaders::Print();
+                if (g_gpu_stall_context) {
+                    g_gpu_stall_context();
+                }
+                VideoCore::DumpImageFrees();
+                DumpScalarCopies();
+                std::fflush(stdout);
+            }
 #ifndef _WIN32
             // bbport (BB_GPU_CHECKPOINTS=1): the draws the GPU last reached, on a stall too.
             // NVIDIA on Linux hangs the channel after a shader MMU fault (Xid 13, then 109)

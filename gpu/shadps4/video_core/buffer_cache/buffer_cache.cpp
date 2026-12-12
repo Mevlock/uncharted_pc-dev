@@ -30,6 +30,7 @@
 #include "video_core/renderer_vulkan/vk_scheduler.h"
 #include "video_core/renderer_vulkan/vk_rasterizer.h"
 #include "video_core/renderer_vulkan/vk_vram.h"
+#include "video_core/renderer_vulkan/vk_draw_pipe.h"
 #include "video_core/texture_cache/texture_cache.h"
 
 #include <vk_mem_alloc.h>
@@ -48,6 +49,7 @@ extern "C" void bb_crash_event(const char* what, unsigned long long a, unsigned 
 namespace Vulkan {
 extern void (*g_gpu_crash_context)();
 extern void (*g_gpu_crash_address)(u64);
+extern void (*g_gpu_stall_context)();
 }
 
 extern "C" char __ImageBase; // the executable's load address (PE linkers define it)
@@ -83,6 +85,62 @@ void NoteGiveBack(u64 first_block, u64 end_block, bool released, bool watched) {
     note.watched = watched;
     if (released) {
         note.released_ns = SteadyNowNs();
+    }
+}
+
+u32 ThreadIdNow() {
+#ifdef _WIN32
+    return GetCurrentThreadId();
+#else
+    return static_cast<u32>(std::hash<std::thread::id>{}(std::this_thread::get_id()));
+#endif
+}
+
+// bbport (device-loss build): the last 128 arena events (R ensure-resident, G give-back, W watch,
+// U unwatch, P page-table slice, S sparse bind submission) with block range, tick and thread.
+struct ArenaEvent {
+    s64 ns;
+    u64 first_block, end_block, tick;
+    u32 thread;
+    char kind;
+};
+constexpr u64 ArenaEventRing = 128;
+std::array<ArenaEvent, ArenaEventRing> arena_events{};
+std::atomic<u64> arena_event_count{0};
+
+void NoteArenaEvent(char kind, u64 first_block, u64 end_block) {
+    const u64 i = arena_event_count.fetch_add(1, std::memory_order_relaxed);
+    arena_events[i % ArenaEventRing] = {SteadyNowNs(), first_block, end_block,
+                                        g_gpu_write_done_tick ? g_gpu_write_done_tick() - 1 : 0,
+                                        ThreadIdNow(), kind};
+}
+
+// bbport (device-loss build): page table writes (and so scheduler.Record) from a thread that is
+// neither the GPU command thread (stage A) nor the draw recording thread (stage B): counted,
+// logged the first time and then at most once a minute.
+std::atomic<u64> off_thread_table_writes{0};
+std::atomic<s64> off_thread_logged_ns{0};
+
+void NoteOffThread(const char* function) {
+    if (AmdGpu::Liverpool::OnProcessorThread() || Vulkan::DrawPipe::OnStageB()) {
+        return;
+    }
+    const u64 n = off_thread_table_writes.fetch_add(1, std::memory_order_relaxed) + 1;
+    const s64 now = SteadyNowNs();
+    s64 last = off_thread_logged_ns.load(std::memory_order_relaxed);
+    if ((n == 1 || now - last >= 60'000'000'000ll) &&
+        off_thread_logged_ns.compare_exchange_strong(last, now)) {
+        char thread_name[64] = "?";
+#ifdef _WIN32
+        PWSTR description = nullptr;
+        if (SUCCEEDED(GetThreadDescription(GetCurrentThread(), &description)) && description) {
+            WideCharToMultiByte(CP_UTF8, 0, description, -1, thread_name, sizeof(thread_name),
+                                nullptr, nullptr);
+            LocalFree(description);
+        }
+#endif
+        std::printf("Arena: table write off the GPU thread '%s' (id %u) from %s (%llu so far)\n",
+                    thread_name, ThreadIdNow(), function, static_cast<unsigned long long>(n));
     }
 }
 } // namespace
@@ -362,6 +420,7 @@ BufferCache::BufferCache(const Vulkan::Instance& instance_, Vulkan::Scheduler& s
     crash_report_cache = this;
     Vulkan::g_gpu_crash_context = [] { crash_report_cache->DumpArenas(); };
     Vulkan::g_gpu_crash_address = [](u64 address) { crash_report_cache->CheckLow32(address); };
+    Vulkan::g_gpu_stall_context = [] { crash_report_cache->DumpArenas(false); };
 
     // A GPU write marked now is in the command buffer being recorded or, if that is submitted
     // before the command lands, in the next one.
@@ -3543,6 +3602,8 @@ void BufferCache::BackPageTable(const Buffer* arena) {
                 .memory = memory,
                 .memoryOffset = 0,
             });
+        NoteOffThread("BackPageTable"); // (device-loss build)
+        NoteArenaEvent('P', page, page + 1);
         BdaTableBarrier(scheduler, true);
         runtime.FillBuffer(bda_pagetable_buffer.get(), page * bda_slice_bytes, bda_slice_bytes, 0u);
         BdaTableBarrier(scheduler, false);
@@ -3647,6 +3708,8 @@ void BufferCache::EnsureResident(const Buffer* arena, u64 first_block, u64 last_
     if (bind_ranges.Empty()) {
         return;
     }
+    NoteOffThread("EnsureResident"); // (device-loss build)
+    NoteArenaEvent('R', first_block, last_block + 1);
     BbStats::Timer timer{BbStats::t_resident};
 
     // bbport (ReclaimArenaMemory): memory given back is bound again first, new memory only for
@@ -4166,7 +4229,7 @@ void BufferCache::TileImageToBuffer(const Buffer* arena, VAddr device_addr, u32 
     tile_manager.TileImage(image, buffer_copies, arena, arena_offset);
 }
 
-void BufferCache::DumpArenas() const {
+void BufferCache::DumpArenas(bool with_ranges) const {
     std::printf("GPU crash: BDA page table at GPU 0x%llx, %zu arenas, block %u bytes\n",
                 static_cast<unsigned long long>(bda_pagetable_buffer->BufferDeviceAddress()),
                 arenas.size(), 1u << block_shift);
@@ -4177,6 +4240,54 @@ void BufferCache::DumpArenas() const {
                     static_cast<unsigned long long>(arena.cpu_addr + arena.size_bytes),
                     static_cast<unsigned long long>(gpu),
                     static_cast<unsigned long long>(gpu + arena.size_bytes));
+    }
+    // bbport (device-loss build): the arena events, the off-thread table writes, the memory
+    // counters; at a stall (the game still running) nothing that walks the caches' trees.
+    const s64 now = SteadyNowNs();
+    const u64 events = arena_event_count.load(std::memory_order_relaxed);
+    std::printf("GPU crash: off-GPU-thread page table writes: %llu; last %llu arena events "
+                "(R resident, G give-back, W/U watch, P table slice, S sparse submit):\n",
+                static_cast<unsigned long long>(off_thread_table_writes.load()),
+                static_cast<unsigned long long>(std::min<u64>(events, 64)));
+    for (u64 i = events > 64 ? events - 64 : 0; i < events; ++i) { // (kept: 128; printed: 64)
+        const ArenaEvent& e = arena_events[i % ArenaEventRing];
+        // (P: table page index, S: arenas with binds; the others: guest block ranges)
+        const bool blocks = e.kind != 'P' && e.kind != 'S';
+        std::printf("GPU crash:   %c %s 0x%llx-0x%llx tick %llu thread %u -%.2f s\n", e.kind,
+                    blocks ? "guest" : "n",
+                    static_cast<unsigned long long>(blocks ? e.first_block << block_shift : e.first_block),
+                    static_cast<unsigned long long>(blocks ? e.end_block << block_shift : e.end_block),
+                    static_cast<unsigned long long>(e.tick), e.thread, double(now - e.ns) / 1e9);
+    }
+    namespace V = Vulkan::Vram;
+    const auto mib = [](const std::atomic<u64>& v) {
+        return static_cast<unsigned long long>(v.load(std::memory_order_relaxed) >> 20);
+    };
+    const auto n = [](const std::atomic<u64>& v) {
+        return static_cast<unsigned long long>(v.load(std::memory_order_relaxed));
+    };
+    std::printf("GPU crash: memory: images %llu MiB (%llu), arenas %llu MiB (host %llu MiB), "
+                "buffers %llu MiB; evictions %llu (%llu MiB), made again %llu, emergency %llu, "
+                "failed allocs %llu, host fallbacks %llu, GC passes %llu, load cleanups %llu\n",
+                mib(V::image_bytes), n(V::image_count), mib(V::arena_bytes),
+                mib(V::arena_host_bytes), mib(V::buffer_bytes), n(V::evictions),
+                mib(V::evicted_bytes), n(V::recreated), n(V::reclaims), n(V::failed_allocs),
+                n(V::host_fallbacks), n(V::gc_passes), n(V::load_cleanups));
+    if (VmaAllocator allocator = instance.GetAllocator()) {
+        const VkPhysicalDeviceMemoryProperties* props = nullptr;
+        vmaGetMemoryProperties(allocator, &props);
+        VmaBudget budgets[VK_MAX_MEMORY_HEAPS]{};
+        vmaGetHeapBudgets(allocator, budgets);
+        for (u32 h = 0; props && h < props->memoryHeapCount; ++h) {
+            std::printf("GPU crash: heap %u%s: usage %llu MiB of budget %llu MiB (VMA blocks %llu MiB)\n",
+                        h, props->memoryHeaps[h].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT ? " (device)" : "",
+                        static_cast<unsigned long long>(budgets[h].usage >> 20),
+                        static_cast<unsigned long long>(budgets[h].budget >> 20),
+                        static_cast<unsigned long long>(budgets[h].statistics.blockBytes >> 20));
+        }
+    }
+    if (!with_ranges) {
+        return;
     }
     // bbport (device-loss build): the first 16 resident ranges, the total, then those within
     // 16 MiB of each LOW32 candidate (at most 4 candidates, 40 ranges each).
@@ -4269,6 +4380,7 @@ void BufferCache::SubmitPendingArenaBinds(Vulkan::SubmitInfo& info) {
     if (pending_binds.empty()) {
         return;
     }
+    NoteArenaEvent('S', pending_binds.size(), 0); // (device-loss build: first = arenas bound)
 
     std::vector<vk::SparseBufferMemoryBindInfo> buffer_binds;
     buffer_binds.reserve(pending_binds.size());
@@ -4472,6 +4584,8 @@ u64 BufferCache::WatchArenaBlocks(u64 first_block, u64 end_block, bool watch) {
     if (!blocks) {
         return 0;
     }
+    NoteOffThread("WatchArenaBlocks"); // (device-loss build)
+    NoteArenaEvent(watch ? 'W' : 'U', first_block, end_block);
     boost::container::small_vector<vk::BufferCopy, 8> copies;
     const auto staging =
         staging_pool.Request(blocks * sizeof(vk::DeviceAddress), MemoryType::HostUncached, 16);
@@ -4510,6 +4624,8 @@ u64 BufferCache::ReleaseArenaBlocks(u64 first_block, u64 end_block) {
         return 0;
     }
     NoteGiveBack(first_block, end_block, true, false); // (device-loss build)
+    NoteOffThread("ReleaseArenaBlocks");
+    NoteArenaEvent('G', first_block, end_block);
     resident_ranges.Remove(first_block, end_block,
                            [](const Backing& backing, u64 a, u64 b) { return backing.SubRange(a, b); });
     u64 blocks = 0;

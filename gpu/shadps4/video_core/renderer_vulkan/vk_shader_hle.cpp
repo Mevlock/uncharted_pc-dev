@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -267,6 +268,48 @@ static constexpr u64 SCALAR_COPY64_SHADER_HASH = 0x6a6422a9;  // 64 dwords per w
 extern "C" void BbHleWriteCheck(unsigned long long address, unsigned long long size, unsigned hash);
 extern "C" void BbHleSrcCheck(unsigned long long src, unsigned long long dst);
 
+namespace {
+// bbport (device-loss build): the last 64 scalar copies left to the GPU (the HLE declined them),
+// dumped at a stall or loss (DumpScalarCopies): the in-flight compute of a player's loss was
+// the 64-dword copy.
+struct ScalarCopyRun {
+    u64 tick, src, dst, size;
+    u32 dims[3];
+    u32 group_size;
+    const char* reason;
+    std::chrono::steady_clock::time_point at;
+};
+std::array<ScalarCopyRun, 64> scalar_copy_runs{};
+std::atomic<u64> scalar_copy_run_count{0};
+
+void NoteScalarCopyRun(Rasterizer& rasterizer, const AmdGpu::ComputeProgram& cs, u64 src, u64 dst,
+                       u64 size, u64 group_size, const char* reason) {
+    const u64 i = scalar_copy_run_count.fetch_add(1, std::memory_order_relaxed);
+    scalar_copy_runs[i % scalar_copy_runs.size()] = {
+        rasterizer.GetRuntime().GetScheduler().CurrentTick(), src, dst, size,
+        {cs.dim_x, cs.dim_y, cs.dim_z}, static_cast<u32>(group_size), reason,
+        std::chrono::steady_clock::now()};
+}
+} // namespace
+
+void DumpScalarCopies() {
+    const u64 count = scalar_copy_run_count.load(std::memory_order_relaxed);
+    const u64 n = std::min<u64>(count, 32); // (kept: 64; printed: 32)
+    const auto now = std::chrono::steady_clock::now();
+    std::printf("GPU crash: last %llu scalar copies run on the GPU (of %llu):\n",
+                static_cast<unsigned long long>(n), static_cast<unsigned long long>(count));
+    for (u64 i = count - n; i < count; ++i) {
+        const ScalarCopyRun& r = scalar_copy_runs[i % scalar_copy_runs.size()];
+        std::printf("GPU crash:   tick %llu x%u 0x%llx -> 0x%llx (%llu bytes) groups %ux%ux%u %s "
+                    "-%.2f s\n",
+                    static_cast<unsigned long long>(r.tick), r.group_size,
+                    static_cast<unsigned long long>(r.src), static_cast<unsigned long long>(r.dst),
+                    static_cast<unsigned long long>(r.size), r.dims[0], r.dims[1], r.dims[2],
+                    r.reason ? r.reason : "?",
+                    std::chrono::duration<double>(now - r.at).count());
+    }
+}
+
 static bool ExecuteScalarCopyHLE(const Shader::Info& info, const AmdGpu::ComputeProgram& cs_program,
                                  Rasterizer& rasterizer, u64 group_size) {
     if (info.buffers.size() != 2 || BbToggle::Disabled(BbToggle::MultiCopyShader)) {
@@ -407,6 +450,8 @@ static bool ExecuteScalarCopyHLE(const Shader::Info& info, const AmdGpu::Compute
             // The dispatch only flags an image starting at the destination; textures the
             // engine moves this way can sit anywhere in it (#38: blue/white until re-uploaded).
             rasterizer.GetTextureCache().InvalidateMemoryFromGPU(dst.base_address, size, true);
+            NoteScalarCopyRun(rasterizer, cs_program, src.base_address, dst.base_address, size,
+                              group_size, src_gpu ? "GPU data at the source" : "GPU data at the destination");
             return false;
         }
     }
@@ -414,6 +459,8 @@ static bool ExecuteScalarCopyHLE(const Shader::Info& info, const AmdGpu::Compute
         !memory->IsValidGpuMapping(dst.base_address, size) ||
         !memory->TryWriteBacking(reinterpret_cast<void*>(dst.base_address),
                                  reinterpret_cast<const void*>(src.base_address), size)) {
+        NoteScalarCopyRun(rasterizer, cs_program, src.base_address, dst.base_address, size,
+                          group_size, "not a valid GPU mapping / backing write failed");
         return false;
     }
     // The GPU's copy of the destination is refreshed from guest memory when next used; so are

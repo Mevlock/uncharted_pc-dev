@@ -133,6 +133,7 @@ struct SubmitRecord {
     u32 waits;
     std::array<VkSemaphore, 4> wait_semaphore;
     std::array<u64, 4> wait_value;
+    std::chrono::steady_clock::time_point at; ///< bbport (device-loss build): when submitted
 };
 std::mutex g_recent_mutex;
 std::array<SubmitRecord, 32> g_recent;
@@ -163,7 +164,8 @@ void Scheduler::ReportStall() {
             std::printf(" %p=%llu", static_cast<void*>(r.wait_semaphore[w]),
                         static_cast<unsigned long long>(r.wait_value[w]));
         }
-        std::printf(" (%s)\n", game_frame);
+        std::printf(" (%s; submitted %.2f s ago)\n", game_frame,
+                    std::chrono::duration<double>(std::chrono::steady_clock::now() - r.at).count());
     }
     std::fflush(stdout);
     // bbport: a tick nobody submits means the port's threads wait for each other: their stacks
@@ -893,7 +895,8 @@ void Scheduler::SubmitOnRecorder(u64 signal_value) {
     };
     {
         std::scoped_lock lk{g_recent_mutex};
-        g_recent[g_recent_count++ % g_recent.size()] = {this, timeline, signal_value, 0, {}, {}};
+        g_recent[g_recent_count++ % g_recent.size()] = {this, timeline, signal_value, 0, {}, {},
+                                                        std::chrono::steady_clock::now()};
     }
     // bbport even presents: a flush of the next game frame waits here (on this thread, not the GPU
     // thread) until the flipped frame's present work is submitted, so it keeps its place before it.
@@ -1091,7 +1094,8 @@ void Scheduler::SubmitExecution(SubmitInfo& info) {
     {
         std::scoped_lock lk{g_recent_mutex};
         auto& record = g_recent[g_recent_count++ % g_recent.size()];
-        record = {this, timeline, signal_value, info.num_wait_semas, {}, {}};
+        record = {this, timeline, signal_value, info.num_wait_semas, {}, {},
+                  std::chrono::steady_clock::now()};
         for (u32 w = 0; w < info.num_wait_semas && w < 4; ++w) {
             record.wait_semaphore[w] = info.wait_semas[w];
             record.wait_value[w] = info.wait_ticks[w];

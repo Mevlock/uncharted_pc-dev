@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -13,6 +14,7 @@
 #include "common/alignment.h"
 #include "common/assert.h"
 #include "video_core/buffer_cache/buffer.h"
+#include "video_core/buffer_cache/region_definitions.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_platform.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
@@ -160,8 +162,48 @@ void RecordImageBda(u64 address, u64 size, const char* name) {
     std::snprintf(record.name, sizeof(record.name), "%s", name);
     bda_records.push_back(record);
 }
+namespace {
+// bbport (device-loss build): the last 256 image frees, in free order, with the tick being
+// recorded then (dumped at a stall or loss).
+struct ImageFree {
+    BdaRecord record;
+    u64 tick;
+};
+std::array<ImageFree, 256> image_frees{};
+u64 image_free_count = 0; ///< guarded by bda_mutex
+} // namespace
+
 void ForgetImageBda(u64 address) {
-    ForgetBda(address);
+    std::scoped_lock lk{bda_mutex};
+    for (auto it = bda_records.rbegin(); it != bda_records.rend(); ++it) {
+        if (it->address == address && it->alive) {
+            it->alive = false;
+            it->freed_ns = NowNs();
+            image_frees[image_free_count++ % image_frees.size()] = {
+                *it, g_gpu_write_done_tick ? g_gpu_write_done_tick() - 1 : 0};
+            return;
+        }
+    }
+}
+
+void DumpImageFrees() {
+    std::unique_lock lk{bda_mutex, std::try_to_lock}; // (never wait in a crash report)
+    if (!lk.owns_lock()) {
+        std::printf("GPU crash: image frees: (list busy)\n");
+        return;
+    }
+    const s64 now = NowNs();
+    const u64 n = std::min<u64>(image_free_count, 64); // (kept: 256; printed: 64)
+    std::printf("GPU crash: last %llu image frees (of %llu):\n", static_cast<unsigned long long>(n),
+                static_cast<unsigned long long>(image_free_count));
+    for (u64 i = image_free_count - n; i < image_free_count; ++i) {
+        const ImageFree& f = image_frees[i % image_frees.size()];
+        std::printf("GPU crash:   0x%llx-0x%llx %s tick %llu -%.2f s\n",
+                    static_cast<unsigned long long>(f.record.address),
+                    static_cast<unsigned long long>(f.record.address + f.record.size),
+                    f.record.name, static_cast<unsigned long long>(f.tick),
+                    double(now - f.record.freed_ns) / 1e9);
+    }
 }
 
 void NameBda(u64 address, std::string_view name) {
