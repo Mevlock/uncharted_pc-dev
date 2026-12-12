@@ -3113,10 +3113,25 @@ std::array<float, 2> Rasterizer::SceneJitterFor(VideoCore::ImageId depth) {
     if (size.width == scene.width && size.height == scene.height) {
         return jitter;
     }
-    if (size.width == scene.width / 2 && size.height == scene.height / 2) {
-        return {jitter[0] * 0.5f, jitter[1] * 0.5f};
+    const bool half = size.width == scene.width / 2 && size.height == scene.height / 2;
+    // Quarter size: U3's particles and smoke at a 4K game size (colour 73 with depth 13), half the render size at
+    // DLSS Performance; unjittered, that layer shook by the jitter against the jittered scene. BB_JITTER_QUARTER=0: off.
+    static const bool quarter_on = [] {
+        const char* env = std::getenv("BB_JITTER_QUARTER");
+        return !(env && env[0] == '0');
+    }();
+    const bool quarter = quarter_on && size.width == scene.width / 4 && size.height == scene.height / 4;
+    if (!half && !quarter) {
+        return {};
     }
-    return {};
+    // The jitter is in the scene's drawn pixels (its stand-ins' while the scene is reduced); this pass's own are its
+    // target's times target_scale (its stand-in's size while reduced, the native size otherwise: a half-size pass left
+    // native beside a reduced scene has the scene's pixel size, not half of it).
+    const auto native = scene_targets->Native();
+    const bool scene_scaled = scene.width == native.width && scene.height == native.height;
+    const auto drawn = scene_scaled ? scene_targets->Size() : SceneResolution::Size{scene.width, scene.height};
+    return {jitter[0] * float(size.width) * target_scale[0] / float(std::max(1u, drawn.width)),
+            jitter[1] * float(size.height) * target_scale[1] / float(std::max(1u, drawn.height))};
 }
 
 /// bbport: BB_ASYNC_PAUSE=2 — a draw or dispatch whose buffers overlap the window of an async
