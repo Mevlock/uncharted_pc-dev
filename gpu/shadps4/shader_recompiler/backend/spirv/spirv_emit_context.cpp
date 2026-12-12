@@ -1283,13 +1283,21 @@ Id EmitContext::DefineGetBdaPointer() {
     const auto& bda_buffer{buffers[bda_pagetable_index]};
     const auto [bda_buffer_id, bda_pointer_type] = bda_buffer.Alias(PointerType::U64);
     const auto bda_ptr{OpAccessChain(bda_pointer_type, bda_buffer_id, u32_zero_value, page32)};
-    const auto bda{OpLoad(U64, bda_ptr)};
+    // bbport fix/bda-32bit-halves: the entry is taken apart as two 32-bit halves and the pointer
+    // put together from them; no 64-bit add or and forms it. A player's device loss read at
+    // 0x93fc000 (below 4 GiB, no buffer near): the low half of an arena address alone, as if the
+    // 64-bit add lost its high half. Entries are page-aligned (BufferCache checks the arenas'
+    // GPU addresses), so OR-ing the offset into the low half is the add, bit for bit.
+    const auto bda_halves{OpBitcast(U32[2], OpLoad(U64, bda_ptr))};
+    const auto bda_lo{OpCompositeExtract(U32[1], bda_halves, 0U)};
+    const auto bda_hi{OpCompositeExtract(U32[1], bda_halves, 1U)};
 
     // Check if page is GPU cached. bbport: bit 0 set = cached but watched (VRAM give-back
     // probation, BufferCache::ReclaimArenaMemory): the read goes on and is reported like a fault.
-    const auto is_missing{OpIEqual(U1[1], bda, u64_zero_value)};
+    const auto is_missing{
+        OpIEqual(U1[1], OpBitwiseOr(U32[1], bda_lo, bda_hi), u32_zero_value)};
     const auto is_watched{
-        OpINotEqual(U1[1], OpBitwiseAnd(U64, bda, Constant(U64, u64{1})), u64_zero_value)};
+        OpINotEqual(U1[1], OpBitwiseAnd(U32[1], bda_lo, u32_one_value), u32_zero_value)};
     const auto is_fault{OpLogicalOr(U1[1], is_missing, is_watched)};
     OpSelectionMerge(merge_label, spv::SelectionControlMask::MaskNone);
     OpBranchConditional(is_fault, fault_label, available_label);
@@ -1313,9 +1321,11 @@ Id EmitContext::DefineGetBdaPointer() {
 
     // Merge: a null pointer for a missing page, else the address (watch bit cleared)
     AddLabel(merge_label);
-    const auto offset_in_bda{OpBitwiseAnd(U64, address, caching_pagemask)};
-    const auto addr{
-        OpIAdd(U64, OpBitwiseAnd(U64, bda, Constant(U64, ~u64{1})), offset_in_bda)};
+    const auto offset_in_bda{OpBitwiseAnd(U32[1], OpUConvert(U32[1], address),
+                                          ConstU32((1u << profile.sparse_page_shift) - 1))};
+    const auto addr_lo{
+        OpBitwiseOr(U32[1], OpBitwiseAnd(U32[1], bda_lo, ConstU32(~1u)), offset_in_bda)};
+    const auto addr{OpBitcast(U64, OpCompositeConstruct(U32[2], addr_lo, bda_hi))};
     const auto result{OpSelect(U64, is_missing, u64_zero_value, addr)};
     OpReturnValue(result);
     OpFunctionEnd();

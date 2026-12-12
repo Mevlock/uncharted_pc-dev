@@ -322,6 +322,8 @@ bool BufferCache::PrefetchLanded(PrefetchBatch& batch) {
     return batch.landed;
 }
 
+static void CheckArenaAlignment(u64 gpu, u32 block_shift);
+
 BufferCache::BufferCache(const Vulkan::Instance& instance_, Vulkan::Scheduler& scheduler_,
                          Vulkan::Runtime& runtime_, AmdGpu::Liverpool* liverpool_,
                          TextureCache& texture_cache_, PageManager& tracker)
@@ -3532,6 +3534,7 @@ const Buffer* BufferCache::GetArena(u64 first_block, u64 last_block) {
             const auto* new_arena =
                 &arenas.emplace_back(instance, base_block << block_shift,
                                      num_pages << arena_page_bits, MemoryType::Sparse);
+            CheckArenaAlignment(new_arena->BufferDeviceAddress(), block_shift);
             address_space[first_page] = new_arena;
             address_space[last_page] = new_arena;
             BackPageTable(new_arena);
@@ -3551,6 +3554,7 @@ const Buffer* BufferCache::GetArena(u64 first_block, u64 last_block) {
     const u64 total_size = first_size + last_size;
     const u64 end_block = (first_addr + total_size) >> block_shift;
     auto* new_arena = &arenas.emplace_back(instance, first_addr, total_size, MemoryType::Sparse);
+    CheckArenaAlignment(new_arena->BufferDeviceAddress(), block_shift);
     auto* bind = BindsForArena(new_arena);
     resident_ranges.ForEachInRange(base_block, end_block, [&](const Backing& backing) {
         const u64 start = std::max(base_block, backing.start);
@@ -4227,6 +4231,16 @@ void BufferCache::TileImageToBuffer(const Buffer* arena, VAddr device_addr, u32 
     }
     auto& tile_manager = texture_cache.GetTileManager();
     tile_manager.TileImage(image, buffer_copies, arena, arena_offset);
+}
+
+// bbport fix/bda-32bit-halves: get_bda_pointer ORs the in-page offset into the entry's low half,
+// which equals the add only while every arena's GPU address is block aligned. Checked per arena.
+static void CheckArenaAlignment(u64 gpu, u32 block_shift) {
+    if (gpu & ((u64{1} << block_shift) - 1)) {
+        std::printf("Buffer cache: ERROR arena GPU address 0x%llx is not %u-byte aligned: shader "
+                    "reads from it are wrong\n",
+                    static_cast<unsigned long long>(gpu), 1u << block_shift);
+    }
 }
 
 void BufferCache::DumpArenas(bool with_ranges) const {
