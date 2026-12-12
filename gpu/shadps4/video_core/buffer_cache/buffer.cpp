@@ -118,16 +118,23 @@ struct BdaRecord {
     u64 address, size;
     bool alive;
     char name[40];
+    s64 freed_ns; ///< bbport (device-loss build): steady clock time it was destroyed (0: alive)
 };
 std::mutex bda_mutex;
 std::vector<BdaRecord> bda_records;
+
+s64 NowNs() {
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
 
 void RecordBda(u64 address, u64 size) {
     std::scoped_lock lk{bda_mutex};
     if (bda_records.size() >= 8192) {
         bda_records.erase(bda_records.begin(), bda_records.begin() + 1024);
     }
-    bda_records.push_back({address, size, true, {}});
+    bda_records.push_back({address, size, true, {}, 0});
 }
 
 void ForgetBda(u64 address) {
@@ -135,6 +142,7 @@ void ForgetBda(u64 address) {
     for (auto it = bda_records.rbegin(); it != bda_records.rend(); ++it) {
         if (it->address == address && it->alive) {
             it->alive = false;
+            it->freed_ns = NowNs();
             return;
         }
     }
@@ -148,7 +156,7 @@ void RecordImageBda(u64 address, u64 size, const char* name) {
     if (bda_records.size() >= 8192) {
         bda_records.erase(bda_records.begin(), bda_records.begin() + 1024);
     }
-    BdaRecord record{address, size, true, {}};
+    BdaRecord record{address, size, true, {}, 0};
     std::snprintf(record.name, sizeof(record.name), "%s", name);
     bda_records.push_back(record);
 }
@@ -172,17 +180,48 @@ void DumpBuffersNear(u64 address) {
     std::scoped_lock lk{bda_mutex};
     std::printf("GPU crash: buffers near 0x%llx (of %zu recorded):\n",
                 static_cast<unsigned long long>(address), bda_records.size());
+    const s64 now = NowNs();
+    // bbport (device-loss build): the 3 nearest records (live or freed), however far.
+    const BdaRecord* nearest[3] = {};
+    u64 nearest_distance[3] = {~u64{0}, ~u64{0}, ~u64{0}};
     for (const auto& r : bda_records) {
         const bool inside = address >= r.address && address < r.address + r.size;
         const u64 distance = address >= r.address + r.size ? address - (r.address + r.size)
                              : address < r.address     ? r.address - address
                                                        : 0;
         if (inside || distance < (64ull << 20)) {
-            std::printf("GPU crash:   %s 0x%llx-0x%llx %s%s\n", inside ? "HIT " : "near",
+            std::printf("GPU crash:   %s 0x%llx-0x%llx %s%s", inside ? "HIT " : "near",
                         static_cast<unsigned long long>(r.address),
                         static_cast<unsigned long long>(r.address + r.size),
                         r.alive ? "alive" : "DESTROYED", r.name[0] ? r.name : "");
+            if (!r.alive && r.freed_ns) {
+                std::printf(" (freed %.2f s before the loss)", double(now - r.freed_ns) / 1e9);
+            }
+            std::printf("\n");
         }
+        for (int i = 0; i < 3; ++i) {
+            if (distance < nearest_distance[i]) {
+                for (int j = 2; j > i; --j) {
+                    nearest_distance[j] = nearest_distance[j - 1];
+                    nearest[j] = nearest[j - 1];
+                }
+                nearest_distance[i] = distance;
+                nearest[i] = &r;
+                break;
+            }
+        }
+    }
+    for (int i = 0; i < 3 && nearest[i]; ++i) {
+        const BdaRecord& r = *nearest[i];
+        std::printf("GPU crash:   nearest %d: 0x%llx-0x%llx distance 0x%llx %s %s", i + 1,
+                    static_cast<unsigned long long>(r.address),
+                    static_cast<unsigned long long>(r.address + r.size),
+                    static_cast<unsigned long long>(nearest_distance[i]),
+                    r.alive ? "alive" : "DESTROYED", r.name[0] ? r.name : "(buffer)");
+        if (!r.alive && r.freed_ns) {
+            std::printf(" (freed %.2f s before the loss)", double(now - r.freed_ns) / 1e9);
+        }
+        std::printf("\n");
     }
 }
 

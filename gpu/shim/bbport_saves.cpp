@@ -1358,6 +1358,24 @@ static void ApplyPendingImpl() {
     }
 }
 
+// bbport (device-loss build): the checkpoint in the campaign save the game closed last (the save file, not game
+// memory: the same in every release), logged when it changes and named by a GPU crash report (BbSavesCrashWhere).
+static std::mutex where_mutex;
+static uint32_t where_task = 0;
+static std::string where_text;
+static void NoteCheckpointReached(const BbSaves::Checkpoint& c) {
+    if (!c.task) {
+        return;
+    }
+    std::lock_guard guard(where_mutex);
+    if (c.task == where_task) {
+        return;
+    }
+    where_task = c.task;
+    where_text = BbSaves::Describe(c, false);
+    std::printf("Checkpoint reached: task %08x %s\n", c.task, where_text.c_str());
+}
+
 // runtime_savedata.c, after the game closed a save: when it was the campaign save, the story save follows it if
 // the new checkpoint plays on from the story save's, and stops following otherwise.
 static void ClosedImpl(const char* host_dir) {
@@ -1369,6 +1387,9 @@ static void ClosedImpl(const char* host_dir) {
     // Only the player's own campaign saves (not the practice copies of checkpoint jumps): each playthrough's story
     // save follows its own.
     const int digit = CampaignDigit(game, Utf8(dir.filename()));
+    if (digit >= 0) {
+        NoteCheckpointReached(ReadCheckpoint(game, dir)); // (device-loss build; practice copies too)
+    }
     if (digit < 0 || dir.parent_path() != SavesDir()) {
         return;
     }
@@ -1568,6 +1589,18 @@ extern "C" void bbport_saves_apply_pending(void) {
 
 extern "C" void bbport_saves_closed(const char* host_dir) {
     Guarded("story save update", [&] { ClosedImpl(host_dir); });
+}
+
+// bbport (device-loss build): where the player was, for the GPU crash report (vk_semaphore.cpp DeviceLost).
+void BbSavesCrashWhere() {
+    std::unique_lock guard(where_mutex, std::try_to_lock); // (never wait in a crash report)
+    if (!guard.owns_lock() || !where_task) {
+        std::printf("GPU crash: game at task unknown (%s)\n",
+                    guard.owns_lock() ? "no checkpoint saved this run" : "busy");
+        return;
+    }
+    std::printf("GPU crash: game at task %08x %s (the checkpoint the game saved last)\n", where_task,
+                where_text.c_str());
 }
 
 // The game's own save list (runtime_services.c, sceSaveDataDialog load list): the slots join it, after the game's

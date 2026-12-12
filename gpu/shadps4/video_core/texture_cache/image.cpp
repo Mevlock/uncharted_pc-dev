@@ -109,10 +109,11 @@ namespace {
 // A buffer aliasing the image's allocation gets the memory's address; it is recorded with the
 // image's size and format and the buffer is destroyed again. The rare U3 start-up device lost
 // faulted at an address no buffer ever had (2026-11-06): an image's, perhaps freed.
+// Device-loss diagnostics build: on unless BB_IMAGE_ADDRESSES=0.
 bool ImageAddressesOn() {
     static const bool on = [] {
         const char* env = std::getenv("BB_IMAGE_ADDRESSES");
-        return env && env[0] == '1';
+        return !(env && env[0] == '0');
     }();
     return on;
 }

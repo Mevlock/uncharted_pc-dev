@@ -31,6 +31,9 @@ constexpr u64 WAIT_TIMEOUT = std::numeric_limits<u64>::max();
 void (*g_gpu_stall_report)() = nullptr;
 // bbport: more context for a GPU crash (the buffer cache's address ranges).
 void (*g_gpu_crash_context)() = nullptr;
+// bbport (device-loss build): each fault address below 4 GiB, checked as a cut BDA address (the
+// buffer cache's arenas, LOW32 lines).
+void (*g_gpu_crash_address)(u64) = nullptr;
 // bbport: the draws and dispatches the GPU last reached (BB_GPU_CHECKPOINTS=1).
 void (*g_gpu_checkpoint_report)() = nullptr;
 extern bool g_device_fault_ext;
@@ -39,6 +42,7 @@ namespace VideoCore {
 void DumpBuffersNear(u64 address);
 }
 void BbCrashEventsPrint(); // shim/bbport_crash_events.cpp
+void BbSavesCrashWhere();  // shim/bbport_saves.cpp: the checkpoint the game saved last
 namespace BbGpuShaders {
 void Print(); // shim/bbport_gpu_shaders.cpp: the shaders in the unfinished work
 }
@@ -78,6 +82,7 @@ void WaitForDeviceLostReport() {
     char game_frame[96];
     std::printf("GPU crash: the graphics device was lost (%s)\n",
                 Libraries::VideoOut::GameFrameText(game_frame, sizeof(game_frame), true));
+    BbSavesCrashWhere();
     if (g_device_fault_ext && VULKAN_HPP_DEFAULT_DISPATCHER.vkGetDeviceFaultInfoEXT) {
         const auto get = VULKAN_HPP_DEFAULT_DISPATCHER.vkGetDeviceFaultInfoEXT;
         VkDeviceFaultCountsEXT counts{.sType = VK_STRUCTURE_TYPE_DEVICE_FAULT_COUNTS_EXT};
@@ -106,6 +111,10 @@ void WaitForDeviceLostReport() {
             if (a.addressType >= VK_DEVICE_FAULT_ADDRESS_TYPE_READ_INVALID_EXT &&
                 a.addressType <= VK_DEVICE_FAULT_ADDRESS_TYPE_EXECUTE_INVALID_EXT) {
                 VideoCore::DumpBuffersNear(a.reportedAddress);
+                if (g_gpu_crash_address && a.addressType != VK_DEVICE_FAULT_ADDRESS_TYPE_EXECUTE_INVALID_EXT &&
+                    a.reportedAddress < (u64{1} << 32)) {
+                    g_gpu_crash_address(a.reportedAddress);
+                }
                 if (AddressReportEnabled()) {
                     DumpAddressBindings(a.reportedAddress);
                 }

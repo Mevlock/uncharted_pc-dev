@@ -239,6 +239,9 @@ public:
     /// bbport: the arenas' guest and GPU address ranges and the resident block ranges (GPU
     /// crash report).
     void DumpArenas() const;
+    /// bbport (device-loss build): a fault address below 4 GiB read as the low 32 bits of an
+    /// arena GPU address (a BDA add that lost its high half): the arena block it would be.
+    void CheckLow32(u64 fault_address) const;
 
 private:
     struct ArenaBinds {

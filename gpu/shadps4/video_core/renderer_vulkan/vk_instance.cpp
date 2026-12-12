@@ -502,6 +502,9 @@ bool Instance::CreateDevice() {
     if (const char* env = std::getenv("BB_GPU_CHECKPOINTS"); env && env[0] == '1') {
         g_gpu_checkpoints = add_extension(VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME);
     }
+    // (checkpoints stay off by default: one per draw and dispatch)
+    std::printf("Diagnostics: device-loss build (LOW32 check, image addresses, checkpoints %s)\n",
+                g_gpu_checkpoints ? "on" : "off");
     const bool address_report =
         AddressReportEnabled() && add_extension(VK_EXT_DEVICE_ADDRESS_BINDING_REPORT_EXTENSION_NAME);
 

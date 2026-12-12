@@ -47,6 +47,7 @@ extern "C" void bb_crash_event(const char* what, unsigned long long a, unsigned 
 
 namespace Vulkan {
 extern void (*g_gpu_crash_context)();
+extern void (*g_gpu_crash_address)(u64);
 }
 
 extern "C" char __ImageBase; // the executable's load address (PE linkers define it)
@@ -56,6 +57,35 @@ extern void (*g_drain_draw_pipe)(); // vk_scheduler.cpp
 }
 
 namespace VideoCore {
+
+namespace {
+// bbport (device-loss build): when each give-back window (ReleaseArenaBlocks, WatchArenaBlocks)
+// was last given back and whether it is watched, by first block; written at give-back rate.
+struct GiveBackNote {
+    u64 end_block;
+    s64 released_ns; ///< steady clock (0: never released)
+    bool watched;
+};
+std::mutex give_back_mutex;
+std::map<u64, GiveBackNote> give_back_notes;
+std::vector<VAddr> low32_candidates; ///< guest addresses CheckLow32 found (for DumpArenas)
+
+s64 SteadyNowNs() {
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
+
+void NoteGiveBack(u64 first_block, u64 end_block, bool released, bool watched) {
+    std::scoped_lock lk{give_back_mutex};
+    auto& note = give_back_notes[first_block];
+    note.end_block = end_block;
+    note.watched = watched;
+    if (released) {
+        note.released_ns = SteadyNowNs();
+    }
+}
+} // namespace
 
 namespace {
 // bbport fix/bda-table-barriers (0.3.6.70.1): every shader reads the BDA page table (get_bda_pointer), but the
@@ -331,6 +361,7 @@ BufferCache::BufferCache(const Vulkan::Instance& instance_, Vulkan::Scheduler& s
     static BufferCache* crash_report_cache;
     crash_report_cache = this;
     Vulkan::g_gpu_crash_context = [] { crash_report_cache->DumpArenas(); };
+    Vulkan::g_gpu_crash_address = [](u64 address) { crash_report_cache->CheckLow32(address); };
 
     // A GPU write marked now is in the command buffer being recorded or, if that is submitted
     // before the command lands, in the next one.
@@ -4147,15 +4178,90 @@ void BufferCache::DumpArenas() const {
                     static_cast<unsigned long long>(gpu),
                     static_cast<unsigned long long>(gpu + arena.size_bytes));
     }
+    // bbport (device-loss build): the first 16 resident ranges, the total, then those within
+    // 16 MiB of each LOW32 candidate (at most 4 candidates, 40 ranges each).
+    const auto print_range = [&](const Backing& backing) {
+        std::printf("GPU crash: resident guest 0x%llx-0x%llx\n",
+                    static_cast<unsigned long long>(backing.start << block_shift),
+                    static_cast<unsigned long long>(backing.end << block_shift));
+    };
     u64 ranges = 0;
     resident_ranges.ForEachInRange(0, ~u64{0} >> block_shift, [&](const Backing& backing) {
-        if (ranges++ < 64) {
-            std::printf("GPU crash: resident guest 0x%llx-0x%llx\n",
-                        static_cast<unsigned long long>(backing.start << block_shift),
-                        static_cast<unsigned long long>(backing.end << block_shift));
+        if (ranges++ < 16) {
+            print_range(backing);
         }
     });
     std::printf("GPU crash: %llu resident ranges\n", static_cast<unsigned long long>(ranges));
+    constexpr u64 window = 16ull << 20;
+    for (const VAddr candidate : low32_candidates) {
+        const u64 lo = (candidate > window ? candidate - window : 0) >> block_shift;
+        const u64 hi = (candidate + window) >> block_shift;
+        std::printf("GPU crash: resident ranges within 16 MiB of LOW32 candidate guest 0x%llx:\n",
+                    static_cast<unsigned long long>(candidate));
+        u32 nearby = 0;
+        resident_ranges.ForEachInRange(lo, hi, [&](const Backing& backing) {
+            if (nearby++ < 40) {
+                print_range(backing);
+            }
+        });
+        std::printf("GPU crash:   %u ranges there%s\n", nearby,
+                    nearby > 40 ? " (first 40 printed)" : "");
+    }
+}
+
+void BufferCache::CheckLow32(u64 fault_address) const {
+    if (fault_address >> 32) {
+        return;
+    }
+    const s64 now = SteadyNowNs();
+    std::unique_lock lk{give_back_mutex, std::try_to_lock}; // (never wait in a crash report)
+    bool matched = false;
+    for (const auto& arena : arenas) {
+        const u64 ag = arena.BufferDeviceAddress();
+        const u64 high = ag & ~u64{0xFFFFFFFF};
+        for (const u64 candidate : {high + fault_address, high + fault_address + (u64{1} << 32)}) {
+            if (candidate < ag || candidate >= ag + arena.size_bytes) {
+                continue;
+            }
+            matched = true;
+            const VAddr guest = arena.cpu_addr + (candidate - ag);
+            const u64 block = guest >> block_shift;
+            bool resident = false;
+            resident_ranges.ForEachInRange(block, block + 1, [&](const Backing& backing) {
+                resident |= backing.start <= block && block < backing.end;
+            });
+            char watched = '?', released = '?';
+            char last[64] = "unknown (busy)";
+            if (lk.owns_lock()) {
+                watched = released = 'N';
+                std::snprintf(last, sizeof(last), "never");
+                auto it = give_back_notes.upper_bound(block);
+                if (it != give_back_notes.begin() && block < (--it)->second.end_block) {
+                    watched = it->second.watched ? 'Y' : 'N';
+                    if (it->second.released_ns) {
+                        released = 'Y';
+                        std::snprintf(last, sizeof(last), "last release %.2f s before the loss",
+                                      double(now - it->second.released_ns) / 1e9);
+                    }
+                }
+            }
+            std::printf("GPU crash: LOW32 arena guest 0x%llx gpu 0x%llx -> candidate gpu 0x%llx "
+                        "guest 0x%llx block resident=%c table entry unknown (no CPU copy) "
+                        "watched=%c released=%c (%s)\n",
+                        static_cast<unsigned long long>(arena.cpu_addr),
+                        static_cast<unsigned long long>(ag),
+                        static_cast<unsigned long long>(candidate),
+                        static_cast<unsigned long long>(guest), resident ? 'Y' : 'N', watched,
+                        released, last);
+            if (low32_candidates.size() < 4) {
+                low32_candidates.push_back(guest);
+            }
+        }
+    }
+    if (!matched) {
+        std::printf("GPU crash: LOW32 no arena block matches 0x%llx -> not a cut BDA address\n",
+                    static_cast<unsigned long long>(fault_address));
+    }
 }
 
 void BufferCache::SubmitPendingArenaBinds(Vulkan::SubmitInfo& info) {
@@ -4387,6 +4493,7 @@ u64 BufferCache::WatchArenaBlocks(u64 first_block, u64 end_block, bool watch) {
     BdaTableBarrier(scheduler, true);
     runtime.CopyBuffer(staging.buffer, bda_pagetable_buffer.get(), copies);
     BdaTableBarrier(scheduler, false);
+    NoteGiveBack(first_block, end_block, false, watch); // (device-loss build)
     return blocks;
 }
 
@@ -4402,6 +4509,7 @@ u64 BufferCache::ReleaseArenaBlocks(u64 first_block, u64 end_block) {
     if (pieces.empty()) {
         return 0;
     }
+    NoteGiveBack(first_block, end_block, true, false); // (device-loss build)
     resident_ranges.Remove(first_block, end_block,
                            [](const Backing& backing, u64 a, u64 b) { return backing.SubRange(a, b); });
     u64 blocks = 0;
