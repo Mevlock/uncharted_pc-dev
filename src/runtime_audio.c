@@ -28,6 +28,22 @@
 #define ERR_NOT_OPENED ((int32_t)0x80260001)
 #define ERR_INVALID_PORT ((int32_t)0x80260003)
 #define ERR_INVALID_POINTER ((int32_t)0x80260004)
+
+/* Issues #43/#47 (dialogue too quiet; U3's inner monologues the most): the games mix in 7.1 with the voices mostly on
+ * the centre channel. BB_CENTRE_DB=<0..12> raises the 8-channel mix's centre by that many dB before the fold to the
+ * speakers (stereo, 5.1 or 7.1); unset or 0: the mix as the game made it. A mix choice, so off by default. */
+static float centre_gain(void) {
+    static float gain=-1.0f;
+    if (gain<0.0f) {
+        const char *e=getenv("BB_CENTRE_DB");
+        float db=e ? strtof(e,NULL) : 0.0f;
+        if (!(db>0.0f)) db=0.0f;
+        if (db>12.0f) db=12.0f;
+        gain=SDL_powf(10.0f,db/20.0f);
+        if (db>0.0f) printf("Runtime: audio centre channel (voices) raised by %.1f dB (BB_CENTRE_DB)\n",(double)db);
+    }
+    return gain;
+}
 #define ERR_PORT_FULL ((int32_t)0x80260005)
 #define ERR_INVALID_SIZE ((int32_t)0x80260006)
 #define ERR_INVALID_FORMAT ((int32_t)0x80260007)
@@ -421,6 +437,7 @@ static int32_t put_port(int32_t handle, const void *data, int self_paced, int64_
     /* Apply per-channel volume and map PS4 8ch (L R C LFE SL SR BL BR) to SDL 7.1 order. */
     unsigned char converted[2048*8*4];
     static const int remap[8]={0,1,2,3,6,7,4,5};
+    const float centre=centre_gain();
     /* No SDL stream (timer sink, BB_AUDIO=none) and no dump: nothing takes the samples. */
     const int wanted=p->stream || p->dump;
     /* The background and menu pauses (runtime_thread.c) start a fade's length late: the sound fades out meanwhile,
@@ -435,8 +452,9 @@ static int32_t put_port(int32_t handle, const void *data, int self_paced, int64_
             int target=p->channels==8 && !p->std_layout ? remap[c] : c;
             size_t from=f*(size_t)p->channels+(size_t)c, to=f*(size_t)p->channels+(size_t)target;
             float gain=(float)p->volume[c]/VOLUME_0DB*p->fade;
+            if (p->channels==8 && target==2) gain*=centre;
             if (p->is_float) { float v; memcpy(&v,(const char *)data+from*4,4); v*=gain; memcpy(converted+to*4,&v,4); }
-            else { int16_t v; memcpy(&v,(const char *)data+from*2,2); v=(int16_t)((float)v*gain); memcpy(converted+to*2,&v,2); }
+            else { int16_t v; memcpy(&v,(const char *)data+from*2,2); v=(int16_t)SDL_clamp((float)v*gain,-32768.0f,32767.0f); memcpy(converted+to*2,&v,2); }
         }
     }
     if (p->dump) fwrite(converted,1,bytes,p->dump);

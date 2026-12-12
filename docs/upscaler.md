@@ -38,6 +38,11 @@ When the game pauses in the background (`BB_PAUSE_ON_FOCUS_LOST`) or behind the 
 `BB_AUDIO_FADE_MS` (default 150, 0-1000) before the game threads freeze, and fades back in on resume.
 `BB_AUDIO_FADE_MS=0` is the old hard cut.
 
+## Quiet dialogue (GitHub #43, #47), opt-in
+
+The games mix in 7.1 with the voices mostly on the centre channel. `BB_CENTRE_DB=<0..12>` raises the centre by that
+many dB before the fold to stereo or 5.1 (and on 7.1 speakers). Unset or 0: the mix as the game made it.
+
 ## Intel XeSS (2026-10-20)
 
 `BB_UPSCALER=xess` (launcher: Anti-aliasing > Intel XeSS) runs XeSS Super Resolution on any Vulkan
