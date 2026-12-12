@@ -576,6 +576,9 @@ private:
     u64 arena_page_size{u64{1} << MAX_ARENA_PAGE_BITS};
     u64 num_arena_pages{u64{1} << (ADDRESS_SPACE_BITS - MAX_ARENA_PAGE_BITS)};
     std::deque<Buffer> arenas;
+    /// bbport (device-loss build): arenas.size() for the stall report, which runs off stage A
+    /// while GetArena may grow the deque (only the loss report walks the list).
+    std::atomic<u64> arena_count{0};
     std::vector<ArenaBinds> pending_binds;
     Vulkan::Semaphore memory_semaphore;
 

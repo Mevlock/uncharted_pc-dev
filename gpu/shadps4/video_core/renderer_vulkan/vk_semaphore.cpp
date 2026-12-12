@@ -233,9 +233,10 @@ void Semaphore::Wait(u64 tick) {
             g_gpu_stall_report();
             // bbport (device-loss build): a hang that ends in a driver reset may leave no fault
             // details: the rest of the loss report is written now, once, while the CPU side is
-            // still as it was.
-            static std::atomic<bool> stall_dumped{false};
-            if (!stall_dumped.exchange(true)) {
+            // still as it was. Up to 3 per process (each for a stall of 5 s or more), so a
+            // harmless early stall does not use it up.
+            static std::atomic<u32> stall_dumps{0};
+            if (stall_dumps.fetch_add(1) < 3) {
                 std::printf("GPU stall: report (as at a device loss; no fault address yet):\n");
                 BbSavesCrashWhere();
                 BbCrashEventsPrint();

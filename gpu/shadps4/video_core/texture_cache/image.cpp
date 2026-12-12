@@ -120,9 +120,21 @@ bool ImageAddressesOn() {
 std::mutex image_va_mutex;
 std::unordered_map<VkImage, u64> image_va;
 
+// Only images in VMA block memory are noted: VMA allocates every block with
+// VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT (VmaBlockVector::CreateBlock, the allocator has
+// BUFFER_DEVICE_ADDRESS), but a dedicated allocation made for an image never gets it
+// (AllocateDedicatedMemory: canContainBufferWithDeviceAddress = false when dedicatedImage is set,
+// with or without CAN_ALIAS). Binding the SHADER_DEVICE_ADDRESS buffer there is invalid
+// (VUID-vkBindBufferMemory-bufferDeviceAddress-03339). Skipped: dedicated images (big render
+// targets, VMA's own choice) and CAN_ALIAS images (the depth handoff, made and adopted).
 void NoteImageAddress(vk::Device device, VmaAllocator allocator, VmaAllocation allocation, VkImage image,
-                      u64 size, const vk::ImageCreateInfo& ci) {
-    if (!ImageAddressesOn() || !device || !allocation || !size) {
+                      u64 size, const vk::ImageCreateInfo& ci, bool can_alias) {
+    if (!ImageAddressesOn() || !device || !allocation || !size || can_alias) {
+        return;
+    }
+    VmaAllocationInfo2 info2{};
+    vmaGetAllocationInfo2(allocator, allocation, &info2);
+    if (info2.dedicatedMemory) {
         return;
     }
     VkBufferCreateInfo buffer_ci{};
@@ -497,7 +509,7 @@ bool UniqueImage::TryAdopt(const vk::ImageCreateInfo& image_ci) {
     size_bytes = memory->size;
     aliasable = true;
     adopted = true;
-    NoteImageAddress(device, allocator, allocation, unsafe_image, size_bytes, image_ci);
+    NoteImageAddress(device, allocator, allocation, unsafe_image, size_bytes, image_ci, true);
     if (!counted) {
         Vulkan::Vram::image_bytes.fetch_add(size_bytes, std::memory_order_relaxed);
     }
@@ -645,7 +657,8 @@ void UniqueImage::Create(const vk::ImageCreateInfo& image_ci) {
                vk::to_string(vk::Result{result}));
     image = vk::Image{unsafe_image};
     size_bytes = alloc_info.size;
-    NoteImageAddress(device, allocator, allocation, unsafe_image, alloc_info.size, image_ci);
+    NoteImageAddress(device, allocator, allocation, unsafe_image, alloc_info.size, image_ci,
+                     aliasable);
     Vulkan::Vram::image_bytes.fetch_add(size_bytes, std::memory_order_relaxed);
     Vulkan::Vram::image_count.fetch_add(1, std::memory_order_relaxed);
 }

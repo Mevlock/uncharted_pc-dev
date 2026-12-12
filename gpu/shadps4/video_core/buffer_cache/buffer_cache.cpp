@@ -3534,6 +3534,7 @@ const Buffer* BufferCache::GetArena(u64 first_block, u64 last_block) {
             const auto* new_arena =
                 &arenas.emplace_back(instance, base_block << block_shift,
                                      num_pages << arena_page_bits, MemoryType::Sparse);
+            arena_count.store(arenas.size(), std::memory_order_relaxed);
             CheckArenaAlignment(new_arena->BufferDeviceAddress(), block_shift);
             address_space[first_page] = new_arena;
             address_space[last_page] = new_arena;
@@ -3554,6 +3555,7 @@ const Buffer* BufferCache::GetArena(u64 first_block, u64 last_block) {
     const u64 total_size = first_size + last_size;
     const u64 end_block = (first_addr + total_size) >> block_shift;
     auto* new_arena = &arenas.emplace_back(instance, first_addr, total_size, MemoryType::Sparse);
+    arena_count.store(arenas.size(), std::memory_order_relaxed);
     CheckArenaAlignment(new_arena->BufferDeviceAddress(), block_shift);
     auto* bind = BindsForArena(new_arena);
     resident_ranges.ForEachInRange(base_block, end_block, [&](const Backing& backing) {
@@ -4244,16 +4246,21 @@ static void CheckArenaAlignment(u64 gpu, u32 block_shift) {
 }
 
 void BufferCache::DumpArenas(bool with_ranges) const {
-    std::printf("GPU crash: BDA page table at GPU 0x%llx, %zu arenas, block %u bytes\n",
+    std::printf("GPU crash: BDA page table at GPU 0x%llx, %llu arenas, block %u bytes\n",
                 static_cast<unsigned long long>(bda_pagetable_buffer->BufferDeviceAddress()),
-                arenas.size(), 1u << block_shift);
-    for (const auto& arena : arenas) {
-        const u64 gpu = arena.BufferDeviceAddress();
-        std::printf("GPU crash: arena guest 0x%llx-0x%llx = GPU 0x%llx-0x%llx\n",
-                    static_cast<unsigned long long>(arena.cpu_addr),
-                    static_cast<unsigned long long>(arena.cpu_addr + arena.size_bytes),
-                    static_cast<unsigned long long>(gpu),
-                    static_cast<unsigned long long>(gpu + arena.size_bytes));
+                static_cast<unsigned long long>(arena_count.load(std::memory_order_relaxed)),
+                1u << block_shift);
+    // At a stall (the game still running, stage A may be adding arenas) only the count: the
+    // deque is not walked. The loss report lists them.
+    if (with_ranges) {
+        for (const auto& arena : arenas) {
+            const u64 gpu = arena.BufferDeviceAddress();
+            std::printf("GPU crash: arena guest 0x%llx-0x%llx = GPU 0x%llx-0x%llx\n",
+                        static_cast<unsigned long long>(arena.cpu_addr),
+                        static_cast<unsigned long long>(arena.cpu_addr + arena.size_bytes),
+                        static_cast<unsigned long long>(gpu),
+                        static_cast<unsigned long long>(gpu + arena.size_bytes));
+        }
     }
     // bbport (device-loss build): the arena events, the off-thread table writes, the memory
     // counters; at a stall (the game still running) nothing that walks the caches' trees.

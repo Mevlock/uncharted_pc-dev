@@ -10,6 +10,7 @@
 #include <mutex>
 #include <numeric>
 #include <string_view>
+#include <unordered_map>
 
 #include "common/alignment.h"
 #include "common/assert.h"
@@ -121,6 +122,8 @@ struct BdaRecord {
     bool alive;
     char name[40];
     s64 freed_ns; ///< bbport (device-loss build): steady clock time it was destroyed (0: alive)
+    u64 prev_alive = NoBdaSeq; ///< older alive record at the same address (sequence), if any
+    static constexpr u64 NoBdaSeq = ~u64{0};
 };
 std::mutex bda_mutex;
 std::vector<BdaRecord> bda_records;
@@ -131,23 +134,69 @@ s64 NowNs() {
         .count();
 }
 
+// O(1) lookup for ForgetBda/ForgetImageBda: address -> sequence of the newest alive record there
+// (sequence = index in bda_records + bda_base_seq; base moves on with the front erasures). Older
+// alive records at the same address chain through prev_alive, so a forget marks the same record
+// the backward scan did. All guarded by bda_mutex.
+std::unordered_map<u64, u64> bda_alive;
+u64 bda_base_seq = 0;
+
+BdaRecord* BdaAt(u64 seq) {
+    if (seq == BdaRecord::NoBdaSeq || seq < bda_base_seq ||
+        seq - bda_base_seq >= bda_records.size()) {
+        return nullptr;
+    }
+    return &bda_records[seq - bda_base_seq];
+}
+
+void PushBda(BdaRecord record) {
+    if (bda_records.size() >= 8192) {
+        for (size_t i = 0; i < 1024; ++i) {
+            const BdaRecord& r = bda_records[i];
+            const auto it = bda_alive.find(r.address);
+            if (r.alive && it != bda_alive.end() && it->second == bda_base_seq + i) {
+                bda_alive.erase(it); // (older alive ones at the address are older still: gone too)
+            }
+        }
+        bda_records.erase(bda_records.begin(), bda_records.begin() + 1024);
+        bda_base_seq += 1024;
+    }
+    const u64 seq = bda_base_seq + bda_records.size();
+    auto [it, inserted] = bda_alive.try_emplace(record.address, seq);
+    record.prev_alive = inserted ? BdaRecord::NoBdaSeq : it->second;
+    it->second = seq;
+    bda_records.push_back(record);
+}
+
+/// The newest alive record at the address, marked destroyed (nullptr: none).
+BdaRecord* KillBda(u64 address) {
+    const auto it = bda_alive.find(address);
+    if (it == bda_alive.end()) {
+        return nullptr;
+    }
+    BdaRecord* r = BdaAt(it->second);
+    if (!r) {
+        bda_alive.erase(it);
+        return nullptr;
+    }
+    if (BdaAt(r->prev_alive)) {
+        it->second = r->prev_alive;
+    } else {
+        bda_alive.erase(it);
+    }
+    r->alive = false;
+    r->freed_ns = NowNs();
+    return r;
+}
+
 void RecordBda(u64 address, u64 size) {
     std::scoped_lock lk{bda_mutex};
-    if (bda_records.size() >= 8192) {
-        bda_records.erase(bda_records.begin(), bda_records.begin() + 1024);
-    }
-    bda_records.push_back({address, size, true, {}, 0});
+    PushBda({address, size, true, {}, 0});
 }
 
 void ForgetBda(u64 address) {
     std::scoped_lock lk{bda_mutex};
-    for (auto it = bda_records.rbegin(); it != bda_records.rend(); ++it) {
-        if (it->address == address && it->alive) {
-            it->alive = false;
-            it->freed_ns = NowNs();
-            return;
-        }
-    }
+    KillBda(address);
 }
 } // namespace
 
@@ -155,12 +204,9 @@ void ForgetBda(u64 address) {
 /// at an image's address names it (and says whether it was already destroyed).
 void RecordImageBda(u64 address, u64 size, const char* name) {
     std::scoped_lock lk{bda_mutex};
-    if (bda_records.size() >= 8192) {
-        bda_records.erase(bda_records.begin(), bda_records.begin() + 1024);
-    }
     BdaRecord record{address, size, true, {}, 0};
     std::snprintf(record.name, sizeof(record.name), "%s", name);
-    bda_records.push_back(record);
+    PushBda(record);
 }
 namespace {
 // bbport (device-loss build): the last 256 image frees, in free order, with the tick being
@@ -175,14 +221,9 @@ u64 image_free_count = 0; ///< guarded by bda_mutex
 
 void ForgetImageBda(u64 address) {
     std::scoped_lock lk{bda_mutex};
-    for (auto it = bda_records.rbegin(); it != bda_records.rend(); ++it) {
-        if (it->address == address && it->alive) {
-            it->alive = false;
-            it->freed_ns = NowNs();
-            image_frees[image_free_count++ % image_frees.size()] = {
-                *it, g_gpu_write_done_tick ? g_gpu_write_done_tick() - 1 : 0};
-            return;
-        }
+    if (const BdaRecord* r = KillBda(address)) {
+        image_frees[image_free_count++ % image_frees.size()] = {
+            *r, g_gpu_write_done_tick ? g_gpu_write_done_tick() - 1 : 0};
     }
 }
 
