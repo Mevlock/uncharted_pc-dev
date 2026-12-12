@@ -10,6 +10,8 @@
 #include "video_core/host_shaders/depth_stencil_bits_frag.h"
 #include "video_core/host_shaders/fs_tri_vert.h"
 #include "bbport_toggles.h"
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <atomic>
@@ -69,21 +71,64 @@ bool SceneTargets::ShaderResampled(const VideoCore::Image& image) const {
            (!(image.aspect_mask & vk::ImageAspectFlagBits::eStencil) ||
             instance.IsShaderStencilExportSupported() || force_stencil_bits);
 }
-// 1 for the scene size, 2 for half resolution (the game's post-processing chain), else 0.
-// Half resolution needs a scene size that halves exactly: the proxy keeps the scene's factor,
-// so the shaders' FragCoord conversion (1920 / scene width) stays correct for it.
-static u32 SizeDivisor(const VideoCore::ImageInfo& i, SceneResolution::Size scene,
-                       SceneResolution::Size native) {
+// 1 for the scene size, 2 for half resolution (the game's post-processing chain), 4 for quarter resolution while the
+// effects are lowered (dynamic resolution's effects stage), else 0.
+// Half resolution needs a scene size that halves exactly: the proxy keeps the scene's factor (times the effects'),
+// so the shaders' FragCoord conversion (shader constant / scene width, PackedForShaders) stays correct for it.
+u32 SceneTargets::Divisor(const VideoCore::ImageInfo& i) const {
     if (i.size.width == native.width && i.size.height == native.height) return 1;
-    if (i.size.width == native.width / 2 && i.size.height == native.height / 2 && scene.width % 2 == 0 &&
-        scene.height % 2 == 0 && !BbToggle::Disabled(BbToggle::SceneHalfRes)) {
+    if (BbToggle::Disabled(BbToggle::SceneHalfRes)) return 0;
+    if (i.size.width == native.width / 2 && i.size.height == native.height / 2 &&
+        native.width % 2 == 0 && native.height % 2 == 0 && size.width % 2 == 0 &&
+        size.height % 2 == 0) {
         return 2;
+    }
+    // Quarter-size targets (U3's particles and smoke, colour 73 with depth 13) keep their size (no stand-ins) unless
+    // the effects are lowered: they do not follow the scene's size.
+    if (i.size.width == native.width / 4 && i.size.height == native.height / 4 && native.width % 4 == 0 &&
+        native.height % 4 == 0 && QuarterSize() != SceneResolution::Size{native.width / 4, native.height / 4}) {
+        return 4;
     }
     return 0;
 }
+// `fx` of `base` (one axis), not below the console's own size of it (`console`) unless `base` already is.
+static u32 EffectSide(u32 base, u32 console, double fx) {
+    if (fx >= 1.0) return base;
+    const u32 lowered = u32(std::lround(double(base) * fx));
+    return std::max({lowered, std::min(base, console), 1u});
+}
+SceneResolution::Size SceneTargets::EffectSize(SceneResolution::Size base, u32 div, double fx) {
+    const auto console = SceneResolution::Console();
+    return {EffectSide(base.width, console.width / div, fx), EffectSide(base.height, console.height / div, fx)};
+}
+SceneResolution::Size SceneTargets::HalfSize() const {
+    return EffectSize({size.width / 2, size.height / 2}, 2, effects);
+}
+SceneResolution::Size SceneTargets::QuarterSize() const {
+    return EffectSize({native.width / 4, native.height / 4}, 4, effects);
+}
+bool SceneTargets::EffectsRoom(SceneResolution::Size scene, double fx) const {
+    if (scene == native || BbToggle::Disabled(BbToggle::SceneHalfRes)) return false; // no stand-ins
+    const SceneResolution::Size half{scene.width / 2, scene.height / 2};
+    const SceneResolution::Size quarter{native.width / 4, native.height / 4};
+    return (scene.width % 2 == 0 && scene.height % 2 == 0 && native.width % 2 == 0 && native.height % 2 == 0 &&
+            EffectSize(half, 2, fx) != half) ||
+           (native.width % 4 == 0 && native.height % 4 == 0 && EffectSize(quarter, 4, fx) != quarter);
+}
+SceneResolution::Size SceneTargets::Equivalent(u32 div) const {
+    if (div == 2) {
+        const auto half = HalfSize();
+        return {half.width * 2, half.height * 2};
+    }
+    if (div == 4) {
+        const auto quarter = QuarterSize();
+        return {quarter.width * 4, quarter.height * 4};
+    }
+    return size;
+}
 bool SceneTargets::Eligible(const VideoCore::Image& image) const {
     const auto& i = image.info;
-    const u32 div = SizeDivisor(i, size, native);
+    const u32 div = Divisor(i);
     if (!div || i.size.depth != 1 || i.resources.layers != 1 || i.num_samples != 1 ||
         i.props.is_block || !image.backing || image.backing->num_samples != 1) {
         return false;
@@ -100,8 +145,9 @@ bool SceneTargets::EligibleScene(const VideoCore::Image& image) const {
            Eligible(image);
 }
 SceneResolution::Size SceneTargets::ProxySize(const VideoCore::Image& image, u32 level) const {
-    const u32 div = std::max(1u, SizeDivisor(image.info, size, native));
-    return {std::max(1u, size.width / div >> level), std::max(1u, size.height / div >> level)};
+    const u32 div = std::max(1u, Divisor(image.info));
+    const auto base = div == 2 ? HalfSize() : div == 4 ? QuarterSize() : size;
+    return {std::max(1u, base.width >> level), std::max(1u, base.height >> level)};
 }
 void SceneTargets::SetNative(SceneResolution::Size value) {
     if (value == native) return;
@@ -110,7 +156,11 @@ void SceneTargets::SetNative(SceneResolution::Size value) {
     std::printf("Scene resolution: the game's targets are %ux%u\n", native.width, native.height);
 }
 bool SceneTargets::SetSize(SceneResolution::Size next) {
-    if (next == size) return false;
+    return SetSize(next, effects);
+}
+bool SceneTargets::SetSize(SceneResolution::Size next, double next_effects) {
+    next_effects = std::clamp(next_effects, 0.25, 1.0);
+    if (next == size && next_effects == effects) return false;
     ResolveAll();
     // bbport (perf): the stand-ins are destroyed once the GPU is past this point, as Sweep does, instead of
     // waiting here for the GPU to finish everything submitted: a dynamic resolution step (taken when the GPU
@@ -133,8 +183,17 @@ bool SceneTargets::SetSize(SceneResolution::Size next) {
     ++generation;
     recent = {};
     size = next;
-    std::printf("Scene resolution: raster %ux%u, half-resolution targets %ux%u, UI 1920x1080 "
-                "(live)\n", size.width, size.height, size.width / 2, size.height / 2);
+    effects = next_effects;
+    const auto half = HalfSize();
+    std::printf("Scene resolution: raster %ux%u, half-resolution targets %ux%u, UI %ux%u (live)", size.width,
+                size.height, half.width, half.height, SceneResolution::Console().width,
+                SceneResolution::Console().height);
+    if (effects < 1.0) {
+        const auto quarter = QuarterSize();
+        std::printf("; effects at %.0f%%: quarter-size targets %ux%u", effects * 100.0, quarter.width,
+                    quarter.height);
+    }
+    std::printf("\n");
     return true;
 }
 void SceneTargets::Sweep() {

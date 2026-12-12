@@ -280,6 +280,7 @@ private:
         u32 scene_size = 0;
         std::array<float, 2> target_scale{};
         u64 meta_clears = 0; ///< TextureCache::MetaClears when stored
+        std::array<float, 2> pass_effects{1.0f, 1.0f};
     } begin_memo;
     u64 begin_memo_hits = 0, begin_memo_misses = 0;
     void Resolve();
@@ -515,6 +516,9 @@ private:
     /// halved for a depth buffer of exactly half its size, none otherwise.
     std::array<float, 2> SceneJitterFor(VideoCore::ImageId depth);
     std::array<float, 2> target_scale{1.0f, 1.0f}; ///< pass drawn into the upscaler's output-size images
+    /// bbport: a reduced pass's size over the scene's (below 1: a half-size pass with dynamic resolution's effects
+    /// lowered; SceneJitterFor).
+    std::array<float, 2> pass_effects{1.0f, 1.0f};
     const bool host_markers_enabled;
     const bool guest_markers_enabled;
 

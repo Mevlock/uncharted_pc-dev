@@ -875,11 +875,18 @@ bool TemporalUpscaler::OnFrameStart() {
                 const bool capable = UseDlss() || (upscaler_in_use == BbSettings::UpscalerFsr3 && !UseFsr4() &&
                                                    !UseXess());
                 const double share = target_width ? double(early_scene_width) / double(target_width) : 1.0;
-                dynres_scale = DynRes::Tick(active && dispatched_last_frame && capable, capable, share);
+                // (effects first: only when lowering them makes a stand-in smaller at this render size)
+                const bool effects_room = scene_targets.EffectsRoom(size, 0.5);
+                const auto level = DynRes::Tick(active && dispatched_last_frame && capable, capable, share,
+                                                effects_room);
+                dynres_scale = level.scale;
+                dynres_effects = level.effects;
             }
             DynRes::ScaledSize(dynres_scale, early_scene_width, early_scene_height, size.width, size.height);
         }
-        scene_targets.SetSize(active && !OwnScene() ? size : scene_targets.Native());
+        const bool stand_ins = active && !OwnScene();
+        scene_targets.SetSize(stand_ins ? size : scene_targets.Native(),
+                              stand_ins && DynResPath() ? dynres_effects : 1.0);
     }
     BbSettings::Get().active_render_width = SceneWidth();
     BbSettings::Get().active_render_height = SceneHeight();

@@ -452,6 +452,7 @@ private:
     /// early_scene_width x height the scene is drawn at (1: all of it).
     [[nodiscard]] bool DynResPath() const noexcept;
     double dynres_scale = 1.0;
+    double dynres_effects = 1.0; ///< the effects' share (SceneTargets::SetSize; the effects stage)
     u64 dynres_flip = ~0ull; ///< the shown frame the governor last ticked at
     /// The size the upscaler's resources and its DLSS feature / FSR 3.1 context are made for, for a frame drawn at
     /// w x h: with dynamic resolution the configured scene size (the largest), else w x h.

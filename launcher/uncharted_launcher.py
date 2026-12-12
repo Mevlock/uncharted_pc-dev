@@ -2217,7 +2217,8 @@ class Launcher:
                  _('Lowers the render resolution while the GPU cannot keep the frame rate and raises it again '
                    'when it can, in steps down to the chosen share of the render resolution. Only with an upscaled '
                    'render resolution and NVIDIA DLSS or AMD FSR 3 (not FSR 4 or XeSS); it then runs the upscaling '
-                   "before the game's post-processing."))
+                   "before the game's post-processing. Effects (particles and smoke) are lowered first, then "
+                   'the resolution; effects recover last.'))
         self.section(f, _('Frame generation'))
         hint = _('Frames made between two of the game\'s, for smoother motion: 60 FPS shows as 120. '
                  'Use Mailbox or Immediate presentation and a display of at least that refresh rate. '
