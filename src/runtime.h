@@ -260,6 +260,8 @@ void runtime_freeze_guest(int on);
 void runtime_freeze_reason(unsigned reason,int on,const char *why);
 unsigned runtime_freeze_reasons(void);
 unsigned runtime_freeze_resume_count(void);
+/* runtime_thread.c: BB_AUDIO_FADE_MS, the sound's fade at the background and menu pauses (0: none). */
+unsigned runtime_audio_fade_ms(void);
 void runtime_wait_print(double now);
 void runtime_wait_caller(uint64_t caller, uint64_t arg);
 #endif
