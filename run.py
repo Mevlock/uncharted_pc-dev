@@ -65,6 +65,8 @@ import port_options
 import privacy
 from prepare import collection_folder
 EXECUTABLES = {'u1': 'eboot.bin', 'u2': 'big2-ps4_Shipping.elf', 'u3': 'big3-ps4_Shipping.elf'}
+DATA_CHECKS = {'big2-ps4_Shipping.elf': 'u2data/build/main/pak22_ps4.txt',
+               'big3-ps4_Shipping.elf': 'u3data/build/main/pak23_ps4.txt'}
 LOADEXEC_EXIT = 101  # runtime_services.c: the game asked for another executable
 RESTART_EXIT = 102   # probe.c runtime_restart: the in-game menu's "Apply and restart" (and loading another save)
 # A start straight into play (docs/START.md, docs/BENCHMARK.md): for the first start only.
@@ -333,6 +335,14 @@ def main():
         if not (game / file).is_file():
             fail(f'No {file} in {game}: the game dump is incomplete (extract the game again) or the wrong folder '
                  'is chosen for this game.')
+        # The level list Uncharted 2 and 3 read before their first frame (LevelMgr::CachePakFilenames, U2 0x569130):
+        # without it U2 crashed reading address 0x10 at 0x569e27 (issue #59). BB_DATA_CHECK=0: no check.
+        level_list = DATA_CHECKS.get(file)
+        if level_list and env.get('BB_DATA_CHECK') != '0' and collection_folder(game):
+            path = game / level_list
+            if not path.is_file() or b'level-name' not in path.read_bytes():
+                fail(f'No {level_list} in {game} (or it lists no levels): the game dump is incomplete or damaged; '
+                     'extract the game again.')
         out = out_root / Path(exe).stem.split('-')[0]
         prepare(game, file, out)
         run_script('content_profile.py', game, '--out', out, '--sku', env.get('BB_CONTENT_SKU', 'full'))
