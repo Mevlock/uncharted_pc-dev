@@ -112,8 +112,23 @@ void SceneTargets::SetNative(SceneResolution::Size value) {
 bool SceneTargets::SetSize(SceneResolution::Size next) {
     if (next == size) return false;
     ResolveAll();
-    scheduler.Finish();
-    entries.clear(); // no command buffer can still reference these images/views
+    // bbport (perf): the stand-ins are destroyed once the GPU is past this point, as Sweep does, instead of
+    // waiting here for the GPU to finish everything submitted: a dynamic resolution step (taken when the GPU
+    // is the limit) stalled the frame for about one GPU frame. BB_SCENE_SIZE_FINISH=1: the old full wait.
+    static const bool finish = [] {
+        const char* env = std::getenv("BB_SCENE_SIZE_FINISH");
+        return env && env[0] == '1';
+    }();
+    if (finish) {
+        scheduler.Finish();
+        entries.clear(); // no command buffer can still reference these images/views
+    } else {
+        for (auto& [key, entry] : entries) {
+            std::shared_ptr<Entry> gone{std::move(entry)};
+            scheduler.DeferOperation([gone]() mutable { gone.reset(); });
+        }
+        entries.clear();
+    }
     tracked.clear();
     ++generation;
     recent = {};
