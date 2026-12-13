@@ -32,6 +32,12 @@ intro at 120 FPS (FSR 3, DLSS 2x) and 240 FPS (DLSS 4x) from 60, pacing within 1
 `BB_FRAME_DUMP_TRIGGER` (tools/drive.py `shot`) also writes the generated frames and the
 inputs (`fg_depth`, `fg_motion`).
 
+## Background pause sound fade
+
+When the game pauses in the background (`BB_PAUSE_ON_FOCUS_LOST`) or behind the port menu, the sound fades out over
+`BB_AUDIO_FADE_MS` (default 150, 0-1000) before the game threads freeze, and fades back in on resume.
+`BB_AUDIO_FADE_MS=0` is the old hard cut.
+
 ## Intel XeSS (2026-10-20)
 
 `BB_UPSCALER=xess` (launcher: Anti-aliasing > Intel XeSS) runs XeSS Super Resolution on any Vulkan

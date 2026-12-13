@@ -82,22 +82,70 @@ static unsigned freeze_reasons;
 static volatile unsigned freeze_resumes;
 unsigned runtime_freeze_resume_count(void) { return __atomic_load_n(&freeze_resumes,__ATOMIC_ACQUIRE); }
 unsigned runtime_freeze_reasons(void) { return __atomic_load_n(&freeze_reasons,__ATOMIC_RELAXED); }
+/* The background and menu pauses (reasons 2 and 8) start BB_AUDIO_FADE_MS (150, 0: at once, as before) late: the game
+ * runs on that long while its sound fades out (runtime_audio.c), so the sound does not stop with a click. The other
+ * reasons (the preparation page and hold, the exit's save) freeze at once. */
+#define FREEZE_FADED_REASONS (2u|8u)
+unsigned runtime_audio_fade_ms(void) {
+    static int ms=-1;
+    if (ms<0) {
+        const char *e=getenv("BB_AUDIO_FADE_MS");
+        long v=e && *e ? strtol(e,NULL,10) : 150;
+        ms=v<0 ? 0 : v>1000 ? 1000 : (int)v;
+    }
+    return (unsigned)ms;
+}
+static unsigned freeze_generation; /* under freeze_lock: a delayed freeze applies only if nothing changed since */
+/* Needs freeze_lock. */
+static int freeze_apply_locked(int now) {
+    if ((runtime_freeze_flag!=0)==now) return 0;
+    /* The game's clocks stop with its threads, so it resumes as if no time passed (the hold freezes a running
+     * game). They start again before the threads are released, so a woken thread never reads a stopped clock. */
+    if (!now) runtime_guest_clock_pause(0);
+    if (!now) __atomic_add_fetch(&freeze_resumes,1,__ATOMIC_RELEASE);
+    runtime_freeze_flag=now;
+    if (now) runtime_guest_clock_pause(1);
+    if (!now) pthread_cond_broadcast(&freeze_cv);
+    return 1;
+}
+typedef struct { unsigned generation; const char *why; } DelayedFreeze;
+static void *delayed_freeze(void *arg) {
+    DelayedFreeze d=*(DelayedFreeze *)arg;
+    free(arg);
+    usleep((useconds_t)(runtime_audio_fade_ms()+10u)*1000u); /* the fade, and a period of silence after it */
+    pthread_mutex_lock(&freeze_lock);
+    const int applied=d.generation==freeze_generation && freeze_reasons!=0 && freeze_apply_locked(1);
+    pthread_mutex_unlock(&freeze_lock);
+    if (applied) {
+        printf("Runtime: game threads frozen (%s; after the sound's %u ms fade)\n",d.why,runtime_audio_fade_ms());
+        fflush(stdout);
+    }
+    return NULL;
+}
 void runtime_freeze_reason(unsigned reason,int on,const char *why) {
     pthread_mutex_lock(&freeze_lock);
     const unsigned before=freeze_reasons;
     freeze_reasons=on ? (before|reason) : (before&~reason);
-    const int was=before!=0, now=freeze_reasons!=0;
-    if (was!=now) {
-        /* The game's clocks stop with its threads, so it resumes as if no time passed (the hold freezes a running
-         * game). They start again before the threads are released, so a woken thread never reads a stopped clock. */
-        if (!now) runtime_guest_clock_pause(0);
-        if (!now) __atomic_add_fetch(&freeze_resumes,1,__ATOMIC_RELEASE);
-        runtime_freeze_flag=now;
-        if (now) runtime_guest_clock_pause(1);
-        if (!now) pthread_cond_broadcast(&freeze_cv);
+    const int now=freeze_reasons!=0;
+    int changed=0, delayed=0;
+    if (before!=freeze_reasons) ++freeze_generation; /* a pending delayed freeze is dropped or re-planned */
+    if (now && !runtime_freeze_flag && runtime_audio_fade_ms() && !(freeze_reasons&~FREEZE_FADED_REASONS)) {
+        DelayedFreeze *d=malloc(sizeof *d);
+        pthread_t t;
+        pthread_attr_t attr;
+        if (d) {
+            d->generation=freeze_generation;
+            d->why=why;
+            pthread_attr_init(&attr);
+            pthread_attr_setdetachstate(&attr,PTHREAD_CREATE_DETACHED);
+            delayed=pthread_create(&t,&attr,delayed_freeze,d)==0;
+            pthread_attr_destroy(&attr);
+            if (!delayed) free(d);
+        }
     }
+    if (!delayed) changed=freeze_apply_locked(now);
     pthread_mutex_unlock(&freeze_lock);
-    if (was!=now) {
+    if (changed) {
         printf("Runtime: game threads %s (%s)\n",now ? "frozen" : "resumed",why);
         fflush(stdout);
     }

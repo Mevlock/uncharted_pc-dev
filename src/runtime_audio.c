@@ -45,6 +45,7 @@ typedef struct {
     int out_channels; /* 8-channel ports: channels sent to SDL (2, 6 or 8); the game's mix is folded here */
     int plain_stereo; /* the device took only plain stereo: an 8-channel port stays folded to 2 */
     int32_t volume[8];
+    float fade;                     /* the pause fade's gain (runtime_audio_fade_ms): 1 playing, 0 paused */
     SDL_AudioStream *stream;        /* NULL: the timer sink */
     unsigned speaker_epoch;         /* the speaker layout out_channels was set for */
     uint64_t retry_ns;              /* no stream: the next try to open one (0: never, SDL audio is off) */
@@ -312,6 +313,7 @@ static ABI int32_t audio_open(int32_t user, int32_t type, int32_t index, uint32_
     p->sample_bytes=p->is_float ? 4 : 2; p->frames=(int)length; p->std_layout=format>=6;
     p->out_channels=p->channels;
     for (int c=0;c<8;++c) p->volume[c]=VOLUME_0DB;
+    p->fade=1.0f;
     /* (the device is opened with only this port's lock and sdl_lock held: the other ports play on meanwhile, G4) */
     pthread_mutex_lock(&sdl_lock);
     if (sdl_audio()) open_port(p,0);
@@ -421,12 +423,21 @@ static int32_t put_port(int32_t handle, const void *data, int self_paced, int64_
     static const int remap[8]={0,1,2,3,6,7,4,5};
     /* No SDL stream (timer sink, BB_AUDIO=none) and no dump: nothing takes the samples. */
     const int wanted=p->stream || p->dump;
-    if (wanted) for (size_t f=0;f<(size_t)p->frames;++f) for (int c=0;c<p->channels;++c) {
-        int target=p->channels==8 && !p->std_layout ? remap[c] : c;
-        size_t from=f*(size_t)p->channels+(size_t)c, to=f*(size_t)p->channels+(size_t)target;
-        float gain=(float)p->volume[c]/VOLUME_0DB;
-        if (p->is_float) { float v; memcpy(&v,(const char *)data+from*4,4); v*=gain; memcpy(converted+to*4,&v,4); }
-        else { int16_t v; memcpy(&v,(const char *)data+from*2,2); v=(int16_t)((float)v*gain); memcpy(converted+to*2,&v,2); }
+    /* The background and menu pauses (runtime_thread.c) start a fade's length late: the sound fades out meanwhile,
+       and in again from where it stopped once the game runs on (BB_AUDIO_FADE_MS=0: cut and back at once). */
+    const unsigned fade_ms=runtime_audio_fade_ms();
+    const float fade_to=fade_ms && (runtime_freeze_reasons()&(2u|8u)) ? 0.0f : 1.0f;
+    const float fade_step=fade_ms ? 1.0f/((float)fade_ms*48.0f) : 1.0f;
+    if (wanted) for (size_t f=0;f<(size_t)p->frames;++f) {
+        if (p->fade<fade_to) p->fade=p->fade+fade_step<fade_to ? p->fade+fade_step : fade_to;
+        else if (p->fade>fade_to) p->fade=p->fade-fade_step>fade_to ? p->fade-fade_step : fade_to;
+        for (int c=0;c<p->channels;++c) {
+            int target=p->channels==8 && !p->std_layout ? remap[c] : c;
+            size_t from=f*(size_t)p->channels+(size_t)c, to=f*(size_t)p->channels+(size_t)target;
+            float gain=(float)p->volume[c]/VOLUME_0DB*p->fade;
+            if (p->is_float) { float v; memcpy(&v,(const char *)data+from*4,4); v*=gain; memcpy(converted+to*4,&v,4); }
+            else { int16_t v; memcpy(&v,(const char *)data+from*2,2); v=(int16_t)((float)v*gain); memcpy(converted+to*2,&v,2); }
+        }
     }
     if (p->dump) fwrite(converted,1,bytes,p->dump);
     /* Fewer speakers than the game's 7.1 mix: stereo gets FL/FR at full level and centre and
