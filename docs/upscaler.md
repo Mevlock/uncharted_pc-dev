@@ -32,6 +32,14 @@ intro at 120 FPS (FSR 3, DLSS 2x) and 240 FPS (DLSS 4x) from 60, pacing within 1
 `BB_FRAME_DUMP_TRIGGER` (tools/drive.py `shot`) also writes the generated frames and the
 inputs (`fg_depth`, `fg_motion`).
 
+## U2/U3 start-up check of the level list (GitHub #59)
+
+Uncharted 2 and 3 read their level list (`u2data/build/main/pak22_ps4.txt`, `u3data/build/main/pak23_ps4.txt`)
+before the first frame; a missing or damaged one left the level-manager pointer null and the game crashed reading
+address 0x10 (U2 1.02 at 0x569e27, `LevelMgr::CachePakFilenames`). The launcher now stops with "the game dump is
+incomplete or damaged; extract the game again" when the file is missing or lists no `level-name`.
+`BB_DATA_CHECK=0` skips the check.
+
 ## Intel XeSS (2026-10-20)
 
 `BB_UPSCALER=xess` (launcher: Anti-aliasing > Intel XeSS) runs XeSS Super Resolution on any Vulkan
