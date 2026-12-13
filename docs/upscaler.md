@@ -32,6 +32,20 @@ intro at 120 FPS (FSR 3, DLSS 2x) and 240 FPS (DLSS 4x) from 60, pacing within 1
 `BB_FRAME_DUMP_TRIGGER` (tools/drive.py `shot`) also writes the generated frames and the
 inputs (`fg_depth`, `fg_motion`).
 
+## Dynamic resolution (off by default)
+
+`BB_DYN_RES=1` (launcher: Anti-aliasing > Dynamic resolution) lowers the upscaler's input while the GPU cannot hold
+the frame rate and raises it again when it can. It needs an upscaled render resolution and DLSS or FSR 3; it then
+upscales before the game's post-processing (`BB_SCALED_BEFORE_POST=1`) and renders the scene into the top-left of its
+targets, giving the upscaler that sub-rectangle (the upscaler and its history are kept).
+
+- `BB_DYN_RES_FLOOR` (0.25-0.95, default 0.75): the lowest share of the render resolution.
+- `BB_DYN_RES_UP` (default 3): calm windows needed before a step up (doubles when a step up is undone within 15 s,
+  reset after 60 s). `BB_DYN_RES_MAX_FPS` (default 72) caps the target.
+
+GPU busy time comes from timestamps over ~1.5 s windows; loading gaps, short windows and the front end don't vote.
+A step does not wait for the GPU to finish the submitted work: the old stand-ins are destroyed once the GPU is past
+them (`BB_SCENE_SIZE_FINISH=1` restores the full wait, which stalled the step's frame by about one GPU frame).
 ## Intel XeSS (2026-10-20)
 
 `BB_UPSCALER=xess` (launcher: Anti-aliasing > Intel XeSS) runs XeSS Super Resolution on any Vulkan
