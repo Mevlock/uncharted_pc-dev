@@ -224,8 +224,12 @@ CAMERA_VERTICAL_MAX = 8.0   # the normal camera's up / down (its arc is 1.3-5x s
 # Left Alt frees the mouse cursor. (The in-game menu's key is a binding of its own: MENU_ACTION.)
 RESERVED_KEYS = {'Alt_L': 'Left Alt frees the mouse cursor while held.'}
 
+# Anti-aliasing page: dynamic resolution (BB_DYN_RES) and the lowest share of the render size it uses.
+DYN_RES = [('off', 'Off'), ('0.875', 'On, down to 87.5%'), ('0.75', 'On, down to 75%'),
+           ('0.625', 'On, down to 62.5%'), ('0.5', 'On, down to 50%')]
+
 APP_DEFAULTS = {'game_dir': '', 'game_dir_u1': '', 'game_dir_u2': '', 'game_dir_u3': '', 'user_dir': '', 'portable': False, 'start': 'u1', 'language': '1', 'ui_language': '', 'player_name': '',
-                'fullscreen': False, 'pause_in_background': False, 'present_mode': 'Mailbox', 'frame_rate': '60', 'fps_limit': '0', 'frame_pacing': 'off', 'show_fps': False, 'hdr': 'off', 'hdr_tone': '2', 'hdr_peak_nits': '1000', 'hdr_paper_white': '203', 'bloom': True, 'depth_of_field': '1', 'skip_intro': False, 'job_threads': 'auto', 'unlock_chapters': False, 'unlock_rewards': False, 'prep_unknown_versions': False, 'skip_friends_notice': True, 'anisotropy': '0', 'full_res_textures': False, 'hires_shadows': False, 'sun_shadows': 'ps4', 'sun_shadow_edges': 'sharp', 'character_motion': False,
+                'fullscreen': False, 'pause_in_background': False, 'present_mode': 'Mailbox', 'frame_rate': '60', 'fps_limit': '0', 'frame_pacing': 'off', 'show_fps': False, 'hdr': 'off', 'hdr_tone': '2', 'hdr_peak_nits': '1000', 'hdr_paper_white': '203', 'bloom': True, 'depth_of_field': '1', 'skip_intro': False, 'job_threads': 'auto', 'unlock_chapters': False, 'unlock_rewards': False, 'prep_unknown_versions': False, 'skip_friends_notice': True, 'anisotropy': '0', 'full_res_textures': False, 'hires_shadows': False, 'sun_shadows': 'ps4', 'sun_shadow_edges': 'sharp', 'character_motion': False, 'dyn_res': 'off',
                 'window_size': '1920x1080', 'fullscreen_resolution': 'desktop', 'render_resolution': '1080', 'ultrawide': 'auto', 'fov': '100', 'scaler': 'fsr1', 'sharpening': '500',
                 'anti_aliasing': 'off', 'dlss_model': 'default', 'aa_sharpness': 'auto', 'frame_generation': 'off', 'low_latency': '0',
                 'frame_gen_multiplier': '2', 'speakers': 'auto', 'extra_env': '', 'close_on_play': False, 'play_main_menu': False,
@@ -1117,6 +1121,12 @@ def game_environment(s, start=None):
         compute = lists[0].with_name(f'{start}_compute_keys.txt')
         if compute.is_file():
             env['BB_COMPUTE_LIST'] = str(compute)
+    # Dynamic resolution: the renderer changes the size of the upscaler's input, which needs the upscaling before the
+    # post-processing (BB_SCALED_BEFORE_POST) on the scene stand-ins (not the game's own scene targets).
+    dyn_res = str(s.get('dyn_res') or 'off')
+    if dyn_res in {key for key, _label in DYN_RES if key != 'off'}:
+        env.update({'BB_DYN_RES': '1', 'BB_DYN_RES_FLOOR': dyn_res, 'BB_SCALED_BEFORE_POST': '1',
+                    'BB_SCENE_OWN_SIZE': '0'})
     for item in str(s['extra_env']).split():
         if '=' in item:
             key, value = item.split('=', 1)
@@ -2203,6 +2213,12 @@ class Launcher:
                  _('Sharpens the picture after the anti-aliasing (DLSS, FSR, TAA), which can look '
                    'slightly soft, most at the upscaled render resolutions.'))
         self.check(f, 'character_motion', _('Character motion vectors'), _(CHARACTER_MOTION_HINT))
+        self.row(f, _('Dynamic resolution'), self.choice(f, 'dyn_res', DYN_RES, 34),
+                 _('Lowers the render resolution while the GPU cannot keep the frame rate and raises it again '
+                   'when it can, in steps down to the chosen share of the render resolution. Only with an upscaled '
+                   'render resolution and NVIDIA DLSS or AMD FSR 3 (not FSR 4 or XeSS); it then runs the upscaling '
+                   "before the game's post-processing. Effects (particles and smoke) are lowered first, then "
+                   'the resolution; effects recover last.'))
         self.section(f, _('Frame generation'))
         hint = _('Frames made between two of the game\'s, for smoother motion: 60 FPS shows as 120. '
                  'Use Mailbox or Immediate presentation and a display of at least that refresh rate. '

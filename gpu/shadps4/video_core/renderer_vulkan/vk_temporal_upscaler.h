@@ -448,6 +448,16 @@ private:
     /// The size the scene is drawn at (jitter, mip bias): the stand-ins' with EarlyScaled.
     [[nodiscard]] u32 SceneWidth() const;
     [[nodiscard]] u32 SceneHeight() const;
+    /// Dynamic resolution (vk_dynres.h, BB_DYN_RES=1): on the stand-ins of EarlyScaled (not OwnScene), the share of
+    /// early_scene_width x height the scene is drawn at (1: all of it).
+    [[nodiscard]] bool DynResPath() const noexcept;
+    double dynres_scale = 1.0;
+    double dynres_effects = 1.0; ///< the effects' share (SceneTargets::SetSize; the effects stage)
+    u64 dynres_flip = ~0ull; ///< the shown frame the governor last ticked at
+    /// The size the upscaler's resources and its DLSS feature / FSR 3.1 context are made for, for a frame drawn at
+    /// w x h: with dynamic resolution the configured scene size (the largest), else w x h.
+    [[nodiscard]] std::array<u32, 2> ResourceSize(u32 w, u32 h) const noexcept;
+    u32 dispatch_width = 0, dispatch_height = 0; ///< the frame's render size within width x height
     /// bbport PROTOTYPE (DLSS rework 7, BB_PROJECTION_JITTER=1, Uncharted 1-3, 1.02): the jitter
     /// is in the game's projection (runtime_ultrawide.c); OnFrameStart writes the next one to the
     /// game's slot, the frame's own is read back from the velocity pass (UseProjectionJitter).

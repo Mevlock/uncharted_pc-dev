@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "video_core/renderer_vulkan/vk_temporal_upscaler.h"
+#include "video_core/renderer_vulkan/vk_dynres.h"
 #include "video_core/renderer_vulkan/vk_gpu_profiler.h"
 #include "video_core/renderer_vulkan/motion_history.h"
 #include "shader_recompiler/runtime_info.h"
@@ -305,6 +306,10 @@ FfxVkPortableUpscaleCreateInfo MakeCreateInfo(u32 w, u32 h, u32 ow, u32 oh, bool
     create_info.flags = hdr ? FFX_VK_PORTABLE_CONTEXT_HDR_COLOR_INPUT |
                                   FFX_VK_PORTABLE_CONTEXT_AUTO_EXPOSURE
                             : 0;
+    // Dynamic resolution (vk_dynres.h): the frames may be drawn smaller than the context's size.
+    if (hdr && DynRes::Enabled()) {
+        create_info.flags |= FFX_VK_PORTABLE_CONTEXT_DYNAMIC_RESOLUTION;
+    }
     create_info.maxRenderSize = {w, h};
     create_info.maxOutputSize = {ow, oh};
     return create_info;
@@ -640,6 +645,17 @@ u32 TemporalUpscaler::SceneHeight() const {
            : Scaled() || early_native ? render_height : scene_targets.Size().height;
 }
 
+bool TemporalUpscaler::DynResPath() const noexcept {
+    return DynRes::Enabled() && EarlyScaled() && !OwnScene();
+}
+
+std::array<u32, 2> TemporalUpscaler::ResourceSize(u32 w, u32 h) const noexcept {
+    if (DynResPath() && w <= early_scene_width && h <= early_scene_height) {
+        return {early_scene_width, early_scene_height};
+    }
+    return {w, h};
+}
+
 bool TemporalUpscaler::BeforePostWanted(int upscaler) const {
     if (!scaled_session) {
         return true; // the game's own size, not patched: always the scene (Run)
@@ -849,8 +865,28 @@ bool TemporalUpscaler::OnFrameStart() {
     // DLSS rework 12: the scene's stand-ins at the wanted size while the upscaler is on.
     if (EarlyScaled()) {
         // (the game's own scene size, OwnScene: the game's targets are that size, no stand-ins)
-        scene_targets.SetSize(active && !OwnScene() ? SceneResolution::Size{early_scene_width, early_scene_height}
-                                                    : scene_targets.Native());
+        SceneResolution::Size size{early_scene_width, early_scene_height};
+        // Dynamic resolution: the share of that size the governor picked, once per shown frame. This is the display
+        // pass: the frame's scene has been upscaled, the next one is drawn at the new size.
+        if (DynResPath()) {
+            const u64 flip = g_flips.load(std::memory_order_relaxed);
+            if (flip != dynres_flip) {
+                dynres_flip = flip;
+                const bool capable = UseDlss() || (upscaler_in_use == BbSettings::UpscalerFsr3 && !UseFsr4() &&
+                                                   !UseXess());
+                const double share = target_width ? double(early_scene_width) / double(target_width) : 1.0;
+                // (effects first: only when lowering them makes a stand-in smaller at this render size)
+                const bool effects_room = scene_targets.EffectsRoom(size, 0.5);
+                const auto level = DynRes::Tick(active && dispatched_last_frame && capable, capable, share,
+                                                effects_room);
+                dynres_scale = level.scale;
+                dynres_effects = level.effects;
+            }
+            DynRes::ScaledSize(dynres_scale, early_scene_width, early_scene_height, size.width, size.height);
+        }
+        const bool stand_ins = active && !OwnScene();
+        scene_targets.SetSize(stand_ins ? size : scene_targets.Native(),
+                              stand_ins && DynResPath() ? dynres_effects : 1.0);
     }
     BbSettings::Get().active_render_width = SceneWidth();
     BbSettings::Get().active_render_height = SceneHeight();
@@ -1082,6 +1118,8 @@ bool TemporalUpscaler::EnsureResources(u32 w, u32 h, u32 ow, u32 oh, bool hdr) {
     }
     width = w;
     height = h;
+    dispatch_width = w;
+    dispatch_height = h;
     out_width = ow;
     out_height = oh;
     context_hdr = hdr;
@@ -1566,11 +1604,14 @@ void TemporalUpscaler::OnBlendedSceneDraw() {
         !(color.usage_flags & vk::ImageUsageFlagBits::eTransferSrc)) {
         return;
     }
-    if (!EnsureResources(w, h, Scaled() ? target_width : ow,
+    const auto rs = ResourceSize(w, h);
+    if (!EnsureResources(rs[0], rs[1], Scaled() ? target_width : ow,
                          Scaled() ? target_height : oh, !Scaled())) {
         failed = true;
         return;
     }
+    dispatch_width = w;
+    dispatch_height = h;
     scheduler.EndRendering();
     vk::Image source = color.GetImage();
     vk::ImageLayout source_layout = vk::ImageLayout::eTransferSrcOptimal;
@@ -1630,7 +1671,9 @@ void TemporalUpscaler::OnSceneComposite() {
                                 : std::array<u32, 2>{color.info.size.width, color.info.size.height};
     const u32 w = reduced ? scene_targets.Size().width : scene[0];
     const u32 h = reduced ? scene_targets.Size().height : scene[1];
-    if (w != width || h != height || !(color.usage_flags & vk::ImageUsageFlagBits::eStorage)) {
+    const auto rs = ResourceSize(w, h);
+    if (rs[0] != width || rs[1] != height || w != dispatch_width || h != dispatch_height ||
+        !(color.usage_flags & vk::ImageUsageFlagBits::eStorage)) {
         return;
     }
     scheduler.EndRendering();
@@ -1663,7 +1706,7 @@ bool TemporalUpscaler::RecordReactive(vk::ImageView color_view) {
     const vk::ImageView opaque = *opaque_view, mask = *reactive_view;
     const vk::Pipeline pipeline = *reactive_pipeline;
     const vk::PipelineLayout layout = *reactive_pipeline_layout;
-    const u32 w = width, h = height;
+    const u32 w = dispatch_width, h = dispatch_height;
     // Relative color change times the scale (default 1), zero below the threshold (0.2), at
     // most the maximum (0.9, never fully reactive) — the defaults of AMD's mask generator.
     const auto& settings = BbSettings::Get();
@@ -1765,10 +1808,13 @@ void TemporalUpscaler::Run() {
         }
         return;
     }
-    if (!EnsureResources(w, h, ow, oh, true)) {
+    const auto rs = ResourceSize(w, h);
+    if (!EnsureResources(rs[0], rs[1], ow, oh, true)) {
         failed = true;
         return;
     }
+    dispatch_width = w;
+    dispatch_height = h;
     post_depth_drawn = false;
     if (own) {
         EnsurePostCopies(ow, oh, depth.info.pixel_format);
@@ -1974,7 +2020,7 @@ void TemporalUpscaler::Run() {
         FfxVkPortableUpscaleCreateInfo create_info{};
         create_info.structSize = sizeof(create_info);
         create_info.flags = FFX_VK_PORTABLE_CONTEXT_HDR_COLOR_INPUT | FFX_VK_PORTABLE_CONTEXT_AUTO_EXPOSURE;
-        create_info.maxRenderSize = {w, h};
+        create_info.maxRenderSize = {width, height}; // the context's (dynamic resolution: w x h is within it)
         create_info.maxOutputSize = {ow, oh};
         BbGpuCheckpoint(cmdbuf, "fsr3 upscale", ow, oh);
         if (const u64 issues = ffxVkPortableValidateUpscaleDispatchInfo(&create_info, &info)) {
@@ -4588,7 +4634,9 @@ bool TemporalUpscaler::RecordDlss(vk::CommandBuffer cmdbuf, const Dlss::Resource
                                   float frame_ms, bool hdr) {
     Dlss* dlss = Dlss::Get();
     // (the model: the frame's value, BbLive; a new one makes a new feature below, as a new size does)
-    const Dlss::FeatureDesc desc{w, h, ow, oh, Dlss::QualityForScale(float(ow) / float(w)), hdr,
+    // Dynamic resolution: the feature keeps the largest size; the frame's own is its render subrect (the bridge).
+    const auto fs = ResourceSize(w, h);
+    const Dlss::FeatureDesc desc{fs[0], fs[1], ow, oh, Dlss::QualityForScale(float(ow) / float(fs[0])), hdr,
                                  BbLive::Render().dlss_model};
     bool ok = true;
     if (dlss_precreate_thread.joinable()) {

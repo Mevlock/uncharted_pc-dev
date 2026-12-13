@@ -32,6 +32,37 @@ intro at 120 FPS (FSR 3, DLSS 2x) and 240 FPS (DLSS 4x) from 60, pacing within 1
 `BB_FRAME_DUMP_TRIGGER` (tools/drive.py `shot`) also writes the generated frames and the
 inputs (`fg_depth`, `fg_motion`).
 
+## Dynamic resolution (off by default)
+
+`BB_DYN_RES=1` (launcher: Anti-aliasing > Dynamic resolution) lowers the upscaler's input while the GPU cannot hold
+the frame rate and raises it again when it can. It needs an upscaled render resolution and DLSS or FSR 3; it then
+upscales before the game's post-processing (`BB_SCALED_BEFORE_POST=1`) and renders the scene into the top-left of its
+targets, giving the upscaler that sub-rectangle (the upscaler and its history are kept).
+
+- `BB_DYN_RES_FLOOR` (0.25-0.95, default 0.75): the lowest share of the render resolution.
+- `BB_DYN_RES_UP` (default 3): calm windows needed before a step up (doubles when a step up is undone within 15 s,
+  reset after 60 s). `BB_DYN_RES_MAX_FPS` (default 72) caps the target.
+- `BB_DYN_RES_FX` (default on; `0` skips it): the effects stage. Effects are lowered first, then the resolution:
+  the ladder starts with effects 100% -> 75% -> 50% at the full scene size, then the scene steps with effects at 50%;
+  going up, the scene recovers first and the effects last. Logged as `[dynres] effects A% -> B%`.
+
+GPU busy time comes from timestamps over ~1.5 s windows; loading gaps, short windows and the front end don't vote.
+A step does not wait for the GPU to finish the submitted work: the old stand-ins are destroyed once the GPU is past
+them (`BB_SCENE_SIZE_FINISH=1` restores the full wait, which stalled the step's frame by about one GPU frame).
+
+Effects stage coverage. The lowered effect targets are stand-ins (`SceneTargets`, as for half-resolution targets):
+the game's own targets keep their size and engine constants, the passes drawing them get a smaller viewport and
+the FragCoord conversion of the matching scene size, and the switch resolves and re-creates the stand-ins between
+frames (no garbled frame, no hold). Targets never go below the console's size of them (1080p / 2, / 4).
+
+- Covered: quarter-size targets drawn before the upscale: in U3 particles and smoke (colour 73 with depth 13,
+  found in the target setup at 0xf4a760) and other single-level quarter targets drawn then. Half-size targets
+  drawn before the upscale are lowered only while the scene's half is above the console's (e.g. DLSS Quality at
+  a 4K render size from `BB_RENDER_RES`); at 1080p they already are at the console size.
+- Not covered: the post chain after the upscale (bloom 35-39 and 72-75, depth of field, motion blur 140-147: native
+  size, compute), quarter-size mip chains, passes sampling their own bound depth, shadow maps (not sized from the
+  scene) and the eighth-size target 154.
+
 ## Intel XeSS (2026-10-20)
 
 `BB_UPSCALER=xess` (launcher: Anti-aliasing > Intel XeSS) runs XeSS Super Resolution on any Vulkan

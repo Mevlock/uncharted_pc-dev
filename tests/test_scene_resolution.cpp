@@ -196,6 +196,28 @@ int main() {
         assert(result == 0xff00ff00);
     }
     std::puts("Scene targets: half-resolution mip level proxy roundtrip PASS");
+
+    // Dynamic resolution's effects stage (a 3840x2160 game, its scene at 1920x1080): quarter-size targets get
+    // stand-ins only while the effects are lowered, never below the console's size of them (480x270), and a
+    // quarter-size pass converts FragCoord by the scene size its stand-ins are a quarter of.
+    auto qi = ci;
+    qi.size = {960, 540, 1};
+    const auto quarter_id = images.insert(instance, runtime, views, qi);
+    targets.SetNative({3840, 2160});
+    targets.SetSize({1920, 1080}, 1.0);
+    assert(!targets.Eligible(images[quarter_id]));
+    assert(targets.EffectsRoom({1920, 1080}, 0.5) && !targets.EffectsRoom({3840, 2160}, 0.5));
+    targets.SetSize({1920, 1080}, 0.5);
+    assert(targets.Divisor(images[quarter_id].info) == 4 && targets.Eligible(images[quarter_id]));
+    assert(!targets.Eligible(images[half_id])); // a quarter-size mip chain (bloom): no stand-in
+    assert((targets.ProxySize(images[quarter_id]) == SceneResolution::Size{480, 270}));
+    assert((targets.Equivalent(4) == SceneResolution::Size{1920, 1080}));
+    assert((targets.Equivalent(2) == SceneResolution::Size{1920, 1080})); // half: already the console's 960x540
+    assert(targets.PackedForShaders(4) == targets.PackedForShaders(1));
+    targets.SetSize({1920, 1080}, 0.75);
+    assert((targets.ProxySize(images[quarter_id]) == SceneResolution::Size{720, 405}));
+    assert((targets.Equivalent(4) == SceneResolution::Size{2880, 1620}));
+    std::puts("Scene targets: effects stage sizes PASS");
     scheduler.Finish();
     vmaDestroyBuffer(instance.GetAllocator(),readback,allocation);
 }

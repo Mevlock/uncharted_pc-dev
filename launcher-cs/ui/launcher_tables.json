@@ -36,6 +36,7 @@
   "sun_shadows": "ps4",
   "sun_shadow_edges": "sharp",
   "character_motion": false,
+  "dyn_res": "off",
   "window_size": "1920x1080",
   "fullscreen_resolution": "desktop",
   "render_resolution": "1080",

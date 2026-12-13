@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <deque>
 
 #include "common/types.h"
@@ -34,6 +35,11 @@ public:
     /// as the stamps are in (the newest tenth of a second waits for the next call: schedulers report at their
     /// own submissions). 0: nothing timed.
     static double TakeBusyNs();
+    /// Dynamic resolution (vk_dynres.h): every nanosecond the GPU was busy so far, as far as the stamps are in
+    /// (the same lag as TakeBusyNs; the two do not disturb each other).
+    static u64 TotalBusyNs();
+    /// Set by dynamic resolution: the command buffers are timed also without the performance display.
+    static std::atomic<bool> g_dynres_timing;
 
 private:
     static constexpr u32 Slots = 512; ///< command buffers in flight at most (more: not timed)

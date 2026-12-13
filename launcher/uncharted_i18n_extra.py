@@ -3717,3 +3717,57 @@ _FULLSCREEN = {
 }
 for _code, _texts in _FULLSCREEN.items():
     EXTRA_TRANSLATIONS[_code].update(_texts)
+
+
+# Dynamic resolution (custom build, Anti-aliasing page).
+_DYN_RES_DESC = ('Lowers the render resolution while the GPU cannot keep the frame rate and raises it again '
+                 'when it can, in steps down to the chosen share of the render resolution. Only with an upscaled '
+                 'render resolution and NVIDIA DLSS or AMD FSR 3 (not FSR 4 or XeSS); it then runs the upscaling '
+                 "before the game's post-processing. Effects (particles and smoke) are lowered first, then "
+                 'the resolution; effects recover last.')
+_DYN_RES_LABELS = ('Dynamic resolution', 'On, down to 87.5%', 'On, down to 75%', 'On, down to 62.5%', 'On, down to 50%')
+_DYN_RES = {
+    'es': ('Resolución dinámica', 'Sí, hasta 87,5 %', 'Sí, hasta 75 %', 'Sí, hasta 62,5 %', 'Sí, hasta 50 %',
+           'Baja la resolución de renderizado mientras la GPU no puede mantener la tasa de fotogramas y la vuelve a '
+           'subir cuando puede, por pasos hasta la parte elegida de la resolución de renderizado. Solo con una '
+           'resolución de renderizado escalada y NVIDIA DLSS o AMD FSR 3 (no FSR 4 ni XeSS); entonces escala la '
+           'imagen antes del posprocesado del juego.'
+           ' Primero se reducen los efectos (partículas y humo), luego la resolución; los efectos se recuperan los últimos.'),
+    'pt': ('Resolução dinâmica', 'Sim, até 87,5%', 'Sim, até 75%', 'Sim, até 62,5%', 'Sim, até 50%',
+           'Reduz a resolução de renderização enquanto a GPU não consegue manter a taxa de quadros e a aumenta de '
+           'novo quando consegue, em etapas até a fração escolhida da resolução de renderização. Só com uma '
+           'resolução de renderização escalada e NVIDIA DLSS ou AMD FSR 3 (não FSR 4 nem XeSS); então o '
+           'escalonamento é feito antes do pós-processamento do jogo.'
+           ' Primeiro são reduzidos os efeitos (partículas e fumaça), depois a resolução; os efeitos voltam por último.'),
+    'fr': ('Résolution dynamique', "Oui, jusqu'à 87,5 %", "Oui, jusqu'à 75 %", "Oui, jusqu'à 62,5 %",
+           "Oui, jusqu'à 50 %",
+           "Baisse la résolution de rendu tant que le GPU ne tient pas la fréquence d'images et la remonte quand il "
+           "le peut, par paliers jusqu'à la part choisie de la résolution de rendu. Seulement avec une résolution de "
+           "rendu mise à l'échelle et NVIDIA DLSS ou AMD FSR 3 (pas FSR 4 ni XeSS) ; la mise à l'échelle se fait "
+           'alors avant le post-traitement du jeu.'
+           " Les effets (particules et fumée) sont baissés d'abord, puis la résolution ; les effets remontent en dernier."),
+    'de': ('Dynamische Auflösung', 'Ein, bis 87,5 %', 'Ein, bis 75 %', 'Ein, bis 62,5 %', 'Ein, bis 50 %',
+           'Senkt die Renderauflösung, solange die GPU die Bildrate nicht halten kann, und hebt sie wieder an, '
+           'wenn sie es kann, in Stufen bis zum gewählten Anteil der Renderauflösung. Nur mit einer hochskalierten '
+           'Renderauflösung und NVIDIA DLSS oder AMD FSR 3 (nicht FSR 4 oder XeSS); die Hochskalierung läuft dann '
+           'vor der Nachbearbeitung des Spiels.'
+           ' Zuerst werden die Effekte (Partikel und Rauch) gesenkt, dann die Auflösung; die Effekte steigen zuletzt wieder.'),
+    'it': ('Risoluzione dinamica', 'Sì, fino all\'87,5%', 'Sì, fino al 75%', 'Sì, fino al 62,5%', 'Sì, fino al 50%',
+           'Abbassa la risoluzione di rendering finché la GPU non riesce a mantenere il frame rate e la rialza quando '
+           'può, a passi fino alla quota scelta della risoluzione di rendering. Solo con una risoluzione di rendering '
+           'upscalata e NVIDIA DLSS o AMD FSR 3 (non FSR 4 né XeSS); l\'upscaling avviene allora prima della '
+           'post-elaborazione del gioco.'
+           ' Prima vengono ridotti gli effetti (particelle e fumo), poi la risoluzione; gli effetti tornano per ultimi.'),
+    'ja': ('動的解像度', 'オン（87.5% まで）', 'オン（75% まで）', 'オン（62.5% まで）', 'オン（50% まで）',
+           'GPU がフレームレートを維持できない間はレンダリング解像度を下げ、余裕ができたら再び上げます。'
+           '下げる幅は選んだ割合までです。アップスケールするレンダリング解像度と NVIDIA DLSS または AMD FSR 3 '
+           '（FSR 4 と XeSS は不可）でのみ有効で、その場合アップスケールはゲームのポストプロセスの前に行われます。'
+           'まずエフェクト（パーティクルと煙）を下げ、その後に解像度を下げます。エフェクトは最後に戻ります。'),
+    'ru': ('Динамическое разрешение', 'Вкл., до 87,5%', 'Вкл., до 75%', 'Вкл., до 62,5%', 'Вкл., до 50%',
+           'Снижает разрешение рендеринга, пока GPU не удерживает частоту кадров, и снова повышает его, когда может, '
+           'шагами до выбранной доли разрешения рендеринга. Только с масштабируемым разрешением рендеринга и NVIDIA '
+           'DLSS или AMD FSR 3 (не FSR 4 и не XeSS); масштабирование тогда выполняется до постобработки игры.'
+           ' Сначала снижаются эффекты (частицы и дым), затем разрешение; эффекты восстанавливаются последними.'),
+}
+for _code, _texts in _DYN_RES.items():
+    EXTRA_TRANSLATIONS[_code].update(zip(_DYN_RES_LABELS + (_DYN_RES_DESC,), _texts))
