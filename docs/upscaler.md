@@ -32,6 +32,13 @@ intro at 120 FPS (FSR 3, DLSS 2x) and 240 FPS (DLSS 4x) from 60, pacing within 1
 `BB_FRAME_DUMP_TRIGGER` (tools/drive.py `shot`) also writes the generated frames and the
 inputs (`fg_depth`, `fg_motion`).
 
+## Jitter of quarter-size passes
+
+Passes drawn with a depth a quarter of the scene depth's size (U3's particles and smoke, colour 73 with depth 13, at a
+4K game size under DLSS stand-ins: half the 1080p render size) got no jitter and shook against the jittered scene.
+They now get it like the half-size passes, scaled from the scene's drawn pixels to the pass's own (its framebuffer
+times `target_scale`). `BB_JITTER_QUARTER=0` restores the old behaviour.
+
 ## Intel XeSS (2026-10-20)
 
 `BB_UPSCALER=xess` (launcher: Anti-aliasing > Intel XeSS) runs XeSS Super Resolution on any Vulkan
