@@ -413,7 +413,15 @@ int32_t FrameGenEvaluateWith(VkCommandBuffer command, const BbDlssgEvaluate* eva
     Identity(options.prevClipToClip);
     options.jitterOffset[0] = evaluate->jitter_x;
     options.jitterOffset[1] = evaluate->jitter_y;
-    options.mvecScale[0] = options.mvecScale[1] = 1.0f;
+    // DLSS-G takes its vectors normalised ([-1, 1] across the screen: "scale factors used to normalize
+    // motion vectors", nvsdk_ngx_defs_dlssg.h), not in pixels as DLSS SR and FSR do. The port's are
+    // render pixels: 1 / the motion image's size. With 1.0 a vector of a fraction of a pixel was read as
+    // that fraction of the whole screen: the characters' own vectors (small, the camera follows them) tore
+    // and flickered in every generated frame while moving with character motion vectors on.
+    const uint32_t mvec_w = evaluate->motion.width ? evaluate->motion.width : state.fg_desc.render_width;
+    const uint32_t mvec_h = evaluate->motion.height ? evaluate->motion.height : state.fg_desc.render_height;
+    options.mvecScale[0] = mvec_w ? 1.0f / float(mvec_w) : 1.0f;
+    options.mvecScale[1] = mvec_h ? 1.0f / float(mvec_h) : 1.0f;
     options.cameraUp[1] = 1.0f;
     options.cameraRight[0] = 1.0f;
     options.cameraFwd[2] = 1.0f;
