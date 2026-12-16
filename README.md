@@ -3,15 +3,14 @@
 Uncharted 1, 2 and 3 from the PS4 collection, running natively on Windows 10 and 11. The original PS4 game
 code runs directly on your PC and the graphics are translated to Vulkan.
 
-**[⬇ Download 0.3.6.68](https://github.com/Mevlock/uncharted_pc-dev/releases/latest)** ·
-[What's new](docs/releases/v0.3.6.68.md) · [How much faster](docs/PERFORMANCE.md) · [Known issues](#known-issues) · [How the shader preparation works](docs/SHADER_PREPARATION.md)
+**[⬇ Download 0.3.6.70.1](https://github.com/Mevlock/uncharted_pc-dev/releases/latest)** ·
+[What's new](docs/releases/v0.3.6.70.1.md) · [Known issues](#known-issues) · [Status: what's done, what's next](docs/STATUS.md) ·
+[The native renderer (in progress)](#in-progress-a-native-renderer)
 
-> 🧪 **Test build available: [0.3.6.69-test3](https://github.com/Mevlock/uncharted_pc-dev/releases/tag/v0.3.6.69-test3)**: far fewer hitches on 4 and 6 GB
-> graphics cards, a new launcher, the in-game menu, faster checkpoint starts, and better crash reports (if the game crashes, send the report zip from the launcher's Help page). Please test it and report back; the stable release stays 0.3.6.68.
-
-> **No game files are included.** You need your own decrypted dump of the collection, version 1.02:
-> EU/UK (CUSA02343), US (CUSA02320), EU/Russian (CUSA02344) or Spanish (CUSA02826). The folder holds eboot.bin,
-> big2-ps4_Shipping.elf, big3-ps4_Shipping.elf, sce_sys, u1data, u2data and u3data.
+> **No game files are included.** You need your own decrypted dump of the collection, version 1.00 or 1.02:
+> EU/UK (CUSA02343), US (CUSA02320), EU/Russian (CUSA02344) or Spanish (CUSA02826); the EU single-game releases
+> (CUSA03280, CUSA03281, CUSA03282) work too. The folder holds eboot.bin, big2-ps4_Shipping.elf, big3-ps4_Shipping.elf,
+> sce_sys, u1data, u2data and u3data.
 > Not affiliated with Sony Interactive Entertainment or Naughty Dog.
 
 ## Getting started
@@ -32,22 +31,23 @@ shader cache and art are never replaced. You can turn the check off in the launc
 
 ### Smooth from the first minute
 - **Shader preparation:** every shader the games use is built once before you play, so there is **no shader-compile
-  stutter in play**. The first start of each game shows a short *Preparing shaders* page; later starts skip it.
-- **Frame pacing:** even frame times on fixed-refresh and VRR (G-SYNC / FreeSync) displays; the balanced mode costs
-  next to nothing.
-- **NVIDIA Reflex** low-latency modes, and a frame rate limit that counts generated frames.
-- **High frame rates:** 30 to 240 FPS, with gameplay speed unchanged at every rate.
+  stutter in play**. The first start of each game shows a short *Preparing shaders* page; later starts skip it
+  (the whole cache is one file and loads in a fraction of a second).
 - **Faster GPU translation:** the port's CPU-side work runs on several threads and skips most of its old waiting.
   Busy scenes run up to about twice as fast as the original 0.3.6 at native resolution, more where the processor
   is the limit. *Measured on one PC (RTX 5080); your numbers will differ.* Step by step: [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
-- **Optimised builds:** profile-guided (PGO) builds tuned on real gameplay, and idle game threads that sleep on
+- **Small graphics cards:** far fewer hitches on 4 and 6 GB cards (textures are kept instead of being rebuilt).
+- **High frame rates:** 30 to 240 FPS, with gameplay speed unchanged at every rate.
+- **Low latency:** NVIDIA Reflex and AMD Anti-Lag 2, and a frame rate limit that counts generated frames.
+- **Frame pacing** (optional): even frame times with a frame rate limit; currently on NVIDIA RTX 50 desktop cards.
+- **Optimised builds:** profile-guided builds tuned on real gameplay, and idle game threads that sleep on
   processors with few cores.
 
 ### Modern upscaling and anti-aliasing
 - **NVIDIA DLSS 4:** DLAA, Quality, Balanced and Performance, with the newest models (K, L, M) to choose from.
 - **AMD FSR 3.1 and FSR 4:** the game draws its 3D scene at the smaller size and FSR rebuilds it before the game's
   own post-processing: a cleaner picture and a real saving on the graphics card at Quality, Balanced and Performance.
-- **Intel XeSS** and the games' own TAA.
+- **Intel XeSS** and the games' own TAA (now with a stable picture, no shimmer on still scenes).
 - **Frame generation:** DLSS (up to 4× on RTX 50, 2× on RTX 40) or FSR 3 (any GPU), with the HUD kept clean.
 - **Real motion vectors** from the games' velocity pass, with fixes for riders, vehicles and moving platforms;
   optional **character motion vectors** give the upscaler the exact motion of every moving character and object.
@@ -57,31 +57,17 @@ shader cache and art are never replaced. You can turn the check off in the launc
 and FSR rebuilds it at full size.*
 
 ### Picture
-- **Render resolution:** your screen's resolution (up to 3440×1440; native 4K experimental), or below it with
-  DLSS, FSR or XeSS rebuilding the full size.
-- **Ultrawide** (21:9, 32:9) with a wider view in gameplay and a field of view setting; menus and videos stay 16:9.
-- **HDR**, with brightness settings for the game and the menus.
-- **Depth of field** and **bloom** options, texture filtering, full-resolution textures and sharper lamp shadows
-  (Uncharted 2 and 3).
+- **Render resolution:** your screen's resolution (up to 3440×1440; native 4K and supersampling experimental),
+  or below it with DLSS, FSR or XeSS rebuilding the full size.
+- **Ultrawide** (21:9, 32:9) and 16:10 with a wider view in gameplay and a field of view setting; menus and videos stay 16:9.
+- **HDR** (experimental): paper white, peak brightness and three tone mappings.
+- **Sun shadows: High** and **soft shadow edges** (optional), depth of field and bloom options, sharpening,
+  texture filtering, full-resolution textures and sharper lamp shadows (Uncharted 2 and 3).
 
-### Controls
-- **Mouse look** for aiming, cover and mounted guns; keyboard, mouse and controller together, all remappable.
-- **The mouse in the games' menus**, with the games' golden menu cursor.
-- **Button prompts follow what you play with:** keyboard and mouse, PlayStation or Xbox (two Xbox styles).
-
-### Saves and convenience
-- **Several save games per game**, like the PS4 save screen, each with its picture.
-- **Checkpoint select:** go to any checkpoint of the game you are playing.
-- **Skip the intro logos** and the friends' stats notice; **Quit** from the games' own main menus.
-- Trophies (in-game notice and a launcher page), Add to Steam, desktop shortcuts, crash-safe saves.
-- **Cheats and unlocks** (optional): infinite health and ammo, no reload, one-hit kills, grenades, all chapters,
-  all rewards.
-
-### Coming next: the in-game menu
+### The in-game menu
 Every setting while you play, without the launcher (F1, or L3+R3 on a controller). Most options apply at once:
 anti-aliasing and upscaler, DLSS model, field of view, effects, frame rate limit, even the cheats. Three looks
 (Drake's journal, Uncharted, Classic), save and checkpoint pages, and a configurable performance display.
-*In testing; the pictures show test builds.*
 
 ![The in-game menu in the Drake's journal style](docs/screenshots/menu_journal.jpg)
 *Drake's journal style: each option explained on the right, its values listed in place.*
@@ -95,18 +81,51 @@ anti-aliasing and upscaler, DLSS model, field of view, effects, frame rate limit
 ![The performance display](docs/screenshots/perf_display.jpg)
 *The performance display: frame rate, 1% lows, frame-time graph, GPU, VRAM, CPU and the picture settings in use.*
 
-### Game fixes
+### The launcher
+- **Continue** straight into your latest save or checkpoint; **Saves**, **Checkpoints**, **Trophies** and **Help** pages.
+- A built-in **benchmark**, a **version selector** to go back or forward between releases, and seven languages.
+- If the game crashes, a **report zip** is written that you can attach to an issue (Help page).
+
+### Controls
+- **Mouse look** for aiming, cover and mounted guns, the same speed at every frame rate; keyboard, mouse and
+  controller together, all remappable (also from the in-game menu).
+- **The mouse in the games' menus**, with the games' golden menu cursor.
+- **Button prompts follow what you play with:** keyboard and mouse, PlayStation, Xbox (two styles) or Nintendo.
+- Surround sound (5.1 / 7.1).
+
+### Saves and extras
+- **Several save games per game**, like the PS4 save screen, each with its picture; saves repair themselves from a
+  backup after a crash or power cut.
+- **Checkpoint select** and a practice mode: go to any checkpoint of the game you are playing.
+- **Skip the intro logos** and the friends' stats notice; **Quit** from the games' own main menus.
+- Trophies (in-game notice and a launcher page), Add to Steam, desktop shortcuts.
+- **Cheats and unlocks** (optional): infinite health and ammo, no reload, one-hit kills, grenades, all chapters,
+  all rewards.
+
+### Game fixes (highlights)
 - **Uncharted 2, chapter 21 (convoy):** Elena's truck no longer sinks into the snow after the enemy truck rams it.
 - **Uncharted 1, jet ski:** floating barrels no longer freeze in mid-air above 60 FPS.
 - **Uncharted 1 and 2:** no more stops on the game's move-list check at high frame rates.
-- **Uncharted 3:** Sully's shirt no longer throws dark triangles across the screen (Cartagena); the
-  chapter 8 fort crash is gone.
-- **NVIDIA:** no more graphics-device-lost crashes in Uncharted 1 and 2 above about 55 FPS.
+- **Uncharted 3:** Sully's shirt no longer throws dark triangles across the screen (Cartagena); the chapter 8 fort
+  crash and the cruise ship fall-through are gone.
+- **All three games:** a common crash around trains and vehicles fixed, and many "graphics device lost" fixes.
 
-### Convenience
-- **Skip the intro logos** and **skip the friends' stats notice** after Continue / New Game.
-- Keyboard, mouse and controller together, all remappable; button prompts follow what you play with.
-- Trophies (in-game notice and a launcher page), Add to Steam, desktop shortcuts, crash-safe saves.
+Everything, release by release: [docs/releases/](docs/releases/).
+
+## In progress: a native renderer
+
+Today the PS4 game code runs natively, but its graphics pass through a translation layer (from shadPS4): every frame,
+the game's PS4 graphics commands are decoded and turned into Vulkan calls. We are replacing that, step by step, with a
+**native renderer**: the port reads what the game wants to draw straight from the game's own data and records it into
+its own Vulkan resources, without decoding the PS4 command stream.
+
+The aim is speed. In busy scenes the processor side of the translation, not the graphics card, is what holds the frame
+rate back; doing less work per draw is the way past that. Each step is checked before the next one starts: picture
+comparisons against today's renderer, correctness checks that must stay at zero, and scripted tours across all three
+games. Uncharted 3 comes first.
+
+It lives on a separate branch and is **not in the releases yet**. It ships only when it is complete and runs better
+than the current releases, 1% lows included. More: [docs/STATUS.md](docs/STATUS.md#in-progress-the-native-renderer).
 
 ## Requirements
 
@@ -119,13 +138,17 @@ anti-aliasing and upscaler, DLSS model, field of view, effects, frame rate limit
 
 ## Known issues
 
-- The shader preparation is tested on NVIDIA and AMD graphics; Intel Arc reports are welcome (Intel integrated
-  graphics is not supported).
-- The first start after updating to 0.3.6.68 rebuilds the shader cache once.
+- **"Graphics device lost" crashes:** many causes are fixed; if you still get one, please send the report zip
+  (launcher Help page).
+- **HDR** is experimental (tested on few monitors and cards).
+- **Frame pacing** works on NVIDIA RTX 50 desktop cards only for now; elsewhere it behaves as Off.
+- Updating with an older version's Update button can leave unused files of the old release in the folder; the
+  version selector (Change version) leaves none.
 - Frame rates above 120 are experimental.
 
-**Reporting a problem:** open an issue with the game, chapter, your graphics card, and `user\last_run.log`
-from the game folder (copy it right after the problem; the next start overwrites it).
+**Reporting a problem:** open an issue with the game, chapter, your graphics card, and the report zip from the
+launcher's Help page (or `user\last_run.log` from the game folder, copied right after the problem: the next start
+overwrites it).
 
 ## More
 

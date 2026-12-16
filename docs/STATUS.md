@@ -1,58 +1,75 @@
-# Status of this fork (October 2026, 0.3.6.30)
+# Status of this fork (December 2026, 0.3.6.70.1)
 
-This fork may not be maintained for long. This page says what is where, what is finished and what
-was left half-way, so anyone can pick it up. Everything here is GPL like the rest of the port.
+What is in the current release, what is being worked on, and what is known to be open. The previous version of
+this page (October, 0.3.6.30) is in the git history. Everything here is GPL like the rest of the port.
 
-## Branches
-| Branch | What it is |
+## Where things are
+| | |
 |---|---|
-| `perf/recorder` | The release line: every `v0.3.6.x` tag is built from it by GitHub Actions (`.github/workflows/build.yml`). `dev` (the default branch, shown on the front page) follows it. Since 0.3.6.30 it holds the performance work and the shader preparation. |
-| `perf/build` | The former perf test-build line (0.3.6.27-perf1, 0.3.6.29-perf2); merged into the release line in 0.3.6.30 and no longer updated. |
-| `main`, others | Older lines, kept for history. |
+| Releases | [Releases page](https://github.com/Mevlock/uncharted_pc-dev/releases). The launcher offers each new release itself and can go back or forward between releases (Change version). Test builds are marked pre-release and only show with *Show test builds*. |
+| Release notes | `docs/releases/<version>.md`, one per release, newest first inside each file. |
+| Branches | `dev` (the default branch) holds the front page and these documents. Each release is built by GitHub Actions from its own release branch (`release/0.3.6.70`, `hotfix/0.3.6.70.1`). The native renderer is developed separately and is not in any release yet. |
+| Building | MSYS2 CLANG64: `bash build.sh`, then `bash packaging/windows/package.sh`. Release builds are profile-guided. |
 
-Release notes for every build: `docs/releases/<tag>.md`. Bug investigations: `docs/bug_reports/`.
+## In the release (0.3.6.70.1)
+Highlights since the last update of this page; every detail is in the release notes.
 
-## Finished (in the release line)
-- **Video memory limit and hand-back:** the texture cache and buffer arenas stay within the card's
-  budget, unused arena memory is released (sparse binds), and the "Automatic" render resolution
-  picks 1920x1080 on cards with 6 GB or less. Test switch `BB_VRAM_SIMULATE_MIB=<MiB>` simulates a
-  smaller card with a ballast allocation. Small-card buffer placement: `BB_STREAM_MEMORY=auto`
-  (off by default).
-- **Older Intel CPUs:** idle job workers skip their yield when Windows' kernel VA shadow (Meltdown
-  mitigation) is on (`src/probe.c`, `kernel_va_shadow_on`).
-- Crash and rendering fixes listed in the release notes, for the EU (CUSA02343) and US / EU-Russian
-  (CUSA02320 / CUSA02344) versions alike: every code-pattern hook is matched in both.
+- **Upscaling and anti-aliasing reworked (0.3.6.57):** the game camera carries the jitter, FSR gets the real
+  near/far planes, the games' own TAA keeps its history (no shimmer on still pictures), and in Uncharted 2 and 3 the
+  anti-aliasing runs before depth of field, bloom and motion blur. FSR 3.1/4 at Quality to Performance really
+  render the scene at the smaller size (0.3.6.68).
+- **HDR10 (experimental, 0.3.6.57):** paper white, peak brightness and three tone mappings.
+- **The in-game menu and the new launcher (0.3.6.69 test builds, released in 0.3.6.70):** every setting while you
+  play; launcher pages for Saves, Checkpoints, Trophies and Help, Continue, a benchmark and crash report zips.
+- **Shader cache in one file (0.3.6.68):** loads in about 0.1 s instead of opening ~30,000 files.
+- **Small graphics cards (0.3.6.70):** far fewer texture rebuilds and hitches on 4 and 6 GB cards.
+- **Faster checkpoint starts (0.3.6.70)** and faster game starts (0.3.6.57).
+- **Low latency:** NVIDIA Reflex and AMD Anti-Lag 2 (0.3.6.48).
+- **Frame pacing** (optional, 0.3.6.65): currently enabled on NVIDIA RTX 50 desktop cards only.
+- **Input:** new mouse look (the same speed at every frame rate), the mouse in the menus, keyboard / Xbox / Nintendo
+  prompts, controls in the in-game menu.
+- **More game versions:** 1.00 and 1.02 of the EU, US, EU/Russian and Spanish collection, and the EU single-game
+  releases (CUSA03280, CUSA03281, CUSA03282).
+- **Crash fixes** in all three games, including many "graphics device lost" causes on NVIDIA (0.3.6.70, 0.3.6.70.1).
 
-## The performance work (in the release line since 0.3.6.30)
-Players: [PERFORMANCE.md](PERFORMANCE.md). Developers: `docs/PERF_BUILD.md`. In short: the translation of the game's
-GPU command stream runs as three threads (command processor, draw recorder, Vulkan recorder, since 0.3.6.20); the perf
-work moves constant-data copies to a collector thread, trims per-draw work, batches fence hand-offs, submits
-asynchronously, reads write faults back on the faulting thread, and (0.3.6.30) uses a Windows SRW lock in the
-pipeline cache.
+## In progress: the native renderer
+**What:** today the game code runs natively, but its graphics go through a translation layer from shadPS4: every
+frame, the game's PS4 graphics command stream is decoded and turned into Vulkan calls. The native renderer replaces
+that layer. The port reads what the game wants to draw directly from the game's own data (the work items the game
+builds for the GPU) and records it into its own Vulkan resources, without decoding the PS4 command stream.
 
-## Shader preparation (since 0.3.6.30)
-Variant lists per game and shader location indexes per version (`shaders/`), built at the first start on a preparation
-page: `docs/SHADER_PREPARATION.md`. The lists come from scripted checkpoint tours of all three games (EU and US) plus
-hand-played clean-cache sessions; anything they miss is still built the old way when it first appears.
+**Why:** speed. In busy scenes the processor-side translation is what limits the frame rate, not the graphics card.
+A renderer that does less work per draw, and later can spread that work across more threads, is the way past that
+limit. Every design step is judged by how fast the finished port will run.
 
-Half-done or not started, with where to begin:
-- **Starting the GPU on a frame earlier** (the GPU still idles part of each frame at high frame
-  rates, waiting for the CPU side): the next big step; not started.
-- **Write-fault read-back on the faulting thread** (che2281337's idea): on by default since perf2,
-  after the crash it caused (older GPU copies stored over pages the faulting thread had already read
-  back) was fixed; `BB_FAULT_HERE=0` turns it off.
-- **NVIDIA Reflex** (lower latency with DLSS Frame Generation): not started. Plan: VK_NV_low_latency2
-  markers around the game's frame, measure with PresentMon.
+**How it is checked:** it is built in stages. Each stage has to pass before the next starts:
+- picture comparisons against the current renderer at fixed frames;
+- correctness checks that must stay at zero (for example, no object reading data from the wrong frame);
+- scripted tours of checkpoints across the game;
+- independent code reviews at each milestone.
+
+**Where it is:** Uncharted 3 first. Ordinary draws and character skinning run natively. The next stage cuts the
+remaining per-draw preparation work. Cloth and the last pieces still handled by the translation layer follow.
+Uncharted 1 and 2 come after Uncharted 3.
+
+**When:** it ships when it is complete and runs better than the current releases, 1% lows included. There is no
+date. Until then the releases keep the current renderer, and fixes keep coming for it.
 
 ## Known open issues
-- Uncharted 1: a cyan sheen on the pistol's slide while aiming is the original game's (it shows on the
-  PS3 original too), not a port bug (`docs/bug_reports/2026-10-26_u1_pistol_blue_rectangle.md`).
-- Uncharted 3: stepped sun shadow edges are the game's own shadow resolution, not a port bug
-  (`docs/bug_reports/2026-10-26_u3_stepped_sun_shadows.md`); larger cascades would be an enhancement.
-- Native 4K in Uncharted 1 (branch `feature/4k`, not merged): blocked by a 2 GiB pointer window.
+- **"Graphics device lost":** many causes are fixed; if you still see it, please attach the report zip from the
+  launcher's Help page.
+- **HDR** is experimental: tested on few monitors and graphics cards.
+- **Frame pacing** works only on NVIDIA RTX 50 desktop cards for now; other cards behave as Off until it has been
+  tested there.
+- **AMD Anti-Lag 2** has not been tried on Radeon cards by us yet; reports are welcome.
+- Updating with an older version's Update button can leave unused files of the old release in the folder; Change
+  version leaves none.
+- Frame rates above 120 are experimental.
+- Not port bugs: the cyan sheen on Uncharted 1's pistol slide is in the original game too
+  (`docs/bug_reports/2026-10-26_u1_pistol_blue_rectangle.md`); Uncharted 3's stepped sun shadow edges are the game's own
+  shadow resolution (optional *Sun shadows: High* and *soft edges* since 0.3.6.70).
 
 ## Testing
-- Scripted runs load fixed saves and measure `BB_FRAME_STATS=1` output; A/B comparisons alternate
-  the builds over two rounds. Pad record/replay (`BB_PAD_RECORD` / `BB_PAD_REPLAY`) replays a
-  recorded route for repeatable heavy scenes.
+- Scripted runs load fixed saves, replay recorded routes and measure frame times; A/B comparisons alternate the builds.
+- Checkpoint tours across all three games look for crashes, dark or flashing pictures and graphics validation errors.
 - Before every release: a short run of each game on both the EU and US versions.
